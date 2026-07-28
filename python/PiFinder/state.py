@@ -362,6 +362,10 @@ class SharedStateObj:
         self.__cam_raw_full_answer = 0  # Newest request id with an answer
         self.__cam_raw_full: Optional["np.ndarray"] = None
         self.__sqm_radiometer_sample = None
+        # Mapping between the 512x512 display frame and the solve frame, set by
+        # the camera process once it knows which sensor is fitted. None until
+        # then, which the solver reads as "solve on the display frame".
+        self.__solve_geometry = None
         # Are we prepared to do alt/az math
         # We need gps lock and datetime
         # TimezoneFinder takes about 10 s to build on a CM4, so it builds in the
@@ -547,6 +551,12 @@ class SharedStateObj:
     def set_optical_train_known(self, v: bool):
         self.__optical_train_known = bool(v)
         state_snapshot.publish("optical_train_known", self.__optical_train_known)
+
+    def solve_geometry(self):
+        return self.__solve_geometry
+
+    def set_solve_geometry(self, v):
+        self.__solve_geometry = v
 
     def sats(self):
         return self.__sats

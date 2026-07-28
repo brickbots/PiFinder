@@ -173,10 +173,12 @@ class TestTestModeFollowsSharedState:
         cam.exposure_time = 400000
         cam.gain = 20
         camera_image = Image.new("L", (512, 512))
+        solve_image = Image.new("L", (512, 512))
         with pytest.raises(_StopLoop):
             cam.get_image_loop(
                 state,
                 camera_image,
+                solve_image,
                 _FrameSteps(steps),
                 queue.Queue(),
                 _NoOptionsConfig(),
