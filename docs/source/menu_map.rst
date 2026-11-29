@@ -338,6 +338,7 @@ information or perform actions.  See :ref:`user_guide:tools`.
        SL --> SV["Save Location"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
+       DT --> DM["Dev Mode"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -387,6 +388,11 @@ Experimental
       :ref:`user_guide:polar alignment`.
    Dev Tools
       Developer instrumentation.
+
+      Dev Mode
+         Off or On.  On adds the Unstable channel to Software Upd, with
+         development builds and builds of open pull requests.  See
+         :ref:`user_guide:update software`.
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally

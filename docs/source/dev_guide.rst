@@ -71,8 +71,9 @@ prebuilt image and switches to it. The update screen is arranged as three
   builds cut from the development branch, curated with release notes before they
   go stable. This is the channel for most beta testers.
 - **unstable** — the bleeding edge: the live tip of development plus individual
-  open pull requests, each installable before it's merged. It stays hidden until
-  you unlock it by pressing **SQUARE** seven times on the update screen.
+  open pull requests, each installable before it's merged. This channel shows
+  only when Dev Mode is on. To turn it on, select Tools from the main menu, scroll
+  down to Experimental, select Dev Tools, then set Dev Mode to On.
 
 Each version you pick resolves to a build the project's binary cache has already
 compiled, so the device only downloads and activates it — it never compiles
