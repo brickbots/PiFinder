@@ -163,3 +163,54 @@ class TestOpticalTrainKnown:
         from PiFinder.state import SharedStateObj
 
         assert SharedStateObj().optical_train_known() is True
+
+
+@pytest.mark.unit
+class TestTestModeOpticalTrain:
+    """Test Mode makes the optical train unknown while it is on (issue #712).
+
+    Test Mode replaces live frames with the bundled test image, which is about
+    10.2 deg wide. On an imx296 no lens gives a FOV gate that includes 10.2
+    deg, so with the live train still published Test Mode could never solve.
+    """
+
+    def _state(self):
+        from PiFinder.state import SharedStateObj
+
+        return SharedStateObj()
+
+    def test_test_mode_on_makes_a_live_camera_train_unknown(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+
+        assert state.optical_train_known() is False
+
+    def test_test_mode_off_restores_a_live_camera_train(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+        cam._set_test_mode(state, False)
+
+        assert state.optical_train_known() is True
+
+    def test_test_mode_off_keeps_the_debug_camera_train_unknown(self):
+        """Turning Test Mode off goes back to the camera's own answer."""
+        from PiFinder.camera_debug import CameraDebug
+
+        cam = CameraDebug(exposure_time=400000)
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+        assert state.optical_train_known() is False
+        cam._set_test_mode(state, False)
+        assert state.optical_train_known() is False
+
+    def test_test_mode_is_off_until_toggled(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        assert cam._publish_optical_train_known(state) is True
+        assert state.optical_train_known() is True
