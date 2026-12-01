@@ -854,7 +854,12 @@ def run(
     if log_queue is not None:
         MultiprocLogging.configurer(log_queue)
     mount_control = MountControlIndi(
-        mount_queue, console_queue, shared_state, log_queue, settings_from_config()
+        mount_queue,
+        console_queue,
+        shared_state,
+        log_queue,
+        settings_from_config(),
+        indi_port=indi_drivers.server_port(),
     )
     try:
         mount_control.run()

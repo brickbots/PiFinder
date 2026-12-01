@@ -230,14 +230,23 @@ def handle_goto_command(shared_state, ra_parsed, dec_parsed):
         comp_dec = float(dec_d.degrees)
     sequence += 1
     logger.debug("Goto ra,dec in deg, J2000: %s, %s", comp_ra, comp_dec)
-    constellation = sf_utils.radec_to_constellation(comp_ra, comp_dec)
+    push_target(shared_state, ui_queue, comp_ra, comp_dec, sequence)
+    return "1"
+
+
+def push_target(
+    shared_state, queue: Queue, ra_deg: float, dec_deg: float, sequence: int
+) -> None:
+    """Put a J2000 target from a planetarium app on the recent list and show
+    it on the PiFinder. The LX200 server and the INDI device both use this."""
+    constellation = sf_utils.radec_to_constellation(ra_deg, dec_deg)
     obj = CompositeObject.from_dict(
         {
             "id": -1,
             "object_id": sys.maxsize - sequence,
             "obj_type": "",
-            "ra": comp_ra,
-            "dec": comp_dec,
+            "ra": ra_deg,
+            "dec": dec_deg,
             "const": constellation,
             "size": SizeObject([]),
             "mag": MagnitudeObject([]),
@@ -247,11 +256,10 @@ def handle_goto_command(shared_state, ra_parsed, dec_parsed):
             "description": f"Pushed object nr {sequence}",
         }
     )
-    logger.debug("handle_goto_command: Pushing object: %s", obj)
+    logger.debug("push_target: Pushing object: %s", obj)
     shared_state.ui_state().add_recent(obj)
     shared_state.ui_state().set_new_pushto(True)
-    ui_queue.put("push_object")
-    return "1"
+    queue.put("push_object")
 
 
 # Site and clock commands.  Stellarium runs through these during its connection

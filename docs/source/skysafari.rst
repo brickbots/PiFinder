@@ -7,6 +7,9 @@ you where the telescope points.  Both can send an object to the PiFinder's obser
 The setup below covers SkySafari in full.  The :ref:`skysafari:stellarium` section covers what
 differs for Stellarium.
 
+SkySafari 7 and later can also connect over INDI.  With a GoTo mount, use INDI: a GoTo in
+SkySafari then moves the mount.  See :ref:`skysafari:skysafari with a goto mount (indi)`.
+
 
 Network Setup
 -------------
@@ -79,17 +82,50 @@ After you connect, SkySafari and the PiFinder work together in two main ways:
 
 A few things are worth knowing about the connection:
 
-* SkySafari does **not** command the PiFinder to slew or auto-center a GoTo mount.  The
-  connection reads out position and sends objects.  GoTo control is in development.
-* Only **one** app can connect to the PiFinder at a time.  To connect from a different
+* The LX200 connection does **not** move a GoTo mount.  It reads out position and sends
+  objects.  To move the mount from SkySafari, use the INDI connection below.
+* Only **one** app can connect to the LX200 server at a time.  To connect from a different
   phone, tablet or computer, disconnect the first.
-* The PiFinder cannot connect to SkySafari and a GoTo mount at the same time.  Use one or the
-  other.
 
 .. note::
    If the PiFinder enters power-save mode, it stops sending position updates.  SkySafari then
    appears to freeze.  When you rely on SkySafari, lengthen the sleep timer or turn it off.
    See :ref:`quick_start:adjusting brightness`.
+
+SkySafari with a GoTo mount (INDI)
+----------------------------------
+
+SkySafari 7 and later (Plus or Pro) have an INDI connection.  The PiFinder shows itself as
+an INDI telescope with the name **PiFinder**.  Its position is the plate solve, so SkySafari
+shows where the telescope really points, also while the mount moves.
+
+Set up the preset:
+
+1. In the telescope presets, add a preset and select **INDI** as the connection.
+2. Use ``pifinder.local`` for the address.  If that does not work, use the numeric IP
+   address from the Status screen.  Set the port to **7624**.
+3. Let SkySafari look for devices, then select **PiFinder**.
+4. Save the preset and connect.
+
+What you can do from SkySafari:
+
+* **GoTo.**  Select an object and press GoTo.  With mount control on (see
+  :doc:`mount_control`), the PiFinder moves the mount to the object, plate solves and
+  corrects the mount until the object is centered.  Without a mount, the object goes to the
+  PiFinder's observing list, and you use Push-To guidance.
+* **Stop.**  The Stop button stops the mount.
+* **Direction buttons.**  The buttons move the mount while you hold them.
+* **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The
+  PiFinder does its alignment on that object, the same as the Align screen on the PiFinder.
+  The PiFinder shows "Aligned!" or "Alignment failed".  The object must be less than 5
+  degrees from the center of the PiFinder camera, else the PiFinder refuses the Align.  The
+  Align does not sync the mount, because the mount takes its position from the plate solve.
+* **Lock.**  Lock keeps the chart centered on the telescope position.  It is a SkySafari
+  function and needs no setup.
+
+The INDI connection shows only the PiFinder.  The mount itself is not on the network, so a
+GoTo always goes through the PiFinder.  More than one app can connect over INDI at the same
+time.
 
 Stellarium
 ----------

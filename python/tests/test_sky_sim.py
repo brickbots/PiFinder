@@ -54,6 +54,12 @@ class FakeClient:
         for callback in self.listeners:
             callback("set", DEVICE, "EQUATORIAL_EOD_COORD", self.position)
 
+    def motion(self, name, **elements):
+        """The driver reports a motion switch, for example MOTION_NORTH=True."""
+        prop = IndiProperty(DEVICE, name, "switch", state="Ok", elements=elements)
+        for callback in self.listeners:
+            callback("set", DEVICE, name, prop)
+
     def locate(self, lon):
         """The driver reports a new longitude (degrees East, 0..360)."""
         prop = IndiProperty(
@@ -118,6 +124,24 @@ def test_a_sync_is_tracked_and_a_slew_is_not():
     client.move(3.0, 22.0)
     client.move(3.0, 22.0)
     assert (sim.sync_ra, sim.sync_dec) == pytest.approx((1.5, -0.8))
+
+
+def test_a_manual_move_is_not_a_sync():
+    sim, client, clock = _sim()
+    client.move(2.0, 20.0)
+    # The driver reports the move with state Ok, not Busy.
+    client.motion("TELESCOPE_MOTION_NS", MOTION_NORTH=True, MOTION_SOUTH=False)
+    client.move(2.0, 21.0)
+    client.motion("TELESCOPE_MOTION_NS", MOTION_NORTH=False, MOTION_SOUTH=False)
+    # A position just after the button is off still belongs to the move.
+    clock[0] += 1.0
+    client.move(2.0, 21.5)
+    assert sim.sync_jumps == []
+    assert _jnow(sim.next_message()) == pytest.approx((31.5, 20.7), abs=1e-6)
+    # Later, a jump is a sync again.
+    clock[0] += 5.0
+    client.move(2.0, 22.5)
+    assert sim.sync_jumps == [pytest.approx((0.0, 1.0))]
 
 
 def test_a_new_location_of_the_mount_is_not_a_sync():
