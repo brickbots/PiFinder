@@ -1146,6 +1146,7 @@ def run(
         log_queue,
         settings_from_config(),
         rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
+        indi_port=indi_drivers.server_port(),
     )
     try:
         mount_control.run()

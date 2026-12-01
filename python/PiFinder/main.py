@@ -84,6 +84,8 @@ run_web_server = lazy_import.lazy_function("PiFinder.server", "run_server")
 run_solver = lazy_import.lazy_function("PiFinder.solver", "solver")
 run_pos_server = lazy_import.lazy_function("PiFinder.pos_server", "run_server")
 run_mount_control = lazy_import.lazy_function("PiFinder.mountcontrol_indi", "run")
+run_indi_device = lazy_import.lazy_function("PiFinder.indi_device", "run")
+align_on_radec = lazy_import.lazy_function("PiFinder.ui.align", "align_on_radec")
 
 # The UI uses these modules only after it shows the first screen.
 UI_PRELOAD_MODULES = [
@@ -574,6 +576,7 @@ def main(
     battery_logqueue: Queue = log_helper.get_queue()
     sound_logqueue: Queue = log_helper.get_queue()
     mountcontrol_logqueue: Queue = log_helper.get_queue()
+    indidevice_logqueue: Queue = log_helper.get_queue()
 
     # Refuse to start if another instance is already running. A second copy
     # would otherwise boot and let its subsystems (web/pos-server ports, cedar
@@ -873,6 +876,17 @@ def main(
         )
         mountcontrol_process.start()
 
+        # The PiFinder INDI device for INDI clients such as SkySafari 7.
+        console.write("  INDI Device")
+        logger.info("  INDI Device")
+        console.update()
+        indidevice_process = Process(
+            name="IndiDevice",
+            target=run_indi_device,
+            args=(shared_state, mountcontrol_queue, ui_queue, indidevice_logqueue),
+        )
+        indidevice_process.start()
+
         # Initialize Catalogs
         console.write("   Catalogs")
         logger.info("   Catalogs")
@@ -1121,6 +1135,17 @@ def main(
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")
+                elif (
+                    isinstance(ui_command, tuple) and ui_command[0] == "align_on_radec"
+                ):
+                    # An Align from an INDI client such as SkySafari (indi_device).
+                    _command, align_ra, align_dec = ui_command
+                    if align_on_radec(
+                        align_ra, align_dec, command_queues, cfg, shared_state
+                    ):
+                        menu_manager.message(_("Aligned!"), 1)
+                    else:
+                        menu_manager.message(_("Alignment failed"), 2)
                 elif ui_command == "reload_config":
                     cfg.load_config()
                     mountcontrol_queue.put({"type": "reload_config"})
@@ -1423,6 +1448,9 @@ def main(
             if mountcontrol_process.is_alive():
                 mountcontrol_process.terminate()
                 mountcontrol_process.join()
+
+            logger.info("\tINDI Device...")
+            indidevice_process.terminate()
 
             logger.info("\tGPS...")
             gps_process.terminate()

@@ -48,7 +48,7 @@ from typing import Callable, Optional, Union
 
 import numpy as np
 
-from PiFinder import calc_utils
+from PiFinder import calc_utils, indi_drivers
 from PiFinder.polar_alignment import attitude_mat, extract_plate_solve
 from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
 from PiFinder.state import Location
@@ -88,7 +88,7 @@ class SkySimSettings:
     longitude_deg: Optional[float] = None
     seed: Optional[int] = None
     indi_host: str = "localhost"
-    indi_port: int = 7624
+    indi_port: int = dataclasses.field(default_factory=indi_drivers.server_port)
     events: list = dataclasses.field(default_factory=list)
 
     @classmethod

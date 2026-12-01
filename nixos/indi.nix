@@ -1,6 +1,18 @@
 { config, pkgs, lib, ... }:
 let
   indi = import ./pkgs/indi.nix { inherit pkgs; };
+  # The socket of the PiFinder INDI device (python/PiFinder/indi_device.py).
+  deviceSocket = "/run/pifinder/indi.sock";
+  # The driver that the public indiserver runs: a relay between indiserver
+  # (stdin and stdout) and the PiFinder INDI device. socat waits until the
+  # socket exists. A PiFinder restart closes the socket, and the loop
+  # connects again, so indiserver keeps the driver.
+  deviceRelay = pkgs.writeShellScriptBin "indi_pifinder" ''
+    while true; do
+      ${pkgs.socat}/bin/socat STDIO UNIX-CONNECT:${deviceSocket},forever,interval=2
+      sleep 1
+    done
+  '';
 in
 {
   options.pifinder.mountUsbBridges = lib.mkOption {
@@ -14,13 +26,24 @@ in
 
   config = {
     # ---------------------------------------------------------------------------
-    # INDI server for mount control
+    # INDI servers
     # ---------------------------------------------------------------------------
-    # indiserver runs with no driver. PiFinder starts the mount driver that the
-    # user selects by writing "start <driver>" to the FIFO, and stops it with
-    # "stop <driver>", so a driver change needs no restart of this service.
-    # Port 7624 is not in the firewall, so only local clients can connect.
+    # Two indiservers, because an indiserver shows every device to every
+    # client:
+    # - indiserver (port 7625, local only) runs the mount driver. PiFinder
+    #   mount control is its only client.
+    # - indiserver-public (port 7624, in the firewall) has only the PiFinder
+    #   device. INDI clients such as SkySafari 7 see the plate-solve
+    #   position there, and a GoTo goes through PiFinder mount control.
+    # The two servers need different local sockets (-u), else the second
+    # server exits.
+    #
+    # The mount indiserver runs with no driver. PiFinder starts the mount
+    # driver that the user selects by writing "start <driver>" to the FIFO,
+    # and stops it with "stop <driver>", so a driver change needs no restart
+    # of this service.
     environment.systemPackages = [ indi ];
+    networking.firewall.allowedTCPPorts = [ 7624 ];
 
     # USB serial contention. Two services open a new USB serial port:
     # - ModemManager probes it with AT commands. PiFinder has no modem, and the
@@ -49,7 +72,19 @@ in
         SupplementaryGroups = [ "dialout" ];
         RuntimeDirectory = "indi";
         ExecStartPre = "${pkgs.coreutils}/bin/mkfifo -m 0600 /run/indi/fifo";
-        ExecStart = "${indi}/bin/indiserver -p 7624 -f /run/indi/fifo";
+        ExecStart = "${indi}/bin/indiserver -p 7625 -u /run/indi/mount -f /run/indi/fifo";
+        Restart = "always";
+        RestartSec = 5;
+      };
+    };
+
+    systemd.services.indiserver-public = {
+      description = "INDI server for INDI clients (PiFinder device)";
+      wantedBy = [ "multi-user.target" ];
+      path = [ deviceRelay ];
+      serviceConfig = {
+        User = "pifinder";
+        ExecStart = "${indi}/bin/indiserver -p 7624 -u /run/indi/public indi_pifinder";
         Restart = "always";
         RestartSec = 5;
       };
@@ -63,6 +98,8 @@ in
     systemd.services.pifinder.environment = {
       INDI_DATA_DIR = "${indi}/share/indi";
       INDI_FIFO = "/run/indi/fifo";
+      INDI_PORT = "7625";
+      PIFINDER_INDI_SOCKET = deviceSocket;
       PIFINDER_MOUNT_USB_BRIDGES = lib.concatStringsSep " " config.pifinder.mountUsbBridges;
     };
   };
