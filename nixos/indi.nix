@@ -63,7 +63,10 @@ in
 
     systemd.services.indiserver = {
       description = "INDI server for mount control";
+      after = [ "pifinder-recovery-hold.service" ];
       wantedBy = [ "multi-user.target" ];
+      # Recovery mode has no mount control.
+      unitConfig.ConditionPathExists = "!/run/pifinder-recovery-mode";
       # indiserver runs a driver by its name from PATH.
       path = [ indi ];
       serviceConfig = {
@@ -80,11 +83,17 @@ in
 
     systemd.services.indiserver-public = {
       description = "INDI server for INDI clients (PiFinder device)";
+      after = [ "pifinder-recovery-hold.service" ];
       wantedBy = [ "multi-user.target" ];
+      # Recovery mode has no INDI device.
+      unitConfig.ConditionPathExists = "!/run/pifinder-recovery-mode";
       path = [ deviceRelay ];
       serviceConfig = {
         User = "pifinder";
-        ExecStart = "${indi}/bin/indiserver -p 7624 -u /run/indi/public indi_pifinder";
+        # Separate runtime directory so indiserver restarts cannot remove this
+        # server's local socket and startup order does not race.
+        RuntimeDirectory = "indi-public";
+        ExecStart = "${indi}/bin/indiserver -p 7624 -u /run/indi-public/socket indi_pifinder";
         Restart = "always";
         RestartSec = 5;
       };
