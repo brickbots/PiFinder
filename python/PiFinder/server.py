@@ -13,7 +13,7 @@ import pydeepskylog as pds
 from PIL import Image
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
-from PiFinder import nixos_upgrade
+from PiFinder import diagnostics
 from PiFinder import timez
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
@@ -1256,13 +1256,13 @@ class Server:
                         ):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
-                    # The records of a failed upgrade and of a rollback.
-                    for record in (
-                        nixos_upgrade.LAST_FAILURE_FILE,
-                        os.path.join(log_dir, "upgrade_failed.json"),
-                    ):
-                        if os.path.isfile(record):
-                            zipf.write(record, os.path.basename(record))
+                    # The diagnostics records (ADR 0038) and the rollback
+                    # notice.
+                    for record in diagnostics.records():
+                        zipf.write(record.path, f"diagnostics/{record.path.name}")
+                    notice = os.path.join(log_dir, "upgrade_failed.json")
+                    if os.path.isfile(notice):
+                        zipf.write(notice, "upgrade_failed.json")
 
                 # Send the zip file
                 def remove_file(response):

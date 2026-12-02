@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     def _(message: str) -> str: ...
 
 
-from PiFinder import utils
+from PiFinder import diagnostics, utils
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll
 
@@ -275,6 +275,26 @@ def _entry_detail(entry: dict) -> str:
     return entry.get("subtitle", "")
 
 
+def _fault_line(record: Optional[diagnostics.Record]) -> Optional[str]:
+    """The line that recovery mode shows for the newest diagnostics record:
+    the event and its local time. The record itself is on the FAT partition
+    (PIFINDER-DIAG.TXT) and on the Samba share."""
+    if record is None:
+        return None
+    labels = {
+        "app-not-starting": _("App did not start"),
+        "trial-rollback": _("Update rolled back"),
+        "recovery-failed": _("Recovery failed"),
+        "boot-fallback": _("Boot failed"),
+        "update-failed": _("Update failed"),
+        "update-nospace": _("SD card full"),
+        "space-freed": _("SD card was full"),
+    }
+    label = labels.get(record.event, record.event)
+    when = record.time.astimezone().strftime("%d %b %H:%M")
+    return _("Last fault: {label} {when}").format(label=label, when=when)
+
+
 def _no_space_reason(needed: int, free: int) -> str:
     """The failure text for a full SD card, with the sizes in MB."""
     mib = 1024 * 1024
@@ -391,6 +411,8 @@ class UISoftware(UIModule):
     _visible_rows = 4
     # Recovery mode, from the item definition.
     _recovery = False
+    # Recovery mode: the newest diagnostics record, in place of the subtitle.
+    _last_fault: Optional[str] = None
     # Rollback channel only, with no manifest refresh (recovery, no WiFi).
     _local_only = False
 
@@ -450,6 +472,8 @@ class UISoftware(UIModule):
 
         self._local_only = False
         self._wifi_mode = self._read_wifi_mode()
+        if self._recovery:
+            self._last_fault = _fault_line(diagnostics.newest())
         if self._recovery and self._wifi_mode != "Client":
             rollback = self._list_rollback_targets()
             if rollback:
@@ -759,10 +783,11 @@ class UISoftware(UIModule):
         )
         ver_scroller.draw((0, y))
         y += 12
-        if self._software_subtitle:
+        subtitle = self._last_fault or self._software_subtitle
+        if subtitle:
             sub_scroller = self._get_scroller(
                 "browse_cur_sub",
-                self._software_subtitle,
+                subtitle,
                 self.fonts.base,
                 self.colors.get(128),
                 self.fonts.base.line_length,
