@@ -241,8 +241,11 @@ def _entry_row_parts(entry: dict) -> Tuple[str, str]:
     PR rows lead with the bare PR number, trunk rows with a dot; the store
     hash never appears in the list — titles/branch names are what a human
     scans for. A confirmed generation in the rollback list leads with a
-    check mark: it passed the boot health check once (ADR 0038).
+    check mark: it passed the boot health check once (ADR 0038). In
+    recovery mode, the generation that boots now leads with ">".
     """
+    if entry.get("default"):
+        return "> ", entry["label"]
     if entry.get("confirmed"):
         return f"{UIModule._CHECKMARK} ", entry["label"]
     if entry.get("kind") == "pr" and entry.get("number"):
@@ -270,6 +273,16 @@ def _entry_detail(entry: dict) -> str:
     if parts:
         return " · ".join(parts)
     return entry.get("subtitle", "")
+
+
+def _no_space_reason(needed: int, free: int) -> str:
+    """The failure text for a full SD card, with the sizes in MB."""
+    mib = 1024 * 1024
+    lines = [_("SD card full")]
+    if needed > 0:
+        lines.append(_("Needs {mb} MB").format(mb=-(-needed // mib)))
+        lines.append(_("Free {mb} MB").format(mb=free // mib))
+    return "\n".join(lines)
 
 
 def _current_store_path() -> Optional[str]:
@@ -383,9 +396,7 @@ class UISoftware(UIModule):
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self.wifi_txt = f"{utils.pifinder_dir}/wifi_status.txt"
-        with open(self.wifi_txt, "r") as f:
-            self._wifi_mode = f.read().strip()
+        self._wifi_mode = "Client"
         self._software_version = utils.get_version()
         self._software_subtitle: Optional[str] = None
         self._recovery = bool(self.item_definition.get("recovery", False))
@@ -438,6 +449,7 @@ class UISoftware(UIModule):
         self._check_failed = False
 
         self._local_only = False
+        self._wifi_mode = self._read_wifi_mode()
         if self._recovery and self._wifi_mode != "Client":
             rollback = self._list_rollback_targets()
             if rollback:
@@ -460,6 +472,17 @@ class UISoftware(UIModule):
     # Data
     # ------------------------------------------------------------------
 
+    def _read_wifi_mode(self) -> str:
+        """The live WiFi mode from NetworkManager ("AP" or "Client").
+        "Client" when NetworkManager does not answer: the manifest fetch
+        then fails, and recovery mode falls back to the Rollback channel."""
+        try:
+            mode = sys_utils.get_wifi_mode()
+        except Exception as e:  # noqa: BLE001 — the screen must open
+            logger.warning("Could not read the WiFi mode: %s", e)
+            return "Client"
+        return mode if isinstance(mode, str) and mode else "Client"
+
     def _list_rollback_targets(self) -> List[dict]:
         # Rollback targets come from local, immutable generation data, so they
         # are available even when the manifest can't be fetched — which is
@@ -467,7 +490,12 @@ class UISoftware(UIModule):
         # manifest entries: anything without a string label can't be rendered
         # or installed, so it is dropped rather than crash the screen.
         try:
-            targets = sys_utils.list_rollback_targets()
+            # In recovery mode the list also shows the generation that
+            # boots now: it is the one whose app can fail.
+            if self._recovery:
+                targets = sys_utils.list_rollback_targets(include_default=True)
+            else:
+                targets = sys_utils.list_rollback_targets()
             return [
                 t
                 for t in targets
@@ -1206,8 +1234,10 @@ class UISoftware(UIModule):
         unit = progress.get("unit", "bytes")
         step = progress.get("step", "")
 
-        if phase in ("failed", "unavailable", "connfail"):
-            if phase == "unavailable":
+        if phase in ("failed", "unavailable", "connfail", "nospace"):
+            if phase == "nospace":
+                self._fail_reason = _no_space_reason(total, done)
+            elif phase == "unavailable":
                 self._fail_reason = _("Version no\nlonger available")
             elif phase == "connfail":
                 self._fail_reason = _("Can't reach\nupdate server")
@@ -1238,6 +1268,8 @@ class UISoftware(UIModule):
             label = _("Installing patches")
         elif phase == "starting":
             label = _("Preparing...")
+        elif phase == "freeing":
+            label = _("Freeing space")
         else:
             label = _("Downloading...")
 

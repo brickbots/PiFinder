@@ -510,6 +510,10 @@
 
     packages.x86_64-linux.pifinder-kernel-cross = pifinderCrossKernel;
 
+    # VM test of the space guard that frees a full SD card at boot.
+    checks.x86_64-linux.space-guard =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
+
     devShells = {
       x86_64-linux.default = mkDevShell "x86_64-linux";
       aarch64-linux.default = mkDevShell "aarch64-linux";

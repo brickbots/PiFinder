@@ -8,6 +8,11 @@ let
   # Recovery mode (ADR 0038). PiFinder.recovery_hold writes this file when
   # SQUARE is held at power-on; PiFinder.generations.RECOVERY_FLAG names it.
   recoveryFlag = "/run/pifinder-recovery-mode";
+  # Below this free space on the root file system the SD card is full: the
+  # app can fail to start, so pifinder-space-guard frees space at boot and
+  # the watchdog names the cause.
+  lowSpaceBytes = 256 * 1024 * 1024;
+  pifinder-space-guard = import ./pkgs/space-guard.nix { inherit pkgs lowSpaceBytes; };
   # The U-Boot boot counter (ADR 0038, nixos/pkgs/uboot-sd.nix): two files on
   # the FAT FIRMWARE partition. pifinder.bootcount is 4 bytes: magic 0xbd,
   # version 1, count, upgrade_available. pifinder-fallback.env names the
@@ -476,6 +481,27 @@ in {
   };
 
   # ---------------------------------------------------------------------------
+  # Space guard: a full SD card must not stop the app
+  # ---------------------------------------------------------------------------
+  # A download that fails on a full card leaves store paths that no
+  # generation uses. With the card full, the app (and the recovery app) can
+  # fail to start. When the free space is below lowSpaceBytes, this unit
+  # deletes those paths and the delta work files before the app starts
+  # (nixos/pkgs/space-guard.nix). The VM test is nixos/tests/space-guard.
+  systemd.services.pifinder-space-guard = {
+    description = "Free space on a full SD card before PiFinder starts";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" ];
+    before = [ "pifinder.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = "15min";
+      ExecStart = "${pifinder-space-guard}/bin/pifinder-space-guard";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
   # Main PiFinder application
   # ---------------------------------------------------------------------------
   systemd.services.pifinder = {
@@ -679,6 +705,12 @@ in {
         [ -f "$CONFIRMED" ] && grep -qxF "$1" "$CONFIRMED"
       }
 
+      # Exit 0 when the SD card is full (pifinder-space-guard).
+      card_full() {
+        FREE=$(df --output=avail -B1 /nix/store | tail -n 1 | tr -d ' ')
+        [ "$FREE" -lt ${toString lowSpaceBytes} ]
+      }
+
       # Exit 0 when pifinder.service becomes active and stays up for 15 s
       # (not crash-looping), within $1 checks 5 s apart.
       app_healthy() {
@@ -827,7 +859,11 @@ in {
           if systemctl is-active --quiet pifinder.service; then
             exit 0
           fi
-          boot-splash --message "PIFINDER" "FAILED TO START" "HOLD SQUARE" "AT POWER ON" "FOR RECOVERY" || true
+          if card_full; then
+            boot-splash --message "PIFINDER" "FAILED TO START" "SD CARD FULL" "HOLD SQUARE" "AT POWER ON" "FOR RECOVERY" || true
+          else
+            boot-splash --message "PIFINDER" "FAILED TO START" "HOLD SQUARE" "AT POWER ON" "FOR RECOVERY" || true
+          fi
           sleep 30
         done
         exit 0

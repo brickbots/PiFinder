@@ -26,6 +26,7 @@ The watchdog never rolls back a confirmed generation. A cold night or a slow SD 
 ## Consequences
 
 - The recovery hold needs SQUARE held from power-on until "RECOVERY MODE" shows, about 10 to 20 s. The scan runs only when `sysinit.target` starts, not in the boot loader or the initrd.
+- A full SD card must not stop the app or recovery mode. `pifinder-space-guard` deletes the store paths that no generation uses before `pifinder.service` starts, when less than 256 MiB is free. The upgrade checks the free space before the download and reports `nospace` ("SD card full") in place of "Update failed". The watchdog advisory adds "SD CARD FULL". The upgrade keeps its failure reason in `/var/lib/pifinder/last-upgrade-failure.json`, which the log download contains.
 - The rollback notice (`upgrade_failed.json`) has a `by` field: `trial`, `recovery` or `boot counter`. After a failed recovery the app shows "Recovery failed".
 - The marker that the upgrade writes (`/var/lib/pifinder/trial-generation.json`) is only a hint. It names the exact system before the upgrade, camera specialisation included. The ledger is what counts. Loss of the ledger is harmless: a healthy generation confirms again.
 - A failing trial with no generation to roll back to (a first install) shows a failure message and stays up for rescue, and it does not loop.

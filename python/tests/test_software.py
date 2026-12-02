@@ -780,6 +780,7 @@ def _drawing_ui():
         },
         {"phase": "downloading", "done": 3 << 20, "total": 9 << 20, "percent": 33},
         {"phase": "activating", "percent": 100},
+        {"phase": "freeing"},
     ],
 )
 def test_draw_upgrading_every_phase(progress):
@@ -791,6 +792,27 @@ def test_draw_upgrading_every_phase(progress):
     ):
         ui._draw_upgrading()
     assert ui.screen.getbbox() is not None
+
+
+@pytest.mark.unit
+def test_a_full_card_fails_with_the_sizes():
+    from PiFinder.ui.software import _no_space_reason
+
+    ui = _drawing_ui()
+    progress = {
+        "phase": "nospace",
+        "done": 100 * 1024 * 1024,
+        "total": 900 * 1024 * 1024 + 1,
+        "unit": "bytes",
+        "percent": 0,
+    }
+    with patch(
+        "PiFinder.ui.software.sys_utils.get_upgrade_progress", return_value=progress
+    ):
+        ui._draw_upgrading()
+    assert ui._phase == "failed"
+    assert ui._fail_reason == "SD card full\nNeeds 901 MB\nFree 100 MB"
+    assert _no_space_reason(0, 0) == "SD card full"
 
 
 @pytest.mark.unit

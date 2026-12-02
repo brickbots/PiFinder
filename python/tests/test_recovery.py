@@ -148,6 +148,7 @@ def _software(recovery_mode: bool, wifi: str) -> UISoftware:
     ui = UISoftware.__new__(UISoftware)
     ui._recovery = recovery_mode
     ui._wifi_mode = wifi
+    ui._read_wifi_mode = lambda: wifi
     ui.config_object = MagicMock()
     ui.config_object.get_option.return_value = False
     ui._channel_names = []
@@ -258,3 +259,34 @@ def test_a_rollback_pick_installs_the_generation():
     assert kwargs["ref"] == ROLLBACK[0]["ref"]
     assert kwargs["selection"]["channel"] == "rollback"
     assert ui._phase == "upgrading"
+
+
+@pytest.mark.unit
+def test_the_wifi_mode_comes_from_networkmanager():
+    ui = _software(recovery_mode=True, wifi="Client")
+    del ui._read_wifi_mode
+    with patch("PiFinder.ui.software.sys_utils") as sys_utils:
+        sys_utils.get_wifi_mode.return_value = "AP"
+        assert ui._read_wifi_mode() == "AP"
+        sys_utils.get_wifi_mode.side_effect = RuntimeError("no dbus")
+        assert ui._read_wifi_mode() == "Client"
+
+
+@pytest.mark.unit
+def test_recovery_lists_the_generation_that_boots_now():
+    ui = _software(recovery_mode=True, wifi="AP")
+    with patch("PiFinder.ui.software.sys_utils") as sys_utils:
+        sys_utils.list_rollback_targets.return_value = ROLLBACK
+        ui._list_rollback_targets()
+        sys_utils.list_rollback_targets.assert_called_once_with(include_default=True)
+    ui._recovery = False
+    with patch("PiFinder.ui.software.sys_utils") as sys_utils:
+        sys_utils.list_rollback_targets.return_value = ROLLBACK
+        ui._list_rollback_targets()
+        sys_utils.list_rollback_targets.assert_called_once_with()
+
+
+@pytest.mark.unit
+def test_the_generation_that_boots_now_is_marked():
+    entry = {**ROLLBACK[0], "default": True}
+    assert _entry_row_parts(entry) == ("> ", "v3.1.0")
