@@ -530,6 +530,10 @@
     checks.x86_64-linux.indiserver =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/indiserver/test.nix;
 
+    # VM test of the space guard that frees a full SD card at boot.
+    checks.x86_64-linux.space-guard =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
+
     devShells = {
       x86_64-linux.default = mkDevShell { system = "x86_64-linux"; };
       x86_64-linux.web = mkDevShell { system = "x86_64-linux"; web = true; };

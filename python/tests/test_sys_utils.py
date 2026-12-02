@@ -203,6 +203,56 @@ def test_upgrade_progress_installing(tmp_path, monkeypatch):
 
 
 @pytest.mark.unit
+def test_upgrade_progress_full_card(tmp_path, monkeypatch):
+    status = tmp_path / "status"
+    monkeypatch.setattr(sys_utils, "UPGRADE_STATUS_FILE", status)
+    monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "failed")
+    status.write_text("nospace 900 100")
+    got = sys_utils.get_upgrade_progress()
+    assert (got["phase"], got["total"], got["done"]) == ("nospace", 900, 100)
+    assert sys_utils.get_upgrade_state() == sys_utils.UPGRADE_STATE_FAILED
+    status.write_text("nospace")
+    assert sys_utils.get_upgrade_progress()["phase"] == "nospace"
+
+
+@pytest.mark.unit
+def test_upgrade_progress_freeing(tmp_path, monkeypatch):
+    status = tmp_path / "status"
+    monkeypatch.setattr(sys_utils, "UPGRADE_STATUS_FILE", status)
+    monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "activating")
+    status.write_text("freeing")
+    assert sys_utils.get_upgrade_progress()["phase"] == "freeing"
+    assert sys_utils.get_upgrade_state() == sys_utils.UPGRADE_STATE_RUNNING
+    # A stale status of a service that stopped is a failure.
+    monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "failed")
+    assert sys_utils.get_upgrade_progress()["phase"] == "failed"
+
+
+@pytest.mark.unit
+def test_rollback_list_shows_the_boot_default_only_on_request(tmp_path):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    for gen in (1, 2):
+        store = tmp_path / f"store-{gen}-nixos-system-pifinder-26.05"
+        store.mkdir()
+        (profiles / f"system-{gen}-link").symlink_to(store)
+    (profiles / "system").symlink_to(profiles / "system-2-link")
+    kwargs = {
+        "profile_dir": profiles,
+        "labels_file": tmp_path / "labels.json",
+        "ledger": tmp_path / "ledger",
+    }
+
+    plain = sys_utils.list_rollback_targets(**kwargs)
+    assert [e["subtitle"].split(" ·")[0] for e in plain] == ["gen 1"]
+    assert plain[0]["default"] is False
+
+    full = sys_utils.list_rollback_targets(include_default=True, **kwargs)
+    assert [e["default"] for e in full] == [True, False]
+    assert full[0]["subtitle"].startswith("boots now · gen 2")
+
+
+@pytest.mark.unit
 def test_upgrade_progress_checking_and_patching(tmp_path, monkeypatch):
     status = tmp_path / "status"
     monkeypatch.setattr(sys_utils, "UPGRADE_STATUS_FILE", status)

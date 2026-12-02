@@ -8,6 +8,7 @@ terminal status for every non-reboot exit.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import os
@@ -21,7 +22,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates
+from PiFinder import delta_updates, generations
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -37,6 +38,14 @@ CURRENT_BUILD_FILE = Path("/var/lib/pifinder/current-build.json")
 BUILD_LABELS_FILE = Path("/var/lib/pifinder/build-labels.json")
 MAX_BUILD_LABELS = 20
 CAMERA_TYPE_FILE = Path("/var/lib/pifinder/camera-type")
+# The record of the last failed upgrade: the status, the error and the tail of
+# the nix log. /run is lost at a restart, so it goes to /var/lib.
+LAST_FAILURE_FILE = Path("/var/lib/pifinder/last-upgrade-failure.json")
+SYSTEM_PROFILE = "/nix/var/nix/profiles/system"
+# Free space that the upgrade keeps on top of the download. The activation,
+# the boot loader files and the app need space after the build.
+SPACE_RESERVE_BYTES = 512 * 1024**2
+NO_SPACE_TEXT = "No space left on device"
 # Arms pifinder-watchdog: present = the next boot is a trial of an unproven
 # generation (roll back on failure); absent = committed system, never touched.
 TRIAL_MARKER_FILE = Path("/var/lib/pifinder/trial-generation.json")
@@ -80,6 +89,15 @@ class UpgradeError(RuntimeError):
 
 class UnavailableError(UpgradeError):
     """Selected store path is no longer available from configured caches."""
+
+
+class NoSpaceError(UpgradeError):
+    """The SD card has not enough free space for the upgrade."""
+
+    def __init__(self, needed: int, free: int) -> None:
+        super().__init__(f"not enough free space: {needed} bytes needed, {free} free")
+        self.needed = needed
+        self.free = free
 
 
 @dataclass(frozen=True)
@@ -584,10 +602,31 @@ def persist_current_build(store_path: str, selection: dict) -> None:
     remember_build_label(store_path, str(data["version"]))
 
 
+def fallback_system(
+    boot_target: str | Path, running: Path = Path("/run/current-system")
+) -> Path:
+    """The system that a failed trial of `boot_target` goes back to.
+
+    Normally this is the running system. In recovery mode (ADR 0038) the
+    running system can be the one whose app fails, so the fallback is the
+    newest confirmed generation that cannot boot `boot_target`. Without one
+    it is the running system.
+    """
+    if generations.recovery_mode_active():
+        try:
+            confirmed = generations.newest_confirmed(exclude=str(boot_target))
+        except OSError as exc:
+            logger.warning("cannot read the confirmed generations: %s", exc)
+            confirmed = None
+        if confirmed is not None:
+            return confirmed
+    return running
+
+
 def arm_trial_marker(boot_target: Path) -> None:
     """Arm the boot-health watchdog for the next boot.
 
-    Records the currently-running (known-good) system and the generation the
+    Records the known-good system (fallback_system) and the generation the
     next boot is expected to run, so pifinder-watchdog can roll back if that
     generation fails its first boot. The watchdog deletes the marker once the
     new generation proves healthy (commit); no marker means a committed
@@ -597,7 +636,7 @@ def arm_trial_marker(boot_target: Path) -> None:
     this upgrade proceeds without the automatic safety net.
     """
     try:
-        previous = Path("/run/current-system").resolve()
+        previous = fallback_system(boot_target).resolve()
         new = boot_target.resolve()
         TRIAL_MARKER_FILE.parent.mkdir(parents=True, exist_ok=True)
         TRIAL_MARKER_FILE.write_text(
@@ -608,17 +647,22 @@ def arm_trial_marker(boot_target: Path) -> None:
         logger.warning("could not arm trial marker: %s", exc)
 
 
-def arm_boot_counter(previous: Path = Path("/run/current-system")) -> None:
+def arm_boot_counter(
+    previous: Path = Path("/run/current-system"), boot_target: str | None = None
+) -> None:
     """Arm the U-Boot boot counter for the trial boot (ADR 0038).
 
     If the new generation stops before the watchdog runs (in the initrd, or
     with a kernel panic), U-Boot counts the restarts and, after three, boots
-    the extlinux entry of `previous`, the system that runs now. The watchdog
-    stops the counter when a boot is healthy.
+    the extlinux entry of `previous`, the system that runs now. In recovery
+    mode, with `boot_target` given, it is fallback_system(boot_target). The
+    watchdog stops the counter when a boot is healthy.
 
     Best-effort: without the counter the upgrade still has the watchdog.
     """
     try:
+        if boot_target is not None:
+            previous = fallback_system(boot_target, previous)
         command(
             ["pifinder-bootcount", "arm", str(previous.resolve())],
             check=False,
@@ -795,9 +839,117 @@ def set_extlinux_default(camera: str, store_path: str | None = None) -> None:
     command([helper, camera], check=False)
 
 
+def free_bytes(path: Path = Path("/nix/store")) -> int:
+    """The free bytes on the file system of `path`, for an unprivileged
+    process. 0 when the file system cannot be read."""
+    try:
+        st = os.statvfs(path)
+    except OSError as exc:
+        logger.warning("cannot read the free space of %s: %s", path, exc)
+        return 0
+    return st.f_bavail * st.f_frsize
+
+
+def collect_garbage() -> None:
+    """Delete the store paths that no generation uses. These are the paths
+    that a failed download left, and the paths of deleted generations."""
+    try:
+        command(["nix-store", "--gc"], check=False, timeout=1800)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("nix-store --gc failed: %s", exc)
+
+
+def ensure_space(download_bytes: int) -> None:
+    """Make sure that the download and SPACE_RESERVE_BYTES fit on the card.
+
+    When the space is too small, the upgrade deletes the unused store paths.
+    Then, outside recovery mode, it deletes the old generations except the
+    two newest, and deletes the unused paths again. Raises NoSpaceError when
+    the space is still too small.
+    """
+    needed = download_bytes + SPACE_RESERVE_BYTES
+    free = free_bytes()
+    if free >= needed:
+        return
+    logger.warning("%d bytes free, %d needed: freeing space", free, needed)
+    write_status("freeing")
+    collect_garbage()
+    free = free_bytes()
+    if free >= needed:
+        return
+    # Recovery mode keeps all generations: the newest confirmed one can be
+    # older than the two newest (fallback_system).
+    if not generations.recovery_mode_active():
+        try:
+            command(
+                ["nix-env", "--delete-generations", "+2", "-p", SYSTEM_PROFILE],
+                check=False,
+                timeout=300,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            logger.warning("cannot delete old generations: %s", exc)
+        collect_garbage()
+        free = free_bytes()
+        if free >= needed:
+            return
+    raise NoSpaceError(needed, free)
+
+
+def log_says_no_space(log_file: Path | None = None) -> bool:
+    """True when the tail of the nix log reports a full file system."""
+    log_file = log_file or UPGRADE_LOG_FILE
+    try:
+        return NO_SPACE_TEXT in log_file.read_text()
+    except OSError:
+        return False
+
+
+def is_no_space(exc: BaseException) -> bool:
+    """True when `exc` comes from a full file system."""
+    if isinstance(exc, NoSpaceError):
+        return True
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return True
+    return NO_SPACE_TEXT in str(exc)
+
+
+def record_failure(
+    status: str,
+    exc: BaseException,
+    record: Path | None = None,
+    log_file: Path | None = None,
+) -> None:
+    """Keep the status, the error and the tail of the nix log of a failed
+    upgrade, so that they are there after a restart."""
+    record = record or LAST_FAILURE_FILE
+    log_file = log_file or UPGRADE_LOG_FILE
+    try:
+        tail = log_file.read_text().splitlines()[-20:]
+    except OSError:
+        tail = []
+    data = {
+        "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "status": status,
+        "error": str(exc)[:1000],
+        "log_tail": tail,
+    }
+    try:
+        record.parent.mkdir(parents=True, exist_ok=True)
+        tmp = record.with_name(f".{record.name}.{os.getpid()}.tmp")
+        tmp.write_text(json.dumps(data, indent=1) + "\n")
+        os.replace(tmp, record)
+    except OSError as exc_write:
+        logger.warning("cannot record the upgrade failure: %s", exc_write)
+
+
 def cleanup_old_generations() -> None:
     # Keep the 3 newest generations: current + 2 rollback targets (surfaced in
-    # the Software screen's Rollback channel).
+    # the Software screen's Rollback channel). Recovery mode deletes none: the
+    # newest confirmed generation can be older than the 3 newest, and a failed
+    # trial goes back to it (fallback_system).
+    if generations.recovery_mode_active():
+        logger.info("recovery mode: old generations stay")
+        return
     command(
         ["nix-env", "--delete-generations", "+3", "-p", "/nix/var/nix/profiles/system"],
         check=False,
@@ -832,6 +984,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 write_status("checking")
         if estimate is None:
             estimate = estimate_download(store_path)
+        ensure_space(estimate.total_bytes)
         staged = delta_updates.prefetch_deltas(
             store_path,
             estimate.paths,
@@ -841,6 +994,13 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
             ),
             session=session.token if session is not None else None,
         )
+        # The staged patches use space on the card. When the build does not
+        # fit next to them, the build downloads the full paths.
+        if staged.url and free_bytes() < estimate.total_bytes + SPACE_RESERVE_BYTES:
+            logger.warning("no space for the build next to the patches")
+            staged.cleanup()
+            staged = delta_updates.StagedCache()
+            ensure_space(estimate.total_bytes)
         try:
             build_rc = run_build(
                 store_path,
@@ -852,6 +1012,10 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         finally:
             staged.cleanup()
         if build_rc != 0:
+            if log_says_no_space():
+                raise NoSpaceError(
+                    estimate.total_bytes + SPACE_RESERVE_BYTES, free_bytes()
+                )
             availability = classify_store_path(store_path)
             if availability == ABSENT:
                 selected_unavailable = True
@@ -874,17 +1038,31 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         activate_system(store_path, default_camera)
         persist_current_build(store_path, selection)
         cleanup_old_generations()
-        arm_boot_counter()
+        arm_boot_counter(boot_target=store_path)
+        LAST_FAILURE_FILE.unlink(missing_ok=True)
         write_status("rebooting")
         command(["systemctl", "reboot"])
         terminal = True
         return 0
-    except UnavailableError:
+    except UnavailableError as exc:
+        record_failure("unavailable", exc)
         return 1
     except Exception as exc:
         logger.exception("upgrade failed: %s", exc)
-        if not terminal and not selected_unavailable:
-            write_status("failed")
+        if terminal or selected_unavailable:
+            record_failure("connfail", exc)
+            return 1
+        if is_no_space(exc):
+            # Delete what the failed download left, so that the app and the
+            # next boot have space.
+            collect_garbage()
+            needed = getattr(exc, "needed", 0)
+            free = free_bytes()
+            write_status(f"nospace {needed} {free}")
+            record_failure(f"nospace {needed} {free}", exc)
+            return 1
+        write_status("failed")
+        record_failure("failed", exc)
         return 1
 
 

@@ -81,6 +81,55 @@ For re-imaging instructions, see :ref:`user_guide:update software` and the
 :doc:`software` page.
 
 
+The PiFinder fails to start after an update
+-------------------------------------------
+
+If an update does not start, the PiFinder goes back to the last version that worked.  The
+screen then shows **Update failed** and **Rolled back**.  If the screen shows **HOLD SQUARE AT
+POWER ON FOR RECOVERY**, use recovery mode.
+
+Recovery mode starts only the software update screen.  It does not start the camera, the
+solver or the GPS, so it works when the normal software does not.  To start it:
+
+1. Turn the PiFinder off.
+2. Press and hold **SQUARE**.
+3. Turn the PiFinder on, and keep **SQUARE** held.
+4. Release **SQUARE** when the screen shows **RECOVERY MODE**.  This takes 10 to 20 seconds.
+
+The screen shows the **Rollback** list first.  It contains the versions that are on the
+PiFinder.  A check mark shows a version that started correctly before.  The version with
+**>** and "boots now" is the one that the PiFinder starts at the moment.  Select a version and
+then **Install**.  The PiFinder restarts with that version, and it keeps that version for
+the next starts.  A rollback needs no internet.  With WiFi in Client mode, the other update
+channels are also available.  To leave recovery mode without a change, turn the PiFinder off
+and on again.  If recovery mode itself does not start, the PiFinder goes back to the last
+version that worked and shows **Recovery failed**.  Recovery mode needs a software version
+that shows the **Rollback** channel in Software Upd.
+
+
+The SD card is full
+-------------------
+
+An update needs free space on the SD card for the download.  Before the download, the
+PiFinder compares the free space with the size of the update.  When the space is too small,
+it first deletes files that no version uses, then old versions except the two newest.  The
+screen shows **Freeing space** while it does this.  If the space is still too small, the
+screen shows **SD card full** with the space that the update needs and the free space.  The
+update then makes no change, and the current version stays.
+
+If the screen shows **SD CARD FULL** at the start, the PiFinder could not free enough space.
+Use recovery mode to go back to an earlier version, or copy your observations from the
+PiFinder and install the software again on a larger card.
+
+At each start, when the card is almost full, the PiFinder deletes the files that no version
+uses before the software starts.  The start then takes longer.
+
+To send the details of a failed update to the PiFinder team, use **Download All Logs** on
+the Logs page of the
+:ref:`web interface <connectivity:web interface>`.  The download contains the record of the
+last failed update.
+
+
 The camera view is blank or black
 ---------------------------------
 
