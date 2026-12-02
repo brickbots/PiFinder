@@ -1,18 +1,25 @@
 """Unit tests for recovery mode: the app wiring (PiFinder.recovery) and the
 recovery behaviour of the Software screen (ADR 0038)."""
 
+from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 # Installs the _() gettext builtin the UI modules rely on; must precede ui imports.
 import PiFinder.i18n  # noqa: F401
-from PiFinder import recovery
+from PiFinder import diagnostics, recovery
 from PiFinder.config import Config
 from PiFinder.displays import get_display
 from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.ui.base import UIModule
-from PiFinder.ui.software import UIReleaseNotes, UISoftware, _entry_row_parts
+from PiFinder.ui.software import (
+    UIReleaseNotes,
+    UISoftware,
+    _entry_row_parts,
+    _fault_line,
+)
 
 ROLLBACK = [
     {
@@ -290,3 +297,64 @@ def test_recovery_lists_the_generation_that_boots_now():
 def test_the_generation_that_boots_now_is_marked():
     entry = {**ROLLBACK[0], "default": True}
     assert _entry_row_parts(entry) == ("> ", "v3.1.0")
+
+
+FAULT = diagnostics.Record(
+    Path("/var/lib/pifinder/diagnostics/20261202-080000-app-not-starting.txt"),
+    datetime(2026, 12, 2, 8, 0, tzinfo=timezone.utc),
+    "app-not-starting",
+)
+
+
+@pytest.mark.unit
+def test_recovery_shows_the_newest_fault():
+    line = _fault_line(FAULT)
+    assert line is not None
+    assert line.startswith("Last fault: App did not start 02 Dec ")
+    assert _fault_line(None) is None
+    unknown = diagnostics.Record(FAULT.path, FAULT.time, "new-event")
+    assert "new-event" in (_fault_line(unknown) or "")
+
+
+@pytest.mark.unit
+def test_only_recovery_mode_reads_the_fault():
+    ui = _software(recovery_mode=True, wifi="AP")
+    with (
+        patch.object(UISoftware, "_list_rollback_targets", return_value=ROLLBACK),
+        patch("PiFinder.ui.software.diagnostics.newest", return_value=FAULT),
+    ):
+        ui.active()
+    assert ui._last_fault == _fault_line(FAULT)
+
+    ui = _software(recovery_mode=False, wifi="Client")
+    with (
+        patch.object(UISoftware, "_start_refresh"),
+        patch("PiFinder.ui.software._load_cached_manifest", return_value=None),
+        patch("PiFinder.ui.software.diagnostics.newest") as newest,
+    ):
+        ui.active()
+        newest.assert_not_called()
+    assert ui._last_fault is None
+
+
+@pytest.mark.unit
+def test_create_log_helper_falls_back_to_console_on_error():
+    sentinel = object()
+    calls = []
+
+    def fake_logging(*args, **kwargs):
+        calls.append((args, kwargs))
+        if not kwargs.get("console_only"):
+            raise OSError("read-only file system")
+        return sentinel
+
+    with patch("PiFinder.recovery.MultiprocLogging", side_effect=fake_logging):
+        assert recovery._create_log_helper() is sentinel
+    assert calls[-1] == ((), {"console_only": True})
+
+
+@pytest.mark.unit
+def test_install_language_falls_back_on_unknown_language():
+    cfg = MagicMock()
+    cfg.get_option.return_value = "zz_CORRUPT"
+    recovery.install_language(cfg)

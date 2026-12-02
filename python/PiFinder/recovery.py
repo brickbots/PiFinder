@@ -238,9 +238,23 @@ def keyboard_function(name: str) -> Callable[..., Any]:
 
 def install_language(cfg: config.Config) -> None:
     lang = cfg.get_option("language", "en")
-    gettext.translation(
-        "messages", "locale", languages=[lang], fallback=(lang == "en")
-    ).install()
+    if not isinstance(lang, str) or not lang:
+        lang = "en"
+    gettext.translation("messages", "locale", languages=[lang], fallback=True).install()
+
+
+def _create_log_helper() -> MultiprocLogging:
+    """Create the recovery log sink, falling back to console-only logging if
+    PiFinder_data is unwritable or its log config is corrupt."""
+    try:
+        return MultiprocLogging(
+            utils.active_logconf_path(), utils.data_dir / "pifinder.log"
+        )
+    except Exception as exc:  # noqa: BLE001 - recovery must start without user data
+        logger.warning(
+            "Cannot open PiFinder_data logging (%s); logging to console only", exc
+        )
+        return MultiprocLogging(console_only=True)
 
 
 def run(
@@ -327,9 +341,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
-    log_helper = MultiprocLogging(
-        utils.active_logconf_path(), utils.data_dir / "pifinder.log"
-    )
+    log_helper = _create_log_helper()
     MultiprocLogging.configurer(log_helper.get_queue())
 
     capabilities = hardware_detect.detect_capabilities()

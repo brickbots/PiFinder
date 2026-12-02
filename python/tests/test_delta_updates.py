@@ -8,6 +8,7 @@ from PiFinder import delta_updates
 
 
 _REAL_STREAM_DELTAS = delta_updates.stream_deltas
+_real_valid_paths = delta_updates.valid_paths
 
 
 @pytest.fixture(autouse=True)
@@ -15,6 +16,13 @@ def _no_stream(monkeypatch):
     """By default the server has no /deltas (an older differ): the tests of
     the round-based retry need no network. Stream tests set their own."""
     monkeypatch.setattr(delta_updates, "stream_deltas", lambda jobs, s, cb: False)
+
+
+@pytest.fixture(autouse=True)
+def _all_paths_valid(monkeypatch):
+    """By default the nix database lists every local path as valid. The
+    tests of the validity check set their own."""
+    monkeypatch.setattr(delta_updates, "valid_paths", lambda paths: set(paths))
 
 
 pytestmark = pytest.mark.unit
@@ -78,6 +86,64 @@ def test_local_store_index_skips_drv_and_lock(tmp_path):
     (tmp_path / ("a" * 32 + "-foo-1.0.drv")).touch()
     (tmp_path / ("b" * 32 + "-foo-1.0.lock")).touch()
     assert delta_updates.local_store_index(tmp_path) == {}
+
+
+PARTIAL = "/nix/store/86rdm22br6djcvd7wlcfg47bfdpcmby5-testpkg-1.0.2"
+
+
+class _Completed:
+    def __init__(self, stdout):
+        self.stdout = stdout
+
+
+def test_valid_paths_drops_the_paths_that_nix_lists_as_invalid(monkeypatch):
+    seen = []
+
+    def run(cmd, **kwargs):
+        seen.append(cmd)
+        return _Completed(PARTIAL + "\n")
+
+    monkeypatch.setattr(delta_updates.subprocess, "run", run)
+    got = _real_valid_paths([BASE, PARTIAL, BASE])
+    assert got == {BASE}
+    assert seen == [["nix-store", "--check-validity", "--print-invalid", BASE, PARTIAL]]
+
+
+def test_valid_paths_is_empty_when_the_check_fails(monkeypatch):
+    def run(cmd, **kwargs):
+        raise delta_updates.subprocess.CalledProcessError(1, cmd)
+
+    monkeypatch.setattr(delta_updates.subprocess, "run", run)
+    assert _real_valid_paths([BASE]) == set()
+    assert _real_valid_paths([]) == set()
+
+
+def test_only_valid_bases_keeps_valid_paths_of_the_target_stems(monkeypatch):
+    monkeypatch.setattr(
+        delta_updates, "valid_paths", lambda paths: set(paths) - {PARTIAL}
+    )
+    other = "/nix/store/" + "c" * 32 + "-otherpkg-2.0"
+    index = {"testpkg": [PARTIAL, BASE], "otherpkg": [other]}
+    assert delta_updates.only_valid_bases(index, [TARGET]) == {"testpkg": [BASE]}
+
+
+def test_prefetch_offers_no_partial_store_path(monkeypatch):
+    monkeypatch.setenv("PIFINDER_DELTA_URL", "http://differ")
+    monkeypatch.setattr(delta_updates, "start_session", lambda t, b=None: "s")
+    monkeypatch.setattr(
+        delta_updates, "local_store_index", lambda: {"testpkg": [PARTIAL, BASE]}
+    )
+    monkeypatch.setattr(
+        delta_updates, "valid_paths", lambda paths: set(paths) - {PARTIAL}
+    )
+    jobs = []
+    monkeypatch.setattr(
+        delta_updates,
+        "_stage_all",
+        lambda staged, j, session, caches, progress: jobs.extend(j),
+    )
+    delta_updates.prefetch_deltas(TARGET, (TARGET,), ("https://c",))
+    assert jobs == [(TARGET, [BASE])]
 
 
 # --------------------------------------------------------------------------

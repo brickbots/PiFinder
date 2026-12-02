@@ -1,7 +1,8 @@
 # VM test of nixos/pkgs/space-guard.nix:
 # - With enough free space, the guard deletes nothing.
 # - On a full card, it deletes a store path that no root holds and the delta
-#   work files, and it keeps a store path that a profile holds.
+#   work files, keeps a store path that a profile holds, and writes a
+#   diagnostics record.
 # The test gives the free-space limit on the command line, so that it needs
 # no full disk.
 #
@@ -11,6 +12,7 @@ let
   guard = import ../../pkgs/space-guard.nix {
     inherit pkgs;
     lowSpaceBytes = 256 * 1024 * 1024;
+    diagnostics = import ../../pkgs/diagnostics.nix { inherit pkgs; };
   };
 in
 {
@@ -34,6 +36,7 @@ in
     with subtest("enough free space: nothing is deleted"):
         machine.succeed("pifinder-space-guard 1")
         machine.succeed(f"test -e {dead}")
+        machine.fail("test -e /var/lib/pifinder/diagnostics")
         machine.succeed("test -d /var/lib/pifinder/delta-work")
 
     with subtest("a full card: unused paths and delta files are deleted"):
@@ -42,5 +45,12 @@ in
         machine.fail(f"test -e {dead}")
         machine.succeed(f"test -e {kept}")
         machine.fail("test -e /var/lib/pifinder/delta-work")
+        machine.succeed("ls /var/lib/pifinder/diagnostics | grep -- '-space-freed.txt$'")
+
+    with subtest("a second run with nothing to delete writes no duplicate record"):
+        before = machine.succeed("ls /var/lib/pifinder/diagnostics").split()
+        machine.succeed("pifinder-space-guard 999999999999999")
+        after = machine.succeed("ls /var/lib/pifinder/diagnostics").split()
+        assert after == before, (before, after)
   '';
 }

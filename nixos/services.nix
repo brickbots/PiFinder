@@ -13,7 +13,13 @@ let
   # app can fail to start, so pifinder-space-guard frees space at boot and
   # the watchdog names the cause.
   lowSpaceBytes = 256 * 1024 * 1024;
-  pifinder-space-guard = import ./pkgs/space-guard.nix { inherit pkgs lowSpaceBytes; };
+  # One diagnostics record per failure (ADR 0038, nixos/pkgs/diagnostics.nix).
+  pifinder-diagnostics = import ./pkgs/diagnostics.nix { inherit pkgs; };
+  pifinder-space-guard = import ./pkgs/space-guard.nix {
+    inherit pkgs lowSpaceBytes;
+    diagnostics = pifinder-diagnostics;
+    bootSplash = boot-splash;
+  };
   # The U-Boot boot counter (ADR 0038, nixos/pkgs/uboot-sd.nix): two files on
   # the FAT FIRMWARE partition. pifinder.bootcount is 4 bytes: magic 0xbd,
   # version 1, count, upgrade_available. pifinder-fallback.env names the
@@ -269,8 +275,10 @@ in {
   # SD card optimizations
   # ---------------------------------------------------------------------------
 
-  # Keep 2 generations max in bootloader
-  boot.loader.generic-extlinux-compatible.configurationLimit = 2;
+  # Keep 3 generations in the bootloader (matching the 3 kept by the upgrade),
+  # so U-Boot bootcount fallback still finds the newest confirmed generation
+  # even when the previous trial was unconfirmed.
+  boot.loader.generic-extlinux-compatible.configurationLimit = 3;
 
   # Removes store paths that no generation uses. It deletes no generations:
   # the upgrade keeps the 3 newest (current + 2 rollback targets) by count,
@@ -500,7 +508,7 @@ in {
   systemd.services.pifinder-space-guard = {
     description = "Free space on a full SD card before PiFinder starts";
     wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" ];
+    after = [ "local-fs.target" "nix-daemon.socket" "pifinder-recovery-hold.service" ];
     before = [ "pifinder.service" ];
     serviceConfig = {
       Type = "oneshot";
@@ -618,7 +626,7 @@ in {
     };
     # zstd applies delta patches (unused, harmless when deltaUrl is unset).
     # btrfs-progs takes the PiFinder_data snapshot before the switch.
-    path = with pkgs; [ nix systemd coreutils zstd btrfs-progs set-extlinux-default pifinder-bootcount ];
+    path = with pkgs; [ nix systemd coreutils zstd btrfs-progs set-extlinux-default pifinder-bootcount pifinder-diagnostics ];
   };
 
   # ---------------------------------------------------------------------------
@@ -632,12 +640,14 @@ in {
   #   - confirmed generation  -> never roll back, so a transient failure in
   #     the field can't cause a surprise downgrade
   #   - trial gen healthy     -> confirm it
-  #   - trial gen unhealthy   -> capture the journal to PiFinder_data (journald
-  #     is volatile to spare the SD card; a failed boot is the one moment worth
+  #   - trial gen unhealthy   -> write a diagnostics record (journald is
+  #     volatile to spare the SD card; a failed boot is the one moment worth
   #     a write), leave a notice the app shows after reboot, show the failure
   #     splash, roll back (marker hint first, else newest other generation),
   #     reboot. With no rollback target at all, stay up for rescue instead of
   #     boot-looping.
+  #   - confirmed gen whose app does not start -> write a diagnostics record
+  #     and show the recovery advisory; no other action.
   #   - recovery boot (SQUARE held at power-on) -> check the recovery app
   #     only. A recovery app that fails goes to the newest confirmed
   #     generation that is not the running one.
@@ -702,7 +712,7 @@ in {
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = with pkgs; [ nix systemd coreutils jq gnugrep util-linux boot-splash pifinder-bootcount ];
+    path = with pkgs; [ nix systemd coreutils jq gnugrep util-linux boot-splash pifinder-bootcount pifinder-diagnostics ];
     script = ''
       set -euo pipefail
       MARKER=/var/lib/pifinder/trial-generation.json
@@ -765,16 +775,15 @@ in {
         return 1
       }
 
-      # Keep the journal of this boot and the notice that the app shows after
-      # the reboot. $1: the rollback target (empty for none), $2: the cause.
-      # The data folder is writable by the pifinder user, so the files are
-      # written as pifinder: root never opens a path in it, and a symlink
-      # there cannot redirect the write.
-      capture_evidence() {
+      # Write the notice that the app shows after the reboot (the rollback
+      # notice). $1: the failed system, $2: the rollback target (empty for
+      # none), $3: the cause. The data folder is writable by the pifinder
+      # user, so the file is written as pifinder: root never opens a path in
+      # it, and a symlink there cannot redirect the write.
+      write_notice() {
         TS=$(date +%Y%m%d-%H%M%S)
         runuser -u pifinder -- mkdir -p "$DATA" || true
-        journalctl -b | runuser -u pifinder -- tee "$DATA/failed-boot-$TS.log" > /dev/null || true
-        jq -n --arg failed "$CURRENT" --arg reverted_to "''${1:-none}" --arg at "$TS" --arg by "$2" \
+        jq -n --arg failed "$1" --arg reverted_to "''${2:-none}" --arg at "$TS" --arg by "$3" \
           '{failed: $failed, reverted_to: $reverted_to, at: $at, by: $by}' \
           | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
       }
@@ -804,8 +813,9 @@ in {
           exit 0
         fi
         TARGET=$(newest_confirmed || true)
-        echo "ERROR: the recovery app is not healthy. Capturing evidence..."
-        capture_evidence "$TARGET" recovery
+        echo "ERROR: the recovery app is not healthy."
+        pifinder-diagnostics recovery-failed "rollback target: ''${TARGET:-none}"
+        write_notice "$CURRENT" "$TARGET" recovery
         systemctl stop pifinder.service || true
         # This watchdog does the rollback; U-Boot must not count on top of it.
         pifinder-bootcount reset || true
@@ -835,11 +845,8 @@ in {
           done
           if [ "$SAME" = 0 ]; then
             echo "U-Boot fell back to $CURRENT: $PROFILE did not boot. Making $CURRENT the default again."
-            TS=$(date +%Y%m%d-%H%M%S)
-            runuser -u pifinder -- mkdir -p "$DATA" || true
-            jq -n --arg failed "$PROFILE" --arg reverted_to "$CURRENT" --arg at "$TS" \
-              '{failed: $failed, reverted_to: $reverted_to, at: $at, by: "boot counter"}' \
-              | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
+            pifinder-diagnostics boot-fallback "$PROFILE did not boot; U-Boot started $CURRENT"
+            write_notice "$PROFILE" "$CURRENT" "boot counter"
             rm -f /var/lib/pifinder/current-build.json
             nix-env -p /nix/var/nix/profiles/system --set "$CURRENT"
             "$CURRENT/bin/switch-to-configuration" boot || true
@@ -861,6 +868,11 @@ in {
           sleep 5
         done
         echo "Confirmed generation's app is not starting — showing recovery advisory (no action taken)."
+        if card_full; then
+          pifinder-diagnostics app-not-starting "confirmed generation; SD card full"
+        else
+          pifinder-diagnostics app-not-starting "confirmed generation"
+        fi
         # The crash-looping app redraws its boot console between restarts, so
         # re-assert the advisory periodically (bounded — 30 min, then leave
         # the last draw standing) while bailing out if the app recovers.
@@ -927,9 +939,10 @@ in {
         [ -z "$TARGET" ] && TARGET="$FALLBACK"
       fi
 
-      # ----- capture evidence ------------------------------------------------
-      echo "ERROR: trial generation unhealthy. Capturing evidence..."
-      capture_evidence "$TARGET" trial
+      # ----- diagnostics record -----------------------------------------------
+      echo "ERROR: trial generation unhealthy."
+      pifinder-diagnostics trial-rollback "rollback target: ''${TARGET:-none}"
+      write_notice "$CURRENT" "$TARGET" trial
 
       # Stop the crash-looping app so the display is free for the failure
       # message (and so the reboot is clean).

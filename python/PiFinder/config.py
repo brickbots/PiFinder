@@ -71,9 +71,24 @@ class Config:
         if not had_saved_config:
             self._config_dict = {}
         else:
-            with open(self.config_file_path, "r") as config_file:
-                logger.info("Loading config from %s", self.config_file_path)
-                self._config_dict = json.load(config_file)
+            try:
+                with open(self.config_file_path, "r") as config_file:
+                    logger.info("Loading config from %s", self.config_file_path)
+                    loaded = json.load(config_file)
+                if isinstance(loaded, dict):
+                    self._config_dict = loaded
+                else:
+                    logger.warning(
+                        "Config file %s is not a JSON object; using defaults",
+                        self.config_file_path,
+                    )
+                    self._config_dict = {}
+            except (OSError, ValueError):
+                logger.exception(
+                    "Could not load config from %s; falling back to defaults",
+                    self.config_file_path,
+                )
+                self._config_dict = {}
 
         # Configs written before the rev4 build variants were renamed
         # (v4_* -> rev4_*) still hold the old values; unknown values crash
@@ -159,7 +174,13 @@ class Config:
         if loc_config is None:
             self.locations = locations.Locations(locations=[])
         else:
-            self.locations = locations.Locations.from_dict(loc_config)
+            try:
+                self.locations = locations.Locations.from_dict(loc_config)
+            except (ValueError, TypeError, KeyError):
+                logger.exception(
+                    "Could not load saved locations; falling back to empty list"
+                )
+                self.locations = locations.Locations(locations=[])
 
     def _migrate_asteroid_filters(self, had_saved_config: bool) -> None:
         """Enable the new asteroid catalog once in persisted filter lists.

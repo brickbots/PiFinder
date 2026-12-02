@@ -2,7 +2,8 @@
 
 Before nixos_upgrade lets nix download whole store paths, this module asks the
 delta server for byte-level patches against store paths the device already
-holds (any retained generation), and rebuilds the target NARs from them. The
+holds (the valid paths of any retained generation), and rebuilds the target
+NARs from them. The
 rebuilt NARs go into a local file:// binary cache, which the upgrade's
 `nix build` uses as its preferred substituter. Every path it finds there is a
 path nix no longer downloads.
@@ -64,7 +65,7 @@ import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 logger = logging.getLogger("PiFinder.delta_updates")
 
@@ -160,6 +161,46 @@ def local_store_index(store_dir: Path = STORE_DIR) -> dict[str, list[str]]:
             continue
         index.setdefault(stem(parts[1]), []).append(str(entry))
     return index
+
+
+def valid_paths(paths: Iterable[str]) -> set[str]:
+    """The paths in `paths` that the nix database lists as valid.
+
+    A store directory with no database entry is a partial copy, for example
+    after a power loss during a download. Its dump is not the NAR that the
+    cache holds, so a patch made against the cache copy fails on it. When
+    the check cannot run, no path counts as valid: the paths then download
+    in full.
+    """
+    wanted = sorted(set(paths))
+    if not wanted:
+        return set()
+    try:
+        result = subprocess.run(
+            ["nix-store", "--check-validity", "--print-invalid", *wanted],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("delta: cannot check the local store paths: %s", exc)
+        return set()
+    return set(wanted) - set(result.stdout.split())
+
+
+def only_valid_bases(
+    index: dict[str, list[str]], targets: Iterable[str]
+) -> dict[str, list[str]]:
+    """`index` reduced to the stems of `targets` and to valid store paths."""
+    stems = set()
+    for target in targets:
+        parts = split_store_path(target)
+        if parts is not None:
+            stems.add(stem(parts[1]))
+    wanted = {s: index[s] for s in stems if s in index}
+    valid = valid_paths(p for found in wanted.values() for p in found)
+    return {s: [p for p in found if p in valid] for s, found in wanted.items()}
 
 
 def basis_candidates(
@@ -586,11 +627,10 @@ def prefetch_deltas(
             session = start_session(target_toplevel, current_system())
         if session is None:
             return staged
-        index = local_store_index()
+        targets = [t for t in paths if not Path(t).exists()]
+        index = only_valid_bases(local_store_index(), targets)
         jobs: list[tuple[str, list[str]]] = []
-        for target in paths:
-            if Path(target).exists():
-                continue
+        for target in targets:
             missing += 1
             bases = basis_candidates(target, index)
             if bases:
