@@ -59,11 +59,6 @@ LOCATION = "GEOGRAPHIC_COORD"
 # A jump of the reported position larger than this while the mount does not
 # slew is a sync. Sidereal tracking keeps the EOD position still.
 SYNC_JUMP_DEG = 0.02
-# A manual move (TELESCOPE_MOTION_NS/WE) reports state Ok, so its jumps are
-# not syncs. The driver sends the last positions of the move a short time
-# after the button is off.
-MOTION = ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE")
-MOTION_GRACE_S = 3.0
 
 
 @dataclasses.dataclass
@@ -121,10 +116,6 @@ class SkySimulator:
         # (0..360 East) that the mount had at that update.
         self._last_reported: Optional[tuple[float, float, str, float]] = None
         self._last_ok = False
-        # The motion properties that have an element on, and the time until
-        # which a jump still belongs to the last manual move.
-        self._moving: set[str] = set()
-        self._motion_until = 0.0
         # The longitude of the mount (degrees East).
         self._mount_lon = 0.0
         # The sum of the sync jumps in RA and Dec (degrees).
@@ -176,17 +167,9 @@ class SkySimulator:
         use it."""
         if event not in ("def", "set") or prop is None:
             return
-        if name not in (POSITION, LOCATION, *MOTION):
+        if name not in (POSITION, LOCATION):
             return
         if self._device is not None and device != self._device:
-            return
-        if name in MOTION:
-            with self._lock:
-                if any(value is True for value in prop.elements.values()):
-                    self._moving.add(name)
-                else:
-                    self._moving.discard(name)
-                self._motion_until = self._clock() + MOTION_GRACE_S
             return
         if name == LOCATION:
             lon = prop.elements.get("LONG")
@@ -204,15 +187,9 @@ class SkySimulator:
         """Add a jump of the reported position between two updates with state
         Ok to the sync record. A driver confirms a sync with state Ok; a slew
         reports Busy, and the first positions after the driver starts are
-        Idle. A jump during a manual move is motion, not a sync. The RA is compared without the longitude of the mount, so a
+        Idle. The RA is compared without the longitude of the mount, so a
         new location is no jump."""
-        moving = bool(self._moving) or self._clock() < self._motion_until
-        if (
-            self._last_reported is not None
-            and state == "Ok"
-            and self._last_ok
-            and not moving
-        ):
+        if self._last_reported is not None and state == "Ok" and self._last_ok:
             last_ra, last_dec, _state, last_lon = self._last_reported
             d_ra = (ra - self._mount_lon - last_ra + last_lon + 180.0) % 360.0 - 180.0
             d_dec = dec - last_dec
