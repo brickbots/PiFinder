@@ -17,6 +17,7 @@ let
   pifinder-space-guard = import ./pkgs/space-guard.nix {
     inherit pkgs lowSpaceBytes;
     diagnostics = pifinder-diagnostics;
+    bootSplash = boot-splash;
   };
   # The U-Boot boot counter (ADR 0038, nixos/pkgs/uboot-sd.nix): two files on
   # the FAT FIRMWARE partition. pifinder.bootcount is 4 bytes: magic 0xbd,
@@ -273,8 +274,10 @@ in {
   # SD card optimizations
   # ---------------------------------------------------------------------------
 
-  # Keep 2 generations max in bootloader
-  boot.loader.generic-extlinux-compatible.configurationLimit = 2;
+  # Keep 3 generations in the bootloader (matching the 3 kept by the upgrade),
+  # so U-Boot bootcount fallback still finds the newest confirmed generation
+  # even when the previous trial was unconfirmed.
+  boot.loader.generic-extlinux-compatible.configurationLimit = 3;
 
   # Removes store paths that no generation uses. It deletes no generations:
   # the upgrade keeps the 3 newest (current + 2 rollback targets) by count,
@@ -496,7 +499,7 @@ in {
   systemd.services.pifinder-space-guard = {
     description = "Free space on a full SD card before PiFinder starts";
     wantedBy = [ "multi-user.target" ];
-    after = [ "local-fs.target" ];
+    after = [ "local-fs.target" "nix-daemon.socket" "pifinder-recovery-hold.service" ];
     before = [ "pifinder.service" ];
     serviceConfig = {
       Type = "oneshot";

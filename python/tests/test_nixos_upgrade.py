@@ -1355,3 +1355,139 @@ def test_a_record_that_cannot_be_written_does_not_stop_the_upgrade(
 
     monkeypatch.setattr(nixos_upgrade, "command", fail)
     nixos_upgrade.write_diagnostics("update-failed", "failed", STORE, RuntimeError())
+
+
+@pytest.mark.unit
+def test_activate_system_reverts_profile_when_switch_fails(tmp_path, monkeypatch):
+    old_store = tmp_path / "store" / "old-system"
+    new_store = tmp_path / "store" / "new-system"
+    old_store.mkdir(parents=True)
+    (new_store / "bin").mkdir(parents=True)
+    profile = tmp_path / "profiles" / "system"
+    profile.parent.mkdir(parents=True)
+    profile.symlink_to(old_store)
+    marker = tmp_path / "trial.json"
+
+    monkeypatch.setattr(nixos_upgrade, "SYSTEM_PROFILE", str(profile))
+    monkeypatch.setattr(nixos_upgrade, "TRIAL_MARKER_FILE", marker)
+    monkeypatch.setattr(nixos_upgrade, "CAMERA_TYPE_FILE", tmp_path / "missing-cam")
+    _capture_status(monkeypatch)
+    calls = []
+
+    def fake_cmd(args, **_kwargs):
+        calls.append(args)
+        if args[0].endswith("switch-to-configuration"):
+            raise nixos_upgrade.UpgradeError("switch failed: No space left on device")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(nixos_upgrade, "command", fake_cmd)
+
+    with pytest.raises(nixos_upgrade.UpgradeError):
+        nixos_upgrade.activate_system(str(new_store), "imx462")
+
+    assert calls[0] == ["nix-env", "-p", str(profile), "--set", str(new_store)]
+    assert calls[-1] == [
+        "nix-env",
+        "-p",
+        str(profile),
+        "--set",
+        str(old_store.resolve()),
+    ]
+    assert not marker.exists()
+
+
+@pytest.mark.unit
+def test_persist_current_build_write_error_does_not_raise(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        nixos_upgrade, "CURRENT_BUILD_FILE", tmp_path / "no-dir" / "build.json"
+    )
+    monkeypatch.setattr(
+        Path,
+        "mkdir",
+        lambda *_a, **_kw: (_ for _ in ()).throw(OSError(28, "No space left")),
+    )
+    nixos_upgrade.persist_current_build(STORE, {"version": "v3.1.0"})
+
+
+@pytest.mark.unit
+def test_ensure_space_deletes_unconfirmed_generations_before_confirmed(
+    tmp_path, monkeypatch
+):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    gen1 = tmp_path / "store-1"
+    gen2 = tmp_path / "store-2"
+    gen3 = tmp_path / "store-3"
+    for g in (gen1, gen2, gen3):
+        g.mkdir()
+    (profiles / "system-1-link").symlink_to(gen1)
+    (profiles / "system-2-link").symlink_to(gen2)
+    (profiles / "system-3-link").symlink_to(gen3)
+    (profiles / "system").symlink_to(profiles / "system-3-link")
+    ledger = tmp_path / "confirmed"
+    ledger.write_text(f"{gen1.resolve()}\n{gen3.resolve()}\n")
+
+    monkeypatch.setattr(nixos_upgrade.generations, "PROFILE_DIR", profiles)
+    monkeypatch.setattr(nixos_upgrade.generations, "CONFIRMED_LEDGER", ledger)
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    _free_space(monkeypatch, [100 * MIB, 200 * MIB, 2000 * MIB])
+    commands = _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert commands == [
+        ["nix-store", "--gc"],
+        [
+            "nix-env",
+            "--delete-generations",
+            "2",
+            "-p",
+            nixos_upgrade.SYSTEM_PROFILE,
+        ],
+        ["nix-store", "--gc"],
+    ]
+
+
+@pytest.mark.unit
+def test_run_upgrade_arms_boot_counter_before_persist_and_cleanup(
+    tmp_path, monkeypatch
+):
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    _capture_status(monkeypatch)
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "estimate_download",
+        lambda _store: nixos_upgrade.DownloadEstimate(()),
+    )
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda _store, _estimate, **_kw: 0)
+    monkeypatch.setattr(nixos_upgrade, "load_selection", dict)
+    monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
+    order = []
+    monkeypatch.setattr(
+        nixos_upgrade, "activate_system", lambda _s, _c: order.append("activate")
+    )
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "arm_boot_counter",
+        lambda **_kw: order.append("bootcount"),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "persist_current_build",
+        lambda _s, _sel: order.append("persist"),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "cleanup_old_generations",
+        lambda: order.append("cleanup"),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: order.append(args[0])
+    )
+
+    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 0
+    assert order[:4] == ["activate", "bootcount", "persist", "cleanup"]

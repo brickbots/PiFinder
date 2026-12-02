@@ -335,3 +335,26 @@ def test_only_recovery_mode_reads_the_fault():
         ui.active()
         newest.assert_not_called()
     assert ui._last_fault is None
+
+
+@pytest.mark.unit
+def test_create_log_helper_falls_back_to_console_on_error():
+    sentinel = object()
+    calls = []
+
+    def fake_logging(*args, **kwargs):
+        calls.append((args, kwargs))
+        if not kwargs.get("console_only"):
+            raise OSError("read-only file system")
+        return sentinel
+
+    with patch("PiFinder.recovery.MultiprocLogging", side_effect=fake_logging):
+        assert recovery._create_log_helper() is sentinel
+    assert calls[-1] == ((), {"console_only": True})
+
+
+@pytest.mark.unit
+def test_install_language_falls_back_on_unknown_language():
+    cfg = MagicMock()
+    cfg.get_option.return_value = "zz_CORRUPT"
+    recovery.install_language(cfg)

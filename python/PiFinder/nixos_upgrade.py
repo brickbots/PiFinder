@@ -611,23 +611,32 @@ def remember_build_label(
 
 
 def persist_current_build(store_path: str, selection: dict) -> None:
-    CURRENT_BUILD_FILE.parent.mkdir(parents=True, exist_ok=True)
-    # The build this upgrade leaves is the likely rollback target: keep its
-    # label before current-build.json names the new one.
+    """Record the build that the upgrade activates. Display metadata only:
+    a write failure logs a warning and never aborts an activated upgrade."""
     try:
-        previous = json.loads(CURRENT_BUILD_FILE.read_text())
-        if previous.get("store_path") and previous.get("version"):
-            remember_build_label(previous["store_path"], previous["version"])
-    except (OSError, ValueError, AttributeError):
-        pass
-    data = {
-        "store_path": store_path,
-        "version": selection.get("version") or selection.get("label") or store_path,
-        "label": selection.get("label"),
-        "channel": selection.get("channel"),
-    }
-    CURRENT_BUILD_FILE.write_text(json.dumps(data, sort_keys=True) + "\n")
-    remember_build_label(store_path, str(data["version"]))
+        CURRENT_BUILD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # The build this upgrade leaves is the likely rollback target: keep its
+        # label before current-build.json names the new one.
+        try:
+            previous = json.loads(CURRENT_BUILD_FILE.read_text())
+            if previous.get("store_path") and previous.get("version"):
+                remember_build_label(previous["store_path"], previous["version"])
+        except (OSError, ValueError, AttributeError):
+            pass
+        data = {
+            "store_path": store_path,
+            "version": selection.get("version") or selection.get("label") or store_path,
+            "label": selection.get("label"),
+            "channel": selection.get("channel"),
+        }
+        tmp = CURRENT_BUILD_FILE.with_name(
+            f".{CURRENT_BUILD_FILE.name}.{os.getpid()}.tmp"
+        )
+        tmp.write_text(json.dumps(data, sort_keys=True) + "\n")
+        os.replace(tmp, CURRENT_BUILD_FILE)
+        remember_build_label(store_path, str(data["version"]))
+    except OSError as exc:
+        logger.warning("Could not persist current build metadata: %s", exc)
 
 
 def fallback_system(
@@ -818,31 +827,59 @@ def stop_btrfs_tidy() -> None:
 
 def activate_system(store_path: str, default_camera: str) -> None:
     write_status("activating")
-    command(["nix-env", "-p", "/nix/var/nix/profiles/system", "--set", store_path])
+    previous_profile: str | None = None
+    try:
+        profile_path = Path(SYSTEM_PROFILE)
+        if profile_path.exists():
+            previous_profile = str(profile_path.resolve(strict=True))
+    except OSError:
+        previous_profile = None
+
+    command(["nix-env", "-p", SYSTEM_PROFILE, "--set", store_path])
 
     try:
-        camera = CAMERA_TYPE_FILE.read_text().strip()
-    except OSError:
-        camera = default_camera
+        try:
+            camera = CAMERA_TYPE_FILE.read_text().strip()
+        except OSError:
+            camera = default_camera
 
-    # Whether the chosen camera boots via a specialisation entry is a property
-    # of the NEW build, so ask the new store path — never compare against
-    # --default-camera, which is the RUNNING generation's base camera. When the
-    # two builds disagree about the base (e.g. an imx477-base device upgrading
-    # onto an imx462-base build), that comparison concludes "camera is the
-    # base, nothing to do" and reboots into the wrong DTB, killing the camera.
-    specialisation = Path(store_path) / "specialisation" / camera if camera else None
-    if specialisation is not None and specialisation.is_dir():
-        # The specialisation has its own toplevel — arm the watchdog with
-        # what will actually be running after reboot.
-        arm_trial_marker(specialisation)
-        command([str(specialisation / "bin/switch-to-configuration"), "boot"])
-        set_extlinux_default(camera, store_path)
-        return
+        # Whether the chosen camera boots via a specialisation entry is a property
+        # of the NEW build, so ask the new store path — never compare against
+        # --default-camera, which is the RUNNING generation's base camera. When the
+        # two builds disagree about the base (e.g. an imx477-base device upgrading
+        # onto an imx462-base build), that comparison concludes "camera is the
+        # base, nothing to do" and reboots into the wrong DTB, killing the camera.
+        specialisation = (
+            Path(store_path) / "specialisation" / camera if camera else None
+        )
+        if specialisation is not None and specialisation.is_dir():
+            # The specialisation has its own toplevel — arm the watchdog with
+            # what will actually be running after reboot.
+            arm_trial_marker(specialisation)
+            command([str(specialisation / "bin/switch-to-configuration"), "boot"])
+            set_extlinux_default(camera, store_path)
+            return
 
-    arm_trial_marker(Path(store_path))
-    command([str(Path(store_path) / "bin/switch-to-configuration"), "boot"])
-    set_extlinux_default(camera or default_camera, store_path)
+        arm_trial_marker(Path(store_path))
+        command([str(Path(store_path) / "bin/switch-to-configuration"), "boot"])
+        set_extlinux_default(camera or default_camera, store_path)
+    except Exception:
+        # Leave the system profile pointing at the previous generation when
+        # bootloader activation fails so a later reboot does not enter a
+        # half-activated generation.
+        if previous_profile and previous_profile != store_path:
+            try:
+                command(
+                    ["nix-env", "-p", SYSTEM_PROFILE, "--set", previous_profile],
+                    check=False,
+                )
+            except Exception as revert_exc:  # noqa: BLE001
+                logger.warning("cannot revert system profile: %s", revert_exc)
+        try:
+            TRIAL_MARKER_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def set_extlinux_default(camera: str, store_path: str | None = None) -> None:
@@ -887,11 +924,41 @@ def collect_garbage() -> None:
         logger.warning("nix-store --gc failed: %s", exc)
 
 
+def _unconfirmed_generation_numbers(
+    profile_dir: Path | None = None,
+    ledger: Path | None = None,
+) -> list[str]:
+    """Generation numbers that are neither confirmed nor the current boot
+    default, so space cleanup can drop failed trials before touching
+    confirmed rollback targets."""
+    profile_dir = profile_dir or generations.PROFILE_DIR
+    ledger = ledger or generations.CONFIRMED_LEDGER
+    confirmed = generations.read_ledger(ledger)
+    if not confirmed:
+        return []
+    try:
+        current_default = os.path.realpath(profile_dir / "system")
+    except OSError:
+        current_default = ""
+    drop: list[str] = []
+    for number, link in generations.generation_links(profile_dir):
+        try:
+            target = os.path.realpath(link)
+        except OSError:
+            continue
+        if target == current_default:
+            continue
+        if generations.confirmed_system(link, confirmed) is None:
+            drop.append(str(number))
+    return drop
+
+
 def ensure_space(download_bytes: int) -> None:
     """Make sure that the download and SPACE_RESERVE_BYTES fit on the card.
 
     When the space is too small, the upgrade deletes the unused store paths.
-    Then, outside recovery mode, it deletes the old generations except the
+    Then, outside recovery mode, it deletes unconfirmed old generations first
+    (preserving confirmed rollback targets), then old generations except the
     two newest, and deletes the unused paths again. Raises NoSpaceError when
     the space is still too small.
     """
@@ -908,6 +975,26 @@ def ensure_space(download_bytes: int) -> None:
     # Recovery mode keeps all generations: the newest confirmed one can be
     # older than the two newest (fallback_system).
     if not generations.recovery_mode_active():
+        unconfirmed = _unconfirmed_generation_numbers()
+        if unconfirmed:
+            try:
+                command(
+                    [
+                        "nix-env",
+                        "--delete-generations",
+                        *unconfirmed,
+                        "-p",
+                        SYSTEM_PROFILE,
+                    ],
+                    check=False,
+                    timeout=300,
+                )
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                logger.warning("cannot delete unconfirmed generations: %s", exc)
+            collect_garbage()
+            free = free_bytes()
+            if free >= needed:
+                return
         try:
             command(
                 ["nix-env", "--delete-generations", "+2", "-p", SYSTEM_PROFILE],
@@ -1081,9 +1168,9 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         check_root_mountable(Path(store_path))
         snapshot_user_data(store_path)
         activate_system(store_path, default_camera)
+        arm_boot_counter(boot_target=store_path)
         persist_current_build(store_path, selection)
         cleanup_old_generations()
-        arm_boot_counter(boot_target=store_path)
         write_status("rebooting")
         command(["systemctl", "reboot"])
         terminal = True

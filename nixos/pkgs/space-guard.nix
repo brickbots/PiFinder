@@ -4,11 +4,13 @@
 # starts (nixos/services.nix). All generations are garbage collector roots,
 # so no generation is lost. When it deletes paths, it writes a diagnostics
 # record (nixos/pkgs/diagnostics.nix).
-{ pkgs, lowSpaceBytes, diagnostics }:
+{ pkgs, lowSpaceBytes, diagnostics, bootSplash ? null }:
 
 pkgs.writeShellApplication {
   name = "pifinder-space-guard";
-  runtimeInputs = (with pkgs; [ nix coreutils gnugrep ]) ++ [ diagnostics ];
+  runtimeInputs = (with pkgs; [ nix coreutils gnugrep ])
+    ++ [ diagnostics ]
+    ++ pkgs.lib.optional (bootSplash != null) bootSplash;
   text = ''
     LOW=''${1:-${toString lowSpaceBytes}}
     free_bytes() { df --output=avail -B1 /nix/store | tail -n 1 | tr -d ' '; }
@@ -17,6 +19,9 @@ pkgs.writeShellApplication {
       exit 0
     fi
     echo "SD card full: $FREE bytes free. Deleting unused store paths."
+    if command -v boot-splash > /dev/null 2>&1; then
+      boot-splash --message "SD CARD FULL" "FREEING SPACE" "PLEASE WAIT" || true
+    fi
     HAD_DELTA=0
     if [ -e /var/lib/pifinder/delta-work ]; then
       HAD_DELTA=1
