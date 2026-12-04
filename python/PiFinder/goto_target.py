@@ -86,14 +86,18 @@ def pushed_object(ra_deg: float, dec_deg: float, sequence: int) -> CompositeObje
 
 
 def target_object(
-    catalogs, ra_deg: float, dec_deg: float, sequence: int
+    catalogs, ra_deg: float, dec_deg: float, sequence: int, lookup: bool = True
 ) -> CompositeObject:
     """The object to show for a GoTo to the J2000 position (ra, dec): the
     catalog object there, from all catalogs and with no filter, else a
+    pushed object. With `lookup` off (Advanced > GoTo Names), always a
     pushed object."""
-    found = find_catalog_object(
-        catalogs.get_objects(only_selected=False, filtered=False), ra_deg, dec_deg
-    )
-    if found is not None:
-        return found
+    if lookup:
+        found = find_catalog_object(
+            catalogs.get_objects(only_selected=False, filtered=False),
+            ra_deg,
+            dec_deg,
+        )
+        if found is not None:
+            return found
     return pushed_object(ra_deg, dec_deg, sequence)

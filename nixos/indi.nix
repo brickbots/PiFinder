@@ -3,6 +3,10 @@ let
   indi = import ./pkgs/indi.nix { inherit pkgs; };
   # The socket of the PiFinder INDI device (python/PiFinder/indi_device.py).
   deviceSocket = "/run/pifinder/indi.sock";
+  # Advanced > Mount Network (python/PiFinder/mount_network.py): PiFinder
+  # creates this file, and the firewall then opens the mount server.
+  mountNetworkDir = "/var/lib/pifinder/indi";
+  mountNetworkFile = "${mountNetworkDir}/mount-network";
   # The driver that the public indiserver runs: a relay between indiserver
   # (stdin and stdout) and the PiFinder INDI device. socat waits until the
   # socket exists. A PiFinder restart closes the socket, and the loop
@@ -45,6 +49,28 @@ in
     environment.systemPackages = [ indi ];
     networking.firewall.allowedTCPPorts = [ 7624 ];
 
+    # Advanced > Mount Network: an advanced INDI client such as KStars/Ekos
+    # can use the mount server (port 7625) directly. The rule is in the
+    # firewall only while the marker file exists. The path unit reloads the
+    # firewall when PiFinder creates or removes the file.
+    networking.firewall.extraCommands = ''
+      if [ -e ${mountNetworkFile} ]; then
+        ip46tables -A nixos-fw -p tcp --dport 7625 -j nixos-fw-accept
+      fi
+    '';
+    systemd.paths.pifinder-mount-network = {
+      wantedBy = [ "multi-user.target" ];
+      pathConfig = {
+        PathChanged = mountNetworkDir;
+        Unit = "pifinder-mount-network.service";
+      };
+    };
+    systemd.services.pifinder-mount-network = {
+      description = "Apply Advanced > Mount Network to the firewall";
+      serviceConfig.Type = "oneshot";
+      script = "${pkgs.systemd}/bin/systemctl reload firewall.service";
+    };
+
     # USB serial contention. Two services open a new USB serial port:
     # - ModemManager probes it with AT commands. PiFinder has no modem, and the
     #   probe can upset a mount controller, so ModemManager is off.
@@ -59,7 +85,10 @@ in
     services.udev.extraRules = ''
       SUBSYSTEM=="tty", ATTRS{idVendor}=="${lib.concatStringsSep "|" config.pifinder.mountUsbBridges}", TEST!="/var/lib/pifinder/usb/generic-gps", ENV{SYSTEMD_WANTS}=""
     '';
-    systemd.tmpfiles.rules = [ "d /var/lib/pifinder/usb 0755 pifinder users -" ];
+    systemd.tmpfiles.rules = [
+      "d /var/lib/pifinder/usb 0755 pifinder users -"
+      "d ${mountNetworkDir} 0755 pifinder users -"
+    ];
 
     systemd.services.indiserver = {
       description = "INDI server for mount control";

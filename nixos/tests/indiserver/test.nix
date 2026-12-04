@@ -5,7 +5,9 @@
 # - indiserver-public (port 7624) shows only the PiFinder device. A fake
 #   device on the PiFinder socket stands in for PiFinder. The relay connects
 #   again after the device restarts.
-# - The firewall: a client reaches port 7624, not port 7625.
+# - The firewall: a client reaches port 7624, not port 7625. With the
+#   Advanced > Mount Network file, which PiFinder creates as pifinder, the
+#   client reaches port 7625 too, until the file goes.
 # - USB contention: ModemManager is off, and the udev rule keeps gpsd hotplug
 #   off a generic USB-serial bridge unless /var/lib/pifinder/usb/generic-gps
 #   exists (GPS Type "GPSD (generic)"). QEMU emulates only an FTDI bridge,
@@ -113,6 +115,21 @@ in
     # The firewall opens the public server only.
     client.succeed("nc -z -w 5 machine 7624")
     client.fail("nc -z -w 5 machine 7625")
+
+    # Advanced > Mount Network.
+    print(machine.succeed("stat -c '%U' /var/lib/pifinder/indi"))
+    machine.succeed("su pifinder -c 'touch /var/lib/pifinder/indi/mount-network'")
+    client.wait_until_succeeds("nc -z -w 5 machine 7625", timeout=30)
+    client.succeed("nc -z -w 5 machine 7624")
+    machine.succeed("su pifinder -c 'rm /var/lib/pifinder/indi/mount-network'")
+    client.wait_until_fails("nc -z -w 5 machine 7625", timeout=30)
+    # A firewall restart keeps the choice.
+    machine.succeed("su pifinder -c 'touch /var/lib/pifinder/indi/mount-network'")
+    client.wait_until_succeeds("nc -z -w 5 machine 7625", timeout=30)
+    machine.succeed("systemctl restart firewall.service")
+    client.succeed("nc -z -w 5 machine 7625")
+    machine.succeed("rm /var/lib/pifinder/indi/mount-network")
+    client.wait_until_fails("nc -z -w 5 machine 7625", timeout=30)
 
     # The PiFinder service gets the driver XML directory.
     print(machine.succeed("systemctl show -p Environment pifinder"))

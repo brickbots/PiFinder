@@ -85,7 +85,8 @@ A few things are worth knowing about the connection:
 * SkySafari sends only the position of the object, not its name.  The PiFinder looks in
   its own catalogs for an object at that position and shows that object, for example
   **M 52**.  When no catalog object is within 0.1 degrees, the PiFinder shows a **PUSH**
-  object with only the position.
+  object with only the position.  To turn the name lookup off, set **Settings > Advanced >
+  GoTo Names** to Off.
 * The LX200 connection does **not** move a GoTo mount.  It reads out position and sends
   objects.  To move the mount from SkySafari, use the INDI connection below.
 * Only **one** app can connect to the LX200 server at a time.  To connect from a different
@@ -129,7 +130,8 @@ What you can do from SkySafari:
   function and needs no setup.
 
 The INDI connection shows only the PiFinder.  The mount itself is not on the network, so a
-GoTo always goes through the PiFinder.  More than one app can connect over INDI at the same
+GoTo always goes through the PiFinder.  To put the mount on the network as well, see
+:ref:`mount_control:skysafari`.  More than one app can connect over INDI at the same
 time.
 
 Stellarium
