@@ -45,9 +45,6 @@ _RECV_SIZE = 65536
 # A goto shows Busy at least this long, because the mount process needs
 # some time to publish the new phase.
 GOTO_BUSY_MIN_S = 3.0
-# The pushed objects of the LX200 server count up from 1. These start
-# higher, so the object ids of the two servers do not collide.
-PUSH_SEQUENCE_START = 1_000_000
 # A client Align (a sync) is a PiFinder alignment: the eyepiece is on the
 # object. The object must be near the camera center, else the user aligned
 # on the wrong object. The camera field of view is about 10 degrees.
@@ -151,7 +148,6 @@ class IndiDevice:
         self.mount_queue = mount_queue
         self.ui_queue = ui_queue
         self.clock = clock
-        self._push_sequence = PUSH_SEQUENCE_START
         self._goto_time: Optional[float] = None
         self._location_key: Optional[tuple[float, float, float]] = None
         self._tracking_sent: Optional[bool] = None
@@ -397,21 +393,21 @@ class IndiDevice:
         dec_deg = float(values["DEC"])
         if coord_set["SYNC"]:
             return self._align(ra_deg, dec_deg)
+        # The PiFinder shows the target, with or without a mount. The client
+        # sends JNow; the catalogs are J2000.
+        dt = self.shared_state.datetime()
+        if dt is not None:
+            ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(ra_deg, dec_deg, dt)
+            push_target(self.ui_queue, ra_j2000, dec_j2000)
         if self._mount_connected():
             # JNow, the coordinates of date that the mount uses.
             self._send_mount({"type": "goto_target", "ra": ra_deg, "dec": dec_deg})
             self._goto_time = self.clock()
             vector.state = "Busy"
             return [self.set_vector(vector)]
-        dt = self.shared_state.datetime()
         if dt is None:
             vector.state = "Alert"
             return [self.set_vector(vector, "PiFinder has no time")]
-        ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(ra_deg, dec_deg, dt)
-        self._push_sequence += 1
-        push_target(
-            self.shared_state, self.ui_queue, ra_j2000, dec_j2000, self._push_sequence
-        )
         vector.state = "Ok"
         return [self.set_vector(vector, "No mount: target is on the PiFinder")]
 

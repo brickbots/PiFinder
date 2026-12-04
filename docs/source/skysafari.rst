@@ -82,6 +82,10 @@ After you connect, SkySafari and the PiFinder work together in two main ways:
 
 A few things are worth knowing about the connection:
 
+* SkySafari sends only the position of the object, not its name.  The PiFinder looks in
+  its own catalogs for an object at that position and shows that object, for example
+  **M 52**.  When no catalog object is within 0.1 degrees, the PiFinder shows a **PUSH**
+  object with only the position.
 * The LX200 connection does **not** move a GoTo mount.  It reads out position and sends
   objects.  To move the mount from SkySafari, use the INDI connection below.
 * Only **one** app can connect to the LX200 server at a time.  To connect from a different
@@ -112,7 +116,8 @@ What you can do from SkySafari:
 * **GoTo.**  Select an object and press GoTo.  With mount control on (see
   :doc:`mount_control`), the PiFinder moves the mount to the object, plate solves and
   corrects the mount until the object is centered.  Without a mount, the object goes to the
-  PiFinder's observing list, and you use Push-To guidance.
+  PiFinder's observing list, and you use Push-To guidance.  In both cases the PiFinder
+  shows the object, by name when it is in the PiFinder catalogs.
 * **Stop.**  The Stop button stops the mount.
 * **Direction buttons.**  The buttons move the mount while you hold them.
 * **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The

@@ -8,6 +8,7 @@ of places where a Stellarium accommodation could leak into a SkySafari session.
 """
 
 import datetime
+from queue import Queue
 from unittest.mock import MagicMock
 
 import pytest
@@ -380,3 +381,15 @@ def test_clock_commands_are_silent_before_a_time_fix():
     assert pos_server.get_current_time(shared_state, None) is None
     assert pos_server.get_utc_offset(shared_state, None) is None
     assert pos_server.handle_frame(":GL#", shared_state) is None
+
+
+@pytest.mark.unit
+def test_goto_sends_the_j2000_target_to_the_main_process(monkeypatch):
+    queue = Queue()
+    monkeypatch.setattr(pos_server, "ui_queue", queue, raising=False)
+    monkeypatch.setattr(pos_server, "is_stellarium", True)
+    assert pos_server.handle_goto_command(None, (5, 34, 32), (22, 0, 52)) == "1"
+    command, ra, dec = queue.get(timeout=1)
+    assert command == "push_target"
+    assert ra == pytest.approx(pos_server.ra_to_deg(5, 34, 32))
+    assert dec == pytest.approx(pos_server.dec_to_deg(22, 0, 52))

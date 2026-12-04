@@ -183,7 +183,7 @@ class ClosestObjectsFinder:
 
 # Catalog precedence when one sky object has several listings: M first, then
 # NGC, then the rest.
-_PRECEDENCE = {"M": 2, "NGC": 1}
+CATALOG_PRECEDENCE = {"M": 2, "NGC": 1}
 
 
 def deduplicate_objects(unfiltered_objects) -> ObjectSequence:
@@ -198,7 +198,7 @@ def deduplicate_objects(unfiltered_objects) -> ObjectSequence:
     object_ids = objects.column("object_id")
     codes = objects.column("catalog_code")
     precedence = np.zeros(len(objects), dtype=np.int64)
-    for code, rank in _PRECEDENCE.items():
+    for code, rank in CATALOG_PRECEDENCE.items():
         precedence[codes == code] = rank
     positions = np.arange(len(objects))
     # Sort by object_id, then highest precedence, then earliest position:
