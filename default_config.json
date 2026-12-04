@@ -30,6 +30,8 @@
     "mount_control_connection": "usb",
     "mount_control_address": "",
     "mount_control_arrows": "eyepiece",
+    "mount_network": false,
+    "goto_name_lookup": true,
     "filter.selected_catalogs": [
         "NGC",
         "M",

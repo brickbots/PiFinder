@@ -1288,6 +1288,31 @@ pifinder_menu = {
                                 },
                             ],
                         },
+                        {
+                            # A GoTo from SkySafari or Stellarium shows the catalog
+                            # object at its position (goto_target.py).
+                            "name": _("GoTo Names"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "goto_name_lookup",
+                            "items": [
+                                {"name": _("Off"), "value": False},
+                                {"name": _("On"), "value": True},
+                            ],
+                        },
+                        {
+                            # The mount INDI server (port 7625) on the network, for
+                            # KStars/Ekos (mount_network.py).
+                            "name": _("Mount Network"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "mount_network",
+                            "post_callback": callbacks.mount_network_changed,
+                            "items": [
+                                {"name": _("Off"), "value": False},
+                                {"name": _("On"), "value": True},
+                            ],
+                        },
                     ],
                 },
                 {

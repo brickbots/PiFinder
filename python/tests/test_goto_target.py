@@ -97,3 +97,10 @@ def test_target_object_is_a_pushed_object_in_empty_sky():
     pushed = goto_target.target_object(catalogs, 100.0, -20.0, 3)
     assert pushed.catalog_code == "PUSH"
     assert pushed.sequence == 3
+
+
+def test_target_object_with_the_lookup_off_is_a_pushed_object():
+    catalogs = _Catalogs([_obj(1, M52_RA, M52_DEC, "M", 52)])
+    pushed = goto_target.target_object(catalogs, M52_RA, M52_DEC, 4, lookup=False)
+    assert pushed.catalog_code == "PUSH"
+    assert catalogs.calls == []

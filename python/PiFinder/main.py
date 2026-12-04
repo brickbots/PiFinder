@@ -39,6 +39,7 @@ from PiFinder import utils
 from PiFinder import timez
 from PiFinder import keyboard_interface
 from PiFinder import usb_gps
+from PiFinder import mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
 from PiFinder.types.sound import Earcon, SetVolume
@@ -600,6 +601,8 @@ def main(
         and usb_gps.bridge_plugged_in()
     ):
         console_queue.put(["WARNING", _("Replug USB device")])
+    # Advanced > Mount Network: the firewall follows the marker file.
+    mount_network.set_mount_network(cfg.get_option("mount_network"))
 
     # init screen
     screen_brightness = cfg.get_option("display_brightness")
@@ -1101,7 +1104,11 @@ def main(
                     _command, push_ra, push_dec = ui_command
                     push_sequence += 1
                     pushed = goto_target.target_object(
-                        catalogs, push_ra, push_dec, push_sequence
+                        catalogs,
+                        push_ra,
+                        push_dec,
+                        push_sequence,
+                        lookup=cfg.get_option("goto_name_lookup"),
                     )
                     logger.info("GoTo target: %s", pushed.display_name)
                     shared_state.ui_state().add_recent(pushed)
