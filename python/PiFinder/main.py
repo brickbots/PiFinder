@@ -34,6 +34,7 @@ from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
+from PiFinder import goto_target
 from PiFinder import utils
 from PiFinder import timez
 from PiFinder import keyboard_interface
@@ -888,6 +889,8 @@ def main(
         _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
         _new_filter.load_from_config(cfg)
         catalogs.set_catalog_filter(_new_filter)
+        # The number of the last GoTo target with no catalog object.
+        push_sequence = 0
         console.write("   Menus")
         console.update()
 
@@ -1088,7 +1091,17 @@ def main(
                     ui_command = None
                 if ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
-                elif ui_command == "push_object":
+                elif isinstance(ui_command, tuple) and ui_command[0] == "push_target":
+                    # A GoTo from a planetarium app (pos_server, indi_device):
+                    # show the catalog object at the J2000 position.
+                    _command, push_ra, push_dec = ui_command
+                    push_sequence += 1
+                    pushed = goto_target.target_object(
+                        catalogs, push_ra, push_dec, push_sequence
+                    )
+                    logger.info("GoTo target: %s", pushed.display_name)
+                    shared_state.ui_state().add_recent(pushed)
+                    shared_state.ui_state().set_new_pushto(True)
                     menu_manager.jump_to_label("recent")
                 elif (
                     isinstance(ui_command, tuple) and ui_command[0] == "align_on_radec"

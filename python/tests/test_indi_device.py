@@ -176,6 +176,11 @@ def test_goto_with_mount_goes_to_mount_control(device, clock):
     assert answer[0].get("state") == "Busy"
     commands = drain(device.mount_queue)
     assert commands == [{"type": "goto_target", "ra": 82.5, "dec": 22.0}]
+    # The PiFinder shows the target too, in J2000.
+    ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(82.5, 22.0, DT)
+    assert drain(device.ui_queue) == [
+        ("push_target", pytest.approx(ra_j2000), pytest.approx(dec_j2000))
+    ]
 
     # Busy while the mount moves, Ok when the mount process is done.
     shared_state = device.shared_state
@@ -202,22 +207,26 @@ def test_goto_that_fails_shows_alert(device, clock):
 
 
 @pytest.mark.unit
-def test_goto_without_mount_pushes_the_target(clock, monkeypatch):
-    pushed = []
-    monkeypatch.setattr(
-        indi_device,
-        "push_target",
-        lambda _state, _queue, ra, dec, sequence: pushed.append((ra, dec, sequence)),
-    )
+def test_goto_without_mount_pushes_the_target(clock):
     device = IndiDevice(make_shared_state(phase=None), Queue(), Queue(), clock=clock)
     answer = goto(device, 5.5, 22.0)
     assert answer[0].get("state") == "Ok"
     assert drain(device.mount_queue) == []
     ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(82.5, 22.0, DT)
-    assert len(pushed) == 1
-    assert pushed[0][0] == pytest.approx(ra_j2000)
-    assert pushed[0][1] == pytest.approx(dec_j2000)
-    assert pushed[0][2] > indi_device.PUSH_SEQUENCE_START
+    assert drain(device.ui_queue) == [
+        ("push_target", pytest.approx(ra_j2000), pytest.approx(dec_j2000))
+    ]
+
+
+@pytest.mark.unit
+def test_goto_with_mount_and_no_time_still_moves_the_mount(device):
+    device.shared_state.datetime.return_value = None
+    answer = goto(device, 5.5, 22.0)
+    assert answer[0].get("state") == "Busy"
+    assert drain(device.mount_queue) == [
+        {"type": "goto_target", "ra": 82.5, "dec": 22.0}
+    ]
+    assert drain(device.ui_queue) == []
 
 
 def align(device: IndiDevice, ra_hours: float, dec_deg: float) -> ET.Element:

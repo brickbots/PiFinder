@@ -17,16 +17,13 @@ import re
 from multiprocessing import Queue
 from typing import List, Optional, Tuple, Union
 from PiFinder.calc_utils import ra_to_deg, dec_to_deg, dec_to_dms_exact, sf_utils
-from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.multiproclogging import MultiprocLogging
 from skyfield.positionlib import position_of_radec
-import sys
 import time
 
 logger = logging.getLogger("PosServer")
 
 sr_result = None
-sequence = 0
 ui_queue: Queue
 
 # Set when a client sends the LX200 ACK byte on connect.  Stellarium does;
@@ -217,7 +214,7 @@ def parse_sd_command(shared_state, input_str: str) -> str:
 
 
 def handle_goto_command(shared_state, ra_parsed, dec_parsed):
-    global sequence, ui_queue, is_stellarium
+    global ui_queue, is_stellarium
     ra = ra_to_deg(*ra_parsed)
     dec = dec_to_deg(*dec_parsed)
     if is_stellarium:
@@ -228,38 +225,17 @@ def handle_goto_command(shared_state, ra_parsed, dec_parsed):
         ra_h, dec_d, _ = _p.radec(epoch=ts.J2000)
         comp_ra = float(ra_h._degrees)
         comp_dec = float(dec_d.degrees)
-    sequence += 1
     logger.debug("Goto ra,dec in deg, J2000: %s, %s", comp_ra, comp_dec)
-    push_target(shared_state, ui_queue, comp_ra, comp_dec, sequence)
+    push_target(ui_queue, comp_ra, comp_dec)
     return "1"
 
 
-def push_target(
-    shared_state, queue: Queue, ra_deg: float, dec_deg: float, sequence: int
-) -> None:
-    """Put a J2000 target from a planetarium app on the recent list and show
-    it on the PiFinder. The LX200 server and the INDI device both use this."""
-    constellation = sf_utils.radec_to_constellation(ra_deg, dec_deg)
-    obj = CompositeObject.from_dict(
-        {
-            "id": -1,
-            "object_id": sys.maxsize - sequence,
-            "obj_type": "",
-            "ra": ra_deg,
-            "dec": dec_deg,
-            "const": constellation,
-            "size": SizeObject([]),
-            "mag": MagnitudeObject([]),
-            "catalog_code": "PUSH",
-            "sequence": sequence,
-            # Either planetarium app can push, so don't name one of them here.
-            "description": f"Pushed object nr {sequence}",
-        }
-    )
-    logger.debug("push_target: Pushing object: %s", obj)
-    shared_state.ui_state().add_recent(obj)
-    shared_state.ui_state().set_new_pushto(True)
-    queue.put("push_object")
+def push_target(queue: Queue, ra_deg: float, dec_deg: float) -> None:
+    """Send a J2000 GoTo target from a planetarium app to the main process.
+    The main process finds the catalog object there (goto_target), puts it
+    on the recent list and shows it. The LX200 server and the INDI device
+    both use this."""
+    queue.put(("push_target", ra_deg, dec_deg))
 
 
 # Site and clock commands.  Stellarium runs through these during its connection
