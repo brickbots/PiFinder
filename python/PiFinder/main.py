@@ -1091,6 +1091,10 @@ def main(
                     ui_command = None
                 if ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
+                elif ui_command == "push_object":
+                    # Another process put an object on the recent list (the
+                    # satellite page of the web interface): show it.
+                    menu_manager.jump_to_label("recent")
                 elif isinstance(ui_command, tuple) and ui_command[0] == "push_target":
                     # A GoTo from a planetarium app (pos_server, indi_device):
                     # show the catalog object at the J2000 position.
