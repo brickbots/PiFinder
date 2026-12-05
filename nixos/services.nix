@@ -279,14 +279,11 @@ in {
   # even when the previous trial was unconfirmed.
   boot.loader.generic-extlinux-compatible.configurationLimit = 3;
 
-  # Removes store paths that no generation uses. It deletes no generations:
-  # the upgrade keeps the 3 newest (current + 2 rollback targets) by count,
-  # so an age limit here would delete the rollback targets.
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    options = "";
-  };
+  # No timer for the garbage collection, because a timer can start it during
+  # an observation. The upgrade service collects garbage after each update
+  # and when it needs space. pifinder-space-guard collects garbage at boot
+  # when the card is almost full.
+  nix.gc.automatic = false;
   # Disable store optimization on NFS (hard links cause issues)
   nix.settings.auto-optimise-store = !cfg.devMode;
 
