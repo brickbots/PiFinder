@@ -94,6 +94,10 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
+      # Data packs go to the retained cache also for a beta (ADR 0040).
+      - name: Push data packs to Attic
+        run: .github/scripts/push_packs.sh pifinder-release
+
       # Lean image: the system and an empty PiFinder_data.
       - name: Build SD image
         run: |
@@ -190,6 +194,10 @@ jobs:
             attic push pifinder:pifinder-release "$STORE_PATH"
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
+
+      # Data packs go to the retained cache also for a beta (ADR 0040).
+      - name: Push data packs to Attic
+        run: .github/scripts/push_packs.sh pifinder-release
 
       # Lean image: the system and an empty PiFinder_data.
       - name: Build SD image

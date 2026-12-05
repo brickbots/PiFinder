@@ -108,11 +108,17 @@ Partition 1 is FAT `FIRMWARE` (firmware, `config.txt`, U-Boot only). Partition 2
 _Avoid_: "boot partition" for partition 1 (the kernels and `extlinux.conf` are on partition 2); `NIXOS_SD` (the old ext4 label).
 
 **Data pack**:
-An optional, large data set (for example the catalog images) shipped as one Nix store path, with its own profile under `/nix/var/nix/profiles/packs/`. The user gets it in Tools > Data packs. See [ADR 0040](../../adr/0040-data-packs.md).
+A large, optional data set that changes rarely (for example the catalog images), shipped as one Nix store path outside the system closure, with its own profile under `/nix/var/nix/profiles/packs/`. Each system build pins the pack versions in its pack list. The user gets a pack in Tools > Data packs. See [ADR 0040](../../adr/0040-data-packs.md).
 _Avoid_: "blob", "dataset" in code and docs; "download" for the whole pack mechanism.
 
 **Shard**:
-A fixed-output store path that holds part of a data pack, below 256 MiB. The same files always give the same shard store path, so an unchanged shard never downloads again.
+A fixed-output store path that holds part of a data pack, below 256 MiB (the patch window of the differ). The same files always give the same shard store path, so an unchanged shard never downloads again.
+
+**Pack list**:
+`/etc/pifinder/packs.json` in each system build: the name, format version, size, store path and `inFullImage` flag of each pack. A rollback brings back the old list.
+
+**Adoption**:
+The one-time step on the first NixOS boot of a migrated card that turns the kept catalog images into shards, by reflink copies, without a download.
 
 **Full image / lean image**:
-The two SD images. The full image has the default data packs in its store. The lean image has none, and the user gets them in Tools > Data packs.
+The two SD images. The full image has the packs with `inFullImage` in its store. The lean image has none, and the user gets them in Tools > Data packs.

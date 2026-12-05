@@ -456,7 +456,20 @@
       '';
     };
 
+    # The data packs (ADR 0040): one per JSON shard list in nixos/pkgs/packs.
+    # Not in any system closure.
+    dataPacks = let
+      lib = nixpkgs.lib;
+      packFiles = lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".json" file)
+        (builtins.readDir ./nixos/pkgs/packs);
+    in lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix ".json" file)
+      (import ./nixos/pkgs/data-pack.nix {
+        pkgs = pkgsAarch64;
+        manifestFile = ./nixos/pkgs/packs + "/${file}";
+      })) packFiles;
+
   in {
+    inherit dataPacks;
     nixosConfigurations = {
       # SD card boot — camera baked into DT, switched via specialisations
       pifinder = mkPifinderSystem {};

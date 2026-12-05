@@ -49,32 +49,33 @@ Needs A1 to A6 and a spare Pi. Nothing opens the gate before this passes.
 
 ## Part B: data packs
 
-**B1. Chunk format facts.** Read the Attic source for the FastCDC version, the chunk sizes, the chunk hash and when Attic does not chunk (the size threshold). Write the result into ADR 0040. Needs nothing. No code.
+Revised 2026-12-05 with ADR 0040. The differ replaces the chunk transfer, so the old steps B1 (chunk format) and B7 (chunk transfer) are gone.
 
-**B2. Catalog image shards in CI.** A job that builds the image shards as fixed-output derivations from the image source. It runs only when the images change, and pushes the shards and the pack to Attic. The pack's store path and size go into the update manifest (`update_manifest.py`, a `packs` section). Needs nothing. Open: where the 5 GB of images come from in CI, and how to split them into shards below 256 MiB (by catalog and object range). Check: the manifest has the pack, and `nix path-info` on the cache shows it signed.
+**B1. Catalog image shards in CI.** A script cuts the POSS images of the tarball on `files.pifinder.eu` into 40 shards (4 per folder, by `sha256(file name)`), writes one `tar.zst` per shard and uploads them. Nix fetches each shard as a fixed-output derivation, the same way as `gaia-stars.nix` on `deepchart`, and a small derivation joins them into the pack. CI pushes the shards and the pack to `pifinder-release`. The shards and the cache are on one server, so CI fetches one shard at a time and pushes two at a time. Needs nothing. Check: each shard is below 256 MiB; `nix path-info` on the cache shows them signed.
 
-**B3. `pifinder-packs` service.** `/var/lib/pifinder/packs.json` (the selection), one profile per pack, `nix build --max-jobs 0`, `nix-env --set`, removal and garbage collection, and a status file. It runs on a selection change, when the network comes up, and after a system update. Needs B2. Check: unit tests; on a Pi, get and remove a pack and read the free space.
+**B2. Pack list in the system.** `/etc/pifinder/packs.json` with the name, format version, size, store path and `inFullImage` of each pack, written without a Nix reference. Needs B1. Check: the pack paths are not in `nix path-info -r` of the system; the list has them.
 
-**B4. App reads images from the pack.** `cat_images.py` reads from `/nix/var/nix/profiles/packs/catalog-images`, then from the old `PiFinder_data/catalog_images`, then from the CDN per object. It shows "No image / Download at: Tools > Data packs" and "Image downloading". Needs B3. Check: UI tests for each state.
+**B3. `pifinder-packs` service.** The selection in `/var/lib/pifinder/pack-selection.json`, one profile per pack, a free-space check, `nix build --max-jobs 0`, `nix-env --set`, "Off" with `nix-store --delete` of the pack and its shards (no full garbage collection), removal of retired packs when no kept generation lists them, and `/run/pifinder/packs-status.json` with the bytes from `--log-format internal-json`. It runs on a selection change, after each system switch, and at boot when the network is up. Needs B2. Check: unit tests; on a Pi, get and remove a pack and read the free space.
 
-**B5. Tools > Data packs screen.** Size, free space, "Get", percentage, "Installed", "Needs <size>". Nothing downloads before "Get". Needs B3. Check: UI module tests; on a Pi, a lean card.
+**B4. Differ for pack shards.** The update session also covers the pack paths of the target system, and the device fetches patches for changed shards from the old shard of the same name. Needs B3. Check: an e2e test like `nixos/tests/delta-e2e`, with a pack where a few images changed; the bytes downloaded.
 
-**B6. Keep the images of a migrated card.** A one-time service that arranges the kept files in the shape of each shard, runs `nix-store --add-fixed --recursive sha256` with reflink copies, and turns the pack on if all shards match. Needs B2, B3 and A6. Check: on the A7 card, the pack installs with no download.
+**B5. App reads images from the pack.** `cat_images.py` reads from `/nix/var/nix/profiles/packs/catalog-images`, then from the old `PiFinder_data/catalog_images`. The image view of an object without an image shows "No image" and "Hold ■ then → : Data packs", or "Downloading 37%" during a download. The marking menu of the object screen gets "Data packs" in its right slot. Needs B3. Check: UI tests for each state.
 
-**B7. Chunk transfer.** A server endpoint beside the differ (the chunk list of a NAR, and single chunks), and a compiled helper on the Pi (FastCDC as in B1). `pifinder-packs` uses it before `nix build`, with the local NARs and files as the chunk source. Any failure falls back to a normal download. Needs B1 and B3. Check: an e2e test like `nixos/tests/delta-e2e`, with a pack where a few images changed; the bytes downloaded and the memory peak.
+**B6. Tools > Data packs screen.** Packs only. Size, free space, "Get", "37% of 4.0 GB", "Installed", "Needs <size>", and "Off" with the question "Frees 4.0 GB. Getting it back downloads 4.0 GB." Nothing downloads before "Get" on a lean card. Needs B3. Check: UI module tests; on a Pi, a lean card.
 
-**B8. Full and lean SD images.** The full image has the default packs in its store and their profiles. The lean image has none. Needs A4 and B2. Check: boot both; the full image shows the pack as installed.
+**B7. Adoption on a migrated card.** A one-time service on the first NixOS boot, before `pifinder-packs` downloads anything. Per shard: hard links in the shape of the shard, `nix-hash`, and only on a match a reflink copy into the store in a private mount namespace, `nix-store --register-validity`, `nix-store --verify-path`, then delete the originals of that shard. Needs B2, B3 and A6. Check: in the e2e harness, a card with all images, one that misses some, and one with other bytes; on the A7 card, the pack installs with no download and no extra space.
 
-**B9. Gaia deep chart pack.** On the `deepchart` branch, after B3 to B7. Not part of this plan.
+**B8. Full and lean SD images.** The full image has the packs with `inFullImage` in its store, their profiles and the selection. The lean image has none. Needs A4 and B1. Check: boot both; the full image shows the pack as installed.
+
+**B9. Gaia.** On the `deepchart` branch, which decides if Gaia stays in the system or becomes a pack before it merges into `nixos`. Not part of this plan.
 
 ## Order
 
-A1, A2 and B1 can start now, in parallel. Then A3, A5 and A4, then A6 and A7. Part B can go in parallel with Part A up to B5. B6 needs the migration (A6).
+B1 can start now. Then B2 and B3, then B4, B5 and B6 in parallel. B7 needs the migration (A6) and B8 needs the SD images (A4).
 
 ## Open questions
 
 - Does `make-btrfs-fs.nix` create subvolumes? (A4)
 - How much free space and RAM does `btrfs-convert` need on a full card? (A6, A7)
-- Where do the 5 GB of catalog images come from in CI, and how are they split into shards? (B2)
-- Which Attic FastCDC version, settings and chunk hash? (B1)
+- Answered 2026-12-05: the images come from the tarball on `files.pifinder.eu`, in 40 shards (ADR 0040). (B1)
 - Where does the migration PR on the Raspbian side live: `brickbots/PiFinder` #657, which is on hold? (A6)

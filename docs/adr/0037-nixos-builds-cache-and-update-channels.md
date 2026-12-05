@@ -5,9 +5,9 @@ A NixOS PiFinder runs only prebuilt store paths. It never compiles: a build on a
 **Cache.** We host the [Attic](https://github.com/zhaofengli/attic) cache at `cache.pifinder.io`. It has two caches with different retention:
 
 - `pifinder`: CI builds, PR builds and beta prereleases. Old paths are garbage-collected.
-- `pifinder-release`: stable releases. Garbage collection is off, so a release stays installable for ever.
+- `pifinder-release`: stable releases and data packs. Garbage collection is off, so a release stays installable for ever. A data pack is not in any system closure, so it goes here too, also when a beta lists it.
 
-Each cache has its own signing key. The Pi trusts both keys and `cache.nixos.org`. Attic stores each NAR as FastCDC chunks and keeps each chunk once, across both caches. This makes the storage and the CI upload small. Attic serves whole NARs to the Nix client, so the Pi does not get chunk deltas from Attic itself. [ADR 0036](./0036-delta-updates-on-demand-differ.md) adds deltas for system paths, and [ADR 0040](./0040-data-packs.md) adds chunk transfer for data packs.
+Each cache has its own signing key. The Pi trusts both keys and `cache.nixos.org`. Attic stores each NAR as FastCDC chunks and keeps each chunk once, across both caches. This makes the storage and the CI upload small. Attic serves whole NARs to the Nix client, so the Pi does not get chunk deltas from Attic itself. [ADR 0036](./0036-delta-updates-on-demand-differ.md) adds deltas for system paths and for the shards of data packs ([ADR 0040](./0040-data-packs.md)).
 
 **Channels.** The Pi offers three channels. Each resolves through the update manifest (`update-manifest.json` on the `nixos-manifest` branch) to a store path:
 

@@ -97,6 +97,16 @@ jobs:
             echo "No ATTIC_TOKEN — skipping push; build is verify-only"
           fi
 
+      # A PR build pushes a new pack to the short-retention cache only.
+      - name: Push data packs to Attic
+        if: steps.push.outcome == 'success'
+        env:
+          ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
+        run: |
+          if [ -n "$ATTIC_TOKEN" ]; then
+            .github/scripts/push_packs.sh pifinder
+          fi
+
   # Last-resort fallback: self-hosted Pi5. Only runs if the hosted build failed
   # (e.g. hosted-runner outage or capacity). The Pi5 is slow for a from-scratch
   # kernel, hence the longer timeout.
@@ -151,6 +161,9 @@ jobs:
           attic push pifinder:pifinder "$STORE_PATH"
           attic push pifinder:pifinder "$DEV_SHELL_PATH"
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
+
+      - name: Push data packs to Attic
+        run: .github/scripts/push_packs.sh pifinder
 
   # Stamp the PR's build into the metadata-only nixos-manifest branch. Runs the
   # TRUSTED scripts from the base branch (default checkout), never the fork's,
