@@ -122,17 +122,17 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-02T13:12:13+00:00",
+        "built_at": "2026-12-05T01:35:06+00:00",
         "kind": "pr",
-        "label": "PR#700-c768a2e",
+        "label": "PR#700-615cd32",
         "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:test/device-build` from the unstable channel. The review of the work happens in five PRs on mrosseel/PiFinder, in this merge order:\n\n1. https://github.com/mrosseel/PiFinder/pull/125 INDI mount control\n2. https://github.com/mrosseel/PiFinder/pull/127 Satellite catalog\n3. https://github.com/mrosseel/PiFinder/pull/128 Polar alignment with the mount\n4. https://github.com/mrosseel/PiFinder/pull/129 Follow of moving targets\n5. https://github.com/mrosseel/PiFinder/pull/138 PiFinder as an INDI telescope device for SkySafari 7\n\nThe branch merges #128, #129 and #138, so it holds all five PRs. It is based on the asteroids branch (https://github.com/brickbots/PiFinder/pull/534), so the diff against `main` also holds the asteroid, Gaia chart and NixOS work.\n\n## What to test on a device\n\n- Objects > By Catalog > Satellites... > Sat groups: select CelesTrak groups. A group without a file downloads at once.\n- The Satellites list: the PASS sort lists the satellites above the horizon first.\n- The `/satellites` web page: groups, custom element sets, the \"In the sky now\" table, the pass table.\n- With an INDI mount: key 5 on a satellite follows it. The arrow keys correct the path. A corrected element set is stored when the follow ends.\n- With an equatorial INDI mount: the polar alignment wizard turns the RA axis between the three captures.\n\n### SkySafari 7 or later over INDI (#138)\n\nSet up a SkySafari telescope preset: connection **INDI**, address `pifinder.local` or the IP address from the Status screen, port **7624**. Let SkySafari look for devices and select **PiFinder**.\n\n- The crosshair shows the plate-solve position, also while the mount moves.\n- GoTo: with mount control on, the mount slews and PiFinder centers the object. Without a mount, the object goes to the observing list.\n- Stop and the direction buttons move or stop the mount.\n- Align: center an object in the eyepiece, select it in SkySafari and press Align. The PiFinder shows \"Aligned!\" or \"Alignment failed\". An object more than 5 degrees from the camera center is refused.\n\nThe LX200 connection on port 4030 does not change.\n\nTested with SkySafari 7 and 8 against the INDI telescope simulator. Not tested on a real mount yet, and Align not yet with a real camera.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
         "number": 700,
         "source_ref": "test/device-build",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "c768a2e1a704664a1a064e1cb9438c6cdd5e7df0",
-        "store_path": "/nix/store/3l1i653dirrxy44n6fwzbjnxihbybsg9-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "source_sha": "615cd32ba6b222baaeb27faafa4e12067a88e528",
+        "store_path": "/nix/store/nfbcmfkkxc45wg8l64dslc5fl211l8cm-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "[Test build] Satellites, moving target follow and polar alignment with INDI mount control",
-        "version": "PR#700-c768a2e"
+        "version": "PR#700-615cd32"
       },
       {
         "available": true,
@@ -274,6 +274,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-02T13:12:14+00:00",
+  "generated_at": "2026-12-05T01:35:06+00:00",
   "schema": 1
 }
