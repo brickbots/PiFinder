@@ -336,16 +336,20 @@ class CameraInterface:
                     "gate and the lens cannot self-heal from them"
                 )
 
-            # Check if auto-exposure was previously enabled in config
-            config_exp = cfg.get_option("camera_exp")
-            if config_exp == "auto":
-                self._auto_exposure_enabled = True
-                self._last_solve_time = None
-                if self._auto_exposure_pid is None:
-                    self._auto_exposure_pid = ExposurePIDController()
-                else:
-                    self._auto_exposure_pid.reset()
-                logger.info("Auto-exposure mode enabled from config")
+            # BRANCH-ONLY (sleep-current-test): the ADR 0020 typical load —
+            # test-mode capture (real frame discarded, solver fed the saved
+            # test image), exposure pinned 400 ms / gain 20, AE off. AE
+            # feedback would come from the *substituted* image's star count,
+            # so it must stay off; the camera_exp config is bypassed.
+            self._auto_exposure_enabled = False
+            self.exposure_time = 400000
+            self.gain = 20
+            self.set_camera_config(self.exposure_time, self.gain)
+            console_queue.put("SLEEP CURRENT TEST: camera pinned")
+            logger.warning(
+                "SLEEP CURRENT TEST: test-mode capture, exposure pinned "
+                f"{self.exposure_time}µs gain {self.gain}"
+            )
 
             screen_direction = cfg.get_option("screen_direction")
             camera_rotation = cfg.get_option("camera_rotation")
@@ -366,11 +370,15 @@ class CameraInterface:
             test_image_path = os.path.join(
                 root_dir, "test_images", "pifinder_debug_02.png"
             )
+            # BRANCH-ONLY: cache the substituted image — the production path
+            # doesn't hit the SD card per frame, so test mode shouldn't either.
+            test_image_cached = Image.open(test_image_path).convert("L")
 
             # 60 half-second cycles (30 seconds between captures in sleep mode)
             sleep_delay = 60
             was_sleeping = False
-            test_mode_on = False
+            # BRANCH-ONLY: start in test mode (see the pinned profile above).
+            test_mode_on = True
             while True:
                 sleeping = state_utils.sleep_for_framerate(
                     shared_state, limit_framerate=False
@@ -408,15 +416,16 @@ class CameraInterface:
 
                         base_image = base_image.rotate(solve_rotation)
                     else:
-                        # Test Mode: load image from disc and wait
+                        # Test Mode — BRANCH-ONLY change: fire a real capture
+                        # so the sensor draws its normal power (the point of
+                        # the test), then discard it and substitute the saved
+                        # test image for the solver. The real exposure paces
+                        # the frames, so no artificial sleep.
                         # No real raw matrix backs this frame; prevent a recent
                         # hardware radiometer sample from being paired with it.
+                        _ = self._capture_with_timeout()
                         shared_state.set_sqm_radiometer_sample(None)
-                        base_image = Image.open(test_image_path)
-                        base_image = base_image.convert(
-                            "L"
-                        )  # Convert to grayscale to match camera output
-                        time.sleep(0.2)
+                        base_image = test_image_cached
                     image_end_time = time.time()
                     # check imu to make sure we're still static
                     imu_end = shared_state.imu()
@@ -433,12 +442,11 @@ class CameraInterface:
                         pointing_diff = 0.0
 
                     # Make image available
-                    if test_mode_on and abs(pointing_diff) > 0.01:
-                        # Scope moved during the fake exposure: return a blank
-                        # image so the solver doesn't report a stale solve
-                        camera_image.paste(self._blank_capture())
-                    else:
-                        camera_image.paste(base_image)
+                    # BRANCH-ONLY: always publish the frame. The stock test
+                    # mode blanks it on >0.01 rad IMU motion, which would stop
+                    # solving whenever the unit is handled to wake it — and a
+                    # substituted static image can't motion-smear anyway.
+                    camera_image.paste(base_image)
                     image_metadata = {
                         "exposure_start": image_start_time,
                         "exposure_end": image_end_time,

@@ -481,6 +481,18 @@ def battery_monitor(shared_state, console_queue, ui_queue, log_queue):
         console_queue.put("Battery: BQ25895 init failed, monitor disabled")
         return
 
+    # BRANCH-ONLY (sleep-current-test): log every poll to disk so meter
+    # readings can be matched to the sleep/wake state. Telemetry failure
+    # must not stop the monitor.
+    telemetry = None
+    try:
+        from PiFinder.battery_telemetry import TelemetryLogger
+
+        telemetry = TelemetryLogger(shared_state, "bq25895")
+        console_queue.put("SLEEP CURRENT TEST: logging")
+    except Exception as e:
+        logger.error("Battery telemetry init failed: %s", e)
+
     shutdown_trigger = LowBatteryShutdownTrigger()
     while True:
         try:
@@ -495,6 +507,15 @@ def battery_monitor(shared_state, console_queue, ui_queue, log_queue):
             state = chip.read_state()
             if shared_state is not None:
                 shared_state.set_battery(state)
+            # BRANCH-ONLY: log before the shutdown trigger so the poll that
+            # fires it is still on disk; blind polls log blank cells.
+            if telemetry is not None:
+                telemetry.log(
+                    state,
+                    None
+                    if state.battery_voltage is None
+                    else estimate_soc(state.battery_voltage),
+                )
             if shutdown_trigger.update(state.adc_blind, state.on_external_power):
                 logger.warning(
                     "Battery: sustained ADC-blind reads on battery — "
