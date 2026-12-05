@@ -18,9 +18,12 @@ name: Build PiFinder NixOS (testable PRs)
 # is pushed back to Attic, so the first build after a kernel/source change is
 # the only slow one; every build after it is fast. The self-hosted Pi5 is a
 # last-resort fallback that only runs if the hosted build fails.
+#
+# When a PR closes, the prune-manifest job removes the builds of all PRs that
+# are no longer open. Otherwise devices offer code that will never be merged.
 on:
   pull_request_target:
-    types: [labeled, synchronize, opened]
+    types: [labeled, synchronize, opened, reopened, closed]
 
 concurrency:
   group: nixos-build-${{ github.event.pull_request.number }}
@@ -34,8 +37,9 @@ jobs:
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU).
   build-hosted:
     if: |
-      contains(github.event.pull_request.labels.*.name, 'preview') ||
-      contains(github.event.pull_request.labels.*.name, 'testable')
+      github.event.action != 'closed' &&
+      (contains(github.event.pull_request.labels.*.name, 'preview') ||
+       contains(github.event.pull_request.labels.*.name, 'testable'))
     runs-on: ubuntu-24.04-arm
     # Generous: only a kernel/source change compiles from scratch (~1 h on this
     # 4-core runner); everything else substitutes from Attic in minutes.
@@ -106,6 +110,7 @@ jobs:
     needs: build-hosted
     if: |
       always() &&
+      github.event.action != 'closed' &&
       (contains(github.event.pull_request.labels.*.name, 'preview') ||
        contains(github.event.pull_request.labels.*.name, 'testable')) &&
       needs.build-hosted.result == 'failure'
@@ -203,3 +208,42 @@ jobs:
               --head-repo "$HEAD_REPO" \
               --head-ref "$HEAD_REF" \
               --head-sha "$HEAD_SHA"
+
+  # Remove the builds of closed PRs from the manifest. This runs for every
+  # closed PR, with or without a label, so builds that an earlier close left
+  # behind are also removed. It checks out the base branch only and runs no
+  # PR code.
+  prune-manifest:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: manifest-write
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+
+      - name: Remove builds of closed PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # A failed query stops the job here. The updater needs at least one
+          # --open, so an empty list cannot remove all PR builds.
+          OPEN="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --limit 1000 --json number --jq '.[].number')"
+          args=()
+          for n in $OPEN; do
+            args+=( --open "$n" )
+          done
+
+          bash .github/scripts/publish_manifest.sh \
+            "chore: remove builds of closed PRs [skip ci]" \
+            python3 .github/scripts/update_manifest.py prune \
+              --manifest @MANIFEST@ \
+              "${args[@]}"
