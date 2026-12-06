@@ -64,6 +64,11 @@ request budget from that closure.
   vhost, `deltas.pifinder.io`). It reads Attic's SQLite DB and NAR bytes, so
   it inherits Attic's availability — and Attic's retention holes: a path GC'd
   from the cache simply cannot be patched, which degrades per path by design.
+- The differ also reads plain binary caches: `cache.nixos.org`, and the pack
+  cache of the data packs (ADR 0040). A path in the pack cache can be the
+  target of a session, like a toplevel in Attic. A path that only
+  `cache.nixos.org` has cannot. The differ fetches each shard from the pack
+  cache one time, and keeps the patch for all devices.
 - Delta bases are whatever old generations the device retains; GC policy on
   the device is therefore part of the bandwidth story, not just the rollback
   story.

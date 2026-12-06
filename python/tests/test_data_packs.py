@@ -95,3 +95,19 @@ def test_file_outside_fixed_groups_is_an_error(tmp_path):
     )
     with pytest.raises(ValueError):
         data_packs.plan_shards(spec, tmp_path)
+
+
+def test_nar_hash_equals_nix(tmp_path):
+    # nix hash path and nix-store --dump of the same tree give these values.
+    root = tmp_path / "tree"
+    (root / "sub").mkdir(parents=True)
+    (root / "a.txt").write_bytes(b"hello")
+    (root / "run.sh").write_bytes(b"#!/bin/sh\n")
+    (root / "run.sh").chmod(0o755)
+    (root / "sub" / "b.bin").write_bytes(b"0123456789")
+    (root / "link").symlink_to("a.txt")
+
+    assert data_packs.nar_hash(root) == (
+        "sha256-VZPzqd5YQlMB/2TzlhQ/WC05evQ2a9wrQtrjFaX0qy0=",
+        1080,
+    )

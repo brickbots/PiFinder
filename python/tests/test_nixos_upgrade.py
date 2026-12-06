@@ -21,6 +21,7 @@ _REAL_STOP_BTRFS_TIDY = nixos_upgrade.stop_btrfs_tidy
 def _no_host_btrfs(monkeypatch, tmp_path):
     monkeypatch.setattr(nixos_upgrade, "snapshot_user_data", lambda _store: None)
     monkeypatch.setattr(nixos_upgrade, "stop_btrfs_tidy", lambda: None)
+    monkeypatch.setattr(nixos_upgrade, "stop_pack_service", lambda: None)
     # No test reads the free space of the host or writes to /var/lib.
     monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
     monkeypatch.setattr(

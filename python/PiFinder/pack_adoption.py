@@ -1,0 +1,262 @@
+"""Adoption of the kept files on a migrated card (ADR 0040).
+
+A card that moved from Raspbian keeps PiFinder_data/catalog_images. For each
+shard in the pack list, this module puts the kept files of that shard into
+the store as the shard, so that the card does not download them again:
+
+1. Compute the NAR hash of the kept files in the shape of the shard. If it
+   is not the hash in the pack list, stop: that shard downloads later.
+2. Copy the files to the store path of the shard with a reflink. The copy
+   shares the disk blocks with the originals, so it uses no space.
+3. Register the path with its hash and size, and check it with
+   nix-store --verify-path.
+4. Make a garbage-collection root for the shard, then delete the originals.
+
+On any failure the copy is deleted, the originals stay, and the shard
+downloads later. The app reads an adopted shard through its root until the
+pack is installed. When a shard is adopted, the pack is selected.
+
+pack_service starts this module once, in a private mount namespace in which
+/nix/store is writable. Runs as root. Standard library only.
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import fcntl
+import logging
+import os
+import shutil
+import subprocess
+from pathlib import Path, PurePosixPath
+from typing import Dict, Iterator, List, Optional
+
+from PiFinder import data_packs, nixos_upgrade
+from PiFinder.data_packs import Pack, PackSpec, Shard
+from PiFinder.pack_service import Status
+
+logger = logging.getLogger("PiFinder.pack_adoption")
+
+# The ioctl that makes a reflink copy of a whole file (linux/fs.h).
+FICLONE = 0x40049409
+# A garbage collection takes this lock for writing. A shared lock keeps it
+# out while a shard is in the store but not yet registered.
+GC_LOCK = Path("/nix/var/nix/gc.lock")
+# Nix sets the time of each store file to 1 s after the epoch.
+STORE_TIME = 1
+# With this variable set to 1, a file is copied when a reflink is not
+# possible. Only the VM test (nixos/tests/packs) sets it: its /nix/store is
+# an overlay, so a reflink from /home fails there.
+COPY_ENV = "PIFINDER_ADOPT_COPY"
+
+
+def local_shards(
+    spec: PackSpec, root: Path, names: List[str]
+) -> Dict[str, Dict[PurePosixPath, Path]]:
+    """The kept files under `root` per shard, for the shards in `names`.
+    A file in no group of the pack is left out."""
+    wanted = set(names)
+    shards: Dict[str, Dict[PurePosixPath, Path]] = {}
+    for rel_path in data_packs.source_files(spec, root):
+        if spec.groups is not None and data_packs.group_of(rel_path) not in spec.groups:
+            continue
+        name = data_packs.shard_of(spec, rel_path)
+        if name in wanted:
+            shards.setdefault(name, {})[rel_path] = root / rel_path
+    return shards
+
+
+@contextlib.contextmanager
+def gc_shared_lock() -> Iterator[None]:
+    GC_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    with open(GC_LOCK, "a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_SH)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def reflink(source: Path, dest: Path) -> None:
+    """Copy a file with a reflink. It fails on a file system without
+    reflinks: a real copy would use the space twice."""
+    with open(source, "rb") as src, open(dest, "xb") as dst:
+        try:
+            fcntl.ioctl(dst.fileno(), FICLONE, src.fileno())
+        except OSError:
+            if os.environ.get(COPY_ENV) != "1":
+                raise
+            shutil.copyfileobj(src, dst)
+
+
+def copy_shard(files: Dict[PurePosixPath, Path], dest: Path) -> None:
+    """Make the store path `dest` with the files, with the owner, modes and
+    times that Nix gives a store path."""
+    dest.mkdir()
+    folders = {dest}
+    for rel_path, source in sorted(files.items()):
+        target = dest / rel_path
+        for parent in reversed(target.relative_to(dest).parents[:-1]):
+            folder = dest / parent
+            if folder not in folders:
+                folder.mkdir()
+                folders.add(folder)
+        reflink(source, target)
+        os.chown(target, 0, 0)
+        os.chmod(target, 0o444)
+        os.utime(target, (STORE_TIME, STORE_TIME))
+    for folder in sorted(folders, reverse=True):
+        os.chown(folder, 0, 0)
+        os.chmod(folder, 0o555)
+        os.utime(folder, (STORE_TIME, STORE_TIME))
+
+
+def registration(shard: Shard) -> str:
+    """The input of nix-store --register-validity --hash-given: path, hash,
+    NAR size, deriver (none) and the number of references (none)."""
+    digest = base64.b64decode(shard.nar_hash.split("-", 1)[1])
+    return f"{shard.store_path}\nsha256:{digest.hex()}\n{shard.nar_size}\n\n0\n"
+
+
+def register(shard: Shard) -> None:
+    nixos_upgrade.command(
+        ["nix-store", "--register-validity", "--hash-given"],
+        input_text=registration(shard),
+        timeout=300,
+    )
+
+
+def verified(store_path: str) -> bool:
+    try:
+        result = nixos_upgrade.command(
+            ["nix-store", "--verify-path", store_path], check=False, timeout=1800
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return result.returncode == 0
+
+
+def path_valid(store_path: str) -> bool:
+    try:
+        result = nixos_upgrade.command(
+            ["nix-store", "--check-validity", store_path], check=False, timeout=60
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return False
+    return result.returncode == 0
+
+
+def discard(store_path: str) -> None:
+    """Delete a copy that is not adopted."""
+    path = Path(store_path)
+    if not path.exists() and not path.is_symlink():
+        return
+    if path_valid(store_path):
+        nixos_upgrade.command(
+            ["nix-store", "--delete", store_path], check=False, timeout=600
+        )
+        return
+    for folder, _dirs, _files in os.walk(path):
+        os.chmod(folder, 0o755)
+    shutil.rmtree(path)
+
+
+def add_root(shard: Shard) -> None:
+    data_packs.ADOPTED_ROOT_DIR.mkdir(parents=True, exist_ok=True)
+    link = data_packs.ADOPTED_ROOT_DIR / shard.name
+    tmp = link.with_name(f".{shard.name}.tmp")
+    tmp.unlink(missing_ok=True)
+    os.symlink(shard.store_path, tmp)
+    os.replace(tmp, link)
+
+
+def adopt_shard(shard: Shard, files: Dict[PurePosixPath, Path]) -> bool:
+    """Put the kept files of one shard into the store. True when the shard
+    is in the store afterwards."""
+    if path_valid(shard.store_path):
+        add_root(shard)
+    else:
+        found = data_packs.nar_hash_tree(files)
+        if found != (shard.nar_hash, shard.nar_size):
+            logger.info("%s: the kept files differ from the shard", shard.name)
+            return False
+        discard(shard.store_path)
+        try:
+            with gc_shared_lock():
+                copy_shard(files, Path(shard.store_path))
+                register(shard)
+                if not verified(shard.store_path):
+                    raise nixos_upgrade.UpgradeError("nix-store --verify-path failed")
+                add_root(shard)
+        except (
+            OSError,
+            nixos_upgrade.UpgradeError,
+            subprocess.SubprocessError,
+        ) as exc:
+            # gc_shared_lock is already released here, so discard() can run
+            # nix-store --delete (which takes an exclusive lock on gc.lock)
+            # without self-deadlocking.
+            logger.warning("%s: cannot adopt the kept files: %s", shard.name, exc)
+            try:
+                discard(shard.store_path)
+            except (OSError, subprocess.SubprocessError) as discard_exc:
+                logger.warning(
+                    "%s: cannot delete the copy: %s", shard.name, discard_exc
+                )
+            return False
+    for source in files.values():
+        source.unlink(missing_ok=True)
+    return True
+
+
+def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
+    """Adopt each shard of `pack` from the kept files under `root`. Returns
+    the number of shards in the store afterwards."""
+    by_name = local_shards(spec, root, [shard.name for shard in pack.shards])
+    adopted = 0
+    total = len(pack.shards)
+    for done, shard in enumerate(pack.shards):
+        status.set(pack.name, data_packs.ADOPTING, done, total, unit="paths")
+        files = by_name.get(shard.name)
+        if files and adopt_shard(shard, files):
+            adopted += 1
+    logger.info("%s: adopted %d of %d shards", pack.name, adopted, total)
+    return adopted
+
+
+def run() -> int:
+    if data_packs.ADOPTION_DONE_FILE.exists():
+        return 0
+    packs = data_packs.load_pack_list(data_packs.PACK_LIST_FILE)
+    status = Status()
+    result: Dict[str, Dict[str, int]] = {}
+    for name, root in data_packs.ADOPTION_SOURCES.items():
+        pack: Optional[Pack] = packs.get(name)
+        spec = data_packs.PACKS.get(name)
+        if pack is None or spec is None or not root.is_dir():
+            continue
+        if not data_packs.known_format(name, pack.format_version):
+            continue
+        adopted = adopt(pack, spec, root, status)
+        result[name] = {"adopted": adopted, "shards": len(pack.shards)}
+        if adopted:
+            selection = data_packs.load_selection(data_packs.SELECTION_FILE)
+            selection[name] = True
+            data_packs.write_json(data_packs.SELECTION_FILE, selection)
+    if result:
+        data_packs.write_json(data_packs.ADOPTION_DONE_FILE, result)
+    return 0
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO)
+    try:
+        return run()
+    except Exception:  # noqa: BLE001 — the files stay; the shards download later
+        logger.exception("adoption failed")
+        return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

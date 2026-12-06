@@ -1,40 +1,50 @@
 #!/usr/bin/env bash
-# Build and push the data packs (ADR 0040) when the caches do not have them.
+# Build the data packs (ADR 0040) and upload them to the pack cache.
+#
+# The pack cache is a public S3 bucket: a plain binary cache, signed with the
+# key pifinder-packs-1. Devices download the packs from the bucket, so no pack
+# data goes through cache.pifinder.io. The differ reads the bucket to patch a
+# changed shard. The bucket keeps each upload for ever.
 #
 # A pack is not in any system closure, so the system push does not carry it.
-# A pack can be gigabytes, so a run checks the narinfo of each pack in both
-# caches first, and builds and pushes it only when neither has it. The build
-# fetches only the shards that are missing. The packs are the flake output
-# `dataPacks`.
+# A pack can be gigabytes, so a run checks the narinfo of each pack in the
+# bucket first, and builds and uploads it only when the bucket does not have
+# it. The build gets the shards that the bucket has from the bucket. It
+# fetches the other shards from files.pifinder.eu, one at a time, because a
+# parallel fetch of 40 shards of 100 MB made that server stop responding.
+# `nix copy` uploads only the paths that the bucket does not have.
 #
-# The shards and the cache are on one small server. A parallel fetch of 40
-# shards of 100 MB made it stop responding, so the build fetches one shard at
-# a time and the push sends two paths at a time.
+# Environment:
+#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   write access to the bucket
+#   PACKS_SIGNING_KEY                          the secret key pifinder-packs-1
 #
 # Usage:
-#   push_packs.sh <attic cache>     e.g. pifinder-release
+#   push_packs.sh
 set -euo pipefail
 
-CACHE="$1"
-CACHE_URL="https://cache.pifinder.io"
+# The same bucket as pifinder.packCache.url in nixos/packs.nix.
+BUCKET="pifinder-packs"
+REGION="us-west-1"
+CACHE_URL="https://${BUCKET}.s3.${REGION}.amazonaws.com"
+
+key=$(mktemp)
+trap 'rm -f "$key"' EXIT
+printf '%s\n' "$PACKS_SIGNING_KEY" > "$key"
+public_key=$(nix key convert-secret-to-public < "$key")
+
 mapfile -t PACKS < <(nix eval --json .#dataPacks --apply builtins.attrNames | jq -r '.[]')
 
 for pack in "${PACKS[@]}"; do
   attr=".#dataPacks.${pack}"
   out=$(nix eval --raw "${attr}.outPath")
   hash=$(basename "$out" | cut -d- -f1)
-  cached=""
-  for cache in pifinder-release pifinder; do
-    if curl -sf -o /dev/null "${CACHE_URL}/${cache}/${hash}.narinfo"; then
-      cached="$cache"
-      break
-    fi
-  done
-  if [ -n "$cached" ]; then
-    echo "${pack}: ${out} is in ${cached}"
+  if curl -sf -o /dev/null "${CACHE_URL}/${hash}.narinfo"; then
+    echo "${pack}: ${out} is in ${CACHE_URL}"
     continue
   fi
-  nix build "$attr" -L --no-link --max-jobs 1
-  attic push --jobs 2 "pifinder:${CACHE}" "$out"
-  echo "${pack}: pushed ${out} to ${CACHE}"
+  nix build "$attr" -L --no-link --max-jobs 1 \
+    --option extra-substituters "$CACHE_URL" \
+    --option extra-trusted-public-keys "$public_key"
+  nix copy --to "s3://${BUCKET}?region=${REGION}&compression=zstd&secret-key=${key}" "$out"
+  echo "${pack}: uploaded ${out} to ${CACHE_URL}"
 done

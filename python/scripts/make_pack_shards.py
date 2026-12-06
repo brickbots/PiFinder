@@ -7,12 +7,12 @@ Cut the source files of a data pack into its shards (ADR 0040).
 The pack name selects a PackSpec in PiFinder/data_packs.py. For each shard
 it writes ``<out>/<shard name>-<tar sha256[:12]>.tar.zst``, with the shard's
 files at their paths in the pack. Then it unpacks each tarball and takes the
-NAR hash with ``nix hash path``, the hash that the fixed-output derivation
-checks. It writes ``<out>/<pack name>.json``: per shard the tarball, the NAR
-hash, the number of files and the bytes. Upload the tarballs to the base URL
+NAR hash and NAR size, the hash that the fixed-output derivation checks. It
+writes ``<out>/<pack name>.json``: per shard the tarball, the NAR hash, the
+NAR size, the number of files and the bytes. Upload the tarballs to the base URL
 of the pack, then copy the JSON to nixos/pkgs/packs/.
 
-Needs tar, zstd and nix on PATH.
+Needs tar and zstd on PATH.
 """
 
 import argparse
@@ -23,7 +23,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PiFinder.data_packs import PACKS, SHARD_LIMIT, plan_shards
+from PiFinder.data_packs import PACKS, SHARD_LIMIT, nar_hash, plan_shards
 
 
 def make_tarball(root: Path, files: list, dest: Path) -> None:
@@ -55,21 +55,15 @@ def make_tarball(root: Path, files: list, dest: Path) -> None:
     )
 
 
-def nar_hash(tarball: Path) -> str:
-    """The NAR hash of the unpacked shard, in SRI form."""
+def shard_nar(tarball: Path) -> tuple:
+    """The NAR hash and NAR size of the unpacked shard."""
     with tempfile.TemporaryDirectory() as tmp:
         unpack = Path(tmp) / "shard"
         unpack.mkdir()
         subprocess.run(
             ["tar", "--zstd", "-xf", str(tarball), "-C", str(unpack)], check=True
         )
-        result = subprocess.run(
-            ["nix", "hash", "path", "--type", "sha256", str(unpack)],
-            check=True,
-            capture_output=True,
-            text=True,
-        )
-    return result.stdout.strip()
+        return nar_hash(unpack)
 
 
 def sha256_file(path: Path) -> str:
@@ -107,9 +101,11 @@ def main() -> int:
         tar_name = f"{name}-{sha256_file(tmp_tar)[:12]}.tar.zst"
         tarball = args.out_dir / tar_name
         tmp_tar.rename(tarball)
+        shard_hash, shard_nar_size = shard_nar(tarball)
         shards[name] = {
             "file": tar_name,
-            "hash": nar_hash(tarball),
+            "hash": shard_hash,
+            "nar_size": shard_nar_size,
             "files": len(files),
             "bytes": sizes[name],
         }

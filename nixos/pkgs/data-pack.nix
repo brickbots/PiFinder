@@ -37,9 +37,18 @@ pkgs.symlinkJoin {
   paths = builtins.attrValues shards;
   passthru = {
     inherit shards;
+    # Per shard the NAR hash and the NAR size. The adoption on a migrated
+    # card compares its own files with these values.
+    shardInfo = pkgs.lib.mapAttrs (name: info: {
+      narHash = info.hash;
+      narSize = info.nar_size;
+    }) manifest.shards;
     packName = manifest.pack;
     formatVersion = manifest.format_version;
     bytes = pkgs.lib.foldl' (sum: info: sum + info.bytes) 0 (
+      builtins.attrValues manifest.shards
+    );
+    narSize = pkgs.lib.foldl' (sum: info: sum + info.nar_size) 0 (
       builtins.attrValues manifest.shards
     );
   };

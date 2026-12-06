@@ -7,241 +7,281 @@
       "bytes": 106511769,
       "file": "catalog-images-0-0-6309f12e1abe.tar.zst",
       "files": 434,
-      "hash": "sha256-Q6vsvIvKSny868gtx1DB9tNhSDUIjbQMi+jOibxMYIg="
+      "hash": "sha256-Q6vsvIvKSny868gtx1DB9tNhSDUIjbQMi+jOibxMYIg=",
+      "nar_size": 106597000
     },
     "catalog-images-0-1": {
       "bytes": 112037363,
       "file": "catalog-images-0-1-3d765c7419c0.tar.zst",
       "files": 456,
-      "hash": "sha256-D8FjR2cEbuQmrTKySwuEob7pZvt4eU/H+3nvsd6maE4="
+      "hash": "sha256-D8FjR2cEbuQmrTKySwuEob7pZvt4eU/H+3nvsd6maE4=",
+      "nar_size": 112126752
     },
     "catalog-images-0-2": {
       "bytes": 105441080,
       "file": "catalog-images-0-2-04635bcffc1e.tar.zst",
       "files": 444,
-      "hash": "sha256-f4mxf2hgj7gdUDQYo4ZUhwiH5rCTAfmWv/hsQc2zGyY="
+      "hash": "sha256-f4mxf2hgj7gdUDQYo4ZUhwiH5rCTAfmWv/hsQc2zGyY=",
+      "nar_size": 105528152
     },
     "catalog-images-0-3": {
       "bytes": 103178311,
       "file": "catalog-images-0-3-8e7d1d90e413.tar.zst",
       "files": 423,
-      "hash": "sha256-wtMDO7IAe6khxjbLudBJlU0+2sUISGHnsbjdjDGvAjo="
+      "hash": "sha256-wtMDO7IAe6khxjbLudBJlU0+2sUISGHnsbjdjDGvAjo=",
+      "nar_size": 103261264
     },
     "catalog-images-1-0": {
       "bytes": 105841449,
       "file": "catalog-images-1-0-61281851f66b.tar.zst",
       "files": 443,
-      "hash": "sha256-JkMilsD8lwHjpyTR41IP3xOk/vEcZUgbIumlLQrfYBY="
+      "hash": "sha256-JkMilsD8lwHjpyTR41IP3xOk/vEcZUgbIumlLQrfYBY=",
+      "nar_size": 105928352
     },
     "catalog-images-1-1": {
       "bytes": 108643935,
       "file": "catalog-images-1-1-8f436725538c.tar.zst",
       "files": 440,
-      "hash": "sha256-LcJ+IzEckoXqTq8uWLXsBjyvCjxRMdbMf16mTSlCMok="
+      "hash": "sha256-LcJ+IzEckoXqTq8uWLXsBjyvCjxRMdbMf16mTSlCMok=",
+      "nar_size": 108730192
     },
     "catalog-images-1-2": {
       "bytes": 109518362,
       "file": "catalog-images-1-2-c6a8d9eab26e.tar.zst",
       "files": 451,
-      "hash": "sha256-PSuG+VijGA9zQPNM1Xc/14NcFFmjNNS9ksb112EHP1c="
+      "hash": "sha256-PSuG+VijGA9zQPNM1Xc/14NcFFmjNNS9ksb112EHP1c=",
+      "nar_size": 109606776
     },
     "catalog-images-1-3": {
       "bytes": 104616756,
       "file": "catalog-images-1-3-dc5211c45d67.tar.zst",
       "files": 437,
-      "hash": "sha256-HA56X5BhxFcxHjfEqR/ZZG+YxEnSm36pigGp8MR5efo="
+      "hash": "sha256-HA56X5BhxFcxHjfEqR/ZZG+YxEnSm36pigGp8MR5efo=",
+      "nar_size": 104702472
     },
     "catalog-images-2-0": {
       "bytes": 111435733,
       "file": "catalog-images-2-0-e0f1fcba61de.tar.zst",
       "files": 461,
-      "hash": "sha256-ETNtf8lSA90j2jSWmJuTYttHy5gj4O2MO7N+Fj9WfLk="
+      "hash": "sha256-ETNtf8lSA90j2jSWmJuTYttHy5gj4O2MO7N+Fj9WfLk=",
+      "nar_size": 111526072
     },
     "catalog-images-2-1": {
       "bytes": 102313500,
       "file": "catalog-images-2-1-efb25621bcb6.tar.zst",
       "files": 416,
-      "hash": "sha256-sQvNhQR5Tgsy3mN+NVOkw0erb4BBAyKbQFd1K1ZSQik="
+      "hash": "sha256-sQvNhQR5Tgsy3mN+NVOkw0erb4BBAyKbQFd1K1ZSQik=",
+      "nar_size": 102395032
     },
     "catalog-images-2-2": {
       "bytes": 110895188,
       "file": "catalog-images-2-2-46207d7e049e.tar.zst",
       "files": 448,
-      "hash": "sha256-MtY0n8+Fg9Sr8V+Ltra7bBBx1NlWaUf6dYBjpYF4okw="
+      "hash": "sha256-MtY0n8+Fg9Sr8V+Ltra7bBBx1NlWaUf6dYBjpYF4okw=",
+      "nar_size": 110983008
     },
     "catalog-images-2-3": {
       "bytes": 106612207,
       "file": "catalog-images-2-3-16751c3f69a9.tar.zst",
       "files": 437,
-      "hash": "sha256-b3URftUxwXCl0Xx+dqyQSd/qhUf/IlmqMHgU2ACBj3Q="
+      "hash": "sha256-b3URftUxwXCl0Xx+dqyQSd/qhUf/IlmqMHgU2ACBj3Q=",
+      "nar_size": 106697888
     },
     "catalog-images-3-0": {
       "bytes": 107539585,
       "file": "catalog-images-3-0-8ac0f96abee4.tar.zst",
       "files": 439,
-      "hash": "sha256-O2yFhpXlZOev64I0c5A4uOj9FGwR54BG7wC5aiCMvjQ="
+      "hash": "sha256-O2yFhpXlZOev64I0c5A4uOj9FGwR54BG7wC5aiCMvjQ=",
+      "nar_size": 107625728
     },
     "catalog-images-3-1": {
       "bytes": 113597736,
       "file": "catalog-images-3-1-71d9ef12277a.tar.zst",
       "files": 461,
-      "hash": "sha256-KyYXydViPDqOBu/8768cFTLvd6jmZdh6pOeok0kmHt4="
+      "hash": "sha256-KyYXydViPDqOBu/8768cFTLvd6jmZdh6pOeok0kmHt4=",
+      "nar_size": 113688032
     },
     "catalog-images-3-2": {
       "bytes": 102740335,
       "file": "catalog-images-3-2-c6aee5045b5a.tar.zst",
       "files": 413,
-      "hash": "sha256-572acI8xetm86ru6fN9VfDzUjfDZX4nFWELjIEKxYec="
+      "hash": "sha256-572acI8xetm86ru6fN9VfDzUjfDZX4nFWELjIEKxYec=",
+      "nar_size": 102821352
     },
     "catalog-images-3-3": {
       "bytes": 108152276,
       "file": "catalog-images-3-3-81ebc776195a.tar.zst",
       "files": 450,
-      "hash": "sha256-37jVgvitqjuwXqN2OPj9Izha56mr627dVnVlX+gJ8Hg="
+      "hash": "sha256-37jVgvitqjuwXqN2OPj9Izha56mr627dVnVlX+gJ8Hg=",
+      "nar_size": 108240448
     },
     "catalog-images-4-0": {
       "bytes": 109300394,
       "file": "catalog-images-4-0-13de02f8e804.tar.zst",
       "files": 450,
-      "hash": "sha256-1h9tKZBj2BbYyINVDFpECrvlX0MD6yFzPLq+v2fDqaA="
+      "hash": "sha256-1h9tKZBj2BbYyINVDFpECrvlX0MD6yFzPLq+v2fDqaA=",
+      "nar_size": 109388672
     },
     "catalog-images-4-1": {
       "bytes": 108263080,
       "file": "catalog-images-4-1-f98c25bfd26a.tar.zst",
       "files": 456,
-      "hash": "sha256-wOhZXzg3ZhVdy1KcJg7z3Wx7WPlpIU9QwdPpuS9igAk="
+      "hash": "sha256-wOhZXzg3ZhVdy1KcJg7z3Wx7WPlpIU9QwdPpuS9igAk=",
+      "nar_size": 108352472
     },
     "catalog-images-4-2": {
       "bytes": 100482931,
       "file": "catalog-images-4-2-f70c353e6637.tar.zst",
       "files": 409,
-      "hash": "sha256-E4N+tfPH9f6UaQSGIhrNlLnakZm8biH10DRhHoGUXmI="
+      "hash": "sha256-E4N+tfPH9f6UaQSGIhrNlLnakZm8biH10DRhHoGUXmI=",
+      "nar_size": 100563152
     },
     "catalog-images-4-3": {
       "bytes": 109583682,
       "file": "catalog-images-4-3-5317cf60d92f.tar.zst",
       "files": 441,
-      "hash": "sha256-lWfFXZnrB8BOW8L2sN7qXRtcN307FRo/jmph09szg2Q="
+      "hash": "sha256-lWfFXZnrB8BOW8L2sN7qXRtcN307FRo/jmph09szg2Q=",
+      "nar_size": 109670128
     },
     "catalog-images-5-0": {
       "bytes": 102458253,
       "file": "catalog-images-5-0-ed12ee5ab1ba.tar.zst",
       "files": 425,
-      "hash": "sha256-PJeE6xy4VllaVQS4Ar+UimB8ra2rwu/AEwRy2+kAP7w="
+      "hash": "sha256-PJeE6xy4VllaVQS4Ar+UimB8ra2rwu/AEwRy2+kAP7w=",
+      "nar_size": 102541576
     },
     "catalog-images-5-1": {
       "bytes": 108340055,
       "file": "catalog-images-5-1-7e020df1fbb8.tar.zst",
       "files": 446,
-      "hash": "sha256-pIq/DBDhug/kGu8fSDSZPMEgDD08gO3vMLkrmpZP9mI="
+      "hash": "sha256-pIq/DBDhug/kGu8fSDSZPMEgDD08gO3vMLkrmpZP9mI=",
+      "nar_size": 108427584
     },
     "catalog-images-5-2": {
       "bytes": 105773677,
       "file": "catalog-images-5-2-32ba5201ba7f.tar.zst",
       "files": 438,
-      "hash": "sha256-bDOyDv6g2yBQeGwUj4jqNIbwGa0stTu1HlS6zM7OfFk="
+      "hash": "sha256-bDOyDv6g2yBQeGwUj4jqNIbwGa0stTu1HlS6zM7OfFk=",
+      "nar_size": 105859576
     },
     "catalog-images-5-3": {
       "bytes": 110071185,
       "file": "catalog-images-5-3-b319bd70b6a5.tar.zst",
       "files": 450,
-      "hash": "sha256-C8qIir0l09hgtZ16Yd66Ni07ZrtIb24lwCrrJaduqk4="
+      "hash": "sha256-C8qIir0l09hgtZ16Yd66Ni07ZrtIb24lwCrrJaduqk4=",
+      "nar_size": 110159440
     },
     "catalog-images-6-0": {
       "bytes": 111096158,
       "file": "catalog-images-6-0-30ac6cd4a3a1.tar.zst",
       "files": 464,
-      "hash": "sha256-F34YO0aAzEEWeyMy5bvnKfzcWCFiu++0m7i5SEgj/+w="
+      "hash": "sha256-F34YO0aAzEEWeyMy5bvnKfzcWCFiu++0m7i5SEgj/+w=",
+      "nar_size": 111187088
     },
     "catalog-images-6-1": {
       "bytes": 112542983,
       "file": "catalog-images-6-1-f3b85b9b6175.tar.zst",
       "files": 468,
-      "hash": "sha256-jYyFk4JOqxj2pwovE3wqB++T4c12z1pzaid+UqM1/wY="
+      "hash": "sha256-jYyFk4JOqxj2pwovE3wqB++T4c12z1pzaid+UqM1/wY=",
+      "nar_size": 112634664
     },
     "catalog-images-6-2": {
       "bytes": 105078427,
       "file": "catalog-images-6-2-d039c140585f.tar.zst",
       "files": 422,
-      "hash": "sha256-UD/RptRCBjMNH2+7oBGcL7eSKvjX8wqgifHPwoaZJ/Y="
+      "hash": "sha256-UD/RptRCBjMNH2+7oBGcL7eSKvjX8wqgifHPwoaZJ/Y=",
+      "nar_size": 105161160
     },
     "catalog-images-6-3": {
       "bytes": 100481077,
       "file": "catalog-images-6-3-9e80dab0dcc5.tar.zst",
       "files": 406,
-      "hash": "sha256-pI/57LEXu1jaz+g9B5ICdyXNtb8y/BJla3jxEYbKnO8="
+      "hash": "sha256-pI/57LEXu1jaz+g9B5ICdyXNtb8y/BJla3jxEYbKnO8=",
+      "nar_size": 100560744
     },
     "catalog-images-7-0": {
       "bytes": 101682335,
       "file": "catalog-images-7-0-b2ee9dc925a0.tar.zst",
       "files": 417,
-      "hash": "sha256-bPMfCyujgQg6sZwu8hfBIYNAmiiAJgelRF9vsCwqxqA="
+      "hash": "sha256-bPMfCyujgQg6sZwu8hfBIYNAmiiAJgelRF9vsCwqxqA=",
+      "nar_size": 101764160
     },
     "catalog-images-7-1": {
       "bytes": 110175531,
       "file": "catalog-images-7-1-4e065734b7d8.tar.zst",
       "files": 465,
-      "hash": "sha256-XQC5IHCVNnK+4QUJPnxymECrEeIeAVb5cDtC1guHbM8="
+      "hash": "sha256-XQC5IHCVNnK+4QUJPnxymECrEeIeAVb5cDtC1guHbM8=",
+      "nar_size": 110266712
     },
     "catalog-images-7-2": {
       "bytes": 103800413,
       "file": "catalog-images-7-2-893040e50fc1.tar.zst",
       "files": 430,
-      "hash": "sha256-z81rdil1CaO+wTRiU3t+HFkPFI6rtrSEoyZ6dR+uIYk="
+      "hash": "sha256-z81rdil1CaO+wTRiU3t+HFkPFI6rtrSEoyZ6dR+uIYk=",
+      "nar_size": 103884728
     },
     "catalog-images-7-3": {
       "bytes": 109603294,
       "file": "catalog-images-7-3-ee2614e851ee.tar.zst",
       "files": 447,
-      "hash": "sha256-GoBmc+A0jfP/D9uqpXc1/Yiphj8/iL5a4IMDXDcFDCg="
+      "hash": "sha256-GoBmc+A0jfP/D9uqpXc1/Yiphj8/iL5a4IMDXDcFDCg=",
+      "nar_size": 109690920
     },
     "catalog-images-8-0": {
       "bytes": 109577222,
       "file": "catalog-images-8-0-887544026ba5.tar.zst",
       "files": 460,
-      "hash": "sha256-yEZpDKgcwAd0sONkwskKJNg9XVe1ClSLir5l+tJVOT8="
+      "hash": "sha256-yEZpDKgcwAd0sONkwskKJNg9XVe1ClSLir5l+tJVOT8=",
+      "nar_size": 109667432
     },
     "catalog-images-8-1": {
       "bytes": 101154194,
       "file": "catalog-images-8-1-f23d96408201.tar.zst",
       "files": 419,
-      "hash": "sha256-XTaN834M5AfU9m6OMMvL0U5iCXaHepwZEBWxxHilp3w="
+      "hash": "sha256-XTaN834M5AfU9m6OMMvL0U5iCXaHepwZEBWxxHilp3w=",
+      "nar_size": 101236384
     },
     "catalog-images-8-2": {
       "bytes": 110751042,
       "file": "catalog-images-8-2-79ff3f40e0dc.tar.zst",
       "files": 450,
-      "hash": "sha256-Ylg3MrVMu73dxo5KEmizTgizIf33fhS58RkHFdy01wA="
+      "hash": "sha256-Ylg3MrVMu73dxo5KEmizTgizIf33fhS58RkHFdy01wA=",
+      "nar_size": 110839320
     },
     "catalog-images-8-3": {
       "bytes": 106777556,
       "file": "catalog-images-8-3-71aacf143b43.tar.zst",
       "files": 438,
-      "hash": "sha256-5+CB0dNwH1V68kpKnAyM2fLzk2kN5hhpcFSB1xXfUlM="
+      "hash": "sha256-5+CB0dNwH1V68kpKnAyM2fLzk2kN5hhpcFSB1xXfUlM=",
+      "nar_size": 106863376
     },
     "catalog-images-9-0": {
       "bytes": 95953804,
       "file": "catalog-images-9-0-ad449473401f.tar.zst",
       "files": 410,
-      "hash": "sha256-s/VdioPSJlBsbw5EbPMKjRYfMmjtnGPTERF9Izu3Db4="
+      "hash": "sha256-s/VdioPSJlBsbw5EbPMKjRYfMmjtnGPTERF9Izu3Db4=",
+      "nar_size": 96034192
     },
     "catalog-images-9-1": {
       "bytes": 115079341,
       "file": "catalog-images-9-1-1d729fb4f40c.tar.zst",
       "files": 469,
-      "hash": "sha256-OXmTeaXr7wH0ZIjhEBe7W71L5kMzseds38elbckDaPs="
+      "hash": "sha256-OXmTeaXr7wH0ZIjhEBe7W71L5kMzseds38elbckDaPs=",
+      "nar_size": 115171272
     },
     "catalog-images-9-2": {
       "bytes": 111137082,
       "file": "catalog-images-9-2-0f8534e136aa.tar.zst",
       "files": 456,
-      "hash": "sha256-bUCLiJvHsUvrgQMtcerrBxJKpp9rR353OovE1EjxNp0="
+      "hash": "sha256-bUCLiJvHsUvrgQMtcerrBxJKpp9rR353OovE1EjxNp0=",
+      "nar_size": 111226536
     },
     "catalog-images-9-3": {
       "bytes": 101205625,
       "file": "catalog-images-9-3-1865a05b1c67.tar.zst",
       "files": 425,
-      "hash": "sha256-R/4phibdeZ1MRhP/iBaK9B+xhmLNymCkGpsLHfPn/fg="
+      "hash": "sha256-R/4phibdeZ1MRhP/iBaK9B+xhmLNymCkGpsLHfPn/fg=",
+      "nar_size": 101288944
     }
   }
 }

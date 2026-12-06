@@ -62,8 +62,36 @@
       ./nixos/services.nix
       ./nixos/python-env.nix
       ./nixos/migration.nix
+      ./nixos/packs.nix
+      packsModule
       headlessModule
     ];
+
+    # The packs that the full SD image has installed.
+    fullPacks = config: nixpkgs.lib.filterAttrs (_: pack: pack.inFullImage) config.pifinder.packs;
+    # The profile and the selection of each pack of the full image, as
+    # pifinder-packs makes them (python/PiFinder/pack_service.py).
+    fullImagePacks = config: let
+      lib = nixpkgs.lib;
+      packs = fullPacks config;
+      selection = builtins.toJSON (lib.mapAttrs (_: _: true) packs);
+    in ''
+      mkdir -p ./files/nix/var/nix/profiles/packs
+    '' + lib.concatStrings (lib.mapAttrsToList (name: pack: ''
+      ln -s ${pack.package} ./files/nix/var/nix/profiles/packs/${name}-1-link
+      ln -s ${name}-1-link ./files/nix/var/nix/profiles/packs/${name}
+    '') packs) + ''
+      echo '${selection}' > ./files/var/lib/pifinder/pack-selection.json
+    '';
+
+    # The data packs of each system (ADR 0040). inFullImage: the full SD
+    # image has the pack installed.
+    packsModule = {
+      pifinder.packs.catalog-images = {
+        package = dataPacks.catalog-images;
+        inFullImage = true;
+      };
+    };
 
     # Migration profile — minimal bootable system, full config fetched on first boot
     migrationModules = [
@@ -76,15 +104,7 @@
       headlessModule
     ];
 
-    # Catalog images for the full SD image (plan A4 and B8): a fixed-output
-    # derivation whose output is the content of PiFinder_data/catalog_images.
-    # TODO: the source is not decided. Set it here, for example
-    #   pkgsAarch64.fetchzip { url = "<catalog_images tarball>"; hash = "<sha256>"; stripRoot = false; }
-    # While it is null there is no images.pifinder-full and the release
-    # publishes the lean image only.
-    catalogImagesSrc = null;
-
-    mkPifinderSystem = { includeSDImage ? false, kernel ? null, catalogImages ? null }:
+    mkPifinderSystem = { includeSDImage ? false, kernel ? null, fullImage ? false }:
     nixpkgs.lib.nixosSystem {
       system = "aarch64-linux";
       # pifinderKernel must always be present in specialArgs: a NixOS module's
@@ -114,10 +134,10 @@
       ] ++ nixpkgs.lib.optionals includeSDImage [
         ./nixos/sd-image.nix
         ({ config, pkgs, lib, ... }: {
-          # The lean image has an empty PiFinder_data: the app fetches
-          # per-object images on demand from the CDN (get_images.py) and
-          # renders a placeholder when one is absent. The full image also has
-          # the catalog images (catalogImages). Both have the same system.
+          # The lean image has no data packs: each pack waits for "Get". The
+          # full image has the packs with inFullImage in its store, with
+          # their profiles and the selection (ADR 0040). Both have the same
+          # system.
           #
           # current-build.json seeds the device's identity with its own store
           # path; human version labels come from the update manifest (which maps
@@ -127,10 +147,9 @@
             mkdir -p ./files/var/lib/pifinder
             printf '{"store_path": "%s"}\n' "${config.system.build.toplevel}" \
               > ./files/var/lib/pifinder/current-build.json
-          '' + lib.optionalString (catalogImages != null) ''
-            mkdir -p ./files/home/pifinder/PiFinder_data/catalog_images
-            cp -a --reflink=auto ${catalogImages}/. ./files/home/pifinder/PiFinder_data/catalog_images/
-          '';
+          '' + lib.optionalString fullImage (fullImagePacks config);
+          sdImage.storePaths = lib.optionals fullImage
+            (map (pack: pack.package) (lib.attrValues (fullPacks config)));
           # nixos-hardware also sets this option with mkForce. At the same
           # priority the two scripts are joined, and its read-only copies stop
           # ours. The higher priority keeps only firmwareCommands.
@@ -484,11 +503,10 @@
       # Lean: the system and an empty PiFinder_data.
       pifinder = (mkPifinderSystem { includeSDImage = true; }).config.system.build.sdImage;
       pifinder-migration = (mkPifinderMigration { includeSDImage = true; }).config.system.build.sdImage;
-    } // nixpkgs.lib.optionalAttrs (catalogImagesSrc != null) {
-      # Full: the lean image plus the catalog images.
+      # Full: the lean image plus the packs with inFullImage.
       pifinder-full = (mkPifinderSystem {
         includeSDImage = true;
-        catalogImages = catalogImagesSrc;
+        fullImage = true;
       }).config.system.build.sdImage;
     };
     packages.aarch64-linux = {
@@ -526,6 +544,9 @@
     # VM test of the space guard that frees a full SD card at boot.
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
+    # VM test of the data packs on the device (ADR 0040).
+    checks.x86_64-linux.packs =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/packs/test.nix;
     # VM test of the diagnostics record that each failure path writes.
     checks.x86_64-linux.diagnostics =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/diagnostics/test.nix;
