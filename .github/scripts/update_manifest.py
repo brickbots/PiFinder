@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Update the generated PiFinder software update manifest."""
 
+# The unit tests import this script on Python 3.9, which cannot read
+# "bool | None" without this import.
+from __future__ import annotations
+
 import argparse
 import json
 import re
