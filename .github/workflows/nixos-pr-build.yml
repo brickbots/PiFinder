@@ -211,7 +211,7 @@ jobs:
 
   # Remove the builds of closed PRs from the manifest. This runs for every
   # closed PR, with or without a label, so builds that an earlier close left
-  # behind are also removed. It checks out the base branch only and runs no
+  # behind are also removed. It checks out the default branch only and runs no
   # PR code.
   prune-manifest:
     if: github.event.action == 'closed'
@@ -224,8 +224,6 @@ jobs:
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.base.ref }}
 
       - name: Remove builds of closed PRs
         env:
