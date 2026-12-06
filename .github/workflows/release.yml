@@ -1,7 +1,7 @@
 name: Release NixOS image
 
-# Builds the PiFinder NixOS SD images (lean, and full when flake.nix has
-# catalog images) and the migration tarball and publishes them as
+# Builds the PiFinder NixOS SD images (lean, and full on request) and the
+# migration tarball and publishes them as
 # a GitHub (pre-)release, and records the closure in the nixos-manifest branch.
 #
 # Runners are native aarch64 (no QEMU): the free GitHub-hosted
@@ -37,6 +37,10 @@ on:
         default: ''
       new_migration_tarball:
         description: 'Build a new migration tarball (only when the migration itself changes; off = use the newest tarball in the manifest)'
+        type: boolean
+        default: false
+      full_image:
+        description: 'Also build the full SD image with the data packs (ADR 0040). It is larger than the 2 GiB limit of a release file.'
         type: boolean
         default: false
 
@@ -94,6 +98,19 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040).
+      - name: Upload data packs to the pack cache
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
+            .github/scripts/push_packs.sh
+          else
+            echo "::warning::No pack cache secrets: the data packs are not uploaded"
+          fi
+
       # Lean image: the system and an empty PiFinder_data.
       - name: Build SD image
         run: |
@@ -106,17 +123,14 @@ jobs:
           path: result-sd/sd-image/*.img.zst
           retention-days: 1
 
-      # Full image: the lean image plus the catalog images. It exists only when
-      # flake.nix sets catalogImagesSrc (plan A4 and B8).
+      # Full image: the lean image plus the data packs with inFullImage
+      # (ADR 0040). Only on request: see the size check in the release job.
       - name: Build full SD image
         id: full
+        if: inputs.full_image
         run: |
-          if [ "$(nix eval --json .#images --apply 'i: i ? pifinder-full')" = true ]; then
-            nix build .#images.pifinder-full -L -o result-full
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No images.pifinder-full: publishing the lean image only."
-          fi
+          nix build .#images.pifinder-full -L -o result-full
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
         if: steps.full.outputs.built == 'true'
@@ -191,6 +205,19 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040).
+      - name: Upload data packs to the pack cache
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
+            .github/scripts/push_packs.sh
+          else
+            echo "::warning::No pack cache secrets: the data packs are not uploaded"
+          fi
+
       # Lean image: the system and an empty PiFinder_data.
       - name: Build SD image
         run: |
@@ -203,17 +230,14 @@ jobs:
           path: result-sd/sd-image/*.img.zst
           retention-days: 1
 
-      # Full image: the lean image plus the catalog images. It exists only when
-      # flake.nix sets catalogImagesSrc (plan A4 and B8).
+      # Full image: the lean image plus the data packs with inFullImage
+      # (ADR 0040). Only on request: see the size check in the release job.
       - name: Build full SD image
         id: full
+        if: inputs.full_image
         run: |
-          if [ "$(nix eval --json .#images --apply 'i: i ? pifinder-full')" = true ]; then
-            nix build .#images.pifinder-full -L -o result-full
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No images.pifinder-full: publishing the lean image only."
-          fi
+          nix build .#images.pifinder-full -L -o result-full
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
         if: steps.full.outputs.built == 'true'
@@ -328,8 +352,15 @@ jobs:
           fi
           mkdir -p release
           cp "$IMAGE_SRC" "release/pifinder-${TAG}.img.zst"
-          # The full image is optional (flake.nix catalogImagesSrc).
+          # The full image comes only with the full_image input. A release
+          # file can be at most 2 GiB, and the catalog images alone are
+          # 4 GB, so the release stops here with the size.
           if [ -n "$FULL_SRC" ]; then
+            FULL_MB=$(( $(stat -c%s "$FULL_SRC") / 1048576 ))
+            if [ "${FULL_MB}" -ge 2048 ]; then
+              echo "::error::full image is ${FULL_MB}MB; a GitHub release file can be at most 2048MB"
+              exit 1
+            fi
             cp "$FULL_SRC" "release/pifinder-full-${TAG}.img.zst"
           fi
 
@@ -375,6 +406,23 @@ jobs:
           git fetch --depth=1 origin "$SOURCE_SHA"
           git tag "$TAG" "$SOURCE_SHA"
           git push origin "$TAG"
+
+      - name: Tag fork source commit
+        # A fork shares its objects with this repo, so the API can point a tag
+        # of this repo at the fork commit. Without this tag, the release step
+        # below makes the tag on the head of the default branch. A failure
+        # here only gives a warning: the release still publishes.
+        if: (inputs.source_repository || github.repository) != github.repository
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_SHA: ${{ needs.build-hosted.outputs.source_sha || needs.build-native.outputs.source_sha }}
+        run: |
+          if gh api "repos/${{ github.repository }}/git/refs" \
+              -f ref="refs/tags/$TAG" -f sha="$SOURCE_SHA" >/dev/null; then
+            echo "Tagged $TAG at $SOURCE_SHA"
+          else
+            echo "::warning::Could not tag $TAG at $SOURCE_SHA. The release step tags the head of the default branch."
+          fi
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

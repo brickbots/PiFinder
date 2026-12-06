@@ -36,8 +36,8 @@ request budget from that closure.
   touches a few bytes in thousands of files, dirtying nearly every chunk.
   Weakest exactly on the dominant case. (The differ still uses Attic's
   FastCDC chunk lists — as a free similarity index for ranking candidate
-  bases, not as the transfer unit. Data packs, whose files do not change
-  with each build, do use chunks as the transfer unit: see ADR 0040.)
+  bases, not as the transfer unit. Data pack shards use the same patches
+  as system paths: see ADR 0040.)
 - **Content-addressed derivations.** Removes rebuild fan-out only for
   bit-identical rebuilds; helps nothing on a real code change. Complementary,
   not a transport.
@@ -57,11 +57,18 @@ request budget from that closure.
 - Patching needs base NAR + patch + reconstructed NAR on disk at once
   (~2× NAR size) and `2^window_log` bytes of decode memory. The device caps
   `window_log` at 28 (256 MiB); paths larger than the cap fall back to full
-  download.
+  download. Data pack shards stay below this cap for that reason, and the
+  session budget must also cover the pack paths that the target system
+  lists (ADR 0040).
 - The server is a new operational component (loopback service behind a Caddy
   vhost, `deltas.pifinder.io`). It reads Attic's SQLite DB and NAR bytes, so
   it inherits Attic's availability — and Attic's retention holes: a path GC'd
   from the cache simply cannot be patched, which degrades per path by design.
+- The differ also reads plain binary caches: `cache.nixos.org`, and the pack
+  cache of the data packs (ADR 0040). A path in the pack cache can be the
+  target of a session, like a toplevel in Attic. A path that only
+  `cache.nixos.org` has cannot. The differ fetches each shard from the pack
+  cache one time, and keeps the patch for all devices.
 - Delta bases are whatever old generations the device retains; GC policy on
   the device is therefore part of the bandwidth story, not just the rollback
   story.

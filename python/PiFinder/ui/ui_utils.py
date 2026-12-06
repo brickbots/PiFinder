@@ -1,5 +1,5 @@
 from functools import lru_cache
-from typing import Tuple, List
+from typing import Callable, List, Tuple
 import textwrap
 import re
 import math
@@ -292,6 +292,27 @@ class SectionedTextLayouter(TextLayouter):
                 self.drawobj.text((x, y), line, font=self.font.font, fill=self.color)
             y += self.font.height
         self.after_draw(pos)
+
+
+def wrap_to_width(
+    text: str, measure: Callable[[str], float], width: float
+) -> List[str]:
+    """Split `text` at spaces into lines that are at most `width` wide, as
+    `measure` (for example a PIL font's getlength) gives it. A word that is
+    wider than `width` gets a line of its own. A no-break space (U+00A0)
+    keeps two words on one line."""
+    lines: List[str] = []
+    line = ""
+    for word in [w for w in text.split(" ") if w]:
+        candidate = f"{line} {word}" if line else word
+        if line and measure(candidate) > width:
+            lines.append(line)
+            line = word
+        else:
+            line = candidate
+    if line:
+        lines.append(line)
+    return lines
 
 
 def shadow_outline_text(
