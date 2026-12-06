@@ -207,12 +207,14 @@ class Config:
     ) -> None:
         if not had_saved_config or self._config_dict.get(marker):
             return
+        changes: dict = {marker: True}
         for option, value in additions:
             saved_values = self._config_dict.get(option)
             if isinstance(saved_values, list) and value not in saved_values:
                 saved_values.append(value)
+                changes[option] = saved_values
         self._config_dict[marker] = True
-        self.dump_config()
+        self._persist(changes)
 
     def save_equipment(self):
         """
