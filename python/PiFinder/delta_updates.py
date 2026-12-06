@@ -597,9 +597,17 @@ def prefetch_deltas(
     caches: tuple[str, ...] = (),
     progress: Optional[Callable[[str, int, int], None]] = None,
     session: Optional[str] = None,
+    bases: Optional[dict[str, list[str]]] = None,
+    work_root: Path = WORK_ROOT,
 ) -> StagedCache:
     """Stage patches for the missing paths. Returns the staged cache; the
     caller passes its url to nix build and calls cleanup() afterwards.
+
+    `bases` maps a target to its patch bases. Without it, the bases are the
+    newest local paths with the same stem. A data pack (ADR 0040) gives the
+    old shard of the same name: all its shards have the same stem. With
+    `bases`, a session that this opens names no base system, because the
+    running system is not a base of a pack.
 
     `caches` are the binary caches that serve the signed narinfo for each
     path. With none, nothing can be staged. `progress(step, done, total)`
@@ -624,21 +632,28 @@ def prefetch_deltas(
     no_basis = 0
     try:
         if session is None:
-            session = start_session(target_toplevel, current_system())
+            base_system = current_system() if bases is None else None
+            session = start_session(target_toplevel, base_system)
         if session is None:
             return staged
         targets = [t for t in paths if not Path(t).exists()]
-        index = only_valid_bases(local_store_index(), targets)
+        if bases is None:
+            index = only_valid_bases(local_store_index(), targets)
+        else:
+            given = valid_paths(b for t in targets for b in bases.get(t, []))
         jobs: list[tuple[str, list[str]]] = []
         for target in targets:
             missing += 1
-            bases = basis_candidates(target, index)
-            if bases:
-                jobs.append((target, bases))
+            if bases is None:
+                found = basis_candidates(target, index)
+            else:
+                found = [b for b in bases.get(target, []) if b in given]
+            if found:
+                jobs.append((target, found))
             else:
                 no_basis += 1
         if jobs:
-            _stage_all(staged, jobs, session, caches, progress)
+            _stage_all(staged, jobs, session, caches, progress, work_root=work_root)
     except Exception as exc:  # noqa: BLE001 — must never break the upgrade
         logger.warning("delta prefetch aborted: %s", exc)
     if missing:
@@ -660,9 +675,10 @@ def _stage_all(
     session: str,
     caches: tuple[str, ...],
     progress: Optional[Callable[[str, int, int], None]],
+    work_root: Path = WORK_ROOT,
 ) -> None:
     """Ask for a patch for every job, then stage the hits into a new cache."""
-    root = Path(tempfile.mkdtemp(prefix="pifinder-delta.", dir=_work_root()))
+    root = Path(tempfile.mkdtemp(prefix="pifinder-delta.", dir=_work_root(work_root)))
     staged.root = root
     cache = root / "cache"
     (cache / "nar").mkdir(parents=True)

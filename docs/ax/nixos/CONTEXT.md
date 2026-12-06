@@ -42,7 +42,7 @@ The integration channel — GitHub **prereleases** (the `prerelease` flag), cut 
 _Avoid_: naming the channel "prerelease" — it is "beta"; prerelease is its mechanism.
 
 **unstable**:
-The bleeding-edge channel — the live `main`/**trunk** head plus open PRs carrying the `testable` label, each installable at its own head. The `main` entry is rendered more prominently to set it apart from the per-PR rows. Hidden until unlocked (7× square).
+The bleeding-edge channel — the live `main`/**trunk** head plus open PRs carrying the `testable` label, each installable at its own head. The `main` entry is rendered more prominently to set it apart from the per-PR rows. Hidden until **dev mode** is on (Tools > Experimental > Dev Tools > Dev Mode, config option `dev_mode`).
 _Avoid_: "preview", "nightly".
 
 **As-is vs to-be:** channel *sourcing* matches the current code (stable/beta = Releases split on the prerelease flag; unstable = `main` head + testable PRs). The prominence delta is done — the trunk row renders bold and set apart from the PR rows. One transitional delta remains: until upstreaming, the unstable trunk is read from the Fork's `nixos` branch (see In-between phase).
@@ -94,6 +94,13 @@ A release-level rollback — demoting a buggy official Release (to draft/prerele
 The binary cache at `cache.pifinder.io`, with two namespaces: `pifinder` (dev builds, short retention) and `pifinder-release` (tagged releases, GC-disabled). Every Pi substitutes signed store paths from here. Hosted on the Fork's side through Phase 1.
 _Avoid_: "cachix" (an earlier/alternative cache; the current one is Attic — see [ADR 0037](../../adr/0037-nixos-builds-cache-and-update-channels.md)).
 
+**Differ**:
+`pifinder-differ` at `deltas.pifinder.io`, beside the Attic cache. It makes byte-level patches between an old and a new version of a store path, so a device downloads only the difference. Any failure falls back to a normal download. See [ADR 0036](../../adr/0036-delta-updates-on-demand-differ.md).
+_Avoid_: "delta server" in new text.
+
+**Pack cache**:
+The public S3 bucket `pifinder-packs`: a plain Nix binary cache with the data packs and their shards, signed with the key `pifinder-packs-1`. Devices download packs from it directly, not through the server. See [ADR 0040](../../adr/0040-data-packs.md).
+
 **pi5 runner**:
 The self-hosted aarch64 GitHub Actions runner that builds NixOS systems natively, with a hosted `ubuntu-*-arm` runner (also native aarch64 — no emulation) as fallback. Fork-side infrastructure through Phase 1.
 
@@ -108,11 +115,17 @@ Partition 1 is FAT `FIRMWARE` (firmware, `config.txt`, U-Boot only). Partition 2
 _Avoid_: "boot partition" for partition 1 (the kernels and `extlinux.conf` are on partition 2); `NIXOS_SD` (the old ext4 label).
 
 **Data pack**:
-An optional, large data set (for example the catalog images) shipped as one Nix store path, with its own profile under `/nix/var/nix/profiles/packs/`. The user gets it in Tools > Data packs. See [ADR 0040](../../adr/0040-data-packs.md).
+A large, optional data set that changes rarely (for example the catalog images), shipped as one Nix store path outside the system closure, with its own profile under `/nix/var/nix/profiles/packs/`. Each system build pins the pack versions in its pack list. The user gets a pack in Tools > Data packs. See [ADR 0040](../../adr/0040-data-packs.md).
 _Avoid_: "blob", "dataset" in code and docs; "download" for the whole pack mechanism.
 
 **Shard**:
-A fixed-output store path that holds part of a data pack, below 256 MiB. The same files always give the same shard store path, so an unchanged shard never downloads again.
+A fixed-output store path that holds part of a data pack, below 256 MiB (the patch window of the differ). The same files always give the same shard store path, so an unchanged shard never downloads again.
+
+**Pack list**:
+`/etc/pifinder/packs.json` in each system build: the name, format version, size, store path and `inFullImage` flag of each pack. A rollback brings back the old list.
+
+**Adoption**:
+The one-time step in the first run of `pifinder-packs` on a migrated card that turns the kept catalog images into shards, by reflink copies, without a download. Each adopted shard has a root in `/nix/var/nix/gcroots/pifinder-packs` until its pack is installed.
 
 **Full image / lean image**:
-The two SD images. The full image has the default data packs in its store. The lean image has none, and the user gets them in Tools > Data packs.
+The two SD images. The full image has the packs with `inFullImage` in its store, with their profiles and the selection. The lean image has none, and the user gets them in Tools > Data packs.

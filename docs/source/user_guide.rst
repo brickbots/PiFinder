@@ -1150,7 +1150,9 @@ channel.  Press **RIGHT** on the channel to change it:
 * **Beta**: test releases of the next version.
 * **Rollback**: the versions that were installed on this PiFinder before.  This channel works
   without internet, so you can go back to a version that worked.
-* **Unstable**: development builds.  This channel shows only when developer mode is on.
+* **Unstable**: development builds.  This channel shows only when Dev Mode is on.  To turn
+  it on, select Experimental near the bottom of the Tools menu, select Dev Tools, then set
+  Dev Mode to On.
 
 .. image:: images/user_guide/software_update_01_docs.png
 
