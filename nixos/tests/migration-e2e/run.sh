@@ -149,7 +149,7 @@ qemu_run() { # <log> <timeout-s> <stop-text> <qemu args...>
   pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$limit" ]; do
     if [ -n "$stop" ] && grep -q "$stop" "$logf"; then
-      sleep 20  # let the journal reach the card
+      sleep 60  # btrfs writes its changes to the card every 30 s
       break
     fi
     sleep 10; waited=$((waited + 10))
@@ -328,7 +328,10 @@ if run_stage full; then
   echo "$FULL_SYSTEM" | sudo tee -a "$MNT/root/var/lib/pifinder/confirmed-generations" >/dev/null
   cleanup
   log "full: boot the full system $FULL_SYSTEM"
-  boot_default_entry "$DIR/full.log" 2400 "Finished.*Remove the ext4 rollback image"
+  # The cleanup runs after the watchdog. The app cannot start under QEMU,
+  # so the watchdog of a confirmed system shows the recovery advice for
+  # about 30 minutes before it ends: about 40 minutes after the start.
+  boot_default_entry "$DIR/full.log" 3600 "Finished.*Remove the ext4 rollback image"
   sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g' "$DIR/full.log" > "$DIR/full-serial.txt"
   grep -q "Reached target Login Prompts" "$DIR/full-serial.txt" || die "the full system did not reach the login prompts"
   grep -q "Starting PiFinder" "$DIR/full-serial.txt" || die "the full system did not start pifinder.service"
@@ -363,7 +366,12 @@ if run_stage packs; then
   R=$MNT/root
   KEPT=/home/pifinder/PiFinder_data/catalog_images
   mount_part 2 "$R" btrfs
-  [ -e "$R/etc/pifinder/packs.json" ] || die "the full system has no pack list"
+  # /etc on the card links to /etc/static, which only resolves on the card.
+  # The system is also in the store of this host.
+  SYSTEM=$(sudo readlink -f "$R/nix/var/nix/profiles/$(sudo readlink "$R/nix/var/nix/profiles/system")")
+  SYSTEM=${SYSTEM#"$R"}
+  PACK_LIST=$SYSTEM/etc/pifinder/packs.json
+  [ -e "$PACK_LIST" ] || die "the full system has no pack list"
   BEFORE=$(sudo find "$R$KEPT" -type f | wc -l)
   cleanup
   log "packs: $BEFORE kept catalog images; boot until pifinder-packs ends"
@@ -408,7 +416,7 @@ if run_stage packs; then
   [ $((BEFORE - AFTER)) = "$IN_STORE" ] || die "the deleted images are not the adopted images"
   # QEMU has no network: the rest of the pack cannot download.
   if [ "$ADOPTED" != "$SHARDS" ] || ! sudo nix path-info --store "$STORE" \
-      "$(sudo jq -r '.packs[0].storePath' "$R/etc/pifinder/packs.json")" >/dev/null 2>&1; then
+      "$(jq -r '.packs[0].storePath' "$PACK_LIST")" >/dev/null 2>&1; then
     grep -aq "catalog-images.*offline\|offline" "$DIR/packs-service.txt" \
       || log "packs: note: no offline message in the console log"
   fi
