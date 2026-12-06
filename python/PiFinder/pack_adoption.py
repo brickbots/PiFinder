@@ -16,6 +16,10 @@ On any failure the copy is deleted, the originals stay, and the shard
 downloads later. The app reads an adopted shard through its root until the
 pack is installed. When a shard is adopted, the pack is selected.
 
+Kept files that are not in the pack (the SDSS images) are deleted. When the
+pack is installed, pack_service deletes the folder with the files that are
+left.
+
 pack_service starts this module once, in a private mount namespace in which
 /nix/store is writable. Runs as root. Standard library only.
 """
@@ -237,6 +241,25 @@ def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
     return adopted
 
 
+def delete_unused(spec: PackSpec, root: Path) -> int:
+    """Delete the kept files under `root` that are not in the pack: the
+    SDSS images and stray files. The app does not read them. Returns the
+    number of deleted files."""
+    deleted = 0
+    for path in root.rglob("*"):
+        if path.is_dir() and not path.is_symlink():
+            continue
+        if spec.include(PurePosixPath(path.relative_to(root).as_posix())):
+            continue
+        try:
+            path.unlink()
+        except OSError as exc:
+            logger.warning("cannot delete %s: %s", path, exc)
+            continue
+        deleted += 1
+    return deleted
+
+
 def run() -> int:
     if data_packs.ADOPTION_DONE_FILE.exists():
         return 0
@@ -251,6 +274,7 @@ def run() -> int:
         if not data_packs.known_format(name, pack.format_version):
             continue
         adopted = adopt(pack, spec, root, status)
+        logger.info("%s: deleted %d unused files", name, delete_unused(spec, root))
         result[name] = {"adopted": adopted, "shards": len(pack.shards)}
         if adopted:
             selection = data_packs.load_selection(data_packs.SELECTION_FILE)

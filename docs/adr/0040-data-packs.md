@@ -81,6 +81,8 @@ The first run of `pifinder-packs` on a migrated card does the adoption, before i
 
 On any failure, the service deletes the copy and keeps the originals, and the shard downloads later. When a shard is adopted, the pack is selected. The pack path, a small tree of links, and the shards that were not adopted then download like an update. Until the pack is installed, the app reads an adopted shard through its root. The service deletes the roots when the pack is installed or deleted.
 
+After the shards, the adoption deletes the kept files that are not in the pack: the SDSS images (8,713 files, 622 MB on the 2.6.3 release image) and stray files. The app reads only POSS images. When the pack is installed, the service deletes the folder `PiFinder_data/catalog_images` with the files that are left. These are the POSS images of shards that did not match. Until then, the app shows them from that folder.
+
 A reflink shares the disk blocks with the originals, so adoption uses no extra space. This matters because of the snapshots of `PiFinder_data`, see "Considered options".
 
 ## User interface

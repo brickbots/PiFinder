@@ -27,6 +27,7 @@ import argparse
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -231,6 +232,16 @@ def release_adopted(pack: Pack) -> None:
         (data_packs.ADOPTED_ROOT_DIR / shard.name).unlink(missing_ok=True)
 
 
+def delete_kept_folder(name: str) -> None:
+    """Delete the folder of the old files of a migrated card. The installed
+    pack holds all the files that the app reads from it."""
+    root = data_packs.ADOPTION_SOURCES.get(name)
+    if root is None or not root.is_dir():
+        return
+    shutil.rmtree(root, ignore_errors=True)
+    logger.info("%s: deleted the old folder %s", name, root)
+
+
 def run_adoption() -> None:
     """Adopt the kept files of a migrated card, once. The adoption writes to
     /nix/store, so it runs in a private mount namespace in which the store
@@ -400,6 +411,7 @@ def install(pack: Pack, status: Status) -> bool:
         status.set(name, data_packs.FAILED, error="cannot set the profile")
         return False
     release_adopted(pack)
+    delete_kept_folder(name)
     status.set(name, data_packs.INSTALLED, pack.nar_size, pack.nar_size)
     logger.info("%s: installed %s", name, pack.store_path)
     return True

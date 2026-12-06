@@ -372,9 +372,13 @@ if run_stage packs; then
   SYSTEM=${SYSTEM#"$R"}
   PACK_LIST=$SYSTEM/etc/pifinder/packs.json
   [ -e "$PACK_LIST" ] || die "the full system has no pack list"
-  BEFORE=$(sudo find "$R$KEPT" -type f | wc -l)
+  # The pack holds the POSS images only. The adoption deletes the other
+  # kept files (SDSS images, stray files).
+  BEFORE=$(sudo find "$R$KEPT" -mindepth 2 -maxdepth 2 -type f -name '*_POSS.jpg' | wc -l)
+  OTHER=$(sudo find "$R$KEPT" -type f | wc -l)
+  OTHER=$((OTHER - BEFORE))
   cleanup
-  log "packs: $BEFORE kept catalog images; boot until pifinder-packs ends"
+  log "packs: $BEFORE kept POSS images, $OTHER other files; boot until pifinder-packs ends"
   # The journal goes to the serial console, so the log shows the end of
   # the service run.
   boot_default_entry "$DIR/packs.log" 7200 \
@@ -409,7 +413,10 @@ if run_stage packs; then
       [ ! -e "$R$KEPT/$file" ] || die "$KEPT/$file was adopted but not deleted"
     done < <(cd "$R$shard" && sudo find . -type f -printf '%P\n')
   done
-  AFTER=$(sudo find "$R$KEPT" -type f | wc -l)
+  AFTER=$(sudo find "$R$KEPT" -mindepth 2 -maxdepth 2 -type f -name '*_POSS.jpg' | wc -l)
+  LEFT=$(sudo find "$R$KEPT" -type f | wc -l)
+  [ "$LEFT" = "$AFTER" ] || die "$((LEFT - AFTER)) kept files that are not in the pack were not deleted"
+  log "packs: $OTHER kept files that are not in the pack were deleted"
   IN_STORE=$(for root in $(sudo find "$ROOTS" -mindepth 1 -maxdepth 1); do
     sudo find "$R$(sudo readlink "$root")" -type f; done | wc -l)
   log "packs: $IN_STORE images in adopted shards, $AFTER of $BEFORE still kept"

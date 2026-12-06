@@ -250,3 +250,24 @@ def test_a_shard_from_a_stopped_run_counts_as_adopted(monkeypatch, tmp_path):
     )
 
     assert adopted == 1
+
+
+def test_delete_unused_keeps_only_the_pack_files(tmp_path):
+    kept = tmp_path / "kept"
+    _write(
+        kept,
+        {
+            "3/M33_POSS.jpg": b"poss",
+            "3/M33_SDSS.jpg": b"sdss",
+            ".DS_Store": b"x",
+            "3/.DS_Store": b"x",
+        },
+    )
+
+    deleted = pack_adoption.delete_unused(CATALOG_IMAGES, kept)
+
+    assert deleted == 3
+    assert sorted(p.relative_to(kept).as_posix() for p in kept.rglob("*")) == [
+        "3",
+        "3/M33_POSS.jpg",
+    ]
