@@ -3,7 +3,6 @@ let
   cfg = config.pifinder;
   cedar-detect = import ./pkgs/cedar-detect.nix { inherit pkgs; };
   pifinder-src = import ./pkgs/pifinder-src.nix { inherit pkgs; };
-  gaia-stars = import ./pkgs/gaia-stars.nix { inherit pkgs; };
   boot-splash = import ./pkgs/boot-splash.nix { inherit pkgs; };
   uboot-sd = import ./pkgs/uboot-sd.nix { inherit pkgs; };
   # Recovery mode (ADR 0038). PiFinder.recovery_hold writes this file when
@@ -370,14 +369,6 @@ in {
 
     # Create symlink to immutable Nix store path
     ln -sfT ${pifinder-src} "$PFHOME"
-
-    # Gaia deep-chart catalog — immutable, read-only; symlink from the closure
-    # into PiFinder_data where chart_provider expects it (utils.data_dir/gaia_stars)
-    GAIA=/home/pifinder/PiFinder_data/gaia_stars
-    if [ -e "$GAIA" ] && [ ! -L "$GAIA" ]; then
-      rm -rf "$GAIA"
-    fi
-    ln -sfT ${gaia-stars} "$GAIA"
   '';
 
   # ---------------------------------------------------------------------------

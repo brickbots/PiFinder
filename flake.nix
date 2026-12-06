@@ -91,6 +91,10 @@
         package = dataPacks.catalog-images;
         inFullImage = true;
       };
+      pifinder.packs.gaia-stars = {
+        package = dataPacks.gaia-stars;
+        inFullImage = true;
+      };
     };
 
     # Migration profile — minimal bootable system, full config fetched on first boot
@@ -486,17 +490,19 @@
       '';
     };
 
-    # The data packs (ADR 0040): one per JSON shard list in nixos/pkgs/packs.
-    # Not in any system closure.
+    # The data packs (ADR 0040): one per JSON shard list in nixos/pkgs/packs,
+    # plus gaia-stars. Not in any system closure.
     dataPacks = let
       lib = nixpkgs.lib;
       packFiles = lib.filterAttrs (file: type: type == "regular" && lib.hasSuffix ".json" file)
         (builtins.readDir ./nixos/pkgs/packs);
-    in lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix ".json" file)
+    in (lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix ".json" file)
       (import ./nixos/pkgs/data-pack.nix {
         pkgs = pkgsAarch64;
         manifestFile = ./nixos/pkgs/packs + "/${file}";
-      })) packFiles;
+      })) packFiles) // {
+        gaia-stars = import ./nixos/pkgs/gaia-stars.nix { pkgs = pkgsAarch64; };
+      };
 
   in {
     inherit dataPacks;

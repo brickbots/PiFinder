@@ -58,7 +58,15 @@ CATALOG_IMAGES = PackSpec(
     include=_poss_image,
 )
 
-PACKS: Dict[str, PackSpec] = {spec.name: spec for spec in [CATALOG_IMAGES]}
+# The Gaia DR3 columnar star catalog (453 MB) for deep star charts. Six
+# magnitude-band shards plus metadata.json; see docs/ax/catalog/gaia-star-catalog.md.
+GAIA_STARS = PackSpec(
+    name="gaia-stars",
+    format_version=3,
+    base_url="https://files.miker.be/public/pifinder/gaia_stars_v3",
+)
+
+PACKS: Dict[str, PackSpec] = {spec.name: spec for spec in [CATALOG_IMAGES, GAIA_STARS]}
 
 
 def group_of(rel_path: PurePosixPath) -> str:

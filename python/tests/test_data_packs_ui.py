@@ -318,7 +318,34 @@ def test_delete_question():
 
 def test_pack_title():
     assert ui_packs.pack_title("catalog-images") == "Catalog images"
+    assert ui_packs.pack_title("gaia-stars") == "Gaia stars"
     assert ui_packs.pack_title("other") == "other"
+
+
+def test_gaia_catalog_dir_prefers_pack_then_local(monkeypatch, tmp_path):
+    from PiFinder import utils
+    from PiFinder.object_images import chart_provider
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "metadata.json").write_text("{}")
+    local_root = tmp_path / "data"
+    local = local_root / "gaia_stars"
+    local.mkdir(parents=True)
+    (local / "metadata.json").write_text("{}")
+
+    monkeypatch.setattr(utils, "data_dir", str(local_root))
+    monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: pack)
+    chart_provider.gaia_pack_root.clear()
+    try:
+        assert chart_provider.gaia_catalog_dir() == pack
+        monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: None)
+        chart_provider.gaia_pack_root.clear()
+        assert chart_provider.gaia_catalog_dir() == local
+        (local / "metadata.json").unlink()
+        assert chart_provider.gaia_catalog_dir() is None
+    finally:
+        chart_provider.gaia_pack_root.clear()
 
 
 def test_no_pack_list(monkeypatch, tmp_path):
