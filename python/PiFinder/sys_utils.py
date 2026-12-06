@@ -16,7 +16,7 @@ import json
 import subprocess
 import logging
 
-from PiFinder import timez
+from PiFinder import generations, timez
 from pathlib import Path
 from typing import Optional
 
@@ -541,8 +541,13 @@ def start_upgrade(ref: str = "release", selection: Optional[dict] = None) -> boo
 def list_rollback_targets(
     profile_dir: Path = Path("/nix/var/nix/profiles"),
     labels_file: Path = Path("/var/lib/pifinder/build-labels.json"),
+    ledger: Path = generations.CONFIRMED_LEDGER,
+    include_default: bool = False,
 ) -> list:
     """On-disk system generations available for rollback (all but the current).
+
+    With include_default, the list also has the generation that the profile
+    boots, with "default": True. Recovery mode shows it (ADR 0038).
 
     The list comes from the generation data: the profile symlinks and the
     store-path names, so it works even when the updater is offline. A store
@@ -550,7 +555,8 @@ def list_rollback_targets(
     "v3.1.1-beta") comes from labels_file, which the upgrade writes
     (nixos_upgrade.remember_build_label). Without an entry there, the
     NixOS version is the label. Each entry mirrors a Software-screen version
-    entry so the same list UI can render it.
+    entry so the same list UI can render it. "confirmed" is True when the
+    generation passed the boot health check once (the watchdog's ledger).
     """
     try:
         current = (profile_dir / "system").resolve()
@@ -562,6 +568,7 @@ def list_rollback_targets(
             known = {}
     except (OSError, ValueError):
         known = {}
+    confirmed = generations.read_ledger(ledger)
 
     targets = []
     for link in profile_dir.glob("system-*-link"):
@@ -571,7 +578,8 @@ def list_rollback_targets(
             mtime = link.lstat().st_mtime
         except (OSError, ValueError, IndexError):
             continue
-        if store_path == current:
+        is_default = store_path == current
+        if is_default and not include_default:
             continue
         marker = "nixos-system-pifinder-"
         name = store_path.name
@@ -580,6 +588,9 @@ def list_rollback_targets(
             label = name.split(marker, 1)[-1] if marker in name else name
         # Local time for display, via the tz-aware timez helper (DTZ)
         date = timez.utc_from_timestamp(mtime).astimezone().strftime("%d %b %H:%M")
+        subtitle = f"gen {generation} · {date}"
+        if is_default:
+            subtitle = f"boots now · {subtitle}"
         targets.append(
             (
                 generation,
@@ -588,8 +599,11 @@ def list_rollback_targets(
                     "label": label,
                     "version": label,
                     "notes": None,
-                    "subtitle": f"gen {generation} · {date}",
+                    "subtitle": subtitle,
                     "channel": "rollback",
+                    "default": is_default,
+                    "confirmed": generations.confirmed_system(link, confirmed)
+                    is not None,
                 },
             )
         )
@@ -612,10 +626,13 @@ def get_upgrade_state() -> str:
 
     if status == "success":
         return UPGRADE_STATE_SUCCESS
-    elif status in ("failed", "unavailable", "connfail"):
+    elif status in ("failed", "unavailable", "connfail") or status.startswith(
+        "nospace"
+    ):
         return UPGRADE_STATE_FAILED
     elif status.startswith("downloading") or status in (
         "starting",
+        "freeing",
         "activating",
         "rebooting",
     ):
@@ -627,9 +644,10 @@ def get_upgrade_progress() -> dict:
     """Return structured upgrade progress for UI display.
 
     Returns dict with keys:
-      phase: "starting" | "checking" | "patching" | "installing"
+      phase: "starting" | "checking" | "freeing" | "patching" | "installing"
              | "downloading" | "activating" | "rebooting"
-             | "success" | "failed" | "unavailable" | "connfail" | ""
+             | "success" | "failed" | "unavailable" | "connfail"
+             | "nospace" | ""
       done: int (downloaded so far, in `unit`)
       total: int (total to download, in `unit`)
       unit: "bytes" | "paths"
@@ -639,6 +657,9 @@ def get_upgrade_progress() -> dict:
     The download status line is "downloading <done>/<total>" in bytes;
     a trailing " paths" marks the fallback where byte sizes were not
     available and the figures are path counts instead.
+
+    "nospace <needed> <free>" is a full SD card: done is the free bytes and
+    total the bytes that the upgrade needs.
     """
     empty = {
         "phase": "",
@@ -660,7 +681,7 @@ def get_upgrade_progress() -> dict:
         return empty
 
     svc = _upgrade_service_state()
-    if raw in ("starting", "checking", "activating") or raw.startswith(
+    if raw in ("starting", "checking", "freeing", "activating") or raw.startswith(
         ("downloading ", "patching ", "installing ", "checking ")
     ):
         if svc in ("failed", "inactive"):
@@ -760,6 +781,15 @@ def get_upgrade_progress() -> dict:
         return {**empty, "phase": "unavailable"}
     if raw == "connfail":
         return {**empty, "phase": "connfail"}
+    if raw == "freeing":
+        return {**empty, "phase": "freeing"}
+    if raw.startswith("nospace"):
+        try:
+            needed_s, free_s = raw[len("nospace") :].split()
+            needed, free = int(needed_s), int(free_s)
+        except ValueError:
+            needed, free = 0, 0
+        return {**empty, "phase": "nospace", "done": free, "total": needed}
     if raw == "failed":
         return {**empty, "phase": "failed"}
     return empty

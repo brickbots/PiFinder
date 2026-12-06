@@ -13,6 +13,7 @@ from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
 from PiFinder.ui.base import UIModule
+from PiFinder.ui.data_packs import catalog_images_status, no_image_lines
 from PiFinder.ui.log import UILog
 from PiFinder.ui.ui_utils import (
     TextLayouterScroll,
@@ -154,11 +155,14 @@ class UIObjectDetails(UIModule):
         self.object_display_mode = DM_LOCATE
         self.object_image = None
         self._mount_page_state = MountPageState()
+        # The object has no image: the image view shows text in its place.
+        self._image_missing = False
+        self._no_image_lines: list = []
+        self._image_checked = 0.0
 
-        # Marking Menu - Just default help for now
         self._object_marking_menu = MarkingMenu(
             left=MarkingMenuOption(),
-            right=MarkingMenuOption(),
+            right=MarkingMenuOption(label=_("Packs"), menu_jump="data_packs"),
             down=MarkingMenuOption(
                 label=_("ALIGN"),
                 callback=MarkingMenu(
@@ -462,6 +466,18 @@ class UIObjectDetails(UIModule):
         self.descTextLayout.set_sections(sections)
         self.texts["desc"] = self.descTextLayout
 
+        self._load_image()
+
+    def _load_image(self):
+        """Loads the image of the object, or the text of the No image screen."""
+        self._image_missing = not cat_images.resolve_image_name(self.object, "POSS")
+        self._no_image_lines = (
+            no_image_lines(catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW)
+            if self._image_missing
+            else []
+        )
+        self._image_checked = time.monotonic()
+
         solution = self.snapshot.solution()
         roll = 0
         if solution and solution.has_pointing():
@@ -483,7 +499,26 @@ class UIObjectDetails(UIModule):
             show_bbox=self.config_object.get_option("image_bbox", True),
             flip_image=flip_image,
             flop_image=flop_image,
+            no_image_lines=self._no_image_lines,
         )
+
+    def _refresh_missing_image(self):
+        """Once per second, while the image view shows no image: load the
+        image when the catalog-images pack has it, and show the download
+        progress of the pack."""
+        if not self._image_missing:
+            return
+        now = time.monotonic()
+        if now - self._image_checked < 1.0:
+            return
+        self._image_checked = now
+        lines = no_image_lines(
+            catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW
+        )
+        if lines != self._no_image_lines or cat_images.resolve_image_name(
+            self.object, "POSS"
+        ):
+            self._load_image()
 
     def inactive(self):
         # Leaving the screen ends a continuous move.
@@ -603,6 +638,7 @@ class UIObjectDetails(UIModule):
 
         # paste image
         if self.object_display_mode in [DM_POSS, DM_SDSS]:
+            self._refresh_missing_image()
             self.screen.paste(self.object_image)
 
         if self.object_display_mode == DM_DESC or self.object_display_mode == DM_LOCATE:
