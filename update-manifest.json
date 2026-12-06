@@ -246,17 +246,17 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-06T11:06:39+00:00",
+        "built_at": "2026-12-06T17:00:16+00:00",
         "kind": "pr",
-        "label": "PR#379-d4c39ba",
+        "label": "PR#379-a5fa992",
         "notes": "## Summary\n- Full NixOS-based system for PiFinder (replaces Raspbian)\n- Declarative system configuration via Nix flake\n- SD card image, netboot, and migration bootstrap tarball builds\n- Software update via nixos-rebuild with GitHub release/PR channels\n\n## Test plan\n- [ ] Flash SD image and verify boot\n- [ ] Test WiFi AP and client mode switching\n- [ ] Test software update UI channels\n- [ ] Test hostname rename via web UI\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
         "number": 379,
         "source_ref": "nixos",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "d4c39ba1213230ea1650442f2595f3ca631ad7f6",
-        "store_path": "/nix/store/jsshrhkv7y0mfd4gx07wp9pgd14g6bhn-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "source_sha": "a5fa992912058cbb7d263324b213d3560f16e95f",
+        "store_path": "/nix/store/840yi9gxjzjyzjfr24hga7ms6l7d2n7d-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "NixOS support",
-        "version": "PR#379-d4c39ba"
+        "version": "PR#379-a5fa992"
       },
       {
         "available": true,
@@ -274,6 +274,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-06T13:30:56+00:00",
+  "generated_at": "2026-12-06T17:00:17+00:00",
   "schema": 1
 }
