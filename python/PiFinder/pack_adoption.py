@@ -210,6 +210,16 @@ def adopt_shard(shard: Shard, files: Dict[PurePosixPath, Path]) -> bool:
     return True
 
 
+def adopted_before(shard: Shard) -> bool:
+    """True when a run that stopped before its end adopted the shard: the
+    root exists and the path is valid. That run can have deleted all the
+    kept files of the shard."""
+    link = data_packs.ADOPTED_ROOT_DIR / shard.name
+    if not link.is_symlink() or os.readlink(link) != shard.store_path:
+        return False
+    return path_valid(shard.store_path)
+
+
 def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
     """Adopt each shard of `pack` from the kept files under `root`. Returns
     the number of shards in the store afterwards."""
@@ -220,6 +230,8 @@ def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
         status.set(pack.name, data_packs.ADOPTING, done, total, unit="paths")
         files = by_name.get(shard.name)
         if files and adopt_shard(shard, files):
+            adopted += 1
+        elif not files and adopted_before(shard):
             adopted += 1
     logger.info("%s: adopted %d of %d shards", pack.name, adopted, total)
     return adopted
