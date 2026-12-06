@@ -228,7 +228,7 @@ class UIObjectDetails(UIModule):
         # Default Marking Menu
         self._default_marking_menu = MarkingMenu(
             left=MarkingMenuOption(),
-            right=MarkingMenuOption(),
+            right=MarkingMenuOption(label=_("Packs"), menu_jump="data_packs"),
             down=MarkingMenuOption(
                 label=_("ALIGN"),
                 callback=MarkingMenu(

@@ -21,11 +21,10 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PIL import Image
 
-from PiFinder import utils
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.db.objects_db import ObjectsDatabase
 from PiFinder.displays import GREY, DisplayBase
-from PiFinder.object_images.chart_provider import ChartImageProvider
+from PiFinder.object_images.chart_provider import ChartImageProvider, gaia_catalog_dir
 from PiFinder.object_images.image_base import ImageType
 from PiFinder.object_images.poss_provider import POSSImageProvider
 from PiFinder.observing_nights import parse_notes
@@ -239,9 +238,7 @@ def poss_image_path(obj: CompositeObject) -> Optional[str]:
 
 def gaia_catalog_available() -> bool:
     """Whether this device carries the Gaia star catalog."""
-    return os.path.exists(
-        os.path.join(str(utils.data_dir), "gaia_stars", "metadata.json")
-    )
+    return gaia_catalog_dir() is not None
 
 
 def render_chart(

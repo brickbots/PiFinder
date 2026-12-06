@@ -81,6 +81,73 @@ For re-imaging instructions, see :ref:`user_guide:update software` and the
 :doc:`software` page.
 
 
+The PiFinder fails to start after an update
+-------------------------------------------
+
+If an update does not start, the PiFinder goes back to the last version that worked.  The
+screen then shows **Update failed** and **Rolled back**.  If the screen shows **HOLD SQUARE AT
+POWER ON FOR RECOVERY**, use recovery mode.
+
+Recovery mode starts only the software update screen.  It does not start the camera, the
+solver or the GPS, so it works when the normal software does not.  To start it:
+
+1. Turn the PiFinder off.
+2. Press and hold **SQUARE**.
+3. Turn the PiFinder on, and keep **SQUARE** held.
+4. Release **SQUARE** when the screen shows **RECOVERY MODE**.  This takes 10 to 20 seconds.
+
+The screen shows the **Rollback** list first.  It contains the versions that are on the
+PiFinder.  A check mark shows a version that started correctly before.  The version with
+**>** and "boots now" is the one that the PiFinder starts at the moment.  Select a version and
+then **Install**.  The PiFinder restarts with that version, and it keeps that version for
+the next starts.  A rollback needs no internet.  With WiFi in Client mode, the other update
+channels are also available.  To leave recovery mode without a change, turn the PiFinder off
+and on again.  If recovery mode itself does not start, the PiFinder goes back to the last
+version that worked and shows **Recovery failed**.  Recovery mode needs a software version
+that shows the **Rollback** channel in Software Upd.
+
+
+The SD card is full
+-------------------
+
+An update needs free space on the SD card for the download.  Before the download, the
+PiFinder compares the free space with the size of the update.  When the space is too small,
+it first deletes files that no version uses, then old versions except the two newest.  The
+screen shows **Freeing space** while it does this.  If the space is still too small, the
+screen shows **SD card full** with the space that the update needs and the free space.  The
+update then makes no change, and the current version stays.
+
+If the screen shows **SD CARD FULL** at the start, the PiFinder could not free enough space.
+Use recovery mode to go back to an earlier version, or copy your observations from the
+PiFinder and install the software again on a larger card.
+
+At each start, when the card is almost full, the PiFinder deletes the files that no version
+uses before the software starts.  The start then takes longer.
+
+
+Getting the details of a failure
+--------------------------------
+
+Each time an update fails, the PiFinder rolls back, or the software does not start, the
+PiFinder writes a **diagnostics record**.  It is a text file with the cause, the free space
+and the last log lines.  Send it to the PiFinder team when you ask for help.  There are
+three ways to get it:
+
+- **With the SD card in a computer.**  Turn the PiFinder off and put the SD card in a card
+  reader.  The computer shows a drive named **FIRMWARE**.  Open **PIFINDER-DIAG.TXT** for the
+  newest record, or the **diagnostics** folder on the same drive for the 5 newest records.
+  This works with no network, also when the PiFinder does not start.
+- **Over the network, also when the software does not start.**  Open the SMB share of the
+  PiFinder (see :ref:`connectivity:shared data access`), then the **diagnostics** folder.
+  It contains the 5 newest records.
+- **When the software runs.**  Use **Download All Logs** on the Logs page of the
+  :ref:`web interface <connectivity:web interface>`.  The download contains the 5 newest
+  records.
+
+In recovery mode, the second line of the screen shows the newest record as **Last fault**,
+with its time.
+
+
 The camera view is blank or black
 ---------------------------------
 
@@ -297,8 +364,8 @@ Frequently Asked Questions
       |v3_docs|
 
 **Where are my saved observations and images?**
-   On the PiFinder's network share, reachable at ``//pifinder.local/shared`` (connect as
-   guest, no password).  See :ref:`connectivity:shared data access`.
+   On the PiFinder's network share, reachable at ``//pifinder.local/PiFinder_data``
+   (connect as guest, no password).  See :ref:`connectivity:shared data access`.
 
 **Can I connect SkySafari?**
    Yes.  The PiFinder talks to SkySafari and other planetarium apps over WiFi.  See the
