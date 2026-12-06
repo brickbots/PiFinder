@@ -12,6 +12,7 @@ import pydeepskylog as pds
 from PIL import Image
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
+from PiFinder import diagnostics
 from PiFinder import timez
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
@@ -180,6 +181,17 @@ def eyepiece_from_form(form) -> Eyepiece:
             default=0.0,
         ),
     )
+
+
+def replace_telescope(equipment, index: int, telescope: Telescope) -> None:
+    """Overwrite the telescope at ``index`` with an edited record.
+
+    The edit form has no alignment field, so the record it builds has no
+    alignment point; carry the existing one over, or saving an edit would
+    silently un-align the telescope.  Raises IndexError for a bad index.
+    """
+    telescope.target_pixel = equipment.telescopes[index].target_pixel
+    equipment.telescopes[index] = telescope
 
 
 def telescope_from_form(form) -> Telescope:
@@ -1061,11 +1073,11 @@ class Server:
 
             try:
                 if instrument_id >= 0:
-                    cfg.equipment.telescopes[instrument_id] = instrument
+                    replace_telescope(cfg.equipment, instrument_id, instrument)
                 else:
                     try:
                         index = cfg.equipment.telescopes.index(instrument)
-                        cfg.equipment.telescopes[index] = instrument
+                        replace_telescope(cfg.equipment, index, instrument)
                     except ValueError:
                         cfg.equipment.telescopes.append(instrument)
 
@@ -1091,7 +1103,7 @@ class Server:
             cfg = config.Config()
             if not 0 <= instrument_id < len(cfg.equipment.telescopes):
                 return equipment_page_error(_("No such instrument"))
-            cfg.equipment.telescopes.pop(instrument_id)
+            cfg.equipment.remove_telescope(instrument_id)
             cfg.save_equipment()
             self.ui_queue.put("reload_config")
             return app.jinja_env.get_template("equipment.html").render(
@@ -1303,6 +1315,13 @@ class Server:
                         ):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
+                    # The diagnostics records (ADR 0038) and the rollback
+                    # notice.
+                    for record in diagnostics.records():
+                        zipf.write(record.path, f"diagnostics/{record.path.name}")
+                    notice = os.path.join(log_dir, "upgrade_failed.json")
+                    if os.path.isfile(notice):
+                        zipf.write(notice, "upgrade_failed.json")
 
                 # Send the zip file
                 def remove_file(response):

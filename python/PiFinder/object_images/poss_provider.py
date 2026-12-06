@@ -4,8 +4,13 @@
 POSS image provider - loads pre-downloaded survey images from disk
 """
 
+import math
 import os
+import time
+from pathlib import Path, PurePosixPath
+from typing import Optional
 from PIL import Image
+from PiFinder import data_packs
 from PiFinder import utils
 from PiFinder import image_util
 from .image_base import ImageProvider, ImageType
@@ -21,6 +26,75 @@ import logging
 logger = logging.getLogger("PiFinder.POSSProvider")
 
 BASE_IMAGE_PATH = f"{utils.data_dir}/catalog_images"
+# Seconds between two checks of the catalog-images pack. A pack that becomes
+# installed then shows without an app restart.
+PACK_ROOT_CHECK_SECONDS = 5.0
+
+
+class _PackRootCache:
+    """The folder of the catalog-images pack (ADR 0040), checked again at
+    most every PACK_ROOT_CHECK_SECONDS. The folder is the profile link, so a
+    switch to a new pack version shows at the next image open."""
+
+    def __init__(self) -> None:
+        self._root: Optional[Path] = None
+        self._checked = -math.inf
+
+    def get(self) -> Optional[Path]:
+        now = time.monotonic()
+        if now - self._checked >= PACK_ROOT_CHECK_SECONDS:
+            self._root = data_packs.pack_root(
+                data_packs.CATALOG_IMAGES.name,
+                data_packs.load_pack_list(data_packs.PACK_LIST_FILE),
+                data_packs.PROFILE_DIR,
+            )
+            self._checked = now
+        return self._root
+
+    def clear(self) -> None:
+        self._checked = -math.inf
+
+
+catalog_pack_root = _PackRootCache()
+
+
+def resolve_image_name(catalog_object, source: str) -> str:
+    """Return the image path for this object, or empty string if not found.
+
+    For each name of the object, the catalog-images pack comes first. Before
+    the pack is installed, a migrated card has its adopted shards. The old
+    folder BASE_IMAGE_PATH comes last. The pack holds only POSS images.
+    """
+    pack_root = catalog_pack_root.get() if source == "POSS" else None
+
+    def find_image(image_name: str) -> Optional[str]:
+        relative = f"{image_name[-1]}/{image_name}_{source}.jpg"
+        candidates = []
+        if pack_root is not None:
+            candidates.append(str(pack_root / relative))
+        elif source == "POSS":
+            adopted = data_packs.adopted_file(
+                data_packs.CATALOG_IMAGES, PurePosixPath(relative)
+            )
+            if adopted is not None:
+                candidates.append(str(adopted))
+        candidates.append(f"{BASE_IMAGE_PATH}/{relative}")
+        for image in candidates:
+            if os.path.exists(image):
+                return image
+        return None
+
+    names = [f"{catalog_object.catalog_code}{catalog_object.sequence}"]
+    names += ["".join(name.split()) for name in catalog_object.names]
+    for image_name in names:
+        if not image_name:
+            continue
+        image = find_image(image_name)
+        if image is not None:
+            catalog_object.image_name = image
+            return image
+
+    return ""
 
 
 class POSSImageProvider(ImageProvider):
@@ -154,42 +228,7 @@ class POSSImageProvider(ImageProvider):
         return return_image
 
     def _resolve_image_name(self, catalog_object, source):
-        """
-        Resolve image path for this object
-
-        Checks primary name and alternatives
-
-        Args:
-            catalog_object: Object to find image for
-            source: Image source ("POSS", "SDSS", etc.)
-
-        Returns:
-            Path to image file, or empty string if not found
-        """
-
-        def create_image_path(image_name):
-            last_char = str(image_name)[-1]
-            image = f"{BASE_IMAGE_PATH}/{last_char}/{image_name}_{source}.jpg"
-            exists = os.path.exists(image)
-            return exists, image
-
-        # Try primary name
-        image_name = f"{catalog_object.catalog_code}{catalog_object.sequence}"
-        ok, image = create_image_path(image_name)
-
-        if ok:
-            catalog_object.image_name = image
-            return image
-
-        # Try alternatives
-        for name in catalog_object.names:
-            alt_image_name = f"{''.join(name.split())}"
-            ok, image = create_image_path(alt_image_name)
-            if ok:
-                catalog_object.image_name = image
-                return image
-
-        return ""
+        return resolve_image_name(catalog_object, source)
 
 
 def create_catalog_image_dirs():
