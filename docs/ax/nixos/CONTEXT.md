@@ -42,7 +42,7 @@ The integration channel — GitHub **prereleases** (the `prerelease` flag), cut 
 _Avoid_: naming the channel "prerelease" — it is "beta"; prerelease is its mechanism.
 
 **unstable**:
-The bleeding-edge channel — the live `main`/**trunk** head plus open PRs carrying the `testable` label, each installable at its own head. The `main` entry is rendered more prominently to set it apart from the per-PR rows. Hidden until unlocked (7× square).
+The bleeding-edge channel — the live `main`/**trunk** head plus open PRs carrying the `testable` label, each installable at its own head. The `main` entry is rendered more prominently to set it apart from the per-PR rows. Hidden until **dev mode** is on (Tools > Experimental > Dev Tools > Dev Mode, config option `dev_mode`).
 _Avoid_: "preview", "nightly".
 
 **As-is vs to-be:** channel *sourcing* matches the current code (stable/beta = Releases split on the prerelease flag; unstable = `main` head + testable PRs). The prominence delta is done — the trunk row renders bold and set apart from the PR rows. One transitional delta remains: until upstreaming, the unstable trunk is read from the Fork's `nixos` branch (see In-between phase).
