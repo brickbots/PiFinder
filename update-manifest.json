@@ -206,17 +206,17 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-06T13:00:07+00:00",
+        "built_at": "2026-12-06T13:30:55+00:00",
         "kind": "pr",
-        "label": "PR#534-6145cf5",
-        "notes": "Adds an **observable asteroids** dynamic catalog, mirroring the existing comet/planet catalogs.\n\n- Source: MPC `Soft00Bright.txt` (bright numbered asteroids), fetched via `download_utils`.\n- Propagation via Skyfield; filtered to currently visible objects, sortable by magnitude/distance.\n- Opposition-date info surfaced in object descriptions.\n- Menu + marking-menu entry, marker glyph, config migration, and test coverage.\n\n**Note on scope/diff size:** this branch is stacked on `deepchart` \u2192 `nixos` \u2192 `sqm`, so the diff against `main` includes that underlying work (same as the deepchart/nixos PRs). The asteroid-specific change is ~35 files (`asteroids.py`, `asteroid_catalog.py`, catalog wiring, tests).\n\nOpened to build a testable NixOS image and land the build in the `unstable` update channel.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01VaxurSrCzxrsfJrSjfA5bo",
+        "label": "PR#534-b782478",
+        "notes": "Adds an **observable asteroids** dynamic catalog, mirroring the existing comet/planet catalogs.\n\n- Source: MPC `Soft00Bright.txt` (bright numbered asteroids), fetched via `download_utils`.\n- Propagation via Skyfield; filtered to currently visible objects, sortable by magnitude/distance.\n- Opposition-date info surfaced in object descriptions.\n- Menu + marking-menu entry, marker glyph, config migration, and test coverage.\n\n**Note on scope/diff size:** this branch is stacked on `deepchart` \u2192 `nixos` \u2192 `sqm`, so the diff against `main` includes that underlying work (same as the deepchart/nixos PRs). The asteroid-specific change is ~35 files (`asteroids.py`, `asteroid_catalog.py`, catalog wiring, tests).\n\nOpened to build a testable NixOS image and land the build in the `unstable` update channel.\n\n## Release order\n\n1. NixOS stable 3.1.3: https://github.com/brickbots/PiFinder/pull/379\n2. INDI mount control: https://github.com/mrosseel/PiFinder/pull/125, then https://github.com/mrosseel/PiFinder/pull/128 and https://github.com/mrosseel/PiFinder/pull/138\n3. Gaia charts: https://github.com/mrosseel/PiFinder/pull/149\n4. Asteroids and satellites: https://github.com/mrosseel/PiFinder/pull/150\n5. Satellite follow with the mount: https://github.com/mrosseel/PiFinder/pull/129\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01VaxurSrCzxrsfJrSjfA5bo",
         "number": 534,
         "source_ref": "feature/observable-asteroids",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "6145cf5b1882f1ef279baf2399b9cb751ecd358b",
-        "store_path": "/nix/store/ssplwhsx0qmqws5v46ihk4wyrvd5b7gz-nixos-system-pifinder-26.05.20261105.c56a87d",
-        "title": "Asteroids!",
-        "version": "PR#534-6145cf5"
+        "source_sha": "b7824787df2b626316e463824301e416bc3c16d6",
+        "store_path": "/nix/store/353lg3rbg0gnvg7j02crf6yqh5nifg0h-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "title": "Asteroids and satellites (test build)",
+        "version": "PR#534-b782478"
       },
       {
         "available": true,
@@ -274,6 +274,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-06T13:12:58+00:00",
+  "generated_at": "2026-12-06T13:30:56+00:00",
   "schema": 1
 }
