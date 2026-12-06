@@ -113,7 +113,11 @@ in {
         source = pkgs.writeText "90-pifinder-packs" ''
           #!/bin/sh
           [ "$2" = "up" ] || exit 0
-          [ "''${CONNECTION_ID:-}" = "PiFinderAP" ] && exit 0
+          # Skip access point links regardless of SSID or profile name.
+          if [ -n "''${CONNECTION_UUID:-}" ] \
+            && [ "$(${pkgs.networkmanager}/bin/nmcli -g 802-11-wireless.mode connection show uuid "$CONNECTION_UUID" 2>/dev/null || true)" = "ap" ]; then
+            exit 0
+          fi
           [ -e /run/pifinder-recovery-mode ] && exit 0
           SEL=/var/lib/pifinder/pack-selection.json
           [ -f "$SEL" ] && ${pkgs.gnugrep}/bin/grep -q ': *true' "$SEL" || exit 0
