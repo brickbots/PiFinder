@@ -6,6 +6,7 @@ from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
+from PiFinder.ui.data_packs import UIDataPacks
 from PiFinder.ui.gpsstatus import UIGPSStatus
 from PiFinder.ui.chart import UIChart
 from PiFinder.ui.align import UIAlign
@@ -1421,6 +1422,7 @@ pifinder_menu = {
                 },
                 {"name": _("Console"), "class": UIConsole},
                 {"name": _("Software Upd"), "class": UISoftware},
+                {"name": _("Data packs"), "class": UIDataPacks, "label": "data_packs"},
                 {
                     "name": _("Test Mode"),
                     "callback": callbacks.activate_debug,
