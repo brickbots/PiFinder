@@ -837,3 +837,20 @@ def test_open_session_returns_the_closure(monkeypatch):
     monkeypatch.setattr(delta_updates, "update_start", _update_start)
     assert delta_updates.open_session(TARGET).closure == ((TARGET, 5),)
     assert sent["base"] == BASE
+
+
+def test_work_root_sweeps_stale_and_legacy_delta_dirs(tmp_path, monkeypatch):
+    monkeypatch.setattr(delta_updates, "WORK_ROOT", tmp_path)
+    legacy = tmp_path / "pifinder-delta.old"
+    legacy.mkdir()
+    (legacy / "partial.nar").write_bytes(b"stale")
+    sub = tmp_path / "upgrade"
+    sub_stale = sub / "pifinder-delta.interrupted"
+    sub_stale.mkdir(parents=True)
+    sibling = tmp_path / "packs" / "pifinder-delta.live"
+    sibling.mkdir(parents=True)
+
+    assert delta_updates._work_root(sub) == str(sub)
+    assert not legacy.exists()
+    assert not sub_stale.exists()
+    assert sibling.exists()

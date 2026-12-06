@@ -111,3 +111,21 @@ def test_nar_hash_equals_nix(tmp_path):
         "sha256-VZPzqd5YQlMB/2TzlhQ/WC05evQ2a9wrQtrjFaX0qy0=",
         1080,
     )
+
+
+def test_write_json_fsyncs_file_and_parent(tmp_path, monkeypatch):
+    synced = []
+    real_fsync = data_packs.os.fsync
+
+    def record_fsync(fd):
+        synced.append(fd)
+        return real_fsync(fd)
+
+    monkeypatch.setattr(data_packs.os, "fsync", record_fsync)
+    target = tmp_path / "sub" / "packs-adopted.json"
+    data_packs.write_json(target, {"catalog-images": {"adopted": 38, "shards": 40}})
+
+    assert data_packs.json.loads(target.read_text()) == {
+        "catalog-images": {"adopted": 38, "shards": 40}
+    }
+    assert len(synced) == 2
