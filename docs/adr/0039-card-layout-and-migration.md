@@ -1,6 +1,6 @@
 # A NixOS card is FAT firmware plus a btrfs root; the migration converts the Raspbian root in place
 
-**Status:** decided 2026-09-26. The system is btrfs-only on `nixos`. The migration and the SD images still write ext4 `NIXOS_SD`, and the plan in `docs/ax/nixos/btrfs-and-data-packs-plan.md` changes them.
+**Status:** decided 2026-09-26, built. The SD images and the migration write the btrfs root `PIFINDER_SD`.
 
 ## Card layout
 
@@ -74,6 +74,7 @@ btrfs subvolume delete /home/pifinder/PiFinder_data.broken   # when the data is 
 
 The snapshot itself stays read-only; the restore makes a writable snapshot of it. A rename of a subvolume on the same file system is instant.
 - Anything that reads the tarball must not assume the Raspbian layout: `boot/` is the firmware, and `rootfs/boot` holds the kernels and `extlinux.conf`. On 2026-07-05 the first real migration failed on this.
+- The kept `PiFinder_data/catalog_images` become the catalog image pack on the first NixOS boot, by reflink copies and without a download ([ADR 0040](./0040-data-packs.md)). The snapshots of `PiFinder_data` are the reason for reflinks: a real copy would hold the images twice.
 - The migration must write `/var/lib/pifinder/camera-type` from the Raspbian `config.txt`. `device.nix` expects it, and no migration code writes it today.
 - `btrfs-convert` needs free space and RAM. It must be tested on full cards and on a Pi with 1.8 GB of RAM before the gate opens.
 

@@ -7,8 +7,11 @@ to handle catalog image loading
 
 import math
 import os
-from typing import List, Optional, Tuple
+import time
+from pathlib import Path, PurePosixPath
+from typing import List, Optional, Sequence, Tuple
 from PIL import Image, ImageChops, ImageDraw
+from PiFinder import data_packs
 from PiFinder import image_util
 from PiFinder import utils
 import PiFinder.ui.ui_utils as ui_utils
@@ -16,9 +19,39 @@ import logging
 
 BASE_IMAGE_PATH = f"{utils.data_dir}/catalog_images"
 CATALOG_PATH = f"{utils.astro_data_dir}/pifinder_objects.db"
+# Seconds between two checks of the catalog-images pack. A pack that becomes
+# installed then shows without an app restart.
+PACK_ROOT_CHECK_SECONDS = 5.0
 
 
 logger = logging.getLogger("Catalog.Images")
+
+
+class _PackRootCache:
+    """The folder of the catalog-images pack (ADR 0040), checked again at
+    most every PACK_ROOT_CHECK_SECONDS. The folder is the profile link, so a
+    switch to a new pack version shows at the next image open."""
+
+    def __init__(self) -> None:
+        self._root: Optional[Path] = None
+        self._checked = -math.inf
+
+    def get(self) -> Optional[Path]:
+        now = time.monotonic()
+        if now - self._checked >= PACK_ROOT_CHECK_SECONDS:
+            self._root = data_packs.pack_root(
+                data_packs.CATALOG_IMAGES.name,
+                data_packs.load_pack_list(data_packs.PACK_LIST_FILE),
+                data_packs.PROFILE_DIR,
+            )
+            self._checked = now
+        return self._root
+
+    def clear(self) -> None:
+        self._checked = -math.inf
+
+
+catalog_pack_root = _PackRootCache()
 
 
 def rotation_radians(image_rotate: float) -> float:
@@ -185,6 +218,7 @@ def get_display_image(
     show_bbox=True,
     flip_image=False,
     flop_image=False,
+    no_image_lines=None,
 ):
     """
     Returns a 128x128 image buffer for
@@ -194,6 +228,8 @@ def get_display_image(
         fov: 1-.125
     roll:
         degrees
+    no_image_lines: the text for an object without an image. The first line
+        is in the large font, the others in the base font.
     """
     object_image_path = resolve_image_name(catalog_object, source="POSS")
     logger.debug("object_image_path = %s", object_image_path)
@@ -201,12 +237,9 @@ def get_display_image(
         return_image = Image.new("RGB", display_class.resolution)
         ri_draw = ImageDraw.Draw(return_image)
         if burn_in:
-            ri_draw.text(
-                (30, 50),
-                _("No Image"),
-                font=display_class.fonts.large.font,
-                fill=display_class.colors.get(128),
-            )
+            if no_image_lines is None:
+                no_image_lines = [_("No image")]
+            _draw_no_image(ri_draw, display_class, no_image_lines)
     else:
         return_image = Image.open(object_image_path)
 
@@ -404,30 +437,63 @@ def get_display_image(
     return return_image
 
 
+def _draw_no_image(ri_draw, display_class, lines: Sequence[str]) -> None:
+    """Centred text for an object without an image: the first line in the
+    large font, the others in the base font, each wrapped to the screen."""
+    margin = 4
+    width = display_class.resX - 2 * margin
+    fonts = display_class.fonts
+    placed = []
+    for index, line in enumerate(lines):
+        font = fonts.large if index == 0 else fonts.base
+        for part in ui_utils.wrap_to_width(line, font.font.getlength, width):
+            placed.append((part, font, 128 if index == 0 else 192))
+    line_gap = 2
+    block_height = sum(font.height + line_gap for _part, font, _fill in placed)
+    y = max(
+        display_class.titlebar_height + 12,
+        (display_class.resY - block_height) // 2,
+    )
+    for part, font, fill in placed:
+        x = max(0, (display_class.resX - font.font.getlength(part)) // 2)
+        ri_draw.text((x, y), part, font=font.font, fill=display_class.colors.get(fill))
+        y += font.height + line_gap
+
+
 def resolve_image_name(catalog_object, source):
     """
     returns the image path for this object
+
+    For each name of the object, the catalog-images pack comes first. Before
+    the pack is installed, a migrated card has its adopted shards. The old
+    folder BASE_IMAGE_PATH comes last. The pack holds only POSS images.
     """
+    pack_root = catalog_pack_root.get() if source == "POSS" else None
 
-    def create_image_path(image_name):
-        last_char = str(image_name)[-1]
-        image = f"{BASE_IMAGE_PATH}/{last_char}/{image_name}_{source}.jpg"
-        exists = os.path.exists(image)
-        return exists, image
+    def find_image(image_name) -> Optional[str]:
+        relative = f"{str(image_name)[-1]}/{image_name}_{source}.jpg"
+        candidates = []
+        if pack_root is not None:
+            candidates.append(str(pack_root / relative))
+        elif source == "POSS":
+            adopted = data_packs.adopted_file(
+                data_packs.CATALOG_IMAGES, PurePosixPath(relative)
+            )
+            if adopted is not None:
+                candidates.append(str(adopted))
+        candidates.append(f"{BASE_IMAGE_PATH}/{relative}")
+        for image in candidates:
+            if os.path.exists(image):
+                return image
+        return None
 
-    # Try primary name
-    image_name = f"{catalog_object.catalog_code}{catalog_object.sequence}"
-    ok, image = create_image_path(image_name)
-
-    if ok:
-        catalog_object.image_name = image
-        return image
-
-    # Try alternatives
-    for name in catalog_object.names:
-        alt_image_name = f"{''.join(name.split())}"
-        ok, image = create_image_path(alt_image_name)
-        if ok:
+    names = [f"{catalog_object.catalog_code}{catalog_object.sequence}"]
+    names += ["".join(name.split()) for name in catalog_object.names]
+    for image_name in names:
+        if not image_name:
+            continue
+        image = find_image(image_name)
+        if image is not None:
             catalog_object.image_name = image
             return image
 
