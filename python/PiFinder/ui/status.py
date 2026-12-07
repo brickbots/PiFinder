@@ -124,9 +124,9 @@ class UIStatus(UIModule):
             "CARD FREE": "--",
         }
 
-        self.last_temp_time = 0
-        self.last_card_time = 0
-        self.last_IP_time = 0
+        self.last_temp_time = None
+        self.last_card_time = None
+        self.last_IP_time = None
         self.net = sys_utils.Network()
         self.text_layout = TextLayouter(
             "",
@@ -233,9 +233,10 @@ class UIStatus(UIModule):
             self.status_dict["LCL TM"] = local_dt.time().isoformat()[:8]
 
         # only update some things periodically....
-        if time.time() - self.last_temp_time > 5:
+        now_mono = time.monotonic()
+        if self.last_temp_time is None or now_mono - self.last_temp_time > 5:
             # temp
-            self.last_temp_time = time.time()
+            self.last_temp_time = now_mono
             try:
                 with open("/sys/class/thermal/thermal_zone0/temp", "r") as f:
                     raw_temp = int(f.read().strip())
@@ -243,12 +244,12 @@ class UIStatus(UIModule):
             except FileNotFoundError:
                 self.status_dict["CPU TMP"] = "Error"
 
-        if time.time() - self.last_card_time > 10:
-            self.last_card_time = time.time()
+        if self.last_card_time is None or now_mono - self.last_card_time > 10:
+            self.last_card_time = now_mono
             self.status_dict.update(_card_rows(card_health.read()))
 
-        if time.time() - self.last_IP_time > 20:
-            self.last_IP_time = time.time()
+        if self.last_IP_time is None or now_mono - self.last_IP_time > 20:
+            self.last_IP_time = now_mono
             # Live network state: WIFI radio mode, the reachable IP, and the
             # active-uplink label (Ethernet when wired, else SSID / AP name).
             self.status_dict["WIFI"] = self.net.wifi_mode()

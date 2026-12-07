@@ -46,7 +46,7 @@ class Imu:
         self.__moving = False
         self.__reading_diff = 0.0
 
-        self.last_sample_time = time.time()
+        self.last_sample_time = time.monotonic()
 
         # Calibration settings
         self.imu_sample_frequency = 1 / 30
@@ -71,10 +71,11 @@ class Imu:
 
     def update(self):
         # check for update frequency
-        if time.time() - self.last_sample_time < self.imu_sample_frequency:
+        now_mono = time.monotonic()
+        if now_mono - self.last_sample_time < self.imu_sample_frequency:
             return
 
-        self.last_sample_time = time.time()
+        self.last_sample_time = now_mono
 
         # Throw out non-calibrated data
         self.calibration = self.sensor.calibration_status[1]

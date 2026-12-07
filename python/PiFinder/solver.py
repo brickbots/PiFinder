@@ -1004,8 +1004,10 @@ def solver(
                     logger.error("Shared-state manager gone; stopping Solver: %s", e)
                     return
 
-                # Check if we should process this image
-                is_new_image = last_image_metadata["exposure_end"] > last_solve_attempt
+                # Check if we should process this image. Compare with != rather
+                # than > so a backward wall-clock step cannot stall solving.
+                exposure_end = last_image_metadata["exposure_end"]
+                is_new_image = bool(exposure_end) and exposure_end != last_solve_attempt
 
                 if not is_new_image:
                     continue

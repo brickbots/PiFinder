@@ -75,12 +75,12 @@ class UIChart(UIModule):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.last_update = time.time()
+        self.last_update = 0
         self.starfield = plot.Starfield(self.colors, self.display_class.resolution)
         self.solution = None
         self.fov_list = [5, 10.2, 20, 30, 60]
         self.fov_index = 1
-        self.fov_set_time = time.time()
+        self.fov_set_time = time.monotonic()
         self.fov_target_time = None
         self.desired_fov = self.fov_list[self.fov_index]
         self.fov = self.desired_fov
@@ -556,7 +556,7 @@ class UIChart(UIModule):
 
         # TODO: Fix zoom animation
         self.starting_fov = self.fov
-        self.fov_starting_time = time.time()
+        self.fov_starting_time = time.monotonic()
         self.desired_fov = fov
 
     def animate_fov(self):
@@ -565,7 +565,7 @@ class UIChart(UIModule):
         if self.fov == self.desired_fov:
             return
 
-        fov_progress = (time.time() - self.fov_starting_time) * 20
+        fov_progress = (time.monotonic() - self.fov_starting_time) * 20
         if self.desired_fov > self.starting_fov:
             current_fov = self.starting_fov + fov_progress
             if current_fov > self.desired_fov:
@@ -691,7 +691,7 @@ class UIChart(UIModule):
         """
         if last_estimate_time is None or self.last_update is None:
             return False
-        if last_estimate_time <= self.last_update:
+        if not last_estimate_time or last_estimate_time == self.last_update:
             return False
         if not self.solution.has_pointing():
             return False

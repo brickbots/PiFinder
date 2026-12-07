@@ -470,7 +470,7 @@ def test_hfd_history_runs_on_both_sides_of_center_readout():
         peak=220.0,
         too_defocused=False,
     )
-    now = time.time()
+    now = time.monotonic()
     preview.focus_history = deque(
         [
             (now - 9, 12.0),
@@ -496,12 +496,12 @@ def test_hfd_signal_survives_gap_and_reappears_on_first_measurement(monkeypatch)
     preview.colors = preview.display_class.colors
     preview.screen = Image.new("RGB", preview.display_class.resolution)
     preview.draw = ImageDraw.Draw(preview.screen)
-    start = time.time()
+    start = time.monotonic()
     preview.focus_history = deque([(start, 6.0)])
     preview._record_focus_sample(None)
     assert list(preview.focus_history) == [(start, 6.0)]
 
-    monkeypatch.setattr(preview_module.time, "time", lambda: start + 11)
+    monkeypatch.setattr(preview_module.time, "monotonic", lambda: start + 11)
     preview._record_focus_sample(4.5)
     assert list(preview.focus_history) == [(start + 11, 4.5)]
 
@@ -521,7 +521,7 @@ def test_hfd_signal_recedes_when_no_new_measurements_arrive(monkeypatch):
     )
 
     def rightmost_signal(now: float) -> int:
-        monkeypatch.setattr(preview_module.time, "time", lambda: now)
+        monkeypatch.setattr(preview_module.time, "monotonic", lambda: now)
         preview.screen = Image.new("RGB", preview.display_class.resolution)
         preview.draw = ImageDraw.Draw(preview.screen)
         preview._draw_focus_history(preview.display_class.centerY, 52, 76)
@@ -542,7 +542,7 @@ def test_hfd_signal_disappears_after_history_window(monkeypatch):
     preview.focus_history = deque(
         [(92.0, 5.0), (94.0, 5.0), (96.0, 5.0), (98.0, 5.0), (100.0, 5.0)]
     )
-    monkeypatch.setattr(preview_module.time, "time", lambda: 111.0)
+    monkeypatch.setattr(preview_module.time, "monotonic", lambda: 111.0)
 
     preview._draw_focus_history(preview.display_class.centerY, 52, 76)
 

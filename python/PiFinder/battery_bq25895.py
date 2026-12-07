@@ -414,8 +414,8 @@ class BQ25895:
         reg02 = self.read_reg(REG02)
         self.write_reg(REG02, reg02 | CONV_START_MASK)
 
-        deadline = time.time() + CONV_TIMEOUT
-        while time.time() < deadline:
+        deadline = time.monotonic() + CONV_TIMEOUT
+        while time.monotonic() < deadline:
             if not (self.read_reg(REG02) & CONV_START_MASK):
                 return True
             time.sleep(CONV_POLL_INTERVAL)

@@ -154,7 +154,7 @@ class UIConsole(UIModule):
                 self._gps_brightness = 0
             else:
                 gps_anim = (
-                    int(GPS_ANIM_RATE * (time.time() - self.last_update_time)) + 1
+                    int(GPS_ANIM_RATE * (time.monotonic() - self.last_update_time)) + 1
                 )
                 self._gps_brightness += gps_anim
                 if self._gps_brightness > 64:
@@ -180,8 +180,8 @@ class UIConsole(UIModule):
                     # a fresh cam solve sets unmoved to True
                     self._unmoved = True if cam_active else self._unmoved
                     if self._unmoved:
-                        time_since_cam_solve = time.time() - (
-                            solution.last_solve_success or 0.0
+                        time_since_cam_solve = max(
+                            0.0, time.time() - (solution.last_solve_success or 0.0)
                         )
                         var_fg = min(64, int(time_since_cam_solve / 6 * 64))
                     # self.draw.rectangle([115, 2, 125, 14], fill=bg)

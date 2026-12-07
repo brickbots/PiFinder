@@ -558,7 +558,7 @@ class UIObjectDetails(ListWrap):
         super().inactive()
 
     def active(self):
-        self.activation_time = time.time()
+        self.activation_time = time.monotonic()
         self.set_mount_step_from_fov()
 
     def _check_catalog_initialized(self):
@@ -849,7 +849,7 @@ class UIObjectDetails(ListWrap):
         self.update()
 
     def maybe_add_to_recents(self):
-        if self.activation_time < time.time() - self.__ACTIVATION_TIMEOUT:
+        if self.activation_time < time.monotonic() - self.__ACTIVATION_TIMEOUT:
             self.ui_state.add_recent(self.object)
             self.active()  # reset activation time
 
