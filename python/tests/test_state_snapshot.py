@@ -148,28 +148,43 @@ def test_solve_state_comes_with_its_solution(writer, reader):
 
 def test_datetime_advances_from_the_stored_time():
     stored = datetime.datetime(2026, 9, 30, 20, 0, tzinfo=datetime.timezone.utc)
-    snapshot = StateSnapshot({"datetime": (stored, time.time() - 10.0)})
+    snapshot = StateSnapshot({"datetime": (stored, time.monotonic() - 10.0)})
     assert 9.0 < (snapshot.datetime() - stored).total_seconds() < 12.0
     assert snapshot.utc_datetime().tzinfo is not None
+
+
+def test_datetime_survives_wall_clock_step(monkeypatch):
+    stored = datetime.datetime(2026, 12, 7, 22, 0, 0, tzinfo=datetime.timezone.utc)
+    wall = [1_790_000_000.0]
+    mono = [100.0]
+    monkeypatch.setattr(state_snapshot.time, "time", lambda: wall[0])
+    monkeypatch.setattr(state_snapshot.time, "monotonic", lambda: mono[0])
+
+    snapshot = StateSnapshot({"datetime": (stored, mono[0])})
+
+    # Simulate chrony stepping the wall clock forward by 10 days 30s later.
+    wall[0] += 10 * 86400 + 30.0
+    mono[0] += 30.0
+    assert snapshot.datetime() == stored + datetime.timedelta(seconds=30)
 
 
 def test_local_datetime_uses_the_location_timezone():
     stored = datetime.datetime(2026, 9, 30, 20, 0, tzinfo=datetime.timezone.utc)
     snapshot = StateSnapshot(
         {
-            "datetime": (stored, time.time()),
+            "datetime": (stored, time.monotonic()),
             "location": Location(timezone="Europe/Brussels"),
         }
     )
     assert snapshot.local_datetime().utcoffset() == datetime.timedelta(hours=2)
     no_zone = StateSnapshot(
-        {"datetime": (stored, time.time()), "location": Location(timezone=None)}
+        {"datetime": (stored, time.monotonic()), "location": Location(timezone=None)}
     )
     assert no_zone.local_datetime().utcoffset() == datetime.timedelta(0)
 
 
 def test_altaz_ready_needs_a_lock_and_a_time():
-    now = (datetime.datetime.now(datetime.timezone.utc), time.time())
+    now = (datetime.datetime.now(datetime.timezone.utc), time.monotonic())
     assert not StateSnapshot({"location": Location(lock=True)}).altaz_ready()
     assert not StateSnapshot(
         {"location": Location(lock=False), "datetime": now}
