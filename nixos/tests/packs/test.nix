@@ -56,7 +56,8 @@ let
     root = ../../../python;
     fileset = lib.fileset.unions (map (f: ../../../python/PiFinder + "/${f}") [
       "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
-      "generations.py" "nixos_upgrade.py" "pack_adoption.py" "pack_service.py"
+      "generations.py" "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
+      "pack_service.py"
     ]);
   };
   # data_packs.request_selection as the app calls it.

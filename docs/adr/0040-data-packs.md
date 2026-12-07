@@ -68,7 +68,7 @@ A pack shows its files only when it is complete: the profile is set after the la
 
 ## Adoption of the images on a migrated card
 
-A migrated card keeps `PiFinder_data/catalog_images` ([ADR 0039](./0039-card-layout-and-migration.md)). The 2.6.3 release image holds all 17,614 POSS images, and a sample of 30 has the same bytes as CloudFront. So the kept files give the same shards as CI.
+A migrated card keeps `PiFinder_data/catalog_images` ([ADR 0039](./0039-card-layout-and-migration.md)). The 2.6.3 release image holds all 17,614 POSS images. All but two have the same bytes as CloudFront. `3/IC1413_POSS.jpg` and `4/SaM454_POSS.jpg` have bit flips in one 4 KiB block each, in the published 2.6.0 and 2.6.3 images. The app carries the two good blocks (`kept_file_repairs.py`), and the adoption writes them before step 1 when the sha256 of the file is that of the damaged file. So the kept files give the same shards as CI, and a card from these images adopts all 40 shards.
 
 The first run of `pifinder-packs` on a migrated card does the adoption, before it downloads anything. It runs once. The Raspbian side cannot do it, because it has no Nix. For each shard:
 
