@@ -41,6 +41,10 @@ in {
   # ---------------------------------------------------------------------------
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];
+    # Cap per-device download concurrency so one device does not saturate the
+    # cache server's connection limit or exhaust Pi 4 RAM / SD card I/O.
+    max-substitution-jobs = 4;
+    http-connections = 8;
     substituters = [
       "https://cache.pifinder.io/pifinder-release"
       "https://cache.pifinder.io/pifinder"

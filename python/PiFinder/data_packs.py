@@ -360,12 +360,20 @@ def load_status(path: Path = STATUS_FILE) -> Dict[str, Dict[str, Any]]:
 
 
 def write_json(path: Path, data: Any) -> None:
-    """Replace `path` in one step, so that a reader never sees half a file."""
+    """Replace `path` atomically and fsync file and parent directory."""
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(data, indent=1, sort_keys=True) + "\n")
+        fh.flush()
+        os.fsync(fh.fileno())
     os.chmod(tmp, 0o644)
     os.replace(tmp, path)
+    dir_fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(dir_fd)
+    finally:
+        os.close(dir_fd)
 
 
 def known_format(name: str, format_version: int) -> bool:

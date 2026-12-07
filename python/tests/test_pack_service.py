@@ -47,6 +47,9 @@ def _paths(monkeypatch, tmp_path):
     monkeypatch.setattr(
         data_packs, "ADOPTED_ROOT_DIR", tmp_path / "gcroots" / "pifinder-packs"
     )
+    monkeypatch.setattr(
+        data_packs, "ADOPTION_SOURCES", {"test-pack": tmp_path / "catalog_images"}
+    )
     monkeypatch.setattr(pack_service, "SYSTEM_PROFILE_DIR", tmp_path / "profiles")
     monkeypatch.setattr(pack_service, "upgrade_running", lambda: False)
     (tmp_path / "profiles" / "packs").mkdir(parents=True)
@@ -262,6 +265,49 @@ def test_install_sets_the_profile_after_the_build(monkeypatch):
 
     assert profiles == [("test-pack", V2)]
     assert status.packs["test-pack"]["state"] == "installed"
+
+
+def test_install_deletes_the_kept_folder(monkeypatch, tmp_path):
+    kept = tmp_path / "catalog_images" / "3"
+    kept.mkdir(parents=True)
+    (kept / "M33_POSS.jpg").write_bytes(b"old")
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: None)
+    monkeypatch.setattr(
+        pack_service,
+        "missing_estimate",
+        lambda pack: nixos_upgrade.DownloadEstimate((V2,), 30),
+    )
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *a, **k: 0)
+    monkeypatch.setattr(pack_service, "set_profile", lambda name, path: None)
+
+    assert pack_service.install(_pack(), pack_service.Status())
+
+    assert not (tmp_path / "catalog_images").exists()
+
+
+def test_failed_install_keeps_the_kept_folder(monkeypatch, tmp_path):
+    kept = tmp_path / "catalog_images" / "3"
+    kept.mkdir(parents=True)
+    (kept / "M33_POSS.jpg").write_bytes(b"old")
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: None)
+    monkeypatch.setattr(
+        pack_service,
+        "missing_estimate",
+        lambda pack: nixos_upgrade.DownloadEstimate((V2,), 30),
+    )
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *a, **k: 1)
+    monkeypatch.setattr(nixos_upgrade, "log_says_no_space", lambda *_a: False)
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "classify_store_path",
+        lambda *_a, **_k: nixos_upgrade.UNREACHABLE,
+    )
+
+    assert not pack_service.install(_pack(), pack_service.Status())
+
+    assert (kept / "M33_POSS.jpg").exists()
 
 
 def test_failed_download_names_the_cause(monkeypatch):
