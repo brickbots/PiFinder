@@ -3,7 +3,7 @@
 # - The pack list names the pack, but the pack is not in the store.
 # - A migrated card adopts the shard whose kept files match, deletes those
 #   files and downloads only the other shard and the pack. The files are
-#   readable through the profile.
+#   readable through the profile. After the install, the old folder is gone.
 # - A system with a new pack version updates the pack. The old version stays
 #   while a kept system generation lists it.
 # - "Delete" removes the profile and deletes the pack and its shards.
@@ -56,7 +56,8 @@ let
     root = ../../../python;
     fileset = lib.fileset.unions (map (f: ../../../python/PiFinder + "/${f}") [
       "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
-      "generations.py" "nixos_upgrade.py" "pack_adoption.py" "pack_service.py"
+      "generations.py" "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
+      "pack_service.py"
     ]);
   };
   # data_packs.request_selection as the app calls it.
@@ -204,10 +205,9 @@ in
             return entry.get("signatures") or []
         assert signatures(A1) == [], signatures(A1)
         assert signatures(B) != [], signatures(B)
-        kept = "/home/pifinder/PiFinder_data/catalog_images/0"
-        pi.fail(f"test -e {kept}/M20_POSS.jpg")
-        assert pi.succeed(f"cat {kept}/M10_POSS.jpg") == "bX"
-        pi.succeed(f"test -e {kept}/M20_SDSS.jpg")
+        # The installed pack holds all the images that the app reads, so the
+        # old folder is gone, also the M10 file that differs and the SDSS file.
+        pi.fail("test -e /home/pifinder/PiFinder_data/catalog_images")
         done = json.loads(pi.succeed("cat /var/lib/pifinder/packs-adopted.json"))
         assert done == {"catalog-images": {"adopted": 1, "shards": 2}}, done
         selection = json.loads(pi.succeed("cat /var/lib/pifinder/pack-selection.json"))

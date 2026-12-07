@@ -553,12 +553,17 @@ def stage_delta(
 def _work_root(root: Path = WORK_ROOT) -> str | None:
     """Create the scratch root and remove what an interrupted run left there.
 
-    None (the system temp dir) if it cannot be created.
+    Also sweeps any top-level `pifinder-delta.*` directories under `WORK_ROOT`
+    when `root` is a subdirectory of `WORK_ROOT`.
+    Returns None (falling back to the system temp dir) if it cannot be created.
     """
     try:
         root.mkdir(parents=True, exist_ok=True)
         for stale in root.glob("pifinder-delta.*"):
             shutil.rmtree(stale, ignore_errors=True)
+        if root.parent == WORK_ROOT:
+            for stale in WORK_ROOT.glob("pifinder-delta.*"):
+                shutil.rmtree(stale, ignore_errors=True)
         return str(root)
     except OSError as exc:
         logger.warning("delta work dir %s unusable: %s", root, exc)
