@@ -14,6 +14,22 @@ between them (``target_pixel``, alignment results, SQM's matched centroids) has
 to be mapped. :class:`SolveGeometry` owns that mapping, built by composing the
 affine transform of every stage of each pipeline.
 
+Pixel convention: every coordinate here is a continuous **pixel-edge**
+coordinate. ``(0, 0)`` is the top-left corner of the top-left pixel, the
+centre of pixel ``(row, col)`` is ``(row + 0.5, col + 0.5)``, and the centre
+of a ``W x H`` frame is ``(H / 2, W / 2)``. tetra3 and cedar-detect report
+centroids in this convention, and tetra3 takes the image centre as
+``size / 2``. In it every pipeline stage is an exact affine map:
+
+* a crop is a translation;
+* a resize from ``n`` to ``m`` pixels is a pure scale by ``m / n``, because
+  PIL aligns pixel centres when it resamples;
+* a quarter turn of a ``W``-wide frame is ``x' = y``, ``y' = W - x``.
+
+The pixel-centre convention needs ``W - 1`` in the turn and a half-pixel
+shift around each scale. Mixing the two conventions gives a bias of about
+half a display pixel on each axis that a turn flips.
+
 :class:`OpticalCalibration` holds the FOV and lens distortion measured by the
 first successful solve of a run, so later solves can be given tight bounds
 instead of re-deriving them from scratch.
@@ -65,15 +81,17 @@ def _scale(sx: float, sy: float) -> np.ndarray:
 def _rot90_ccw(width: int, height: int, k: int) -> Tuple[np.ndarray, int, int]:
     """Affine for ``np.rot90(array, k)`` on an array of shape ``(height, width)``.
 
-    ``np.rot90`` with ``k=1`` maps input element ``(row, col)`` to output
-    ``(width - 1 - col, row)``, i.e. in (x, y) terms ``x' = y`` and
-    ``y' = (width - 1) - x``. Returns the transform plus the resulting
-    ``(width, height)``.
+    ``np.rot90`` with ``k=1`` moves pixel ``(row, col)`` to
+    ``(width - 1 - col, row)``. In pixel-edge coordinates that pixel's centre
+    ``(row + 0.5, col + 0.5)`` goes to ``(width - col - 0.5, row + 0.5)``, so
+    the map is ``x' = y``, ``y' = width - x``. It also maps the frame corners
+    onto the corners of the turned frame. Returns the transform plus the
+    resulting ``(width, height)``.
     """
     matrix = _identity()
     for _ in range(k % 4):
-        # x' = y, y' = (width - 1) - x
-        step = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, width - 1], [0.0, 0.0, 1.0]])
+        # x' = y, y' = width - x  (pixel-edge coordinates)
+        step = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, width], [0.0, 0.0, 1.0]])
         matrix = step @ matrix
         width, height = height, width
     return matrix, width, height
@@ -83,8 +101,9 @@ def _rot90_ccw(width: int, height: int, k: int) -> Tuple[np.ndarray, int, int]:
 class SolveGeometry:
     """Maps between the 512x512 display frame and the full-frame solve frame.
 
-    Coordinates are handled in ``(y, x)`` order throughout, matching the
-    convention used by tetra3 centroids and ``shared_state.target_pixel()``.
+    Coordinates are pixel-edge coordinates (see the module docstring) in
+    ``(y, x)`` order, matching tetra3 centroids and
+    ``shared_state.target_pixel()``.
     """
 
     solve_width: int
@@ -219,8 +238,8 @@ def build_geometry(
     Display pipeline: crop -> ``rot90(profile.rotation_90)`` -> resize to
     512x512 -> ``final_rotation``.
 
-    Solve pipeline: optional 2x2 Bayer bin -> ``rot90(profile.rotation_90)`` ->
-    ``final_rotation``.
+    Solve pipeline: ``rot90(profile.rotation_90)`` -> ``final_rotation``, on
+    the whole sensor with no bin and no resize.
     """
     if not full_frame:
         return identity_geometry()

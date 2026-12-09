@@ -1,6 +1,16 @@
-"""Tests for solve-frame geometry and optical calibration."""
+"""Tests for solve-frame geometry and optical calibration.
+
+The geometry tests use **coordinate ramps**: two float images whose pixels
+hold the pixel-edge coordinates of their own centres on the raw sensor. A
+ramp pushed through a camera pipeline stage tells, for each output pixel,
+which raw point it shows. Crops, ``np.rot90`` and PIL transposes move pixels
+without resampling, so an affine fitted to their ramps is exact. That gives
+a reference for the display and solve pipelines that does not share code
+with :func:`build_geometry`.
+"""
 
 import math
+from functools import lru_cache
 
 import numpy as np
 import pytest
@@ -19,51 +29,123 @@ from PiFinder.solve_geometry import (
 from PiFinder.camera_profiles import CAMERA_PROFILES
 
 SENSOR_PROFILES = ["imx296", "imx462", "imx290", "hq"]
-ROTATIONS = [90, 270]
+ROTATIONS = [0, 90, 180, 270]
+
+# A composed map that is exact differs from the reference only by float64
+# rounding. The fault this guards against was 0.9 to 2 solve pixels.
+EXACT_PX = 1e-6
 
 
-# The display path downscales the sensor by up to 3x, so a single-pixel marker
-# can be dropped entirely. Use a block wide enough to survive, and locate it by
-# centroid so the two pipelines' different resampling cancels out.
-MARKER_HALF_WIDTH = 16
+def _ramps(height, width):
+    """``(Y, X)`` float32 images holding each pixel's centre on the raw sensor.
+
+    The values are ``k + 0.5`` and stay below 4096, so float32 holds them
+    exactly and PIL's float images move them without rounding.
+    """
+    rows, cols = np.mgrid[0:height, 0:width]
+    return (rows + 0.5).astype(np.float32), (cols + 0.5).astype(np.float32)
 
 
-def _marker_raw(profile, marker_yx):
-    """A raw sensor frame that is zero except for one bright square."""
+def _fit_affine(src_yx, dst_yx):
+    """3x3 homogeneous ``(x, y, 1)`` affine that takes ``src`` onto ``dst``."""
+    src = np.column_stack((src_yx[:, 1], src_yx[:, 0], np.ones(len(src_yx))))
+    dst = np.column_stack((dst_yx[:, 1], dst_yx[:, 0]))
+    solution, *_ = np.linalg.lstsq(src, dst, rcond=None)
+    matrix = np.eye(3)
+    matrix[:2, :] = solution.T
+    return matrix
+
+
+def _stage_affine(stage, height, width):
+    """Exact affine, in pixel-edge coordinates, of a stage that moves pixels.
+
+    ``stage`` takes a ``(height, width)`` float32 array and returns the moved
+    array. Each output pixel then holds the input point it shows.
+    """
+    ramp_y, ramp_x = _ramps(height, width)
+    out_y, out_x = np.asarray(stage(ramp_y)), np.asarray(stage(ramp_x))
+    out_h, out_w = out_y.shape
+    # A sparse grid that still reaches every edge keeps the fit fast. The map
+    # moves whole pixels, so any three points not on a line fix it exactly.
+    rows = np.unique(np.r_[np.arange(0, out_h, 37), out_h - 1])
+    cols = np.unique(np.r_[np.arange(0, out_w, 41), out_w - 1])
+    grid = np.ix_(rows, cols)
+    source = np.column_stack((out_y[grid].ravel(), out_x[grid].ravel()))
+    rr, cc = np.meshgrid(rows, cols, indexing="ij")
+    target = np.column_stack((rr.ravel() + 0.5, cc.ravel() + 0.5))
+    return _fit_affine(source.astype(np.float64), target), (out_h, out_w)
+
+
+def _pil_rotate(rotation):
+    """The camera loop's display rotation: ``Image.rotate`` of a square frame."""
+    return lambda array: np.asarray(Image.fromarray(array).rotate(rotation))
+
+
+def _pil_transpose(rotation):
+    """The camera loop's solve-frame rotation: a transpose, which never clips."""
+    method = {
+        90: Image.Transpose.ROTATE_90,
+        180: Image.Transpose.ROTATE_180,
+        270: Image.Transpose.ROTATE_270,
+    }.get(rotation % 360)
+
+    def stage(array):
+        image = Image.fromarray(array)
+        return np.asarray(image if method is None else image.transpose(method))
+
+    return stage
+
+
+@lru_cache(maxsize=None)
+def _reference_raw_to_display(name, rotation):
+    """Raw sensor -> display frame, stage by stage.
+
+    The crop and the turns are fitted from ramps. The resize is a scale by
+    output size over input size: :func:`test_resize_is_a_pure_scale` holds
+    PIL to that.
+    """
+    profile = CAMERA_PROFILES[name]
     width, height = profile.raw_size
-    raw = np.zeros((height, width), dtype=np.uint16)
-    y, x = marker_yx
-    raw[
-        y - MARKER_HALF_WIDTH : y + MARKER_HALF_WIDTH,
-        x - MARKER_HALF_WIDTH : x + MARKER_HALF_WIDTH,
-    ] = 4095
-    return raw
+    crop, (crop_h, crop_w) = _stage_affine(profile.crop_and_rotate, height, width)
+    scale = np.diag([DISPLAY_FRAME_SIZE / crop_w, DISPLAY_FRAME_SIZE / crop_h, 1.0])
+    turn, _ = _stage_affine(
+        _pil_rotate(rotation), DISPLAY_FRAME_SIZE, DISPLAY_FRAME_SIZE
+    )
+    return turn @ scale @ crop
 
 
-def _marker_centre(array):
-    """The (y, x) centroid of the bright marker in an array."""
-    lit = np.argwhere(array > array.max() / 2)
-    assert len(lit), "marker did not survive the pipeline"
-    return tuple(lit.mean(axis=0))
+@lru_cache(maxsize=None)
+def _reference_raw_to_solve(name, rotation):
+    """Raw sensor -> solve frame: the profile's turn, then the loop's transpose."""
+    profile = CAMERA_PROFILES[name]
+    width, height = profile.raw_size
+    whole, (h, w) = _stage_affine(profile.full_frame, height, width)
+    turn, size = _stage_affine(_pil_transpose(rotation), h, w)
+    return turn @ whole, size
 
 
-def _run_display_pipeline(profile, raw, rotation):
-    """Reproduce the camera's display path: crop, rot90, resize, rotate."""
-    cropped = profile.crop_and_rotate(raw)
-    image = Image.fromarray(np.asarray(cropped >> 4, dtype=np.uint8))
-    image = image.resize((DISPLAY_FRAME_SIZE, DISPLAY_FRAME_SIZE), Image.NEAREST)
-    return np.asarray(image.rotate(rotation))
+def _apply(matrix, points_yx):
+    points_yx = np.asarray(points_yx, dtype=float)
+    homogeneous = np.column_stack(
+        (points_yx[:, 1], points_yx[:, 0], np.ones(len(points_yx)))
+    )
+    mapped = homogeneous @ matrix.T
+    return np.column_stack((mapped[:, 1], mapped[:, 0]))
 
 
-def _run_solve_pipeline(profile, raw, rotation):
-    """Reproduce the camera's solve path: optional 2x2 bin, rot90, transpose."""
-    full = profile.full_frame(raw)
-    image = Image.fromarray(np.asarray(full, dtype=np.uint16) >> 4)
-    if rotation == 90:
-        image = image.transpose(Image.Transpose.ROTATE_90)
-    elif rotation == 270:
-        image = image.transpose(Image.Transpose.ROTATE_270)
-    return np.asarray(image)
+# Display-frame points used by the exact tests: the corners, the centre, the
+# default target pixel, and points off both axes so a mirror cannot pass.
+DISPLAY_POINTS = [
+    (0.0, 0.0),
+    (0.0, 512.0),
+    (512.0, 0.0),
+    (512.0, 512.0),
+    (256.0, 256.0),
+    (0.5, 0.5),
+    (511.5, 511.5),
+    (100.25, 400.75),
+    (433.0, 17.5),
+]
 
 
 @pytest.mark.unit
@@ -72,48 +154,106 @@ def _run_solve_pipeline(profile, raw, rotation):
 def test_solve_frame_dimensions_match_the_pipeline(name, rotation):
     """The geometry's advertised solve size is what the camera actually produces."""
     profile = CAMERA_PROFILES[name]
-    raw = _marker_raw(profile, (0, 0))
     geometry = build_geometry(profile, rotation, full_frame=True)
 
-    produced = _run_solve_pipeline(profile, raw, rotation)
+    _, produced = _reference_raw_to_solve(name, rotation)
 
-    assert produced.shape == (geometry.solve_height, geometry.solve_width)
-    assert geometry.solve_size == produced.shape
+    assert geometry.solve_size == produced
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("name", SENSOR_PROFILES)
 @pytest.mark.parametrize("rotation", ROTATIONS)
-def test_display_to_solve_maps_the_same_sensor_pixel(name, rotation):
-    """A star lands where the mapping says it should in both frames.
+def test_display_to_solve_is_exact_through_both_pipelines(name, rotation):
+    """A display point maps onto the solve point that shows the same raw point.
 
-    Drives one bright raw pixel through both real pipelines and checks that
-    transforming its display-frame position gives its solve-frame position.
+    The reference goes raw -> display and raw -> solve through the real
+    pipeline stages. With a pixel-centre turn in a pixel-edge chain, this was
+    off by 0.91 (imx462), 1.12 (imx296) or 1.96 (hq) solve pixels on each axis
+    the turn flips.
     """
     profile = CAMERA_PROFILES[name]
-    width, height = profile.raw_size
-    crop_left, _ = profile.crop_x
-    crop_top, _ = profile.crop_y
-
-    # Somewhere inside the square crop, off-centre on both axes so a
-    # transposed or mirrored mapping cannot pass by accident.
-    marker = (
-        crop_top + (height - 2 * crop_top) // 3,
-        crop_left + (width - 2 * crop_left) // 4,
-    )
-    raw = _marker_raw(profile, marker)
     geometry = build_geometry(profile, rotation, full_frame=True)
+    raw_to_display = _reference_raw_to_display(name, rotation)
+    raw_to_solve, _ = _reference_raw_to_solve(name, rotation)
 
-    display_yx = _marker_centre(_run_display_pipeline(profile, raw, rotation))
-    solve_yx = _marker_centre(_run_solve_pipeline(profile, raw, rotation))
+    expected = _apply(raw_to_solve @ np.linalg.inv(raw_to_display), DISPLAY_POINTS)
+    mapped = np.array([geometry.display_to_solve(p) for p in DISPLAY_POINTS])
 
-    mapped = geometry.display_to_solve(display_yx)
+    np.testing.assert_allclose(mapped, expected, rtol=0, atol=EXACT_PX)
 
-    # The display frame is a coarser sampling of the sensor, so a display pixel
-    # covers several solve pixels; allow that much slack.
-    scale = max(profile.raw_size) / DISPLAY_FRAME_SIZE
-    assert mapped[0] == pytest.approx(solve_yx[0], abs=scale + 1)
-    assert mapped[1] == pytest.approx(solve_yx[1], abs=scale + 1)
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", SENSOR_PROFILES)
+@pytest.mark.parametrize("rotation", ROTATIONS)
+def test_display_corners_land_on_the_crop_corners(name, rotation):
+    """The display frame is the crop: its corners are the crop's corners.
+
+    Found by taking the crop's raw corners through the solve pipeline, with no
+    resize involved, so this holds the scale stage as well.
+    """
+    profile = CAMERA_PROFILES[name]
+    geometry = build_geometry(profile, rotation, full_frame=True)
+    raw_to_display = _reference_raw_to_display(name, rotation)
+    raw_to_solve, _ = _reference_raw_to_solve(name, rotation)
+    width, height = profile.raw_size
+    left, right = profile.crop_x
+    top, bottom = profile.crop_y
+    raw_corners = [
+        (top, left),
+        (top, width - right),
+        (height - bottom, left),
+        (height - bottom, width - right),
+    ]
+
+    display_corners = _apply(raw_to_display, raw_corners)
+    # Each raw crop corner is a display-frame corner.
+    np.testing.assert_allclose(
+        np.sort(display_corners, axis=0),
+        [[0, 0], [0, 0], [512, 512], [512, 512]],
+        rtol=0,
+        atol=EXACT_PX,
+    )
+    mapped = np.array([geometry.display_to_solve(p) for p in display_corners])
+    np.testing.assert_allclose(
+        mapped, _apply(raw_to_solve, raw_corners), rtol=0, atol=EXACT_PX
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", SENSOR_PROFILES)
+def test_resize_is_a_pure_scale(name):
+    """PIL's resize, as camera_pi calls it, is ``x' = x * m / n`` on edges.
+
+    The reference above assumes this, so it is checked on PIL itself. A ramp
+    resampled by a kernel that reproduces linear functions keeps its values
+    away from the border. PIL's kernel weights leave up to 0.005 raw pixels;
+    the tolerance is 0.01, against a fault of about one pixel.
+    """
+    profile = CAMERA_PROFILES[name]
+    crop_w, crop_h = profile.crop_size
+    ramp_y, ramp_x = _ramps(crop_h, crop_w)
+    size = (DISPLAY_FRAME_SIZE, DISPLAY_FRAME_SIZE)
+    out_y = np.asarray(Image.fromarray(ramp_y).resize(size))
+    out_x = np.asarray(Image.fromarray(ramp_x).resize(size))
+
+    centres = np.arange(DISPLAY_FRAME_SIZE) + 0.5
+    border = 8
+    inner = slice(border, DISPLAY_FRAME_SIZE - border)
+    expected_y = centres[:, None] * crop_h / DISPLAY_FRAME_SIZE
+    expected_x = centres[None, :] * crop_w / DISPLAY_FRAME_SIZE
+    np.testing.assert_allclose(
+        out_y[inner, inner],
+        np.broadcast_to(expected_y, out_y.shape)[inner, inner],
+        rtol=0,
+        atol=1e-2,
+    )
+    np.testing.assert_allclose(
+        out_x[inner, inner],
+        np.broadcast_to(expected_x, out_x.shape)[inner, inner],
+        rtol=0,
+        atol=1e-2,
+    )
 
 
 @pytest.mark.unit
@@ -123,25 +263,46 @@ def test_display_solve_round_trip(name, rotation):
     profile = CAMERA_PROFILES[name]
     geometry = build_geometry(profile, rotation, full_frame=True)
 
-    for point in [(0.0, 0.0), (255.5, 255.5), (100.0, 400.0), (511.0, 3.0)]:
+    for point in DISPLAY_POINTS:
         assert geometry.solve_to_display(
             geometry.display_to_solve(point)
-        ) == pytest.approx(point, abs=1e-6)
+        ) == pytest.approx(point, abs=EXACT_PX)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("name", SENSOR_PROFILES)
+@pytest.mark.parametrize("rotation", ROTATIONS)
+def test_solve_display_round_trip(name, rotation):
+    """Solve frame -> display -> solve, over the whole solve frame."""
+    profile = CAMERA_PROFILES[name]
+    geometry = build_geometry(profile, rotation, full_frame=True)
+    h, w = geometry.solve_size
+    points = np.array(
+        [(0.0, 0.0), (h, w), (h / 2, w / 2), (0.5, w - 0.5), (h * 0.3, w * 0.8)]
+    )
+
+    there = geometry.solve_to_display_array(points)
+    back = np.array([geometry.display_to_solve(p) for p in there])
+
+    np.testing.assert_allclose(back, points, rtol=0, atol=EXACT_PX)
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize("name", SENSOR_PROFILES)
 @pytest.mark.parametrize("rotation", ROTATIONS)
 def test_display_frame_centre_maps_to_solve_frame_centre(name, rotation):
-    """Both frames are concentric, so RA/Dec of centre is shared."""
+    """Both frames are concentric, so RA/Dec of centre is shared.
+
+    In pixel-edge coordinates the centre of a frame is half its size.
+    """
     profile = CAMERA_PROFILES[name]
     geometry = build_geometry(profile, rotation, full_frame=True)
 
-    centre = (DISPLAY_FRAME_SIZE - 1) / 2.0
+    centre = DISPLAY_FRAME_SIZE / 2.0
     mapped = geometry.display_to_solve((centre, centre))
 
-    assert mapped[0] == pytest.approx((geometry.solve_height - 1) / 2.0, abs=1.0)
-    assert mapped[1] == pytest.approx((geometry.solve_width - 1) / 2.0, abs=1.0)
+    assert mapped[0] == pytest.approx(geometry.solve_height / 2.0, abs=EXACT_PX)
+    assert mapped[1] == pytest.approx(geometry.solve_width / 2.0, abs=EXACT_PX)
 
 
 @pytest.mark.unit
