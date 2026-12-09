@@ -434,7 +434,7 @@ class MountControlBase:
         self._sync_stale: bool = False
 
         # When the mount sent its last position.
-        self._position_time: float = 0.0
+        self._last_position_time: float = 0.0
         # The running RA rotation, or None. Its timer is _motion_started.
         self._rotation: Optional[RaRotation] = None
         # The id and the result (ROTATION_*) of the last rotate_ra command.
@@ -723,7 +723,7 @@ class MountControlBase:
         logger.debug(f"Mount current position: RA={ra_deg:.4f}°, Dec={dec_deg:.4f}°")
         self.current_ra = ra_deg
         self.current_dec = dec_deg
-        self._position_time = time.time()
+        self._last_position_time = time.time()
 
     def mount_target_reached(self) -> None:
         """Notification that the mount has reached the target position and stopped slewing.
@@ -1147,7 +1147,7 @@ class MountControlBase:
             logger.warning("RA rotation went the wrong way: %.1f°", turned)
             self._end_rotation(ROTATION_FAILED)
             self.warn(_("Wrong RA direction"))
-        elif now - max(self._position_time, started) > RA_ROTATION_STALE_S:
+        elif now - max(self._last_position_time, started) > RA_ROTATION_STALE_S:
             logger.warning("No mount position during the RA rotation")
             self._end_rotation(ROTATION_STALE)
             self.warn(_("No mount position"))
