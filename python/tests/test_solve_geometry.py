@@ -16,6 +16,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from PiFinder.camera_interface import rotate_solve_frame
 from PiFinder.solve_geometry import (
     CALIBRATED_FOV_MAX_ERROR,
     DISPLAY_FRAME_SIZE,
@@ -83,17 +84,9 @@ def _pil_rotate(rotation):
 
 def _pil_transpose(rotation):
     """The camera loop's solve-frame rotation: a transpose, which never clips."""
-    method = {
-        90: Image.Transpose.ROTATE_90,
-        180: Image.Transpose.ROTATE_180,
-        270: Image.Transpose.ROTATE_270,
-    }.get(rotation % 360)
-
-    def stage(array):
-        image = Image.fromarray(array)
-        return np.asarray(image if method is None else image.transpose(method))
-
-    return stage
+    return lambda array: np.asarray(
+        rotate_solve_frame(Image.fromarray(array), rotation)
+    )
 
 
 @lru_cache(maxsize=None)

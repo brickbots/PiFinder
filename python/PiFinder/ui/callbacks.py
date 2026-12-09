@@ -111,6 +111,18 @@ def apply_show_fps(ui_module: UIModule) -> None:
     ui_module.ui_state.set_show_fps(show_fps)
 
 
+def apply_solver_full_frame(ui_module: UIModule) -> None:
+    """Tell the camera to solve on the whole sensor or on the square crop.
+
+    The camera process reads the option once at start, so the change goes to
+    it as a command. It takes effect from the next frame.
+    """
+    full_frame = ui_module.config_object.get_option("solver_full_frame", True)
+    ui_module.command_queues["camera"].put(
+        "solver_full_frame:" + ("on" if full_frame else "off")
+    )
+
+
 def apply_sound_volume(ui_module: UIModule) -> None:
     """Re-push master volume from current config to the buzzer."""
     ui_module.command_queues["ui_queue"].put("set_volume")

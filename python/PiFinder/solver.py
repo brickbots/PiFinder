@@ -21,7 +21,7 @@ import socket
 import subprocess
 import threading
 from multiprocessing import shared_memory
-from typing import Optional
+from typing import Dict, Optional, Tuple
 import grpc
 
 from PiFinder import state_utils
@@ -143,14 +143,16 @@ def project_solution_to_display(solution: dict, geometry: SolveGeometry) -> dict
     stars = np.asarray(solution.get("matched_stars") or [], dtype=float)
     if len(centroids):
         mapped = geometry.solve_to_display_array(centroids)
-        inside = (
-            (mapped[:, 0] >= 0)
-            & (mapped[:, 0] < DISPLAY_FRAME_SIZE)
-            & (mapped[:, 1] >= 0)
-            & (mapped[:, 1] < DISPLAY_FRAME_SIZE)
-        )
+        inside = _inside_display(mapped)
         projected["matched_centroids"] = mapped[inside].tolist()
         projected["matched_stars"] = stars[inside].tolist()
+        # SQM looks up each matched star's colour by this ID, by index, so
+        # it must keep the same stars as the two lists above.
+        cat_ids = solution.get("matched_catID")
+        if cat_ids is not None:
+            projected["matched_catID"] = [
+                cat_id for cat_id, keep in zip(cat_ids, inside) if keep
+            ]
 
     # Alignment returns the image position of a requested sky coordinate; the
     # UI stores it straight back as target_pixel, so it has to come back in
@@ -170,32 +172,92 @@ def project_solution_to_display(solution: dict, geometry: SolveGeometry) -> dict
     return projected
 
 
-def _resolve_geometry(published, train):
-    """Pair the camera's published solve geometry with a fresh calibration.
+def _inside_display(points_yx: np.ndarray) -> np.ndarray:
+    """Mask of the ``(N, 2)`` display-frame points that lie on the frame."""
+    return (
+        (points_yx[:, 0] >= 0)
+        & (points_yx[:, 0] < DISPLAY_FRAME_SIZE)
+        & (points_yx[:, 1] >= 0)
+        & (points_yx[:, 1] < DISPLAY_FRAME_SIZE)
+    )
 
-    The camera process publishes the geometry once it has detected the sensor,
-    which may be after the solver's first pass; until then (``published`` is
-    None) solve the display frame.
 
-    The FOV gate comes from ``train`` either way, projected onto whichever
-    frame we end up solving. Re-derived rather than carried over because the
-    lens can change mid-session, and a stale gate is the one failure that
-    looks exactly like a defocus.
+def centroids_on_display(centroids, geometry: SolveGeometry) -> list:
+    """The detected centroids that fall on the display frame, in its pixels.
 
-    ``train`` is None when the frames did not come through this device's
-    optics; the calibration then gates nothing. See docs/adr/0029.
+    SQM masks every detected star out of its background annuli, on the
+    photometry image of the display frame. Centroids from a full-frame solve
+    must be mapped first, and the ones outside the crop have no pixels there.
     """
-    geometry = (
-        identity_geometry() if published is None else SolveGeometry.from_dict(published)
-    )
-    calibration = OpticalCalibration.for_train(geometry, train)
-    logger.info(
-        "Solving %dx%d frames, %s",
-        geometry.solve_width,
-        geometry.solve_height,
-        calibration.describe(),
-    )
-    return geometry, calibration
+    if not geometry.full_frame or len(centroids) == 0:
+        return list(centroids)
+    mapped = geometry.solve_to_display_array(np.asarray(centroids, dtype=float))
+    return mapped[_inside_display(mapped)].tolist()
+
+
+class SolveFrames:
+    """Chooses the frame, the mapping and the calibration for each exposure.
+
+    The camera says in each frame's metadata (``solve_full_frame``) whether
+    it wrote a full solve frame to ``solve_image``. Otherwise the solve uses
+    ``camera_image``, the display frame: Test Mode, a camera with no sensor
+    profile, or the option turned off. The two can change from one frame to
+    the next, so the choice is made per frame.
+
+    Each frame keeps its own calibration, and so does each answer to "did
+    the frames come through this device's optics". A measured FOV and
+    distortion belong to one frame size, because tetra3 states both against
+    the image width. Test Mode changes both the frame and that answer, so a
+    visit to Test Mode does not lose the full frame's calibration. When the
+    optical train itself changes, every calibration is discarded: the FOV
+    gate comes from the train, and a stale gate looks exactly like a defocus.
+    """
+
+    def __init__(self) -> None:
+        self.display = identity_geometry()
+        self._full: Optional[SolveGeometry] = None
+        self._full_published: Optional[dict] = None
+        # Keyed by (full_frame, train_known).
+        self._calibrations: Dict[Tuple[bool, bool], OpticalCalibration] = {}
+        self._train = None
+
+    def select(
+        self, shared_state, metadata: dict, train, train_known: bool
+    ) -> Tuple[SolveGeometry, OpticalCalibration]:
+        if train != self._train:
+            self._train = train
+            self._calibrations.clear()
+
+        geometry = self.display
+        if metadata.get("solve_full_frame"):
+            published = shared_state.solve_geometry()
+            if published != self._full_published:
+                self._full_published = published
+                self._full = (
+                    None if published is None else SolveGeometry.from_dict(published)
+                )
+                for key in [key for key in self._calibrations if key[0]]:
+                    del self._calibrations[key]
+            if self._full is not None:
+                geometry = self._full
+
+        key = (geometry.full_frame, train_known)
+        calibration = self._calibrations.get(key)
+        if calibration is None:
+            # train is None for frames that did not come through this
+            # device's optics: the calibration then gates nothing. See
+            # docs/adr/0029.
+            calibration = OpticalCalibration.for_train(
+                geometry, train if train_known else None
+            )
+            self._calibrations[key] = calibration
+            logger.info(
+                "Solving %dx%d frames, %s",
+                geometry.solve_width,
+                geometry.solve_height,
+                calibration.describe(),
+            )
+        return geometry, calibration
 
 
 def _scale_solution_centroids(solution, scale):
@@ -1024,16 +1086,10 @@ def solver(
     centroids = []
     log_no_stars_found = True
 
-    # Solve-frame geometry is published by the camera process once it has
-    # detected the sensor, so it is picked up lazily on the first frame.
-    geometry: Optional[SolveGeometry] = None
-    calibration: Optional[OpticalCalibration] = None
-    geometry_published = False
-    # The (train, train_known) pair the current calibration was seeded from.
-    # A lens change has to reopen the FOV gate -- the cached one describes the
-    # lens that came off -- and so does a change in whether the frames came
-    # through this device's optics at all.
-    calibrated_train = None
+    # The frame, mapping and calibration of each exposure. The camera decides
+    # per frame between the full solve frame and the display frame.
+    solve_frames = SolveFrames()
+    geometry: SolveGeometry = solve_frames.display
 
     # SQM calculator is created lazily on the first radiometer sample (or solve
     # in test mode), not here: at solver
@@ -1214,28 +1270,19 @@ def solver(
                     )
 
                 try:
-                    if (
-                        not geometry_published
-                        or (train, train_known) != calibrated_train
-                    ):
-                        published = (
-                            shared_state.solve_geometry()
-                            if not geometry_published
-                            else geometry.as_dict()
-                        )
-                        if published is not None or geometry is None:
-                            geometry, calibration = _resolve_geometry(
-                                published, train if train_known else None
-                            )
-                            geometry_published = published is not None
-                            calibrated_train = (train, train_known)
-
-                    # The shared solve buffer is sized for the largest sensor we
-                    # support, so trim it back to the frame the camera actually
-                    # published before pulling it across the manager.
-                    img = solve_image.crop(
-                        (0, 0, geometry.solve_width, geometry.solve_height)
+                    geometry, calibration = solve_frames.select(
+                        shared_state, last_image_metadata, train, train_known
                     )
+                    if geometry.full_frame:
+                        # The shared solve buffer is sized for the largest
+                        # sensor we support, so trim it back to the frame the
+                        # camera published before pulling it across the
+                        # manager.
+                        img = solve_image.crop(
+                            (0, 0, geometry.solve_width, geometry.solve_height)
+                        )
+                    else:
+                        img = camera_image.copy()
                     img = img.convert(mode="L")
                     np_image = np.asarray(img, dtype=np.uint8)
 
@@ -1348,7 +1395,9 @@ def solver(
                             update_sqm(
                                 shared_state=shared_state,
                                 sqm_calculator=sqm_calculator,
-                                centroids=centroids,
+                                # The solution is already on the display
+                                # frame; the other detections must follow.
+                                centroids=centroids_on_display(centroids, geometry),
                                 solution=solution,
                                 exposure_sec=exposure_sec,
                                 altitude_deg=altitude_for_sqm,

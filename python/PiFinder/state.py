@@ -362,9 +362,10 @@ class SharedStateObj:
         self.__cam_raw_full_answer = 0  # Newest request id with an answer
         self.__cam_raw_full: Optional["np.ndarray"] = None
         self.__sqm_radiometer_sample = None
-        # Mapping between the 512x512 display frame and the solve frame, set by
-        # the camera process once it knows which sensor is fitted. None until
-        # then, which the solver reads as "solve on the display frame".
+        # The full-frame mapping between the 512x512 display frame and the
+        # solve frame (SolveGeometry.as_dict()), set by the camera process.
+        # None when the camera solves on the display frame only. Each frame's
+        # metadata ("solve_full_frame") says whether that frame used it.
         self.__solve_geometry = None
         # Are we prepared to do alt/az math
         # We need gps lock and datetime

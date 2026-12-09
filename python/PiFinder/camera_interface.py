@@ -28,7 +28,12 @@ from PiFinder.auto_exposure import (
     ExposureSNRController,
     generate_exposure_sweep,
 )
-from PiFinder.solve_geometry import DISPLAY_FRAME_SIZE, SolveGeometry, build_geometry
+from PiFinder.solve_geometry import (
+    DISPLAY_FRAME_SIZE,
+    SolveGeometry,
+    build_geometry,
+    identity_geometry,
+)
 
 logger = logging.getLogger("Camera.Interface")
 
@@ -144,6 +149,28 @@ SCREEN_ROTATE_AMOUNTS = {
     "rev4_right": 270,
     "rev4_straight": 270,
 }
+
+
+# Quarter-turn transposes for the solve frame, keyed by PIL CCW degrees.
+_SOLVE_FRAME_TRANSPOSE = {
+    90: Image.Transpose.ROTATE_90,
+    180: Image.Transpose.ROTATE_180,
+    270: Image.Transpose.ROTATE_270,
+}
+
+
+def rotate_solve_frame(solve_frame: Image.Image, rotation: int) -> Image.Image:
+    """Turn the solve frame by ``rotation`` degrees CCW, a quarter-turn multiple.
+
+    The display frame is square, so ``Image.rotate`` turns it without loss.
+    The solve frame is not square: ``Image.rotate`` would clip its corners,
+    so it is turned by a transpose. For a square frame the two give the same
+    pixels, which is what makes the two frames share one orientation.
+    """
+    method = _SOLVE_FRAME_TRANSPOSE.get(rotation % 360)
+    if method is None:
+        return solve_frame
+    return solve_frame.transpose(method)
 
 
 class CameraInterface:
@@ -378,7 +405,7 @@ class CameraInterface:
         pass
 
     def _configure_solve_geometry(
-        self, shared_state, cfg, solve_rotation
+        self, shared_state, full_frame: bool, solve_rotation
     ) -> SolveGeometry:
         """Decide whether to solve on the full sensor, and publish the mapping.
 
@@ -386,9 +413,11 @@ class CameraInterface:
         frame's orientation to be a multiple of 90 degrees -- an arbitrary
         rotation would clip the corners off a non-square frame, which is
         exactly the sky area full frame exists to recover.
+
+        The published mapping is None when frames are solved on the display
+        frame. Each frame's metadata says which of the two it used.
         """
         profile = getattr(self, "profile", None)
-        full_frame = bool(cfg.get_option("solver_full_frame", True))
 
         if full_frame and profile is None:
             logger.info("Camera has no sensor profile; solving on the display frame")
@@ -401,7 +430,9 @@ class CameraInterface:
             full_frame = False
 
         geometry = build_geometry(profile, solve_rotation, full_frame)
-        shared_state.set_solve_geometry(geometry.as_dict())
+        shared_state.set_solve_geometry(
+            geometry.as_dict() if geometry.full_frame else None
+        )
         if geometry.full_frame:
             logger.info(
                 "Full-frame solving enabled: solve frame %dx%d (display frame %dx%d)",
@@ -464,7 +495,16 @@ class CameraInterface:
                 solve_rotation = SCREEN_ROTATE_AMOUNTS.get(screen_direction, 270)
             shared_state.set_solve_image_rotation(solve_rotation)
 
-            geometry = self._configure_solve_geometry(shared_state, cfg, solve_rotation)
+            # The full-frame mapping when the option, the sensor and the
+            # rotation allow it; each frame then picks it or the display frame.
+            full_geometry = self._configure_solve_geometry(
+                shared_state,
+                bool(cfg.get_option("solver_full_frame", True)),
+                solve_rotation,
+            )
+            # Test Mode frames are the 512x512 test image: there is no full
+            # sensor frame behind them, so they solve as a display frame.
+            display_geometry = identity_geometry()
 
             # Set path for test mode image
             root_dir = os.path.realpath(
@@ -508,6 +548,7 @@ class CameraInterface:
                     test_mode_on = shared_state.test_mode()
                     if test_mode_on != self._test_mode_on:
                         self._set_test_mode(shared_state, test_mode_on)
+                    geometry = display_geometry if self._test_mode_on else full_geometry
                     solve_frame = None
                     if not self._test_mode_on:
                         if geometry.full_frame:
@@ -530,21 +571,9 @@ class CameraInterface:
                         base_image = base_image.rotate(solve_rotation)
 
                         if solve_frame is not None:
-                            solve_frame = solve_frame.convert("L")
-                            # The solve frame is not square, so rotate it by
-                            # transposition: Image.rotate() clips the corners.
-                            if solve_rotation % 360 == 90:
-                                solve_frame = solve_frame.transpose(
-                                    Image.Transpose.ROTATE_90
-                                )
-                            elif solve_rotation % 360 == 180:
-                                solve_frame = solve_frame.transpose(
-                                    Image.Transpose.ROTATE_180
-                                )
-                            elif solve_rotation % 360 == 270:
-                                solve_frame = solve_frame.transpose(
-                                    Image.Transpose.ROTATE_270
-                                )
+                            solve_frame = rotate_solve_frame(
+                                solve_frame.convert("L"), solve_rotation
+                            )
                     else:
                         # Test Mode: load image from disc and wait
                         # No real raw matrix backs this frame; prevent a recent
@@ -578,21 +607,21 @@ class CameraInterface:
                         base_image = self._blank_capture()
                         solve_frame = None
                     camera_image.paste(base_image)
-                    if solve_frame is None:
-                        if geometry.full_frame:
-                            # No full-sensor frame this cycle (timed-out
-                            # capture, or test mode). Publish a blank at the
-                            # full solve size rather than a 512x512 frame,
-                            # which would leave the previous exposure's stars
-                            # sitting in the region outside it for the solver
-                            # to find again.
+                    if geometry.full_frame:
+                        if solve_frame is None:
+                            # The capture timed out. Publish a blank at the
+                            # full solve size, so the previous exposure's
+                            # stars are not solved again.
                             solve_frame = Image.new("L", geometry.solve_size[::-1], 0)
-                        else:
-                            # Backends with no separate full-sensor readout
-                            # solve the display frame.
-                            solve_frame = base_image
-                    solve_image.paste(solve_frame, (0, 0))
+                        # Only full solve frames go in this buffer, so it
+                        # never holds a smaller frame with an older one
+                        # around it. A display-frame solve reads camera_image.
+                        solve_image.paste(solve_frame, (0, 0))
                     image_metadata = {
+                        # Which frame the solver must read for this exposure:
+                        # solve_image with the published full-frame mapping,
+                        # or camera_image.
+                        "solve_full_frame": geometry.full_frame,
                         "exposure_start": image_start_time,
                         "exposure_end": image_end_time,
                         "imu": imu_end,
@@ -771,6 +800,13 @@ class CameraInterface:
                                 logger.warning(
                                     f"Unknown auto-exposure mode: {mode} (valid: pid, snr)"
                                 )
+
+                        if command.startswith("solver_full_frame:"):
+                            full_geometry = self._configure_solve_geometry(
+                                shared_state,
+                                command.split(":")[1] == "on",
+                                solve_rotation,
+                            )
 
                         if command == "exp_up" or command == "exp_dn":
                             # Manual exposure adjustments disable auto-exposure

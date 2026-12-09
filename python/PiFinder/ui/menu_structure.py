@@ -1025,6 +1025,20 @@ pifinder_menu = {
                                     ],
                                 },
                                 {
+                                    # Solve on the whole sensor or on the
+                                    # square crop. For comparing the two on
+                                    # a device; see docs/adr/0052.
+                                    "name": _("Full Frame"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "solver_full_frame",
+                                    "post_callback": callbacks.apply_solver_full_frame,
+                                    "items": [
+                                        {"name": _("Off"), "value": False},
+                                        {"name": _("On"), "value": True},
+                                    ],
+                                },
+                                {
                                     "name": _("Screen Off"),
                                     "class": UITextMenu,
                                     "select": "single",
