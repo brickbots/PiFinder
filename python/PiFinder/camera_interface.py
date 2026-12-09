@@ -163,6 +163,10 @@ class CameraInterface:
     # frame decline to start a second, concurrent capture on a camera that is
     # not thread-safe.
     _capture_thread: Optional[threading.Thread] = None
+    # Test Mode (Tools > Test Mode) feeds the solver a bundled image instead of
+    # live frames. The camera loop follows shared_state.test_mode() on each
+    # frame; see _set_test_mode.
+    _test_mode_on = False
 
     def set_native_ae(self, enabled: bool) -> bool:
         """Enable/disable the camera's native (driver) auto-exposure.
@@ -303,6 +307,30 @@ class CameraInterface:
         """
         return True
 
+    def _publish_optical_train_known(self, shared_state) -> bool:
+        """Publish whether the frames now in use came through this device's optics.
+
+        Test Mode overrides the camera's own answer. Its frames are the bundled
+        test image, shot through another optical train (about 10.2 deg wide).
+        Under the live train's FOV gate it cannot solve: on an imx296 no lens
+        gives a gate that includes 10.2 deg (issue #712). Lens self-heal must
+        also not read the test image's fitted FOV as a measurement of this
+        device's lens.
+        """
+        train_known = self.optical_train_known() and not self._test_mode_on
+        shared_state.set_optical_train_known(train_known)
+        return train_known
+
+    def _set_test_mode(self, shared_state, on: bool) -> None:
+        """Turn Test Mode on or off, and republish the optical train with it."""
+        self._test_mode_on = on
+        train_known = self._publish_optical_train_known(shared_state)
+        logger.info(
+            "Test Mode %s; optical train %s",
+            "on" if on else "off",
+            "known" if train_known else "unknown (no FOV gate, no lens self-heal)",
+        )
+
     def start_camera(self) -> None:
         pass
 
@@ -327,8 +355,8 @@ class CameraInterface:
             # Published beside the sensor because it qualifies it: the sensor
             # a playback camera declares is the one its *frames* were shot on,
             # which is not the same claim a live camera makes.
-            train_known = self.optical_train_known()
-            shared_state.set_optical_train_known(train_known)
+            self._test_mode_on = False
+            train_known = self._publish_optical_train_known(shared_state)
             if not train_known:
                 logger.info(
                     "Optical train is unknown: these frames did not come "
@@ -396,9 +424,12 @@ class CameraInterface:
                 if self._camera_started:
                     # Test mode is owned by shared state (persisted in config
                     # and toggled from the menu), so it stays in sync with the
-                    # UI and survives restarts.
+                    # UI and survives restarts. A change republishes the
+                    # optical train before the first frame of the new mode.
                     test_mode_on = shared_state.test_mode()
-                    if not test_mode_on:
+                    if test_mode_on != self._test_mode_on:
+                        self._set_test_mode(shared_state, test_mode_on)
+                    if not self._test_mode_on:
                         base_image = self._capture_with_timeout()
                         if base_image is None:
                             # Capture hung; fall back to a blank frame so the
@@ -436,7 +467,7 @@ class CameraInterface:
                         pointing_diff = 0.0
 
                     # Make image available
-                    if test_mode_on and abs(pointing_diff) > 0.01:
+                    if self._test_mode_on and abs(pointing_diff) > 0.01:
                         # Scope moved during the fake exposure: return a blank
                         # image so the solver doesn't report a stale solve
                         camera_image.paste(self._blank_capture())
