@@ -676,7 +676,7 @@ msgstr "tt"
 
 #: PiFinder/ui/dateentry.py:141
 msgid "Enter Local Date"
-msgstr "lok Zeit eingeben"
+msgstr "lok. Datum eingeben"
 
 #: PiFinder/ui/dateentry.py:159 PiFinder/ui/timeentry.py:171
 msgid " Done"
