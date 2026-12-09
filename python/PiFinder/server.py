@@ -4,6 +4,7 @@ import logging
 import time
 import uuid
 import os
+import re
 import argparse
 import sys
 import multiprocessing
@@ -63,6 +64,10 @@ SESSION_SECRET = str(uuid.uuid4())
 LATITUDE_LIMITS = (-90.0, 90.0)
 LONGITUDE_LIMITS = (-180.0, 180.0)
 ALTITUDE_LIMITS = (-1000.0, 10000.0)
+
+# The log files the download zip takes: the live log and the backups that
+# RotatingFileHandler keeps (pifinder.log.1 to pifinder.log.5).
+LOG_FILE_RE = re.compile(r"^pifinder.*\.log(\.\d+)?$")
 
 
 def parse_coordinate(value, field_name):
@@ -1251,9 +1256,7 @@ class Server:
                     # Add all log files
                     log_dir = os.path.expanduser("~/PiFinder_data")
                     for filename in os.listdir(log_dir):
-                        if filename.startswith("pifinder") and filename.endswith(
-                            ".log"
-                        ):
+                        if LOG_FILE_RE.match(filename):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
                     # The diagnostics records (ADR 0038) and the rollback

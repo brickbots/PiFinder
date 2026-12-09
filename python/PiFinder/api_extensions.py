@@ -20,6 +20,7 @@ import io
 import json
 import logging
 
+import numpy as np
 from flask import request, session, Response
 from PIL import Image
 
@@ -747,13 +748,11 @@ def register_api_routes(app, server_instance, require_auth=False):
             if hasattr(raw, "save"):
                 img = raw.convert("RGB") if raw.mode != "RGB" else raw
             else:
-                import numpy as np
-
-                arr = np.asarray(raw)
-                if arr.ndim == 2:
-                    img = Image.fromarray(arr, mode="L").convert("RGB")
-                else:
-                    img = Image.fromarray(arr)
+                # The camera stores the 10/12-bit sensor values in uint16.
+                # Pillow opens a 2-D uint16 array as "I;16", so the PNG is
+                # 16-bit grayscale and keeps every ADU. Mode "L" read the
+                # 16-bit buffer as 8-bit bytes and gave noise.
+                img = Image.fromarray(np.asarray(raw))
             return _png_response(img)
         except Exception as e:
             logger.error("api/camera/raw error: %s", e)

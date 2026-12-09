@@ -104,8 +104,9 @@ GET /api/screen
     OLED.
 
 GET /api/camera/raw
-    The raw CMOS camera image as a PNG, when one is available; otherwise
-    ``503``.
+    The raw CMOS camera image as a 16-bit grayscale PNG, when one is
+    available; otherwise ``503``. The pixel values are the sensor values
+    (10 or 12 bits), so the image looks dark in a normal image viewer.
 
 GET /api/camera/debug
     The most recent solver debug frame from the debug-dump directory, as a PNG;
