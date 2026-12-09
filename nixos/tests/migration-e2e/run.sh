@@ -6,7 +6,8 @@
 # <pi-os.img>       a released Pi OS image, for example PiFinder_2.6.3.img
 # <pi-os-checkout>  a checkout of the Pi OS line with the migration scripts to
 #                   test (python/scripts/nixos_migration*.sh)
-# [stage]           start at this stage (card, prepare, init, firstboot, full)
+# [stage]           start at this stage (card, prepare, init, firstboot, full,
+#                   packs)
 #
 # Stages:
 #   card       reflink copy of the image, grown to a 16 GB card
@@ -20,6 +21,15 @@
 #              boot switches to the full system
 #   full       QEMU boots the new default entry, the full system; the carried
 #              settings are in place and the ext2_saved cleanup runs
+#   packs      QEMU boots the full system again until the first run of
+#              pifinder-packs ends; the kept catalog images of each matching
+#              shard are adopted into the store (ADR 0040) and deleted, and
+#              the download of the rest fails, because QEMU has no network
+#
+# MIGRATION_E2E_SYSTEM: a full system (store path) to test in place of the
+# one that prepare baked. The firstboot stage copies it into the card's store
+# and makes it the first-boot target. With card-init.img, a new build needs
+# no new two-hour conversion.
 #
 # The PiFinder app cannot become healthy under QEMU (no display, camera or
 # GPIO), so the boot watchdog would roll the full system back. The full stage
@@ -50,7 +60,7 @@ set -euo pipefail
 if [ -z "${MIGRATION_E2E_NS:-}" ]; then
   exec sudo unshare --mount --propagation private -- \
     sudo -u "$(id -un)" MIGRATION_E2E_NS=1 MIGRATION_E2E_DIR="${MIGRATION_E2E_DIR:-}" \
-    MIGRATION_E2E_QEMU="${MIGRATION_E2E_QEMU:-}" \
+    MIGRATION_E2E_QEMU="${MIGRATION_E2E_QEMU:-}" MIGRATION_E2E_SYSTEM="${MIGRATION_E2E_SYSTEM:-}" \
     PATH="$PATH" NIX_PATH="${NIX_PATH:-}" bash "$0" "$@"
 fi
 
@@ -79,7 +89,7 @@ log() { echo "[e2e $(date +%T)] $*"; }
 die() { log "FAIL: $*"; exit 1; }
 
 stage_index() {
-  case $1 in card) echo 1 ;; prepare) echo 2 ;; init) echo 3 ;; firstboot) echo 4 ;; full) echo 5 ;; *) die "unknown stage $1" ;; esac
+  case $1 in card) echo 1 ;; prepare) echo 2 ;; init) echo 3 ;; firstboot) echo 4 ;; full) echo 5 ;; packs) echo 6 ;; *) die "unknown stage $1" ;; esac
 }
 run_stage() { [ "$(stage_index "$1")" -ge "$(stage_index "$START")" ]; }
 
@@ -152,7 +162,8 @@ qemu_run() { # <log> <timeout-s> <stop-text> <qemu args...>
 
 # Copy the default extlinux entry from the card (kernel, initrd, device tree,
 # kernel line) to $DIR/entry-* and start it in QEMU (see header).
-boot_default_entry() { # <log> <timeout-s> [stop-text]
+# [kernel-args] go after the kernel line of the entry.
+boot_default_entry() { # <log> <timeout-s> [stop-text] [kernel-args]
   local conf default label linux initrd append fdtdir
   mount_part 2 "$MNT/root" btrfs
   conf=$MNT/root/boot/extlinux/extlinux.conf
@@ -168,7 +179,7 @@ boot_default_entry() { # <log> <timeout-s> [stop-text]
   cleanup
   patch_dtb "$DIR/entry-orig.dtb" "$DIR/entry.dtb"
   qemu_run "$1" "$2" "${3:-}" -kernel "$DIR/entry-Image" -initrd "$DIR/entry-initrd" \
-    -dtb "$DIR/entry.dtb" -append "$append console=ttyAMA1,115200"
+    -dtb "$DIR/entry.dtb" -append "$append console=ttyAMA1,115200${4:+ $4}"
 }
 
 # --------------------------------------------------------------------------
@@ -283,6 +294,14 @@ fi
 # --------------------------------------------------------------------------
 if run_stage firstboot; then
   [ "$START" = firstboot ] && [ -f "$DIR/card-init.img" ] && cp --reflink=auto "$DIR/card-init.img" "$CARD"
+  if [ -n "${MIGRATION_E2E_SYSTEM:-}" ]; then
+    log "firstboot: first-boot target $MIGRATION_E2E_SYSTEM"
+    nixb "$MIGRATION_E2E_SYSTEM" >/dev/null
+    mount_part 2 "$MNT/root" btrfs
+    sudo nix copy --no-check-sigs --to "local?root=$MNT/root" "$MIGRATION_E2E_SYSTEM"
+    echo "$MIGRATION_E2E_SYSTEM" | sudo tee "$MNT/root/var/lib/pifinder/first-boot-target" >/dev/null
+    cleanup
+  fi
   log "firstboot: U-Boot reads extlinux.conf from btrfs and starts the kernel"
   qemu_run "$DIR/uboot.log" 300 "Starting kernel" -kernel "$DIR/u-boot.bin" -dtb "$DIR/uboot.dtb"
   grep -q "Retrieving file: /boot/extlinux/extlinux.conf" "$DIR/uboot.log" || die "U-Boot did not read extlinux.conf"
@@ -334,5 +353,66 @@ if run_stage full; then
   sudo grep -q "TestKeyForTheMigrationSimulation" "$MNT/root/home/pifinder/.ssh/authorized_keys" || die "authorized_keys was not carried over"
   [ ! -e "$MNT/root/var/lib/pifinder/migrated" ] || die "the staged credentials were not removed"
   cleanup
+  cp --reflink=auto "$CARD" "$DIR/card-full.img"
   log "PASS: Pi OS -> NixOS migration boots the full system"
+fi
+
+# --------------------------------------------------------------------------
+if run_stage packs; then
+  [ "$START" = packs ] && [ -f "$DIR/card-full.img" ] && cp --reflink=auto "$DIR/card-full.img" "$CARD"
+  R=$MNT/root
+  KEPT=/home/pifinder/PiFinder_data/catalog_images
+  mount_part 2 "$R" btrfs
+  [ -e "$R/etc/pifinder/packs.json" ] || die "the full system has no pack list"
+  BEFORE=$(sudo find "$R$KEPT" -type f | wc -l)
+  cleanup
+  log "packs: $BEFORE kept catalog images; boot until pifinder-packs ends"
+  # The journal goes to the serial console, so the log shows the end of
+  # the service run.
+  boot_default_entry "$DIR/packs.log" 7200 \
+    "pifinder-packs.service: Deactivated successfully\|pifinder-packs.service: Failed" \
+    "systemd.journald.forward_to_console=1"
+  sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g' "$DIR/packs.log" > "$DIR/packs-serial.txt"
+  grep -a "pack_adoption\|pack_service\|pifinder-packs" "$DIR/packs-serial.txt" | tail -40 | tee "$DIR/packs-service.txt"
+  grep -aq "pifinder-packs.service: Deactivated successfully\|pifinder-packs.service: Failed" "$DIR/packs-serial.txt" \
+    || die "pifinder-packs did not run"
+
+  mount_part 2 "$R" btrfs
+  sudo cat "$R/var/lib/pifinder/packs-adopted.json" | tee "$DIR/packs-adopted.json" \
+    || die "the adoption did not finish"
+  ADOPTED=$(jq -r '."catalog-images".adopted' "$DIR/packs-adopted.json")
+  SHARDS=$(jq -r '."catalog-images".shards' "$DIR/packs-adopted.json")
+  log "packs: adopted $ADOPTED of $SHARDS shards"
+  [ "$ADOPTED" -gt 0 ] || die "no shard was adopted"
+  [ "$(sudo jq -r '."catalog-images"' "$R/var/lib/pifinder/pack-selection.json")" = true ] \
+    || die "the adopted pack is not selected"
+
+  # Each adopted shard: a root, a valid path with the right content, and
+  # no kept copy of its files.
+  ROOTS=$R/nix/var/nix/gcroots/pifinder-packs
+  [ "$(sudo find "$ROOTS" -mindepth 1 -maxdepth 1 | wc -l)" = "$ADOPTED" ] \
+    || die "the number of shard roots is not $ADOPTED"
+  STORE="local?root=$R"
+  for root in $(sudo find "$ROOTS" -mindepth 1 -maxdepth 1); do
+    shard=$(sudo readlink "$root")
+    sudo nix path-info --store "$STORE" "$shard" >/dev/null || die "$shard is not valid"
+    sudo nix store verify --store "$STORE" --no-trust "$shard" || die "$shard has wrong content"
+    while IFS= read -r file; do
+      [ ! -e "$R$KEPT/$file" ] || die "$KEPT/$file was adopted but not deleted"
+    done < <(cd "$R$shard" && sudo find . -type f -printf '%P\n')
+  done
+  AFTER=$(sudo find "$R$KEPT" -type f | wc -l)
+  IN_STORE=$(for root in $(sudo find "$ROOTS" -mindepth 1 -maxdepth 1); do
+    sudo find "$R$(sudo readlink "$root")" -type f; done | wc -l)
+  log "packs: $IN_STORE images in adopted shards, $AFTER of $BEFORE still kept"
+  [ $((BEFORE - AFTER)) = "$IN_STORE" ] || die "the deleted images are not the adopted images"
+  # QEMU has no network: the rest of the pack cannot download.
+  if [ "$ADOPTED" != "$SHARDS" ] || ! sudo nix path-info --store "$STORE" \
+      "$(sudo jq -r '.packs[0].storePath' "$R/etc/pifinder/packs.json")" >/dev/null 2>&1; then
+    grep -aq "catalog-images.*offline\|offline" "$DIR/packs-service.txt" \
+      || log "packs: note: no offline message in the console log"
+  fi
+  sudo df -h "$R" | tail -1
+  cleanup
+  log "PASS: the migrated card adopts its kept catalog images"
 fi

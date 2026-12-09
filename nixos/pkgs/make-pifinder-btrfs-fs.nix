@@ -50,10 +50,11 @@ pkgs.stdenv.mkDerivation {
       GLOBIGNORE=".:.."
       shopt -u dotglob
 
-      # Move, not copy: ./files is scratch, and the full image puts the
-      # catalog images (several GB) here.
+      # A copy merges ./files/nix (the pack profiles of the full image)
+      # into ./rootImage/nix. The packs themselves are store paths.
       for f in ./files/*; do
-          mv -t ./rootImage/ "$f"
+          cp -a --reflink=auto "$f" ./rootImage/
+          rm -rf "$f"
       done
     )
 

@@ -147,6 +147,7 @@ This needs no extra setup on your computer.  If you prefer to mount the folder a
 network drive, use the SMB share below.
 
 **SMB share.** The PiFinder shares the same folder over SMB (samba) at
+``//pifinder.local/PiFinder_data``.  Software 2.x, before the NixOS upgrade, uses
 ``//pifinder.local/shared``.  Access depends on your operating system, but the PiFinder
 should appear in a network browser.  The share needs no password.  Connect as ``guest`` and
 leave the password blank.

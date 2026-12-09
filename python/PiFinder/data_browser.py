@@ -1,7 +1,7 @@
 """File browser for the PiFinder data directory.
 
 Backs the "Data" page of the web interface. It gives the same access as the
-SMB share (``//pifinder.local/shared`` -> ``~/PiFinder_data``) to users who do
+SMB share (``//pifinder.local/PiFinder_data`` -> ``~/PiFinder_data``) to users who do
 not want to set up SMB: list, upload, download and delete files and folders.
 
 Every operation takes a path *relative to the data root* and refuses anything

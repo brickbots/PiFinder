@@ -2,7 +2,8 @@
 
 Before nixos_upgrade lets nix download whole store paths, this module asks the
 delta server for byte-level patches against store paths the device already
-holds (any retained generation), and rebuilds the target NARs from them. The
+holds (the valid paths of any retained generation), and rebuilds the target
+NARs from them. The
 rebuilt NARs go into a local file:// binary cache, which the upgrade's
 `nix build` uses as its preferred substituter. Every path it finds there is a
 path nix no longer downloads.
@@ -64,7 +65,7 @@ import urllib.request
 from concurrent.futures import Future, ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Iterable, Optional
 
 logger = logging.getLogger("PiFinder.delta_updates")
 
@@ -160,6 +161,46 @@ def local_store_index(store_dir: Path = STORE_DIR) -> dict[str, list[str]]:
             continue
         index.setdefault(stem(parts[1]), []).append(str(entry))
     return index
+
+
+def valid_paths(paths: Iterable[str]) -> set[str]:
+    """The paths in `paths` that the nix database lists as valid.
+
+    A store directory with no database entry is a partial copy, for example
+    after a power loss during a download. Its dump is not the NAR that the
+    cache holds, so a patch made against the cache copy fails on it. When
+    the check cannot run, no path counts as valid: the paths then download
+    in full.
+    """
+    wanted = sorted(set(paths))
+    if not wanted:
+        return set()
+    try:
+        result = subprocess.run(
+            ["nix-store", "--check-validity", "--print-invalid", *wanted],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=True,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("delta: cannot check the local store paths: %s", exc)
+        return set()
+    return set(wanted) - set(result.stdout.split())
+
+
+def only_valid_bases(
+    index: dict[str, list[str]], targets: Iterable[str]
+) -> dict[str, list[str]]:
+    """`index` reduced to the stems of `targets` and to valid store paths."""
+    stems = set()
+    for target in targets:
+        parts = split_store_path(target)
+        if parts is not None:
+            stems.add(stem(parts[1]))
+    wanted = {s: index[s] for s in stems if s in index}
+    valid = valid_paths(p for found in wanted.values() for p in found)
+    return {s: [p for p in found if p in valid] for s, found in wanted.items()}
 
 
 def basis_candidates(
@@ -556,9 +597,17 @@ def prefetch_deltas(
     caches: tuple[str, ...] = (),
     progress: Optional[Callable[[str, int, int], None]] = None,
     session: Optional[str] = None,
+    bases: Optional[dict[str, list[str]]] = None,
+    work_root: Path = WORK_ROOT,
 ) -> StagedCache:
     """Stage patches for the missing paths. Returns the staged cache; the
     caller passes its url to nix build and calls cleanup() afterwards.
+
+    `bases` maps a target to its patch bases. Without it, the bases are the
+    newest local paths with the same stem. A data pack (ADR 0040) gives the
+    old shard of the same name: all its shards have the same stem. With
+    `bases`, a session that this opens names no base system, because the
+    running system is not a base of a pack.
 
     `caches` are the binary caches that serve the signed narinfo for each
     path. With none, nothing can be staged. `progress(step, done, total)`
@@ -583,22 +632,28 @@ def prefetch_deltas(
     no_basis = 0
     try:
         if session is None:
-            session = start_session(target_toplevel, current_system())
+            base_system = current_system() if bases is None else None
+            session = start_session(target_toplevel, base_system)
         if session is None:
             return staged
-        index = local_store_index()
+        targets = [t for t in paths if not Path(t).exists()]
+        if bases is None:
+            index = only_valid_bases(local_store_index(), targets)
+        else:
+            given = valid_paths(b for t in targets for b in bases.get(t, []))
         jobs: list[tuple[str, list[str]]] = []
-        for target in paths:
-            if Path(target).exists():
-                continue
+        for target in targets:
             missing += 1
-            bases = basis_candidates(target, index)
-            if bases:
-                jobs.append((target, bases))
+            if bases is None:
+                found = basis_candidates(target, index)
+            else:
+                found = [b for b in bases.get(target, []) if b in given]
+            if found:
+                jobs.append((target, found))
             else:
                 no_basis += 1
         if jobs:
-            _stage_all(staged, jobs, session, caches, progress)
+            _stage_all(staged, jobs, session, caches, progress, work_root=work_root)
     except Exception as exc:  # noqa: BLE001 — must never break the upgrade
         logger.warning("delta prefetch aborted: %s", exc)
     if missing:
@@ -620,9 +675,10 @@ def _stage_all(
     session: str,
     caches: tuple[str, ...],
     progress: Optional[Callable[[str, int, int], None]],
+    work_root: Path = WORK_ROOT,
 ) -> None:
     """Ask for a patch for every job, then stage the hits into a new cache."""
-    root = Path(tempfile.mkdtemp(prefix="pifinder-delta.", dir=_work_root()))
+    root = Path(tempfile.mkdtemp(prefix="pifinder-delta.", dir=_work_root(work_root)))
     staged.root = root
     cache = root / "cache"
     (cache / "nar").mkdir(parents=True)

@@ -13,6 +13,7 @@ indiserver (indi_drivers), connects with the pure-Python IndiClient, and
 drives the mount with the standard INDI telescope properties.
 """
 
+import datetime
 import logging
 import math
 import time
@@ -59,6 +60,33 @@ SLEW_TIMEOUT_S = 300.0
 MOTION_AXIS_THRESHOLD = 0.38
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
+# Time for the driver to define GEOGRAPHIC_COORD after the connection. The
+# telescope simulator defines it a moment after EQUATORIAL_EOD_COORD.
+LOCATION_PROPERTY_WAIT_S = 5.0
+# Time for the driver to define TIME_UTC after GEOGRAPHIC_COORD.
+TIME_PROPERTY_WAIT_S = 1.0
+# PiFinder sends the time again when its clock differs by more than this
+# (seconds) from the time that the mount got, for example after a GPS fix.
+TIME_RESYNC_S = 2.0
+# The sidereal rate in degrees per second of time.
+SIDEREAL_DEG_PER_S = 360.98564736629 / 86400.0
+# A drift grew when it is larger than the last one by this many standard
+# errors of the difference. A wrong axis direction makes the drift grow by
+# the correction gain (0.7), and each drift is at least 4 standard errors
+# (DRIFT_SIGNIFICANCE_SE), so this limit must stay below about 1.4.
+DRIFT_GREW_SE = 1.0
+
+
+def _drift_grew(last: float, last_se: float, new: float, new_se: float) -> bool:
+    """The drift after a correction has the same direction and is larger:
+    the correction went the wrong way.
+
+    A value of 0.0 is an axis with no significant drift, and it never
+    shows a growth. The growth must be larger than the noise of the two
+    values (their standard errors)."""
+    if last == 0.0 or new == 0.0 or (last > 0) != (new > 0):
+        return False
+    return abs(new) - abs(last) > DRIFT_GREW_SE * math.hypot(last_se, new_se)
 
 
 class MountControlIndi(MountControlBase):
@@ -109,6 +137,13 @@ class MountControlIndi(MountControlBase):
         self._slew_target: Optional[Tuple[float, float]] = None
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
+        # The direction of each TELESCOPE_TRACK_RATE axis for this driver:
+        # the change of the pointing per unit of rate (see _rate_values).
+        self._ra_rate_sign = -1.0
+        self._dec_rate_sign = 1.0
+        # The last drift adjustment and its standard error per axis
+        # (ra, ra_se, dec, dec_se), to check the axis directions.
+        self._last_drift: Optional[Tuple[float, float, float, float]] = None
 
         self.available_slew_rates: List[str] = []
 
@@ -116,6 +151,8 @@ class MountControlIndi(MountControlBase):
         self.last_periodic_update: float = 0.0
         self.periodic_update_interval: float = 30.0  # seconds
         self._last_synced_location: Optional[Tuple[float, float, float]] = None
+        # The UTC time sent to the mount and the time.time() of the send.
+        self._last_synced_time: Optional[Tuple[datetime.datetime, float]] = None
 
     @property
     def model_label(self) -> str:
@@ -163,9 +200,12 @@ class MountControlIndi(MountControlBase):
         self.device = None
         self._slewing = False
         self._custom_tracking = False
+        self._last_drift = None
         self._last_error = ""
         if not new.enabled or new.model != old.model:
             indi_drivers.stop_driver()
+            self._ra_rate_sign = -1.0
+            self._dec_rate_sign = 1.0
         self.settings = new
         self.client = self._new_client()
         self._last_synced_location = None
@@ -397,7 +437,21 @@ class MountControlIndi(MountControlBase):
             return False
         logger.info("Telescope %s connected", self.device)
 
-        self.sync_mount_location_and_time(sync_time=True)
+        # The driver defines the location and time properties a moment
+        # after the connection. Without a wait, the first send fails and the
+        # first goto and sync use the driver's own location.
+        if (
+            self.client.wait_property(
+                self.device, "GEOGRAPHIC_COORD", LOCATION_PROPERTY_WAIT_S
+            )
+            is None
+        ):
+            logger.warning("Mount has no GEOGRAPHIC_COORD")
+        self.client.wait_property(self.device, "TIME_UTC", TIME_PROPERTY_WAIT_S)
+        # A new connection: the driver can have any location and time.
+        self._last_synced_location = None
+        self._last_synced_time = None
+        self.sync_mount_location_and_time()
 
         slew_rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
         self.available_slew_rates = list(slew_rates.elements) if slew_rates else []
@@ -475,6 +529,7 @@ class MountControlIndi(MountControlBase):
             # Drift rates belong to the old target.
             self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
             self._custom_tracking = False
+        self._last_drift = None
         if not self._goto(target_ra_deg, target_dec_deg):
             logger.error("Failed to send goto")
             return False
@@ -493,13 +548,28 @@ class MountControlIndi(MountControlBase):
         return time.time() - self.current_time < self._current_position_update_threshold
 
     def adjust_mount_drift_rates(
-        self, drift_rate_adjustment_ra: float, drift_rate_adjustment_dec: float
+        self,
+        drift_rate_adjustment_ra: float,
+        drift_rate_adjustment_dec: float,
+        ra_se: float = 0.0,
+        dec_se: float = 0.0,
     ) -> bool:
-        """Add the adjustments (degrees/second) to TELESCOPE_TRACK_RATE.
+        """Cancel a drift of the pointing (degrees/second) with custom rates.
 
         INDI applies TELESCOPE_TRACK_RATE only in the TRACK_CUSTOM track
         mode. A mount without that mode keeps sidereal tracking, and drift
         compensation does nothing.
+
+        The direction of the rate axes differs between drivers. With
+        TRACK_RATE_RA above sidereal the RA axis turns faster and the RA of
+        the pointing decreases. In the INDI telescope simulator a positive
+        TRACK_RATE_DE makes the Dec decrease, and other drivers can do the
+        opposite. If a drift has the same direction as the last one and is
+        larger by more than the noise (see _drift_grew), the last correction
+        went the wrong way: the axis turns its direction before this
+        correction.
+
+        An axis rate that changes its sign goes through zero (see below).
         """
         if self.device is None:
             return False
@@ -517,18 +587,68 @@ class MountControlIndi(MountControlBase):
         dec_rate = rates.elements.get("TRACK_RATE_DE")
         if not isinstance(ra_rate, float) or not isinstance(dec_rate, float):
             return False
+        self._check_drift_directions(
+            drift_rate_adjustment_ra, ra_se, drift_rate_adjustment_dec, dec_se
+        )
+        # The first correction after a goto, a new connection or a reload
+        # starts from the sidereal rate. The custom rates that the driver
+        # keeps cancel the drift at an earlier target, or come from its
+        # saved config.
+        base_ra, base_dec = ra_rate, dec_rate
         if not self._custom_tracking:
+            base_ra, base_dec = SIDEREAL_DEG_PER_S * 3600.0, 0.0
             if not self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"):
                 return False
             self._custom_tracking = True
-        # TELESCOPE_TRACK_RATE is in arcseconds per second.
-        return self._set_number(
+        # TELESCOPE_TRACK_RATE is in arcseconds per second. The pointing
+        # must move against the drift.
+        new_ra = base_ra - self._ra_rate_sign * drift_rate_adjustment_ra * 3600.0
+        new_dec = base_dec - self._dec_rate_sign * drift_rate_adjustment_dec * 3600.0
+        # While tracking, an INDI driver ignores a rate that has the opposite
+        # sign of its current rate ("Cannot reverse tracking"), and it sends
+        # no reply. A rate of zero is always accepted, so an axis whose sign
+        # changes goes through zero first.
+        if ra_rate * new_ra < 0 or dec_rate * new_dec < 0:
+            ok = self._set_number(
+                "TELESCOPE_TRACK_RATE",
+                {
+                    "TRACK_RATE_RA": 0.0 if ra_rate * new_ra < 0 else new_ra,
+                    "TRACK_RATE_DE": 0.0 if dec_rate * new_dec < 0 else new_dec,
+                },
+            )
+            if not ok:
+                return False
+        ok = self._set_number(
             "TELESCOPE_TRACK_RATE",
-            {
-                "TRACK_RATE_RA": ra_rate + drift_rate_adjustment_ra * 3600.0,
-                "TRACK_RATE_DE": dec_rate + drift_rate_adjustment_dec * 3600.0,
-            },
+            {"TRACK_RATE_RA": new_ra, "TRACK_RATE_DE": new_dec},
         )
+        if ok:
+            self._last_drift = (
+                drift_rate_adjustment_ra,
+                ra_se,
+                drift_rate_adjustment_dec,
+                dec_se,
+            )
+        return ok
+
+    def _check_drift_directions(
+        self, ra_drift: float, ra_se: float, dec_drift: float, dec_se: float
+    ) -> None:
+        """Turn the direction of an axis whose last correction made the
+        drift larger."""
+        if self._last_drift is None:
+            return
+        last_ra, last_ra_se, last_dec, last_dec_se = self._last_drift
+        if _drift_grew(last_ra, last_ra_se, ra_drift, ra_se):
+            self._ra_rate_sign = -self._ra_rate_sign
+            logger.info(
+                "RA track rate direction of this driver: %+.0f", self._ra_rate_sign
+            )
+        if _drift_grew(last_dec, last_dec_se, dec_drift, dec_se):
+            self._dec_rate_sign = -self._dec_rate_sign
+            logger.info(
+                "Dec track rate direction of this driver: %+.0f", self._dec_rate_sign
+            )
 
     def move_mount_manual(
         self, direction: MountDirections, step_size_deg: float
@@ -613,10 +733,16 @@ class MountControlIndi(MountControlBase):
         self.client.disconnect()
         return True
 
-    def sync_mount_location_and_time(self, sync_time: bool = False) -> bool:
-        """Send the location when it changes, and the UTC time if asked."""
+    def sync_mount_location_and_time(self) -> bool:
+        """Send the location when it changes, and the UTC time when the mount
+        has none from PiFinder or PiFinder's clock changed.
+
+        A change moves the RA (and for an alt-az mount also the Dec) that
+        the mount reports for the same sky position, so each send calls
+        mount_site_changed(). Returns True when something was sent."""
         if self.device is None:
             return False
+        sent = False
         location = self.shared_state.location()
         # Without a lock the location is the 0,0 default.
         if location is not None and location.lock:
@@ -631,22 +757,74 @@ class MountControlIndi(MountControlBase):
                 "GEOGRAPHIC_COORD",
                 {"LAT": current[0], "LONG": current[1], "ELEV": current[2]},
             ):
+                previous = self._last_synced_location
+                if previous is None:
+                    lat, lon = self._driver_location()
+                else:
+                    lat, lon = previous[0], previous[1]
                 self._last_synced_location = current
                 logger.info("Mount location: %s", current)
+                self.mount_site_changed(
+                    max(
+                        abs((current[1] - lon + 180.0) % 360.0 - 180.0),
+                        abs(current[0] - lat),
+                    )
+                )
+                sent = True
         dt = self.shared_state.datetime()
-        if sync_time and dt is not None and self._has("TIME_UTC"):
-            self.client.set_text(
+        if dt is not None and self._has("TIME_UTC"):
+            now = time.time()
+            shift_s: Optional[float] = None
+            if self._last_synced_time is None:
+                # The driver's own clock is unknown: count it as changed.
+                shift_s = math.inf
+            else:
+                synced_dt, synced_at = self._last_synced_time
+                expected = synced_dt + datetime.timedelta(seconds=now - synced_at)
+                if abs((dt - expected).total_seconds()) > TIME_RESYNC_S:
+                    shift_s = abs((dt - expected).total_seconds())
+            if shift_s is not None and self.client.set_text(
                 self.device,
                 "TIME_UTC",
                 {"UTC": dt.strftime("%Y-%m-%dT%H:%M:%S"), "OFFSET": "0"},
-            )
-            logger.info("Mount time: %s UTC", dt)
-        return True
+            ):
+                self._last_synced_time = (dt, now)
+                logger.info("Mount time: %s UTC", dt)
+                self.mount_site_changed(shift_s * SIDEREAL_DEG_PER_S)
+                sent = True
+        return sent
+
+    def _driver_location(self) -> Tuple[float, float]:
+        """The latitude and longitude (0..360 East) that the driver has."""
+        lat = self.client.get_value(self.device or "", "GEOGRAPHIC_COORD", "LAT")
+        lon = self.client.get_value(self.device or "", "GEOGRAPHIC_COORD", "LONG")
+        if not isinstance(lat, float) or not isinstance(lon, float):
+            return 0.0, 0.0
+        return lat, lon
+
+    def _slew_active(self) -> bool:
+        """True while a goto, a manual step or a continuous move runs, or
+        the driver reports Busy."""
+        if self._slewing and time.time() - self._slew_start < SLEW_TIMEOUT_S:
+            return True
+        if self._motion_started is not None:
+            return True
+        if self.device is not None:
+            prop = self.client.get_property(self.device, POSITION)
+            if prop is not None and prop.state == "Busy":
+                return True
+        return False
+
+    def update_site(self) -> None:
+        # Some drivers stop a slew when the location changes.
+        if self._slew_active():
+            return
+        self.sync_mount_location_and_time()
 
     def periodic_mount_task(self) -> None:
         # Some drivers stop a slew when the location changes, so the
         # location waits until the mount stands still.
-        if self.is_mount_moving():
+        if self._slew_active():
             return
         if self.last_periodic_update + self.periodic_update_interval < time.time():
             self.last_periodic_update = time.time()

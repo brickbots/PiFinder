@@ -6,6 +6,7 @@ from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
+from PiFinder.ui.data_packs import UIDataPacks
 from PiFinder.ui.gpsstatus import UIGPSStatus
 from PiFinder.ui.chart import UIChart
 from PiFinder.ui.align import UIAlign
@@ -334,6 +335,12 @@ pifinder_menu = {
                                     "value": "Str",
                                 },
                                 {
+                                    "name": _("Named Stars"),
+                                    "class": UIObjectList,
+                                    "objects": "catalog",
+                                    "value": "Nam",
+                                },
+                                {
                                     "name": _("SAC Doubles"),
                                     "class": UIObjectList,
                                     "objects": "catalog",
@@ -509,6 +516,10 @@ pifinder_menu = {
                                         {
                                             "name": _("Bright Named"),
                                             "value": "Str",
+                                        },
+                                        {
+                                            "name": _("Named Stars"),
+                                            "value": "Nam",
                                         },
                                         {
                                             "name": _("SAC Doubles"),
@@ -1365,6 +1376,7 @@ pifinder_menu = {
                 },
                 {"name": _("Console"), "class": UIConsole},
                 {"name": _("Software Upd"), "class": UISoftware},
+                {"name": _("Data packs"), "class": UIDataPacks, "label": "data_packs"},
                 {
                     "name": _("Test Mode"),
                     "callback": callbacks.activate_debug,

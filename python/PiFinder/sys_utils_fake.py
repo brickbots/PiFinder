@@ -66,7 +66,7 @@ def update_software(ref: str = "release", selection=None):
     return True
 
 
-def list_rollback_targets() -> list:
+def list_rollback_targets(include_default: bool = False) -> list:
     return []
 
 

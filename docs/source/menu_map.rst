@@ -133,8 +133,9 @@ By Catalog
       extragalactic globulars, Harris globulars, Herschel 400, IC, Lyngå open
       clusters, Messier, NGC, Sharpless emission nebulae, and the TAAS 200 list.
    Stars...
-      Star catalogs: bright named stars, the SAC double, asterism and red-star
-      lists, RASC and WDS doubles, and TLK's hand-picked variable stars.
+      Star catalogs: bright named stars, every IAU-named star, the SAC double,
+      asterism and red-star lists, RASC and WDS doubles, and TLK's hand-picked
+      variable stars.
 Recent
    The objects you've viewed this session, most recent first.  It starts empty
    each session.
@@ -338,6 +339,7 @@ information or perform actions.  See :ref:`user_guide:tools`.
        Exp --> MC["Mount Control"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
+       DT --> DM["Dev Mode"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -406,6 +408,11 @@ Experimental
       :ref:`user_guide:polar alignment`.
    Dev Tools
       Developer instrumentation.
+
+      Dev Mode
+         Off or On.  On adds the Unstable channel to Software Upd, with
+         development builds and builds of open pull requests.  See
+         :ref:`user_guide:update software`.
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally

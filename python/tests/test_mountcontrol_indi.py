@@ -11,12 +11,13 @@ import threading
 import time
 from pathlib import Path
 from queue import Queue
-from typing import Iterator
+from typing import Callable, Iterator, Optional
 from unittest.mock import Mock
 
+import numpy as np
 import pytest
 
-from PiFinder import indi_drivers
+from PiFinder import indi_drivers, mountcontrol_indi
 from PiFinder.mount_settings import MountSettings
 from PiFinder.mountcontrol_indi import POSITION, MountControlIndi
 from PiFinder.mountcontrol_interface import MountControlPhases
@@ -46,53 +47,114 @@ def _indi_data_dir() -> Path:
     return indiserver.parent.parent / "share" / "indi"
 
 
-@pytest.fixture
-def indi(tmp_path: Path, monkeypatch) -> Iterator[int]:
+# The drivers that the tests start. The reset between tests stops them.
+TEST_DRIVERS = ("indi_simulator_telescope", "indi_lx200_OnStep")
+
+
+def _child_pids(pid: int) -> list[int]:
+    """The processes whose parent is pid: the drivers of an indiserver."""
+    children = []
+    for stat in Path("/proc").glob("[0-9]*/stat"):
+        try:
+            fields = stat.read_text().rpartition(")")[2].split()
+        except OSError:
+            continue
+        if int(fields[1]) == pid:
+            children.append(int(stat.parent.name))
+    return children
+
+
+def _fifo_write(fifo: Path, text: str) -> None:
+    """Write to the indiserver FIFO. indiserver opens the FIFO again after
+    each writer closes it, so for a moment it can have no reader."""
+    deadline = time.time() + 5
+    while True:
+        try:
+            fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
+            try:
+                os.write(fd, text.encode())
+            finally:
+                os.close(fd)
+            return
+        except OSError:
+            if time.time() > deadline:
+                raise
+            time.sleep(0.02)
+
+
+@pytest.fixture(scope="module")
+def indi_server(tmp_path_factory) -> Iterator[tuple[int, subprocess.Popen, Path]]:
+    """One indiserver for the module, with no driver. The ``indi`` fixture
+    resets it before each test."""
+    base = tmp_path_factory.mktemp("indi")
     port = _free_port()
-    fifo = tmp_path / "run" / "fifo"
+    fifo = base / "run" / "fifo"
     fifo.parent.mkdir()
     os.mkfifo(fifo)
-    home = tmp_path / "home"
+    home = base / "home"
     home.mkdir()
-    monkeypatch.setenv("INDI_FIFO", str(fifo))
-    monkeypatch.setenv("INDI_DATA_DIR", str(_indi_data_dir()))
-    proc = subprocess.Popen(
-        # A private local socket (-u): the default one allows one indiserver
-        # per machine.
-        [
-            "indiserver",
-            "-p",
-            str(port),
-            "-u",
-            f"/tmp/indiserver-test-{port}",
-            "-f",
-            str(fifo),
-        ],
-        env={**os.environ, "HOME": str(home)},
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    deadline = time.time() + 10
-    while time.time() < deadline:
+    with pytest.MonkeyPatch.context() as env:
+        env.setenv("INDI_FIFO", str(fifo))
+        env.setenv("INDI_DATA_DIR", str(_indi_data_dir()))
+        proc = subprocess.Popen(
+            # A private local socket (-u): the default one allows one
+            # indiserver per machine.
+            [
+                "indiserver",
+                "-p",
+                str(port),
+                "-u",
+                f"/tmp/indiserver-test-{port}",
+                "-f",
+                str(fifo),
+            ],
+            env={**os.environ, "HOME": str(home)},
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            try:
+                socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
+                break
+            except OSError:
+                time.sleep(0.05)
+        yield port, proc, home
+        proc.terminate()
         try:
-            socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
-            break
-        except OSError:
-            time.sleep(0.1)
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+
+
+@pytest.fixture
+def indi(indi_server: tuple[int, subprocess.Popen, Path]) -> Iterator[int]:
+    """The port of an indiserver that runs no driver, with no driver
+    config and no running-driver record: as a fresh indiserver."""
+    port, proc, home = indi_server
+    fifo = indi_drivers.fifo_path()
+    _fifo_write(fifo, "".join(f"stop {driver}\n" for driver in TEST_DRIVERS))
+    deadline = time.time() + 10
+    while _child_pids(proc.pid) and time.time() < deadline:
+        time.sleep(0.02)
+    assert not _child_pids(proc.pid), "a driver did not stop"
+    # The drivers save their config (the location, for example) in HOME.
+    shutil.rmtree(home / ".indi", ignore_errors=True)
+    (fifo.parent / indi_drivers.RUNNING_DRIVER_FILE).unlink(missing_ok=True)
     yield port
-    proc.terminate()
-    try:
-        proc.wait(timeout=5)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+
+
+# Where the telescope is. The sky simulator computes the sky from it.
+TRUE_LOCATION = Location(lat=50.85, lon=-4.35, altitude=60.0, lock=True)
 
 
 def _shared_state() -> Mock:
     shared_state = Mock(spec=SharedStateObj)
-    shared_state.location.return_value = Location(
-        lat=50.85, lon=-4.35, altitude=60.0, lock=True
+    shared_state.location.return_value = TRUE_LOCATION
+    # The clock runs, as in the app.
+    shared_state.datetime.side_effect = lambda: datetime.datetime.now(
+        datetime.timezone.utc
     )
-    shared_state.datetime.return_value = datetime.datetime.now(datetime.timezone.utc)
     shared_state.solution.return_value = None
     return shared_state
 
@@ -102,7 +164,7 @@ def _wait(predicate, timeout: float) -> bool:
     while time.time() < deadline:
         if predicate():
             return True
-        time.sleep(0.1)
+        time.sleep(0.05)
     return False
 
 
@@ -320,6 +382,73 @@ def test_drift_compensation_uses_custom_tracking(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+def test_drift_correction_reverses_an_axis_rate(indi: int) -> None:
+    """While tracking, the driver ignores a track rate with the opposite sign
+    of the current one. A correction that reverses the Dec rate must still
+    reach the driver."""
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        device = mount.device
+        assert _wait(
+            lambda: mount.client.get_value(device, "TELESCOPE_TRACK_STATE", "TRACK_ON")
+            is True,
+            10,
+        )
+        assert mount.adjust_mount_drift_rates(0.0, 0.001)
+        assert _wait(
+            lambda: mount.client.get_value(
+                device, "TELESCOPE_TRACK_RATE", "TRACK_RATE_DE"
+            )
+            == pytest.approx(-3.6, abs=0.01),
+            5,
+        )
+        assert mount.adjust_mount_drift_rates(0.0, -0.002)
+        assert _wait(
+            lambda: mount.client.get_value(
+                device, "TELESCOPE_TRACK_RATE", "TRACK_RATE_DE"
+            )
+            == pytest.approx(3.6, abs=0.01),
+            5,
+        )
+        assert not any("Cannot reverse" in m for m in mount.client.messages(device))
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
+def test_drift_rates_start_from_sidereal_after_a_goto(indi: int) -> None:
+    """The custom rates of a drift compensation cancel the drift at one
+    target. After a goto, the first correction starts from the sidereal
+    rate, not from the rates of the old target."""
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        device = mount.device
+
+        def rates() -> tuple:
+            return (
+                mount.client.get_value(device, "TELESCOPE_TRACK_RATE", "TRACK_RATE_RA"),
+                mount.client.get_value(device, "TELESCOPE_TRACK_RATE", "TRACK_RATE_DE"),
+            )
+
+        sidereal = mountcontrol_indi.SIDEREAL_DEG_PER_S * 3600.0
+        assert mount.adjust_mount_drift_rates(0.001, 0.001)
+        assert _wait(
+            lambda: rates() == pytest.approx((sidereal + 3.6, -3.6), abs=0.01), 5
+        )
+        assert _wait(lambda: mount.current_dec == pytest.approx(90.0), 10)
+        assert mount.move_mount_to_target(mount.current_ra, 80.0)
+        assert _wait(lambda: mount.target_reached, 60)
+        assert mount.adjust_mount_drift_rates(0.0002, 0.0)
+        assert _wait(
+            lambda: rates() == pytest.approx((sidereal + 0.72, 0.0), abs=0.01), 5
+        ), rates()
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 def test_sync_reply_does_not_end_the_next_goto(indi: int) -> None:
     """The driver confirms a sync with state Ok. When that reply comes after
     the next goto was sent, the goto must still run to its end."""
@@ -330,20 +459,23 @@ def test_sync_reply_does_not_end_the_next_goto(indi: int) -> None:
         assert _wait(lambda: mount.target_reached, 60)
         mount.target_reached = False
         assert mount.sync_mount(30.5, 20.5)
-        assert mount.move_mount_to_target(120.0, -10.0)
+        # A slew of about 15°: it runs for some seconds.
+        assert mount.move_mount_to_target(45.0, 10.0)
         time.sleep(1.0)
         assert not mount.target_reached
         assert mount.is_mount_moving()
         assert _wait(lambda: mount.target_reached, 90)
-        assert mount.current_dec == pytest.approx(-10.0, abs=0.1)
+        assert mount.current_dec == pytest.approx(10.0, abs=0.1)
     finally:
         mount.disconnect_mount()
         indi_drivers.stop_driver()
 
 
-def test_stale_running_driver_record_is_restarted(indi: int) -> None:
+def test_stale_running_driver_record_is_restarted(indi: int, monkeypatch) -> None:
     """A record that names the driver while indiserver does not run it must
     not stop the init."""
+    # The init waits this long for the device before it restarts the driver.
+    monkeypatch.setattr(mountcontrol_indi, "DEVICE_TIMEOUT_S", 2.0)
     running = Path(os.environ["INDI_FIFO"]).parent / indi_drivers.RUNNING_DRIVER_FILE
     model = indi_drivers.find_model(indi_drivers.SIMULATOR)
     assert model is not None
@@ -394,12 +526,23 @@ def test_status_follows_a_goto(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
-def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
-    """The full loop: the mount process, the INDI simulator and the sky
-    simulator with a 1.5° pointing error. A goto must end "On target" (within
-    0.01°) after at most three refine rounds."""
+POINTING_ERROR = (1.5, -0.8)
+CLOSED_LOOP_TARGET = (80.0, 25.0)
+
+
+def _closed_loop_goto(
+    indi: int,
+    shared_state: Mock,
+    mounts: list,
+    each_step: Optional[Callable[[MountControlIndi], None]] = None,
+    on_sync: Optional[Callable[[], None]] = None,
+) -> tuple[MountControlIndi, SkySimulator]:
+    """Run the mount process with the INDI simulator and the sky simulator
+    (pointing error POINTING_ERROR, telescope at TRUE_LOCATION). Goto
+    CLOSED_LOOP_TARGET and wait for drift compensation. ``each_step`` runs
+    in each step of the wait, ``on_sync`` after each sync of the mount. The
+    mount and its thread go into ``mounts`` for _stop_closed_loop."""
     latest: list = []
-    shared_state = _shared_state()
 
     def solution():
         if not latest:
@@ -420,51 +563,149 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
         MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
         indi_port=indi,
     )
+    if on_sync is not None:
+        sync = mount.sync_mount
+
+        def sync_and_notify(ra: float, dec: float) -> bool:
+            result = sync(ra, dec)
+            on_sync()
+            return result
+
+        mount.sync_mount = sync_and_notify  # type: ignore[method-assign]
     sim = SkySimulator(
         SkySimSettings(
             rate_hz=2.0,
-            offset_ra_deg=1.5,
-            offset_dec_deg=-0.8,
+            offset_ra_deg=POINTING_ERROR[0],
+            offset_dec_deg=POINTING_ERROR[1],
             noise_arcsec=5,
             seed=3,
             indi_port=indi,
         ),
         shared_state.datetime,
+        location=lambda: TRUE_LOCATION,
     )
     # The simulator listens before the driver starts, as in the app, so it
     # sees the driver's startup positions too.
     sim.next_message()
     runner = threading.Thread(target=mount.run, daemon=True)
     runner.start()
-    try:
-        assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 30)
-        for _step in range(10):
-            sim.next_message()
-            time.sleep(0.1)
-        target = (80.0, 25.0)
-        mount.mount_queue.put(
-            {"type": "goto_target", "ra": target[0], "dec": target[1]}
-        )
-        deadline = time.time() + 180
-        while time.time() < deadline:
-            message = sim.next_message()
-            if isinstance(message, SuccessfulSolve):
-                latest.append(message)
-            if mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
-                break
-            time.sleep(0.05)
-        assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
-        assert 1 <= mount._refine_count <= 3
-        solve = mount.latest_solve()
-        assert solve is not None
-        assert abs((solve[0] - target[0] + 180) % 360 - 180) <= 0.01
-        assert abs(solve[1] - target[1]) <= 0.01
-        assert sim.source.sync_ra == pytest.approx(1.5, abs=0.01)
-    finally:
+    mounts.append((mount, runner))
+    assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 30)
+    for _step in range(10):
+        sim.next_message()
+        time.sleep(0.1)
+    mount.mount_queue.put(
+        {
+            "type": "goto_target",
+            "ra": CLOSED_LOOP_TARGET[0],
+            "dec": CLOSED_LOOP_TARGET[1],
+        }
+    )
+    deadline = time.time() + 180
+    while time.time() < deadline:
+        if each_step is not None:
+            each_step(mount)
+        message = sim.next_message()
+        if isinstance(message, SuccessfulSolve):
+            latest.append(message)
+        if mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
+            break
+        time.sleep(0.05)
+    return mount, sim
+
+
+def _stop_closed_loop(mounts: list) -> None:
+    for mount, runner in mounts:
         mount.mount_queue.put({"type": "exit"})
         runner.join(timeout=10)
         mount.disconnect_mount()
-        indi_drivers.stop_driver()
+    indi_drivers.stop_driver()
+
+
+def _assert_on_target_in_the_true_frame(
+    mount: MountControlIndi, sim: SkySimulator
+) -> None:
+    """The goto ended on target, the mount has the true location, and the
+    syncs removed only the pointing error: no sync kept a location error."""
+    target = CLOSED_LOOP_TARGET
+    assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+    assert 1 <= mount._refine_count <= 3
+    solve = mount.latest_solve()
+    assert solve is not None
+    assert abs((solve[0] - target[0] + 180) % 360 - 180) <= 0.01
+    assert abs(solve[1] - target[1]) <= 0.01
+    assert mount.client.get_value(
+        mount.device or "", "GEOGRAPHIC_COORD", "LONG"
+    ) == pytest.approx(TRUE_LOCATION.lon % 360.0, abs=1e-3)
+    # The mount reports the target where the telescope points at it.
+    assert mount.current_ra is not None and mount.current_dec is not None
+    assert abs((mount.current_ra - target[0] + 180) % 360 - 180) <= 0.02
+    assert abs(mount.current_dec - target[1]) <= 0.02
+    assert sim.source.sync_jumps
+    assert (sim.source.sync_ra, sim.source.sync_dec) == pytest.approx(
+        POINTING_ERROR, abs=0.02
+    ), sim.source.sync_jumps
+
+
+def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
+    """The full loop: the mount process, the INDI simulator and the sky
+    simulator with a 1.5° pointing error. A goto must end "On target" (within
+    0.01°) after at most three refine rounds. The mount has the location
+    before the goto, so the first sync is the pointing error."""
+    shared_state = _shared_state()
+    mounts: list = []
+    try:
+        mount, sim = _closed_loop_goto(indi, shared_state, mounts)
+        _assert_on_target_in_the_true_frame(mount, sim)
+        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.01)
+    finally:
+        _stop_closed_loop(mounts)
+
+
+@pytest.mark.parametrize("case", ["gps_lock_during_slew", "better_fix_after_sync"])
+def test_location_change_during_the_goto_restarts_the_refine(
+    indi: int, case: str
+) -> None:
+    """The location of the mount changes during a goto. The refine rounds
+    start again in the new frame, so the goto ends on target and the mount
+    keeps no sync that holds a location error."""
+    shared_state = _shared_state()
+    changed: list[bool] = []
+
+    def gps_fix() -> None:
+        shared_state.location.return_value = TRUE_LOCATION
+        changed.append(True)
+
+    each_step = None
+    on_sync = None
+    if case == "gps_lock_during_slew":
+        # No GPS lock at the start: the mount has the driver's longitude 0.
+        shared_state.location.return_value = Location(lock=False)
+
+        def lock_while_slewing(mount: MountControlIndi) -> None:
+            if not changed and mount._slew_active():
+                gps_fix()
+
+        each_step = lock_while_slewing
+    else:
+        # A first fix 1.35° west of the true one. The first sync holds that
+        # error; the better fix comes before the move after that sync.
+        shared_state.location.return_value = Location(
+            lat=50.85, lon=-3.0, altitude=60.0, lock=True
+        )
+
+        def better_fix() -> None:
+            if not changed:
+                gps_fix()
+
+        on_sync = better_fix
+    mounts: list = []
+    try:
+        mount, sim = _closed_loop_goto(indi, shared_state, mounts, each_step, on_sync)
+        assert changed
+        _assert_on_target_in_the_true_frame(mount, sim)
+    finally:
+        _stop_closed_loop(mounts)
 
 
 def test_gps_lock_during_a_slew_does_not_stop_it(indi: int) -> None:
@@ -515,11 +756,18 @@ def test_continuous_move_north_until_stop(indi: int) -> None:
     mount = _simulator_mount(indi)
     try:
         assert mount.init_mount()
-        assert mount.move_mount_to_target(60.0, 10.0)
+        # The simulator starts at the pole. A short goto leaves room to the
+        # north.
+        assert _wait(lambda: mount.current_dec == pytest.approx(90.0), 10)
+        assert mount.move_mount_to_target(mount.current_ra, 80.0)
         assert _wait(lambda: mount.target_reached, 60)
         dec_start = mount.client.get_value(mount.device, POSITION, "DEC")
         assert mount.start_motion(1.0, 0.0)
-        time.sleep(2.0)
+        assert _wait(
+            lambda: mount.client.get_value(mount.device, POSITION, "DEC")
+            > dec_start + 0.05,
+            10,
+        )
         assert mount.stop_motion()
         time.sleep(1.0)
         dec_stopped = mount.client.get_value(mount.device, POSITION, "DEC")
@@ -528,5 +776,131 @@ def test_continuous_move_north_until_stop(indi: int) -> None:
         dec_later = mount.client.get_value(mount.device, POSITION, "DEC")
         assert dec_later == pytest.approx(dec_stopped, abs=0.01)
     finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
+def _solve_drift(solves: list, seconds: float) -> tuple[float, float]:
+    """RA and Dec drift in arcseconds per second of the solves of the last
+    ``seconds``, by a straight line fit."""
+    end = solves[-1].last_solve_success
+    recent = [s for s in solves if s.last_solve_success >= end - seconds]
+    times = np.array([s.last_solve_success for s in recent])
+    ra = np.unwrap(np.radians([s.aligned.RA for s in recent]))
+    dec = np.array([s.aligned.Dec for s in recent])
+    ra_slope = np.degrees(np.polyfit(times, ra, 1)[0]) * 3600.0
+    dec_slope = np.polyfit(times, dec, 1)[0] * 3600.0
+    return float(ra_slope), float(dec_slope)
+
+
+# A drift case: the axis with a wrong rate sign, the RA and Dec drift
+# ("/s), the seconds of drift before the compensation starts, the most seconds
+# of compensation, the seconds at the end that give the residual drift, and
+# the limit of the residual drift ("/s).
+DRIFT_CASES = {
+    "None": (None, 10.0, 20.0, 6.0, 60.0, 20.0, 0.5),
+    "ra": ("ra", 10.0, 20.0, 6.0, 60.0, 20.0, 0.5),
+    "dec": ("dec", 10.0, 20.0, 6.0, 60.0, 20.0, 0.5),
+    "small": (None, 0.5, 0.3, 20.0, 100.0, 40.0, 0.15),
+}
+
+
+@pytest.mark.parametrize("case", list(DRIFT_CASES))
+def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
+    """The mount drifts on target. Drift compensation must stop the drift,
+    also when it starts with the wrong sign of an axis for this driver,
+    and also for a drift that is small against the 2" solve noise."""
+    wrong_axis, ra_drift, dec_drift, measure_s, run_s, residual_s, limit = DRIFT_CASES[
+        case
+    ]
+    latest: list = []
+    shared_state = _shared_state()
+
+    def solution():
+        if not latest:
+            return None
+        solve = latest[-1]
+        axis = PointingAxis(solve=solve.aligned, estimate=solve.aligned)
+        return PointingEstimate(
+            pointing=PointingMatrix(camera=axis, aligned=axis),
+            last_solve_success=solve.last_solve_success,
+        )
+
+    shared_state.solution.side_effect = solution
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        shared_state,
+        None,
+        MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
+        indi_port=indi,
+    )
+    mount.drift_compensation_window = 4.0
+    sim = SkySimulator(
+        # No pointing error: the goto is on target without a refine round.
+        SkySimSettings(
+            rate_hz=4.0,
+            offset_ra_deg=0.0,
+            offset_dec_deg=0.0,
+            noise_arcsec=2,
+            seed=5,
+            indi_port=indi,
+        ),
+        shared_state.datetime,
+    )
+    sim.next_message()
+    runner = threading.Thread(target=mount.run, daemon=True)
+    runner.start()
+
+    def feed(seconds: float) -> None:
+        end = time.time() + seconds
+        while time.time() < end:
+            message = sim.next_message()
+            if isinstance(message, SuccessfulSolve):
+                latest.append(message)
+            time.sleep(0.05)
+
+    try:
+        assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 30)
+        feed(1.0)
+        mount.mount_queue.put({"type": "goto_target", "ra": 80.0, "dec": 25.0})
+        deadline = time.time() + 120
+        while (
+            time.time() < deadline
+            and mount.state != MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        ):
+            feed(0.2)
+        assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        if wrong_axis == "ra":
+            mount._ra_rate_sign = -mount._ra_rate_sign
+        if wrong_axis == "dec":
+            mount._dec_rate_sign = -mount._dec_rate_sign
+        # No correction while the drift is measured.
+        mount.drift_compensation_window = 1000.0
+        # The drift: custom rates that the mount process does not know.
+        assert mount._set_switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM")
+        assert mount._set_number(
+            "TELESCOPE_TRACK_RATE",
+            {"TRACK_RATE_RA": 15.041067 - ra_drift, "TRACK_RATE_DE": dec_drift},
+        )
+        feed(measure_s)
+        before = _solve_drift(latest, measure_s - 2.0)
+        assert abs(before[0]) > ra_drift / 2 and abs(before[1]) > dec_drift / 2, before
+        mount.drift_compensation_window = 4.0
+        # The compensation runs until the drift of the last residual_s is
+        # below the limit, for at most run_s.
+        end = time.time() + run_s
+        feed(residual_s)
+        after = _solve_drift(latest, residual_s)
+        while time.time() < end and not (
+            abs(after[0]) < limit and abs(after[1]) < limit
+        ):
+            feed(1.0)
+            after = _solve_drift(latest, residual_s)
+        assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        assert abs(after[0]) < limit and abs(after[1]) < limit, (before, after)
+    finally:
+        mount.mount_queue.put({"type": "exit"})
+        runner.join(timeout=10)
         mount.disconnect_mount()
         indi_drivers.stop_driver()

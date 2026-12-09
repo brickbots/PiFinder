@@ -15,6 +15,13 @@ Pointing sources ("source" in the settings):
   simulator watches every position update of the driver for this, so a
   short slew between two solves still counts as a slew. While the mount
   slews (state Busy) a solve fails: the frame has blur.
+  The reported RA also depends on the longitude that the mount has
+  (GEOGRAPHIC_COORD): RA = local sidereal time - hour angle. The telescope
+  is at the true location (the ``location`` callable, normally the
+  PiFinder location). So physical RA = reported RA + true longitude -
+  mount longitude - syncs. A new location of the mount is not a sync. The
+  telescope simulator takes the sidereal time from the system clock, so
+  TIME_UTC does not move the reported RA.
 - "fixed_radec": a tracking telescope on one J2000 position.
 - "fixed_altaz": a telescope that does not move, for example a Dobsonian.
   The sky drifts through the view.
@@ -52,6 +59,7 @@ from typing import Callable, Optional, Union
 
 from PiFinder import calc_utils, utils
 from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
+from PiFinder.state import Location
 from PiFinder.types.positioning import (
     FailedSolve,
     Pointing,
@@ -62,6 +70,7 @@ from PiFinder.types.positioning import (
 logger = logging.getLogger("SkySim")
 
 POSITION = "EQUATORIAL_EOD_COORD"
+LOCATION = "GEOGRAPHIC_COORD"
 # A jump of the reported position larger than this while the mount does not
 # slew is a sync. Sidereal tracking keeps the EOD position still.
 SYNC_JUMP_DEG = 0.02
@@ -70,8 +79,10 @@ SCENARIO_DIR = utils.pifinder_dir / "sky_sim"
 # The time step to measure the speed of a path.
 SPEED_DT_S = 0.2
 
-# (lat, lon) in degrees, or None if not known.
-LocationFn = Callable[[], Optional[tuple[float, float]]]
+# The PiFinder location, or None if not known.
+LocationFn = Callable[[], Optional[Location]]
+# The observer (lat, lon) in degrees, or None if not known.
+ObserverFn = Callable[[], Optional[tuple[float, float]]]
 # (JNow RA, JNow Dec, moving) in degrees, or None if not known.
 SourcePosition = Optional[tuple[float, float, bool]]
 
@@ -204,21 +215,38 @@ def angular_distance(a: tuple[float, float], b: tuple[float, float]) -> float:
 
 
 class MountSource:
-    """The position of an INDI mount, without the syncs."""
+    """The position of an INDI mount, without the syncs and in the frame
+    of the true location."""
 
-    def __init__(self, settings: SkySimSettings, client: Optional[IndiClient]):
+    def __init__(
+        self,
+        settings: SkySimSettings,
+        client: Optional[IndiClient],
+        location: Optional[LocationFn] = None,
+    ):
+        # The true location of the telescope. Without one, or without a
+        # lock, the location of the mount counts as true.
+        self._location = location
         self._client = client or IndiClient(settings.indi_host, settings.indi_port)
         self._client.add_listener(self._on_property)
         self._lock = threading.Lock()
         self._device: Optional[str] = None
-        self._last_reported: Optional[tuple[float, float]] = None
+        # The last reported position: RA, Dec, state, and the longitude
+        # (0..360 East) that the mount had at that update.
+        self._last_reported: Optional[tuple[float, float, str, float]] = None
         self._last_ok = False
+        # The longitude of the mount (degrees East).
+        self._mount_lon = 0.0
         # The sum of the sync jumps in RA and Dec (degrees).
         self.sync_ra = 0.0
+        # Every jump that counted as a sync: (RA, Dec) in degrees. A new
+        # location of the mount is not in it.
+        self.sync_jumps: list[tuple[float, float]] = []
         self.sync_dec = 0.0
 
-    def _mount_position(self) -> Optional[tuple[float, float, str]]:
-        """The reported JNow RA/Dec in degrees and the property state."""
+    def _mount_position(self) -> Optional[tuple[float, float, str, float]]:
+        """The reported JNow RA/Dec in degrees, the property state, and the
+        longitude of the mount at that report."""
         if not self._client.is_connected() and not self._client.connect(timeout=1.0):
             return None
         if self._device is None:
@@ -230,6 +258,10 @@ class MountSource:
                     break
         if self._device is None:
             return None
+        with self._lock:
+            if self._last_reported is not None:
+                # The listener's copy: its longitude belongs to it.
+                return self._last_reported
         prop = self._client.get_property(self._device, POSITION)
         if prop is None:
             return None
@@ -237,7 +269,8 @@ class MountSource:
         dec = prop.elements.get("DEC")
         if not isinstance(ra, float) or not isinstance(dec, float):
             return None
-        return ra * 15.0, dec, prop.state
+        with self._lock:
+            return ra * 15.0, dec, prop.state, self._mount_lon
 
     def _on_property(
         self,
@@ -246,10 +279,20 @@ class MountSource:
         name: Optional[str],
         prop: Optional[IndiProperty],
     ) -> None:
-        """Every position update of the mount (client reader thread)."""
-        if event not in ("def", "set") or name != POSITION or prop is None:
+        """Every position and location update of the mount (client reader
+        thread). The driver sends a new location before the positions that
+        use it."""
+        if event not in ("def", "set") or prop is None:
+            return
+        if name not in (POSITION, LOCATION):
             return
         if self._device is not None and device != self._device:
+            return
+        if name == LOCATION:
+            lon = prop.elements.get("LONG")
+            if isinstance(lon, float):
+                with self._lock:
+                    self._mount_lon = lon
             return
         ra = prop.elements.get("RA")
         dec = prop.elements.get("DEC")
@@ -261,29 +304,46 @@ class MountSource:
         """Add a jump of the reported position between two updates with state
         Ok to the sync record. A driver confirms a sync with state Ok; a slew
         reports Busy, and the first positions after the driver starts are
-        Idle."""
+        Idle. The RA is compared without the longitude of the mount, so a
+        new location is no jump."""
         if self._last_reported is not None and state == "Ok" and self._last_ok:
-            d_ra = (ra - self._last_reported[0] + 180.0) % 360.0 - 180.0
-            d_dec = dec - self._last_reported[1]
+            last_ra, last_dec, _state, last_lon = self._last_reported
+            d_ra = (ra - self._mount_lon - last_ra + last_lon + 180.0) % 360.0 - 180.0
+            d_dec = dec - last_dec
             if abs(d_ra) > SYNC_JUMP_DEG or abs(d_dec) > SYNC_JUMP_DEG:
                 self.sync_ra += d_ra
+                self.sync_jumps.append((d_ra, d_dec))
                 self.sync_dec += d_dec
                 logger.info("Sync seen: RA %+.4f°, Dec %+.4f°", d_ra, d_dec)
-        self._last_reported = (ra, dec)
+        self._last_reported = (ra, dec, state, self._mount_lon)
         self._last_ok = state == "Ok"
 
-    def physical(self, reported_ra: float, reported_dec: float) -> tuple:
-        """The physical position (JNow degrees) of a reported position."""
+    def physical(
+        self,
+        reported_ra: float,
+        reported_dec: float,
+        mount_lon: Optional[float] = None,
+    ) -> tuple:
+        """The physical position (JNow degrees) of a reported position.
+        ``mount_lon`` is the longitude of the mount at the report; None is
+        the current one."""
         with self._lock:
             sync_ra, sync_dec = self.sync_ra, self.sync_dec
-        return reported_ra - sync_ra, reported_dec - sync_dec
+            if mount_lon is None:
+                mount_lon = self._mount_lon
+        true_lon = mount_lon
+        location = self._location() if self._location is not None else None
+        if location is not None and location.lock:
+            true_lon = location.lon
+        site_ra = (true_lon - mount_lon + 180.0) % 360.0 - 180.0
+        return reported_ra + site_ra - sync_ra, reported_dec - sync_dec
 
     def position(self, elapsed: float, dt: datetime.datetime) -> SourcePosition:
         mount = self._mount_position()
         if mount is None:
             return None
-        ra, dec, state = mount
-        ra, dec = self.physical(ra, dec)
+        ra, dec, state, mount_lon = mount
+        ra, dec = self.physical(ra, dec, mount_lon)
         return ra, dec, state == "Busy"
 
 
@@ -302,7 +362,7 @@ class FixedRaDecSource:
 class FixedAltAzSource:
     """A telescope that does not move: the sky drifts through the view."""
 
-    def __init__(self, settings: SkySimSettings, location: LocationFn):
+    def __init__(self, settings: SkySimSettings, location: ObserverFn):
         assert settings.alt_deg is not None and settings.az_deg is not None
         self._altaz = (settings.alt_deg, settings.az_deg)
         self._location = location
@@ -318,7 +378,7 @@ class FixedAltAzSource:
 class PathSource:
     """Timed waypoints, J2000 RA/Dec or alt/az."""
 
-    def __init__(self, settings: SkySimSettings, location: LocationFn):
+    def __init__(self, settings: SkySimSettings, location: ObserverFn):
         self._points = sorted(settings.path, key=lambda p: p["t"])
         self._blur_deg_s = settings.blur_deg_s
         self._location = location
@@ -366,7 +426,7 @@ class SkySimulator:
         now_utc: Callable[[], Optional[datetime.datetime]],
         client: Optional[IndiClient] = None,
         clock: Callable[[], float] = time.time,
-        location: LocationFn = lambda: None,
+        location: Optional[LocationFn] = None,
     ):
         self.settings = settings
         self._now_utc = now_utc
@@ -375,10 +435,12 @@ class SkySimulator:
         self._start: Optional[float] = None
         self._next_due = 0.0
         self._events = sorted(settings.events, key=lambda e: e["t"])
+        # The true location of the telescope (normally the PiFinder
+        # location). It counts only with a lock.
         self._location = location
         self.source: Union[MountSource, FixedRaDecSource, FixedAltAzSource, PathSource]
         if settings.source == "mount":
-            self.source = MountSource(settings, client)
+            self.source = MountSource(settings, client, location)
         elif settings.source == "fixed_radec":
             self.source = FixedRaDecSource(settings)
         elif settings.source == "fixed_altaz":
@@ -388,10 +450,14 @@ class SkySimulator:
         self._no_location_logged = False
 
     def observer(self) -> Optional[tuple[float, float]]:
-        """The observer (lat, lon): from the settings, else PiFinder's."""
+        """The observer (lat, lon): from the settings, else PiFinder's after
+        a lock."""
         if self.settings.lat_deg is not None and self.settings.lon_deg is not None:
             return self.settings.lat_deg, self.settings.lon_deg
-        where = self._location()
+        location = self._location() if self._location is not None else None
+        where = None
+        if location is not None and location.lock:
+            where = (location.lat, location.lon)
         if where is None and not self._no_location_logged:
             logger.warning("Sky simulator: no location for an alt/az source")
             self._no_location_logged = True

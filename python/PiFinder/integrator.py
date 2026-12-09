@@ -194,9 +194,9 @@ class LensSelfHeal:
 
     def _write(self, lens_key: str, fitted_fov: float, profile) -> None:
         derived = OpticalTrain(profile, get_lens(lens_key), lens_stated=True)
-        # Reload first: this process loaded its dict at start-up and
-        # dump_config rewrites the whole file from it, so anything the menu
-        # has changed since would be reverted by the write below.
+        # Reload first so this process's view of the config (loaded at
+        # start-up) includes what the menu has changed since. The write
+        # itself only touches camera_lens.
         self._cfg.load_config()
         self._cfg.set_option("camera_lens", lens_key)
         self._shared_state.set_camera_lens(lens_key)
@@ -214,14 +214,6 @@ class LensSelfHeal:
     def _reset(self) -> None:
         self._candidate = None
         self._streak = 0
-
-
-def _observer_location(shared_state) -> Optional[tuple[float, float]]:
-    """PiFinder's (lat, lon) for the sky simulator, or None before a lock."""
-    location = shared_state.location()
-    if location is None or not location.lock:
-        return None
-    return location.lat, location.lon
 
 
 def integrator(
@@ -269,7 +261,7 @@ def integrator(
             simulator = SkySimulator(
                 SkySimSettings.load(sky_sim),
                 shared_state.datetime,
-                location=lambda: _observer_location(shared_state),
+                location=shared_state.location,
             )
             logger.info("Solves come from the sky simulator (%s)", sky_sim)
 
