@@ -57,61 +57,37 @@ to discuss the issue on the
   to sort things out and prioritize. 
 
 Beta Testing
--------------- 
+------------
 
-When you look at the `PiFinder GitHub repository <https://github.com/brickbots/PiFinder>`_ you will see, that there are different branches. 
-That is the way, how we develop the PiFinder. The main branch is the one, on which development is happening. If you want to test the latest changes, you can
-check out the main branch and run its code. For this your PiFinder needs to be connected to the internet, i.e. your WiFi. 
-Once you have connected, log into your PiFinder via ssh and run the following commands in the terminal:
+PiFinder updates over the air, right from the device. Open the
+:ref:`user_guide:tools` menu and choose Software Upd; the PiFinder downloads a
+prebuilt image and switches to it. The update screen is arranged as three
+**channels** that you move between on the device:
 
-.. code-block:: bash
+- **stable** — where Software Upd opens. The production channel of official
+  releases, listing the versions you can switch to. The safe choice for ordinary
+  observing.
+- **beta** — press **RIGHT** from the stable channel to reach it. Pre-release
+  builds cut from the development branch, curated with release notes before they
+  go stable. This is the channel for most beta testers.
+- **unstable** — the bleeding edge: the live tip of development plus individual
+  open pull requests, each installable before it's merged. This channel shows
+  only when Dev Mode is on. To turn it on, select Tools from the main menu, scroll
+  down to Experimental, select Dev Tools, then set Dev Mode to On.
 
-    cd ~/PiFinder
-    git fetch --all
-    sudo systemctl stop pifinder
-    git checkout main
-    git pull
-    ./pifinder_post_update.sh
-    sudo systemctl start pifinder
+Each version you pick resolves to a build the project's binary cache has already
+compiled, so the device only downloads and activates it — it never compiles
+anything itself, and the switch takes a couple of minutes. If a build misbehaves
+you can switch back to an earlier stable or beta version the same way, since
+those are kept in the cache.
 
-This will stop the PiFinder, update the code and dependencies to the latest development version and start it again.
+The PiFinder needs internet access to reach the cache, so put it in Client Mode
+on a WiFi network with a connection. See :ref:`user_guide:update software` for a
+full walkthrough of the update screen.
 
-If you want to return to the stable version, you can run the following command:
-
-.. code-block:: bash
-
-    ./pifinder_update.sh
-
-If you really, really would like to use bleeding edge code, you can check out a different branch, or checkout one of the forks of the repository.
-
-To list all branches, run the following command:
-
-.. code-block:: bash
-
-    cd ~/PiFinder
-    git branch -a
-
-To checkout one of the forks of the repository, run the following commands:
-
-.. code-block:: bash
-
-    cd ~/PiFinder
-    git remote add <rname> <url-of-fork>
-    git fetch --all
-    git checkout -b <branch> <rname>/<branch>
-
-You have to replace <rname> with the name of the remote you added, <url-of-fork> with the URL of the fork you want to check out (you can copy this from github, by pressing on the "code" button), and <branch> with the name of the branch you want to check out. This will create a new branch in your local repository, which follows the branch of the fork you checked out.
-
-To keep up to date with the latest changes in the fork, you can run the following commands:
-
-.. code-block:: bash
-
-    cd ~/PiFinder
-    git pull
-    cd python
-    sudo pip install -r requirements.txt
-
-The last command will install the requirements and only needs to be run occasionally, depending on the changes in the branch. You need to restart the pifinder service to see the changes.
+When you hit a problem on a beta or unstable build, report it as described in
+`Submitting issues, bugs and ideas`_ above, and say which channel and version
+you were running.
 
 Fork me - getting or contributing to the sources with pull request
 ------------------------------------------------------------------
@@ -139,15 +115,19 @@ The files are located in PiFinders GitHub repository under ``docs/source`` and h
 the ending ``.rst``. The documentation is then published to `readthedocs.io <https://readthedocs.io>`_, when the change is committed 
 to the official GitHub repository (using readthedocs's infrastructure). 
 
-You can link your fork also to your account on readthedocs.io, but it is easier to build the documentation locally. 
-For this, install Sphinx and the Read the Docs theme from the pinned
-requirements file (run this from the ``docs`` directory):
+Read the Docs rebuilds and publishes the site automatically whenever a change
+lands on the official GitHub repository, so you don't have to do anything to
+publish. To preview your changes first, build the site locally with the pinned
+requirements. The dev shell provides ``uv``, which can run Sphinx in a throwaway
+environment without installing anything globally — run this from the ``docs``
+directory:
 
 .. code-block::
 
-    pip install -r source/requirements.txt
+    uv run --no-project --with-requirements source/requirements.txt --python 3.11 \
+        sphinx-build -b html source build/html
 
-You can then use the supplied ``Makefile`` to build a html tree using ``make html`` and running a http server in the directory with the files: 
+Then serve the result and open it in your browser:
 
 .. code-block::
 
@@ -248,22 +228,22 @@ also contain the compiled ``.mo`` files, which are binary representations of the
 When you edit the files, check for each entry that has a ``msgstr ""`` line, which means the string is not translated yet.
 You also need to check the translations of strings marked as "fuzzy". You need to remove the "fuzzy" line, once you have checked the translation.
 
-In order to run the PiFinder software with the latest translation, you need to run the following commands: 
+The Babel toolchain extracts the strings, updates the ``.po`` files, and compiles
+them into the ``.mo`` files the PiFinder reads. Run it from ``python/`` inside the
+dev shell (see `Step 3: Enter the dev shell`_):
 
 .. code-block::
 
-    cd ~/PiFinder/python
-    sudo pip install -r requirements_dev.txt
-    nox -s babel 
+    cd python
+    pybabel extract -F babel.cfg -c TRANSLATORS -o locale/messages.pot ./PiFinder ./views
+    pybabel update  -i locale/messages.pot -d locale
+    pybabel compile -d locale
 
-The ``pip`` command installs the dependencies for the translation, the second command runs the babel toolchain to extract the strings 
-to translate and update the .po files. This also compiles the .po files into .mo files, which are then used by the PiFinder software.
-
-So if you want to test your translations, you need to run the ``nox`` command every time you change the .po files, then restart the PiFinder software:
+Run these again every time you change a ``.po`` file, then restart the PiFinder
+to pick up the new ``.mo`` files. On a running device that is:
 
 .. code-block::
 
-    nox -s babel
     sudo systemctl restart pifinder
 
 Please post the changed po files in the Discord channel "translation" and we will include it in the next release.
@@ -271,146 +251,246 @@ Please post the changed po files in the Discord channel "translation" and we wil
 Setup the development environment
 ---------------------------------
 
-On the PiFinder
-..................
+You develop PiFinder on a desktop or laptop computer. The `Nix package manager
+<https://nixos.org/download/>`_ installs the exact tools and Python libraries
+that the project builds and tests with. You do not install Python or its
+libraries by hand.
 
-The best development platform for the PiFinder is the PiFinder itself via SSH or with a 
-monitor keyboard attached.  This will let you develop and test any part of the code. 
+.. list-table::
+   :header-rows: 1
+   :widths: 30 70
 
-See the :ref:`software:build from scratch` section of the Software Setup guide for 
-information on creating a base SD card and getting the base software running.
+   * - Your computer
+     - Support
+   * - Linux, x86_64 or ARM64
+     - Full support. This is the main development platform.
+   * - Windows 10 or 11
+     - Supported through WSL2. You run Nix and PiFinder inside a Linux
+       distribution in WSL2, and follow the Linux steps there.
+   * - macOS on Apple silicon (M1 or later)
+     - Supported, with a smaller dev shell. It does not contain the Linux-only
+       libraries for the camera, GPS and network (libcamera, gpsd,
+       NetworkManager).
+   * - macOS on Intel
+     - Not supported. The flake has no dev shell for this system.
 
-Other Options
-................
+Most UI and catalog work needs only your computer. PiFinder emulates the screen
+in a window and fakes the camera, IMU and GPS. The flags that do this are in
+`Running/Debugging from the command line`_. To test the real camera, IMU and
+GPS, you need a PiFinder.
 
-Second to this is a standalone Raspberry Pi hooked up to a keyboard and monitor.  This
-will make sure your code will run on the PiFinder, but you won't be able to test the 
-IMU, GPS or other physical hardware features.  You can emulate these using the 
-`--fakehardware` and `--display` flags.  See below for more details.
+The PiFinder runs an immutable NixOS image, so its software is read-only in the
+Nix store. To ship a finished change, you build an image and install it over the
+air through the update channels (see `Beta Testing`_). For quick tests against
+the real hardware, you can run an editable copy of your code on the PiFinder
+without an image build. See `Developing on the PiFinder itself`_.
 
-You can also develop on any Posix compatible system (Linux / MacOS) in roughly the 
-same way you can on a Raspberry Pi.  The emulated hardware and networking features 
-will work differently so this is mostly useful for UI/Catalog feature development.
+Step 1: Install Nix
+...................
 
-Note that you can develop on Windows by activating Windows Subsystem for Linux (WSL2) 
-and installing Ubuntu from the Microsoft Store. The window launched by PiFinder will 
-be fully integrated into your windows desktop. 
+Install Nix with the instructions on the `Nix download page
+<https://nixos.org/download/>`_ for your system:
 
-To get started, fork the repo and set up your virtual environment system of choice
-using Python 3.9.  Then follow some of the steps below!
+- **Linux**: use the multi-user installation.
+- **Windows**: first install WSL2. Open PowerShell as administrator and run
+  ``wsl --install``. This installs Ubuntu. Open the Ubuntu terminal and use the
+  WSL2 instructions on the Nix download page.
+- **macOS**: use the macOS installation.
+- **NixOS**: Nix is already installed.
 
-Install python dependencies
+Then configure Nix once. The configuration does two things:
+
+- It turns on *flakes*. The PiFinder dev shell is a flake, and flakes are an
+  optional Nix feature.
+- It adds the PiFinder binary cache, so Nix downloads prebuilt PiFinder
+  packages when they are cached instead of compiling everything from source.
+
+Add the settings to the system-wide Nix configuration file:
+
+.. code-block:: bash
+
+    sudo mkdir -p /etc/nix
+    sudo tee -a /etc/nix/nix.conf <<'EOF'
+    experimental-features = nix-command flakes
+    extra-substituters = https://cache.pifinder.eu/pifinder
+    extra-trusted-public-keys = pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=
+    EOF
+
+Then restart the Nix daemon, so that it reads the new settings:
+
+- **Linux and WSL2**: ``sudo systemctl restart nix-daemon``. If you installed
+  Nix without a daemon, skip this step.
+- **macOS**: ``sudo launchctl kickstart -k system/org.nixos.nix-daemon``.
+
+On NixOS, add the settings to your system configuration instead, then rebuild:
+
+.. code-block:: nix
+
+    nix.settings = {
+      experimental-features = [ "nix-command" "flakes" ];
+      extra-substituters = [ "https://cache.pifinder.eu/pifinder" ];
+      extra-trusted-public-keys = [ "pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=" ];
+    };
+
+Step 2: Get the code
+....................
+
+Fork the repository on GitHub, then clone your fork:
+
+.. code-block:: bash
+
+    git clone https://github.com/<your-account>/PiFinder.git
+    cd PiFinder
+
+If ``git`` is not installed yet, run ``nix shell nixpkgs#git`` first. The dev
+shell supplies ``git`` after that.
+
+.. note::
+   On Windows, clone into your Linux home folder in WSL2, for example
+   ``~/PiFinder``. Do not clone into a Windows folder under ``/mnt/c``. File
+   access there is much slower, and Nix and direnv do not work well on it.
+
+Step 3: Enter the dev shell
 ...........................
 
-For running PiFinder, you need to install some python libraries in certain
-versions. These lists can be installed via 
-`pip tool chain <https://pypi.org/project/pip/>`_  and are separated in two
-files: one for getting PiFinder to run, one for development purposes:
+You can enter the dev shell in two ways. Both give you the same shell.
 
-.. code-block::
+**With direnv (recommended).** `direnv <https://direnv.net/>`_ loads the dev
+shell when you change into the checkout, and unloads it when you leave. Set it
+up once:
 
-    pip install -r requirements.txt
-    pip install -r requirements_dev.txt
+1. Install direnv and add its hook to your shell. The `direnv installation page
+   <https://direnv.net/docs/installation.html>`_ shows the hook line for bash,
+   zsh and fish.
+2. Install `nix-direnv <https://github.com/nix-community/nix-direnv>`_. It
+   caches the dev shell, so direnv loads it in about a second. Without it,
+   direnv evaluates the shell again each time you enter the checkout.
+3. From the repository root, allow the ``.envrc`` file:
 
+   .. code-block:: bash
+
+       direnv allow
+
+direnv reloads the shell when ``flake.nix``, ``flake.lock``,
+``python/pyproject.toml`` or ``python/uv.lock`` changes. You do not need to do
+anything after you pull new code.
+
+**With nix develop.** If you do not use direnv, enter the shell by hand from the
+repository root:
+
+.. code-block:: bash
+
+    nix develop
+
+Type ``exit`` to leave it.
+
+The first time you enter the dev shell, Nix downloads dependencies and compiles
+any packages that are not in the binary cache (such as ``cedar-detect-server``),
+which can take a few minutes. After the first time, the shell loads from the
+Nix store in seconds.
+
+The dev shell puts these on your ``PATH``:
+
+- Python with every PiFinder dependency, including the development tools
+  ``pytest`` and ``mypy``. The plate solver (``cedar-solve``, which you import
+  as ``tetra3``) is an ordinary Python dependency, so there is no git submodule
+  to fetch.
+- The ``ruff`` linter and the ``uv`` package manager.
+- ``cedar-detect-server``, the star detection process that the solver uses.
+- On Linux only: ``libcamera``, ``gpsd`` and the NetworkManager bindings.
+
+.. note::
+   The ``.envrc`` file loads the shell through ``shell.nix``. That file
+   evaluates the same flake dev shell. It copies only the files that the shell
+   needs into the Nix store, which is why direnv reloads are fast. ``nix
+   develop`` evaluates the flake directly.
+
+Step 4: Start PiFinder
+......................
+
+Start the star detection process in one terminal:
+
+.. code-block:: bash
+
+    cedar-detect-server -p 50551
+
+In a second terminal, start PiFinder from the ``python`` folder:
+
+.. code-block:: bash
+
+    cd python
+    python -m PiFinder.main -fh --camera debug --keyboard local -x
+
+A window opens and shows the emulated screen. Operate it with your keyboard, as
+described in :ref:`dev_guide:-k keyboard, --keyboard keyboard`. Press "Ctrl + C"
+in the terminal to stop PiFinder.
 
 Hipparcos catalog
 .................
 
-The `hipparcos catalog <https://www.cosmos.esa.int/web/hipparcos>`_
-(``astro_data/hip_main.dat``) now ships in the repository, so no separate
-download is required. If you ever need to refresh it, it can be re-fetched
-from:
+The `Hipparcos catalog <https://www.cosmos.esa.int/web/hipparcos>`_
+(``astro_data/hip_main.dat``) is in the repository, so you do not download it
+separately. To refresh it, run:
 
 .. code-block::
 
     wget -O astro_data/hip_main.dat https://cdsarc.cds.unistra.fr/ftp/cats/I/239/hip_main.dat
 
-Install the Tetra3/Cedar solver
-................................
-
-The `Tetra3 Solver <https://github.com/esa/tetra3>`_ is a "fast lost-in-space
-plate solver for star trackers written in Python". It is the next gen solver, that PiFinder uses.
-
-This is set up as a git submodule and you will need to initialize it using the following
-command from with your checked out repo
-
-.. code-block::
-
-    git submodule update --init --recursive
-
 Code Quality Automation
 -----------------------
 
-The PiFinder codebase includes features for maintaining code quality,
-adherence to style guide and for evaluation and testing.  These will
-be installed along with the dev dependencies and should be available
-to run immediately.
+PiFinder uses Ruff for linting and formatting, MyPy for type checking, and
+PyTest for the test suite. The dev shell supplies all three. Run them from the
+``python`` directory. CI runs the same checks on every push and pull request, so
+run them before you open a pull request.
 
-NOX
-....
+Linting and formatting
+......................
 
-We use `Nox <https://nox.thea.codes/en/stable/>`_ as an entrypoint to all of 
-the code quality tools. Simply run ``nox`` to from the ``PiFinder/python`` 
-directory and it will run (almost) all of the code quality checks and tests.
+`Ruff <https://docs.astral.sh/ruff/>`_ handles both. The dev shell has the same
+Ruff version as CI, pinned in ``python/pyproject.toml``. From ``python/``:
 
-The first time it runs Nox will set up suitable environments for each session
-it manages and this might take a bit.  Subsequent runs will be much faster.
+.. code-block::
 
-To see what sessions are available use ``nox -l``
+    ruff check .     # report common issues (add --fix to repair them)
+    ruff format .    # reformat code in the Black style
 
-To run only a specific session use ``nox -s [session_name]``
+CI runs ``ruff check`` and ``ruff format --check`` and fails if either reports
+anything.
 
-The defined sessions are:
+Type checking
+.............
 
-- lint -> Runs `RUFF <https://docs.astral.sh/ruff/>`_ using ``ruff check --fix`` to 
-  check/fix common code issues.  It may produce warnings or fail completely if 
-  there are issues with new code you are working on.  See the documentation for 
-  details on any errors it finds.
+`MyPy <https://mypy.readthedocs.io/en/stable/>`_ does static type analysis. The
+PiFinder code is not fully typed yet, but new contributions need to be
+annotated. From ``python/``:
 
-- format -> Runs ``ruff format`` to reformat code in the Black style. 
+.. code-block::
 
-- type_hints -> Runs `my[py] <https://mypy.readthedocs.io/en/stable/>`_ to do static
-  type analysis.  The PiFinder code is not fully typed (yet!) but we are working on it
-  and any new contributions will need to be fully annotated.  If you've not worked
-  with type-hinted Python before, we'll help you out, so feel free to put up PR's 
-  for non-type-hinted code and we can collaborate.
+    mypy PiFinder
 
-- smoke_tests -> Runs `PyTest <https://docs.pytest.org/en/8.2.x/>`_ and executes
-  all tests marked SMOKE.  Smoke tests should be FAST and provide some basic 
-  checking of sanity/syntax.
+If you've not worked with type hints before we'll help you out, so feel free to
+open a PR for non-type-hinted code and we can collaborate.
 
-- unit_tests -> Runs PyTest and executes all tests marked as UNIT.  Unit tests 
-  should exercise more functionality and make take a bit more time.  This Nox
-  session is not run by default, but is executed on code check in to the PiFinder
-  repository.
+Tests
+.....
 
-- ui_tests -> Runs PyTest against the UI module smoke harness
-  (``tests/test_ui_modules.py``).  It builds every UI screen through a real
-  ``MenuManager`` and exercises each screen's key handlers as a crash-only smoke
-  test.  Because it builds the real catalogs and may download ``hip_main.dat`` on
-  first run, it is heavier and more network-dependent than the unit suite, so it
-  lives in its own session and is not run by default.
+`PyTest <https://docs.pytest.org/>`_ runs the test suite. Tests carry markers so
+you can run a slice of them. From ``python/``:
 
-- babel -> Runs the complete toolchain for internationalization (based on `pybabel`).
-  That means extracts strings to translate and updates the `.po`-files in `python/locale/**`
-  Then these are compiled into `.mo`-files. Unfortunately, this changes the `.mo`-files in any case,
-  even if the there have been no changes to strings or their translation. As this will show up 
-  as changes to checked-in, this is not run by default.
+.. code-block::
 
-- web_tests -> Runs PyTest and executes all tests marked as WEB. Web tests use Selenium 
-  to automate browser testing of the PiFinder web interface. These tests require a 
-  running Selenium Grid server and a running PiFinder web server. You can test against a real PiFinder 
-  or a locally running instance. See the sections below for setup instructions. 
-  
+    pytest -m smoke   # fast sanity/syntax checks
+    pytest -m unit    # broader unit coverage
+    pytest -m web     # browser tests of the web interface (see below)
 
-CI/CD
-.......
+There is also a UI smoke harness that builds every screen through a real
+``MenuManager`` and exercises its key handlers — run it with
+``pytest tests/test_ui_modules.py``. It builds the real catalogs and may
+download ``hip_main.dat`` on first run, so it's heavier than the unit suite.
 
-All pushes to the PiFinder repository will run all the defined Nox sessions. Automations
-for PR's will need to be triggered by a maintainer, but you can (and should!) set up 
-your fork to run the existing automation to validate your code as you develop.
-
-If you need help, reach out via email or discord.  We are happy to help :-)
+Smoke and unit tests run in CI on every push. The web tests need extra setup —
+a Selenium Grid and a running PiFinder web server — described next.
 
 Website Tests
 .............
@@ -455,20 +535,18 @@ Running against a locally running instance at localhost:8080:
 
 .. code-block:: bash
 
-    cd ~/PiFinder/python
-    . .venv/bin/activate # Optionally active your virtual environment
+    cd python
     export SELENIUM_GRID_URL=<your selenium grid url which ends in /wd/hub> # Optional, default is http://localhost:4444/wd/hub
-    nox -s web_tests
+    pytest -m web --local
 
 If you want to test against a real PiFinder, set the ``PIFINDER_HOMEPAGE`` environment variable to the URL of your PiFinder instance:
 
 .. code-block:: bash
 
-    cd ~/PiFinder/python
-    . .venv/bin/activate # Optionally active your virtual environment
+    cd python
     export SELENIUM_GRID_URL=<your selenium grid url which ends in /wd/hub> # Optional, default is http://localhost:4444/wd/hub
     export PIFINDER_HOMEPAGE=http://pifinder.local # Change to the URL of your PiFinder, which needs to be in the same WiFi
-    nox -s web_tests
+    pytest -m web
 
 If you run the tests with-out a working Selenium Grid instance, the tests will all be skipped. 
 You can also run individual tests with PyTest directly, use ``SELENIUM_GRID_URL=... PIFINDER_HOMEPAGE=... pytest tests/website/test_file.py``.
@@ -507,6 +585,13 @@ python program with the command line parameters you need for the certain use cas
 
 You simply stop the program with "Ctrl + C".
 
+.. note::
+
+   On a Nix development machine, enter the dev shell first (``nix develop``, or
+   let direnv load it) and run these commands from the ``python`` folder of your
+   own checkout rather than ``/home/pifinder/PiFinder``. Everything you need,
+   including ``cedar-detect-server``, is already on your ``PATH``.
+
 **Remember**: PiFinder is designed to automatically start after boot. So a
 PiFinder process is likely running. Before you can start a PiFinder process for
 testing purposes from the command line, you have to stop all currently running
@@ -522,14 +607,16 @@ PiFinder:
 Running cedar-detect-server
 .............................
 
-You will need to start the ``cedar-detect`` process manually, if your development machine is not a PiFinder, 
-as it is started as a separate process on the PiFinder starting with v2.4.0. 
-You can do this by running the following command in another terminal window:
+If your development machine isn't a PiFinder, you need to start the
+``cedar-detect`` star-detection process yourself — since v2.4.0 it runs as a
+separate process. The Nix dev shell puts ``cedar-detect-server`` on your
+``PATH``, so in another terminal window run:
 
 .. code-block::
 
-    cd /home/pifinder/PiFinder/bin
-    ./cedar-detect-server-<your arch> -p 50551
+    cedar-detect-server -p 50551
+
+The ``-p 50551`` port is required — PiFinder looks for the server there.
 
 -h, --help | available command line arguments
 .............................................
@@ -575,6 +662,8 @@ are:
 - ssd1351 - This is the standard 1.5" OLED screen (DEFAULT)
 - pg_128 - PyGame emulated 128x128 display.  Use this for developing/testing
   PiFinder code on a laptop or desktop.
+- pg_demo, pg_demo_176 - The screen inside a photo of the PiFinder, for
+  demo videos. See :ref:`dev_guide:recording demo videos`.
 
 
 -c CAMERA, --camera CAMERA
@@ -619,6 +708,172 @@ be retired because the remote server is always started.
 .. code-block::
 
     python3 -m PiFinder.main -fh -k server --camera debug -x
+
+Recording demo videos
+.....................
+
+The demo display shows the screen inside a photo of the PiFinder. Each key
+you press makes its button glow in the photo. A red glow is a press, an
+orange glow is a press and hold, and a blue glow is a **SQUARE** chord. This
+makes the key presses easy to follow in an instruction video.
+
+Start it with one command from the root of your checkout:
+
+.. code-block::
+
+    python/scripts/record_demo.sh
+
+The script shows its options and the keys, then starts PiFinder with
+``-fh --camera debug --keyboard local --display pg_demo``. Run it with
+``-h`` to see only the options. Any other options pass through. Use
+``--display pg_demo_176`` for the 176x176 rev4 screen layout.
+
+You can operate the PiFinder in two ways:
+
+- Use the keyboard keys of the pygame display. See
+  :ref:`dev_guide:-k keyboard, --keyboard keyboard`.
+- Click a button in the photo. A right click is a press and hold. Hold
+  **Ctrl** and click to make a **SQUARE** chord.
+
+To record a video, add ``--record``. PiFinder writes the window to an MP4
+file at 30 frames per second. Add ``--record-audio`` to record your voice
+from the default microphone at the same time. The recording starts when the
+main menu shows. It ends when you press "Ctrl + C" or close the window. The
+MP4 file is complete when the prompt comes back. A relative file name is
+relative to the folder you start the script in.
+
+.. code-block::
+
+    python/scripts/record_demo.sh --record demo.mp4 --record-audio
+
+For a video you can record again with the same key presses, write a key
+script and run it with ``--script``. The example ``scripts/demo_tour.pfs``
+opens a Messier object and shows the marking menu:
+
+.. code-block::
+
+    python/scripts/record_demo.sh --script demo_tour --record demo_tour.mp4
+
+.. note::
+
+   Recording needs ``ffmpeg`` on your ``PATH``. The Nix dev shell does not
+   supply it, because few developers record videos. To add it for one
+   session, run ``nix shell nixpkgs#ffmpeg-headless``. The photo and the
+   button positions are in ``images/demo_display/``.
+   To move a button or the screen area, run
+   ``python tools/demo_layout_editor.py`` from the ``python`` folder and drag
+   the markers.
+
+
+Developing on the PiFinder itself
+---------------------------------
+
+Most development happens on your desktop, but the camera, IMU, GPS and the
+physical keypad and screen only exist on the device. When a change needs testing
+against that real hardware, you can run your own code on the PiFinder directly,
+without building and flashing an image for every edit.
+
+The shipped software sits read-only in the Nix store, and
+``/home/pifinder/PiFinder`` is a symlink pointing at it. Repoint that symlink at a
+writable copy of your code and the app runs your files instead, using the Python
+interpreter and libraries already installed on the device. The service follows
+the symlink into your checkout, so the loop is just edit, restart, look — no
+rebuild.
+
+Connect to the PiFinder over SSH, then:
+
+1. Stop the running app. It starts automatically at boot, and only one instance
+   can use the hardware at a time:
+
+   .. code-block:: bash
+
+       sudo systemctl stop pifinder
+
+2. Get a copy of your fork into the ``pifinder`` home directory, under any name
+   except ``PiFinder`` itself — that's the symlink you're about to move. The
+   device carries ``git`` and ``rsync``, so clone your fork directly:
+
+   .. code-block:: bash
+
+       git clone --depth 1 https://github.com/<your-fork>/PiFinder.git PiFinder-dev
+
+   The checkout includes the bundled catalog data, so it's a few hundred
+   megabytes; ``--depth 1`` keeps the Git history lean. If you'd rather edit on
+   your desktop, ``rsync`` the changed files over between runs:
+
+   .. code-block:: bash
+
+       rsync -a --exclude .git ./ pifinder@pifinder.local:PiFinder-dev/
+
+3. Note where the symlink currently points, so you can get back to the shipped
+   code later, then aim it at your copy:
+
+   .. code-block:: bash
+
+       readlink /home/pifinder/PiFinder                       # save this store path
+       ln -sfT /home/pifinder/PiFinder-dev /home/pifinder/PiFinder
+
+4. Start the app again. It now runs your code:
+
+   .. code-block:: bash
+
+       sudo systemctl start pifinder
+
+From here the cycle is quick. Edit a file — ``vim`` is on the device, or re-copy
+it from your desktop — then restart the app and follow its log:
+
+.. code-block:: bash
+
+    sudo systemctl restart pifinder
+    journalctl -u pifinder -f
+
+For verbose, interactive output (the ``-x`` flag and the other switches above),
+stop the service instead and run the app in the foreground from your copy's
+``python`` folder, exactly as in `Running/Debugging from the command line`_.
+
+For work that changes Python dependencies or needs development tools, enter the
+repository's complete Nix development environment first:
+
+.. code-block:: bash
+
+    cd /home/pifinder/PiFinder-dev
+    nix develop
+
+The flake provides this shell for both desktop Linux and the PiFinder's
+``aarch64-linux`` system. It uses the checked-in ``flake.lock``,
+``python/pyproject.toml`` and ``python/uv.lock`` and supplies the same native
+``libcamera`` and GObject bindings as the service. CI publishes the aarch64
+shell dependency closure for testable PRs and releases to the PiFinder binary
+caches.
+
+Why ``nix develop`` here instead of the desktop's preferred ``direnv allow``?
+The released device does not currently ship direnv. More importantly, the
+current dev-shell output still includes the PiFinder project source: editing a
+file changes that output's store hash even when none of its dependencies
+changed. ``--option max-jobs 0`` would therefore reject an ordinary edited
+checkout whose exact source-dependent output cannot already exist in a cache.
+The intended end state is to make the shell dependency-only and ship direnv on
+the device; at that point ``direnv allow`` can be the identical entry point on
+desktop and PiFinder while the editable source remains outside the cached
+environment.
+
+.. note::
+
+   This override is deliberately temporary. A reboot or an over-the-air software
+   update re-runs the device's activation step, which restores
+   ``/home/pifinder/PiFinder`` to the shipped store path. To return to the
+   released software at any time, reboot — or repoint the symlink at the path you
+   saved with ``readlink``.
+
+.. note::
+
+   Repointing the symlink runs your code against the image's existing Python
+   environment, which is the fastest path for pure-Python edits. Use ``nix
+   develop`` when changing the environment itself; do not create a separate
+   ``uv venv`` on the device, because that omits native bindings supplied by
+   Nix. A dependency you intend to keep belongs in ``python/pyproject.toml``
+   with an updated ``uv.lock`` and ultimately in a new image (see `Beta
+   Testing`_) so every device runs the same tested environment.
 
 
 Troubleshooting
@@ -694,6 +949,3 @@ Finally, you can start straight into this mode from the command line — see the
 .. image:: images/user_guide/DEMO_MODE_001_docs.png
 
 .. image:: images/user_guide/DEMO_MODE_002_docs.png
-
-
-

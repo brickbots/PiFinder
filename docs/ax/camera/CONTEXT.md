@@ -98,6 +98,20 @@ taken before the archive went full-sensor. New records carry
 `camera.raw_frame_extent: "full_sensor"`, so an archive states which is which
 instead of relying on anyone remembering.
 
+**Display frame**:
+The crop, turned and resized to 512×512 8-bit pixels. Published as
+`camera_image`. The UI, focus, alignment and SQM work in its pixels, and so
+does every solution the solver hands on. `target_pixel` is a display-frame
+pixel.
+
+**Solve frame**:
+The full-sensor frame turned like the display frame, at native scale and 8-bit.
+Published in `solve_image` when the frame's metadata says `solve_full_frame`.
+Only the solver reads it. `SolveGeometry` maps between the display frame and
+the solve frame, in pixel-edge coordinates: `(0, 0)` is the top-left corner of
+the top-left pixel. See [ADR 0052](../../adr/0052-solve-on-the-full-sensor-frame.md).
+_Avoid_: full frame (unqualified — it can mean the raw full-sensor frame).
+
 ### Optics
 
 What the camera *sees* is set by two independent things: the sensor it detects
@@ -172,7 +186,8 @@ direction*), camera setup, imaging train.
 
 **Unknown optical train**:
 The state of a camera whose frames did not come through this device's optics
-at all — today only the debug camera, which replays archived frames. The
+at all — today the debug camera, which replays archived frames, and any
+camera while Test Mode is on, which feeds the bundled test image (#712). The
 device's train still resolves to *something* (the debug camera declares the
 sensor its frames were shot on), but that train describes the machine, not
 the frames, so two things follow: nothing about the device may be **asserted**
