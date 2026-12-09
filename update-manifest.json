@@ -122,6 +122,20 @@
       },
       {
         "available": true,
+        "built_at": "2026-12-09T13:55:52+00:00",
+        "kind": "pr",
+        "label": "PR#721-8cd483c",
+        "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:feat/fullframe-solve` from the unstable channel. The review happens in https://github.com/mrosseel/PiFinder/pull/162, which targets the `nixos` branch.\n\nThe branch is based on `nixos`, so the diff against `main` also holds the NixOS work.\n\n## What changes\n\nThe plate solver uses the full camera frame instead of the center square. In an offline test on 160 frames from an imx462, 150 frames solved instead of 138, with a median of 78 matched stars instead of 27.5.\n\nThe option is on by default. Dev Tools > Full Frame switches it at run time.\n\n## What to test on a device\n\n- The solve time on a Pi 4, with Full Frame on and off.\n- The CPU load and the frame rate.\n- The auto-exposure. It finds more stars per frame, so it can choose shorter exposures.\n- The target position: the object must stay at the same place in the eyepiece with Full Frame on and off.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+        "number": 721,
+        "source_ref": "feat/fullframe-solve",
+        "source_repo": "mrosseel/PiFinder",
+        "source_sha": "8cd483ca0afd5c38c593be45d9d6a3fcfde11426",
+        "store_path": "/nix/store/rn6pzdbkrpaga9fc37fqllp5kvzm6lwl-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "title": "[Test build] Full-frame plate solve",
+        "version": "PR#721-8cd483c"
+      },
+      {
+        "available": true,
         "built_at": "2026-12-06T10:54:35+00:00",
         "kind": "pr",
         "label": "PR#700-073f5ef",
@@ -274,6 +288,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-09T10:27:21+00:00",
+  "generated_at": "2026-12-09T13:55:52+00:00",
   "schema": 1
 }
