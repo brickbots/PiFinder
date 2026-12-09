@@ -3666,6 +3666,435 @@ msgstr "命名恒星"
 msgid "Plug in USB-C power"
 msgstr "请接通USB-C电源"
 
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu option that shows the help of the screen
+#: PiFinder/ui/marking_menus.py:44
+msgid "HELP"
+msgstr "帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:31
+msgid "ALIGN HELP"
+msgstr "对齐帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:33 PiFinder/ui/help/content.py:93
+#: PiFinder/ui/help/content.py:119
+msgid "Zoom"
+msgstr "缩放"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:35
+msgid "Abort"
+msgstr "中止"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:36
+msgid "Reset"
+msgstr "重置"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:42
+msgid ""
+"The Align screen tells the PiFinder where in the sky your telescope "
+"points, so that objects end up in your eyepiece."
+msgstr "对齐屏幕告诉 PiFinder 望远镜指向天空的位置，让目标出现在目镜中。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}, {updown}, {left} and {right}. They show key
+#. icons.
+#: PiFinder/ui/help/content.py:47
+#, python-brace-format
+msgid ""
+"Point your telescope at a bright star. Press {square} to start. Use "
+"{updown} {left} {right} to select the star in your eyepiece. Press "
+"{square} again to set the alignment."
+msgstr ""
+"将望远镜对准一颗亮星。按 {square} 开始。用 {updown} {left} {right} 选择目镜中的星。再按 {square} "
+"完成对齐。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:59
+msgid "ALIGN DAY HELP"
+msgstr "日间对齐帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:61
+msgid "Start/Save"
+msgstr "开始/保存"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:63 PiFinder/ui/help/content.py:94
+msgid "Exposure"
+msgstr "曝光"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:70
+#, python-brace-format
+msgid ""
+"In daylight, center a far object in your eyepiece. Then press {square} to"
+" start."
+msgstr "白天，把远处的物体放在目镜中央。然后按 {square} 开始。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:74
+msgid ""
+"Keys 7, 9, 1 and 3 select a quarter of the image. Do this up to three "
+"times. Then move the mark with the arrow keys."
+msgstr "按键 7、9、1、3 选择图像的四分之一。最多重复三次。然后用方向键移动标记。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:79
+#, python-brace-format
+msgid "Press {square} to save the point. Hold {square} for Center and Exp Auto."
+msgstr "按 {square} 保存该点。长按 {square} 可选居中和曝光自动。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:90
+msgid "FOCUS HELP"
+msgstr "对焦帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {plusminus}. They show key icons.
+#: PiFinder/ui/help/content.py:101
+#, python-brace-format
+msgid ""
+"Shows the stars large for focusing. {square} cycles Stars, Single, Image "
+"and Stats. {plusminus} zooms in Stars and Single."
+msgstr ""
+"放大显示星点以便对焦。{square} 在 Stars、Single、Image、Stats 之间切换。{plusminus} 在 Stars 和"
+" Single 中缩放。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {updown}. It shows a key icon.
+#: PiFinder/ui/help/content.py:106
+#, python-brace-format
+msgid ""
+"{updown} sets a longer or shorter exposure. The exposure goes back to "
+"normal when you leave."
+msgstr "{updown} 设置更长或更短的曝光。离开时曝光恢复正常。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:117
+msgid "CHART HELP"
+msgstr "星图帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:120
+msgid "Reset Zoom"
+msgstr "重置缩放"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:121
+msgid "Details"
+msgstr "详情"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:126
+msgid "A star chart with constellation lines and DSOs plotted"
+msgstr "带星座连线和深空天体的星图"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {right} and {square}. They show key icons.
+#: PiFinder/ui/help/content.py:129
+#, python-brace-format
+msgid ""
+"{right} opens the object in the center when the center object setting is "
+"on. Hold {square} for the chart settings."
+msgstr "开启中心目标设置时，{right} 打开中心的目标。长按 {square} 进入星图设置。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:140
+msgid "EQUIPMENT"
+msgstr "设备"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:142 PiFinder/ui/help/content.py:181
+msgid "Choose"
+msgstr "选择"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:143 PiFinder/ui/help/content.py:182
+#: PiFinder/ui/help/content.py:201 PiFinder/ui/help/content.py:248
+msgid "Select"
+msgstr "确定"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:144 PiFinder/ui/help/content.py:202
+msgid "Back"
+msgstr "返回"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:149
+msgid ""
+"Select your telescope and eyepiece to calculate magnification and field "
+"of view. This affects object visibility and targeting accuracy."
+msgstr "选择望远镜和目镜以计算放大率和视场。这会影响目标的可见性和指向精度。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:160
+msgid "GPS STATUS"
+msgstr "GPS 状态"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:161
+msgid "Toggle Details"
+msgstr "切换详情"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:165
+msgid "Shows the GPS fix and the satellites."
+msgstr "显示 GPS 定位和卫星。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:168
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. Save stores this location with a name. "
+"Lock keeps the current location."
+msgstr "长按 {square} 打开快捷菜单。保存会用名称存储此位置。锁定会保持当前位置。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:179
+msgid "LOGGING HELP"
+msgstr "日志帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:183
+msgid "Stars"
+msgstr "星级"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:188
+msgid ""
+"Writes an entry to the log of your observing session. Set ratings and "
+"choose SAVE"
+msgstr "在观测日志中写入一条记录。设置评分后选择保存"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:198
+msgid "MENU HELP"
+msgstr "菜单帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:200 PiFinder/ui/help/content.py:247
+#: PiFinder/ui/help/content.py:322
+msgid "Scroll"
+msgstr "滚动"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {left}. They show key icons.
+#: PiFinder/ui/help/content.py:207
+#, python-brace-format
+msgid "Hold {square} for the Quick Menu. Hold {left} to go to the top menu."
+msgstr "长按 {square} 打开快捷菜单。长按 {left} 回到主菜单。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:209
+msgid "Thank you for using a PiFinder"
+msgstr "感谢使用 PiFinder"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:216
+msgid "OBJECT DETAILS"
+msgstr "目标详情"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:218
+msgid "Prev/Next"
+msgstr "前/后"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:219
+msgid "Log"
+msgstr "日志"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:220
+msgid "Switch Info"
+msgstr "切换信息"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:227
+msgid "The OBJECT DETAILS page shows info on the currently selected object"
+msgstr "目标详情页显示当前所选目标的信息"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {plusminus}. They show key icons.
+#: PiFinder/ui/help/content.py:231
+#, python-brace-format
+msgid ""
+"{square} cycles through push-to, image, description and contrast. "
+"{plusminus} scrolls the description or changes the eyepiece."
+msgstr "{square} 在推送指引、图像、描述和对比度之间切换。{plusminus} 滚动描述或更换目镜。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:236
+#, python-brace-format
+msgid "Hold {square} and select ALIGN to align on this object."
+msgstr "长按 {square} 并选择对齐，以此目标进行对齐。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:245
+msgid "OBJECT LIST"
+msgstr "目标列表"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:249
+msgid "Info"
+msgstr "信息"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:250
+msgid "Jump To"
+msgstr "跳转"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:257
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. It sorts the list by nearest or "
+"standard order and sets the filter."
+msgstr "长按 {square} 打开快捷菜单。可按最近或标准顺序排序，并设置筛选。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:262
+#, python-brace-format
+msgid ""
+"{square} cycles the object info. Type a number to jump to that object. "
+"{square} clears the number."
+msgstr "{square} 切换目标信息。输入编号可跳到该目标。{square} 清除编号。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:273
+msgid "POLAR ALIGN HELP"
+msgstr "极轴校准帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:275 PiFinder/ui/help/content.py:344
+msgid "Next"
+msgstr "下一步"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:277
+msgid "Solve Now"
+msgstr "立即解算"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:283
+msgid ""
+"Aligns an equatorial platform. Rotate the platform and take two or three "
+"solves."
+msgstr "校准赤道平台。转动平台并完成两到三次解算。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:286
+msgid "Then turn the alt and az knobs until the arrows show 0."
+msgstr "然后转动高度和方位旋钮，直到箭头显示 0。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:288
+#, python-brace-format
+msgid "Hold {square} for REDO PT, STATS and Roll."
+msgstr "长按 {square} 可选重做点、统计和滚转。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:297
+msgid "SEARCH HELP"
+msgstr "搜索帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:299
+msgid "Letters"
+msgstr "字母"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:300
+msgid "Space"
+msgstr "空格"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:302
+msgid "Symbols"
+msgstr "符号"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:308
+msgid "Press a number key more than once for its letters."
+msgstr "多次按数字键可输入其字母。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:310
+#, python-brace-format
+msgid "Hold {square} and select Input to change the input method."
+msgstr "长按 {square} 并选择输入，可更改输入方式。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:319
+msgid "SQM HELP"
+msgstr "SQM 帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:321
+msgid "Bortle"
+msgstr "波特尔"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:327
+msgid "Shows the sky brightness in mag/arcsec² and the Bortle class."
+msgstr "显示以 mag/arcsec² 为单位的天空亮度和波特尔等级。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:330
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It"
+" sets the noise floor and the exposure."
+msgstr "长按 {square} 打开快捷菜单。校准会启动校准向导，设置噪声底和曝光。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:333
+msgid "SWEEP takes test exposures at different camera settings."
+msgstr "扫描会用不同的相机设置拍摄测试曝光。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:342
+msgid "SQM CAL HELP"
+msgstr "SQM 校准帮助"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:345
+msgid "Skip/Cancel"
+msgstr "跳过/取消"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:351
+msgid ""
+"Follow the steps on the screen. Put the lens cap on for the dark frames. "
+"Remove it for the sky frames."
+msgstr "按屏幕上的步骤操作。拍暗场时盖上镜头盖，拍天空时取下。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {left}. It shows a key icon.
+#: PiFinder/ui/help/content.py:355
+#, python-brace-format
+msgid "{left} leaves the wizard at any time."
+msgstr "{left} 随时退出向导。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/render.py:110 PiFinder/ui/help/render.py:505
+msgid "more"
+msgstr "更多"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

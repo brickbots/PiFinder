@@ -61,7 +61,7 @@ class UISQMCalibration(UIModule):
     """
 
     __title__ = "SQM CAL"
-    __help_name__ = ""
+    __help_name__ = "sqm_calibration"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

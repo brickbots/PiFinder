@@ -929,5 +929,5 @@ def test_focus_screen_offers_no_exposure_jump_but_keeps_its_help():
     jumps = [option.menu_jump for option in (menu.left, menu.down, menu.right, menu.up)]
     assert jumps == [None, None, None, None]
     # up defaults to HELP, and this screen has help pages to show.
-    assert menu.up.label == "HELP"
+    assert menu.up.is_help
     assert UIPreview.__help_name__ == "camera"
