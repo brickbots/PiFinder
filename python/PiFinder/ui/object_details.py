@@ -7,9 +7,10 @@ This module contains all the UI code for the object details screen
 """
 
 from PiFinder.i18n import N_
-from PiFinder.object_images import get_display_image
+from PiFinder.object_images import get_display_image, has_display_image
 from PiFinder.object_images.image_base import ImageType
 from PiFinder.object_images.image_utils import (
+    create_no_image_placeholder,
     extent_perimeter_polylines,
     eyepiece_image_rotation,
     project_radec_to_chart,
@@ -22,6 +23,7 @@ from PiFinder.catalog_names import designation_prefix
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
 from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.data_packs import catalog_images_status, no_image_lines
 from PiFinder.ui.log import UILog
 from PiFinder.ui.ui_utils import (
     TextLayouterScroll,
@@ -221,6 +223,11 @@ class UIObjectDetails(UIModule):
         self._chart_geom = None
         self.eyepiece_input = EyepieceInput()  # Custom eyepiece input handler
         self.eyepiece_input_display = False  # Show eyepiece input popup
+        # The object has no image and no chart: the image view shows text in
+        # their place.
+        self._image_missing = False
+        self._no_image_lines: list = []
+        self._image_checked = 0.0
 
         # Default Marking Menu
         self._default_marking_menu = MarkingMenu(
@@ -583,6 +590,14 @@ class UIObjectDetails(UIModule):
         # Regenerating in non-image modes creates a generator that sets
         # object_image=None, causing a black screen until consumed.
         if self.object_display_mode == DM_IMAGE:
+            self._check_image_missing()
+            if self._image_missing:
+                self._chart_generator = None
+                self.object_image = create_no_image_placeholder(
+                    self.display_class, lines=self._no_image_lines
+                )
+                return
+
             # Get or create chart generator (owned by UI layer)
             logger.info(">>> Getting chart generator...")
             chart_gen = self._get_gaia_chart_generator()
@@ -639,6 +654,35 @@ class UIObjectDetails(UIModule):
                 and hasattr(self.object_image, "image_type")
                 and self.object_image.image_type == ImageType.LOADING
             )
+
+    def _check_image_missing(self):
+        """Find out if the object has no image and no chart. Then the image
+        view shows the text of the No image screen."""
+        self._image_missing = not has_display_image(self.object, self._force_gaia_chart)
+        self._no_image_lines = (
+            no_image_lines(catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW)
+            if self._image_missing
+            else []
+        )
+        self._image_checked = time.monotonic()
+
+    def _refresh_missing_image(self):
+        """Once per second, while the image view shows no image: load the
+        image or chart when a data pack has it, and show the download
+        progress of the catalog-images pack."""
+        if not self._image_missing:
+            return
+        now = time.monotonic()
+        if now - self._image_checked < 1.0:
+            return
+        self._image_checked = now
+        lines = no_image_lines(
+            catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW
+        )
+        if lines != self._no_image_lines or has_display_image(
+            self.object, self._force_gaia_chart
+        ):
+            self.update_object_info()
 
     @property
     def _is_gaia_chart(self):
@@ -1271,6 +1315,8 @@ class UIObjectDetails(UIModule):
             except Exception as e:
                 logger.error(f">>> Update check failed: {e}", exc_info=True)
                 pass
+        if self.object_display_mode == DM_IMAGE:
+            self._refresh_missing_image()
         # Clear screen
         self.draw.rectangle(
             [0, 0, self.display_class.resX, self.display_class.resY],

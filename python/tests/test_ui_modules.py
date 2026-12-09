@@ -67,7 +67,7 @@ from PIL import Image
 import PiFinder.i18n  # noqa: F401
 
 import PiFinder.ui as ui_pkg
-from PiFinder import utils
+from PiFinder import data_packs, object_images, utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.config import Config
 from PiFinder.displays import get_display
@@ -80,7 +80,9 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SolveSource,
 )
-from PiFinder.ui import callbacks, menu_structure
+from PiFinder.object_images import poss_provider
+from PiFinder.object_images.image_base import ImageType
+from PiFinder.ui import callbacks, menu_structure, object_details
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager
 
@@ -755,6 +757,63 @@ def test_object_details_scrolls_past_a_sibling_listing(display, camera_image, ca
     assert module.object is ngc224
     module.scroll_object(-1)
     assert module.object is m31
+
+
+@pytest.mark.integration
+def test_object_details_no_image_screen(
+    display, camera_image, catalogs, sample_object, monkeypatch, tmp_path
+):
+    """An object with no POSS image and no Gaia chart: the image view shows
+    the way to the Data packs screen, then the download progress of the
+    catalog-images pack, then the image when the pack has it."""
+    monkeypatch.setattr(object_images, "gaia_catalog_dir", lambda: None)
+    monkeypatch.setattr(poss_provider, "resolve_image_name", lambda obj, source: "")
+    status: dict = {"entry": None}
+    monkeypatch.setattr(
+        object_details, "catalog_images_status", lambda: status["entry"]
+    )
+
+    module = UIObjectDetails(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        _make_command_queues(),
+        Config(),
+        catalogs,
+        item_definition=_build_dynamic_item_definition(
+            "UIObjectDetails", sample_object
+        ),
+    )
+    module.object_display_mode = object_details.DM_IMAGE
+    module.update_object_info()
+    module.update()
+    assert module._image_missing
+    assert module._no_image_lines == [
+        "No image",
+        f"Hold {module._SQUARE_} then {module._RIGHT_ARROW}:",
+        "Data packs",
+    ]
+    no_image = module.object_image.copy()
+    assert no_image.getbbox() is not None
+
+    # A download of the pack starts: the screen shows its progress.
+    status["entry"] = {"state": data_packs.DOWNLOADING, "done": 37, "total": 100}
+    module._image_checked -= 2
+    module.update()
+    assert module._no_image_lines == ["Downloading 37%"]
+    assert module.object_image.tobytes() != no_image.tobytes()
+
+    # The pack has the image now: the image view shows it.
+    image_path = tmp_path / "NGC1_POSS.jpg"
+    Image.new("RGB", (1024, 1024), (90, 90, 90)).save(image_path)
+    monkeypatch.setattr(
+        poss_provider, "resolve_image_name", lambda obj, source: str(image_path)
+    )
+    module._image_checked -= 2
+    module.update()
+    assert not module._image_missing
+    assert module._no_image_lines == []
+    assert module.object_image.image_type == ImageType.POSS
 
 
 @pytest.mark.integration

@@ -9,11 +9,15 @@ Provides common operations for:
 """
 
 import math
-from typing import List, Optional, Tuple
+from typing import TYPE_CHECKING, List, Optional, Sequence, Tuple
 
 from PIL import Image, ImageDraw, ImageChops
 
 from PiFinder.ui import ui_utils
+
+if TYPE_CHECKING:
+    # At runtime PiFinder.i18n gettext-installs _ into builtins.
+    def _(message: str) -> str: ...
 
 
 def eyepiece_image_rotation(roll: Optional[float]) -> float:
@@ -560,28 +564,48 @@ def create_loading_image(
     return image
 
 
-def create_no_image_placeholder(display_class, burn_in=True):
+def create_no_image_placeholder(
+    display_class, burn_in=True, lines: Optional[Sequence[str]] = None
+):
     """
-    Create a "No Image" placeholder
+    Create a "No image" placeholder
 
     Used when neither POSS nor Gaia chart is available
 
     Args:
         display_class: Display configuration object
         burn_in: Whether to add text (default True)
+        lines: The text, centred and wrapped to the screen. The first line
+            is in the large font, the others in the base font. Default:
+            "No image".
 
     Returns:
-        PIL Image with "No Image" message
+        PIL Image with the text
     """
     image = Image.new("RGB", display_class.resolution)
-    if burn_in:
-        draw = ImageDraw.Draw(image)
-        draw.text(
-            (30, 50),
-            "No Image",
-            font=display_class.fonts.large.font,
-            fill=display_class.colors.get(128),
-        )
+    if not burn_in:
+        return image
+    if lines is None:
+        lines = [_("No image")]
+    margin = 4
+    width = display_class.resX - 2 * margin
+    fonts = display_class.fonts
+    placed = []
+    for index, line in enumerate(lines):
+        font = fonts.large if index == 0 else fonts.base
+        for part in ui_utils.wrap_to_width(line, font.font.getlength, width):
+            placed.append((part, font, 128 if index == 0 else 192))
+    line_gap = 2
+    block_height = sum(font.height + line_gap for _part, font, _fill in placed)
+    y = max(
+        display_class.titlebar_height + 12,
+        (display_class.resY - block_height) // 2,
+    )
+    draw = ImageDraw.Draw(image)
+    for part, font, fill in placed:
+        x = max(0, (display_class.resX - font.font.getlength(part)) // 2)
+        draw.text((x, y), part, font=font.font, fill=display_class.colors.get(fill))
+        y += font.height + line_gap
     return image
 
 
