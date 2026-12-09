@@ -3621,6 +3621,16 @@ msgstr ""
 msgid "Do It"
 msgstr "Valider"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:227 PiFinder/ui/menu_structure.py:410
+msgid "Named Stars"
+msgstr "Etoiles nommées"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1029
+msgid "Plug in USB-C power"
+msgstr "Branchez l'USB-C"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -3709,10 +3719,6 @@ msgstr "Valider"
 #~ msgstr "Correction SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#~ msgid "Del"
-#~ msgstr "Suppr."
-
-# AI-TRANSLATED (claude): needs human review
 #~ msgid "Original: {sqm:.2f}"
 #~ msgstr "Original: {sqm:.2f}"
 
@@ -3743,10 +3749,6 @@ msgstr "Valider"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Saving {label}..."
 #~ msgstr "Sauveg. {label}..."
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Enter Local Time"
-#~ msgstr "Entrez heure locale"
 
 #~ msgid "Download: {}MB"
 #~ msgstr ""
