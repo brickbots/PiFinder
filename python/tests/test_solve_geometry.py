@@ -27,6 +27,7 @@ from PiFinder.solve_geometry import (
     identity_geometry,
     max_solve_frame_size,
 )
+from PiFinder.solver import project_solution_to_display
 from PiFinder.camera_profiles import CAMERA_PROFILES
 
 SENSOR_PROFILES = ["imx296", "imx462", "imx290", "hq"]
@@ -533,8 +534,6 @@ def test_failed_solve_is_passed_through_unprojected():
     integration test skips when a solve fails and the unit tests fed only
     successful solutions.
     """
-    from PiFinder.solver import project_solution_to_display
-
     geometry = build_geometry(CAMERA_PROFILES["imx462"], 90, full_frame=True)
     failed = {
         "RA": None,
