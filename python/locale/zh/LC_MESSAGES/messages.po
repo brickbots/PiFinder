@@ -3656,6 +3656,16 @@ msgstr "这将使用所提供的文件恢复你的用户数据,并覆盖现有�
 msgid "Do It"
 msgstr "执行"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:227 PiFinder/ui/menu_structure.py:410
+msgid "Named Stars"
+msgstr "命名恒星"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1029
+msgid "Plug in USB-C power"
+msgstr "请接通USB-C电源"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -3738,10 +3748,6 @@ msgstr "执行"
 #~ msgstr "SQM修正"
 
 # AI-TRANSLATED (claude): needs human review
-#~ msgid "Del"
-#~ msgstr "删除"
-
-# AI-TRANSLATED (claude): needs human review
 #~ msgid "Original: {sqm:.2f}"
 #~ msgstr "原始值: {sqm:.2f}"
 
@@ -3772,10 +3778,6 @@ msgstr "执行"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Saving {label}..."
 #~ msgstr "保存{label}..."
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Enter Local Time"
-#~ msgstr "输入本地时间"
 
 #~ msgid "Download: {}MB"
 #~ msgstr ""

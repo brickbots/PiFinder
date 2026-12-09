@@ -2254,10 +2254,9 @@ msgstr ""
 msgid "Go "
 msgstr ""
 
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/radec_entry.py:919
 msgid "Del"
-msgstr ""
+msgstr "Löschen"
 
 #: PiFinder/ui/radec_entry.py:997
 msgid "RA/DEC"
@@ -2696,7 +2695,7 @@ msgstr "ss"
 
 #: PiFinder/ui/timeentry.py:133
 msgid "Enter Local Time"
-msgstr ""
+msgstr "lok Zeit eingeben"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/advanced.html:7
@@ -3460,6 +3459,16 @@ msgstr ""
 msgid "Do It"
 msgstr "Ausführen"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:227 PiFinder/ui/menu_structure.py:410
+msgid "Named Stars"
+msgstr "Benannte Sterne"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1029
+msgid "Plug in USB-C power"
+msgstr "USB-C anschließen"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 
@@ -3535,9 +3544,6 @@ msgstr "Ausführen"
 #~ msgid "SQM Correction"
 #~ msgstr "SQM Korrektur"
 
-#~ msgid "Del"
-#~ msgstr "Löschen"
-
 #~ msgid "Original: {sqm:.2f}"
 #~ msgstr "Original: {sqm:.2f}"
 
@@ -3561,9 +3567,6 @@ msgstr "Ausführen"
 
 #~ msgid "Saving {label}..."
 #~ msgstr "Speichern {label}..."
-
-#~ msgid "Enter Local Time"
-#~ msgstr "lok Zeit eingeben"
 
 #~ msgid "Download: {}MB"
 #~ msgstr ""

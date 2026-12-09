@@ -53,6 +53,27 @@ The design intent is ~30 minutes at 5%. The shipped curve's lower knee accidenta
 
 **Consequence for future work:** do not "correct" `SOC_LUT` toward a raw fit on curve-distance grounds. A candidate curve must be judged by replaying real discharge telemetry through the warner and comparing lead times. Knot distance alone is not evidence.
 
+### Sleep mode's effect on runtime (measured 2026-12-04)
+
+Every campaign run forced display sleep off, so the ~10 h headline says nothing about how much sleep extends it. That gap mattered once a sleep-off default for rev4 was on the table. Because the discharge runs can't separate the two states, the comparison is an input-power measurement instead: one rev4 unit, powered from the **DATA** port (which runs the unit without charging the battery) through a USB energy meter, with the same pinned camera load as the campaign. The harness is the never-merged `sleep-current-test` branch (cut from v2.6.4). Its root `SLEEP_CURRENT_TEST.md` is the runbook, and the device's own **Sleep Time** setting switches between the two states.
+
+| State (brightness 255) | Energy / elapsed | Average power |
+|---|---|---|
+| Awake, solving every frame | 354 mWh / 8 min 30 s | **2.50 W** |
+| Asleep (screen dimmed to ¼, one capture per 30 s) | 253 mWh / 7 min 00 s | **2.17 W** |
+
+**Sleep saves only about 13% of input power.** Scaling the 10 h pinned result by the power ratio, with f as the fraction of a session spent asleep, gives `runtime(f) ≈ 10 h × 2.50 / (f·2.17 + (1−f)·2.50)`:
+
+| Time asleep (f) | 0% (sleep off) | 25% | 50% | 75% | 100% |
+|---|---|---|---|---|---|
+| Runtime | 10.0 h | 10.3 h | 10.7 h | 11.1 h | 11.5 h |
+
+So a sleep-off default costs between about 20 minutes and an hour of a ~10 h charge for realistic values of f. f itself is a property of how people observe, and nobody has measured it.
+
+Caveats: the DATA port feeds the unit downstream of the battery's boost converter, so these figures leave out the converter's loss. The two loads are close (2.17 vs 2.50 W), so the converter's efficiency should be nearly the same in both and the *ratio* should carry over to battery power, but that hasn't been checked on the cell side. Both states were measured at brightness 255. At a typical night brightness the awake figure falls, and sleep saves even less.
+
+The likely reason, read from the code but not measured: sleep stops the software from pulling frames and solving them, and dims the screen. It does not stop the camera, which streams continuously from `start_camera()` onward (each capture takes the next frame from that stream), and it doesn't lower the CPU clock. Most of the draw is therefore a floor that sleep doesn't touch. If sleep is ever meant to save real power, stopping the camera stream while asleep is the first lever to try.
+
 ## Considered options
 
 - **Remaining-runtime fraction (chosen).** Directly measurable from a discharge run; anchors 0% and 100% to real events on real hardware; answers the question users actually ask of a battery indicator ("how much longer?").
@@ -62,7 +83,7 @@ The design intent is ~30 minutes at 5%. The shipped curve's lower knee accidenta
 
 ## Consequences
 
-- **The percentage is a statement about the typical load.** Lighter use (display asleep between looks, shorter exposures) drains slower *and* reads a higher voltage at equal runtime-fraction, so the estimate is conservative there; sustained heavier-than-typical use would make it optimistic. Acceptable for a UI-only estimate (see [ADR 0006](0006-battery-read-only-telemetry.md) lineage — it is never a control input).
+- **The percentage is a statement about the typical load.** Lighter use (display asleep between looks, shorter exposures) drains slower *and* reads a higher voltage at equal runtime-fraction, so the estimate is conservative there; sustained heavier-than-typical use would make it optimistic. Sleep turned out to make the load only about 13% lighter (see *Sleep mode's effect on runtime*), so the estimate stays close even when sleep is on, and with sleep off it matches the typical load exactly. Acceptable for a UI-only estimate (see [ADR 0006](0006-battery-read-only-telemetry.md) lineage — it is never a control input).
 - **No rest-voltage correction is needed or wanted.** The curve is measured under load and applied under load; converting to open-circuit voltage would add error, not remove it.
 - **A freshly unplugged full unit correctly reads 100%** even though its loaded terminal voltage is well below 4.2 V — the top anchor is defined by that very state. (While actually charging, SoC remains `None`, unchanged — the charger pulls the terminal voltage up.)
 - **Re-derivation requires re-running the bench campaign** (hours per run, several devices). This is the main cost of the decision and why the methodology, tool, and anchors are recorded here. The campaign as run cost six overnight discharges to yield two usable ones — budget for that ratio, not for the ideal.
