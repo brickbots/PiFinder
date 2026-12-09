@@ -274,6 +274,26 @@ class CameraInterface:
             raise exc[0]
         return result[0]
 
+    def raw_full_frame(self) -> Optional[np.ndarray]:
+        """The uncropped 16-bit sensor frame of the last capture.
+
+        None for a camera with no sensor behind it (debug, none). Only the Pi
+        camera overrides this.
+        """
+        return None
+
+    def _serve_raw_full(self, shared_state, captured: bool) -> None:
+        """Answer a waiting full-sensor frame request (/api/camera/rawfull).
+
+        captured is False when this cycle has no live frame (Test Mode). A
+        capture that timed out does not call this, so the request waits for
+        the next one.
+        """
+        request_id = shared_state.cam_raw_full_pending()
+        if request_id:
+            frame = self.raw_full_frame() if captured else None
+            shared_state.set_cam_raw_full(request_id, frame)
+
     def capture_bias(self):
         """
         Capture a bias frame for pedestal calculation.
@@ -438,6 +458,8 @@ class CameraInterface:
                             # simply fails to solve.
                             logger.warning("Camera capture timed out; blank frame")
                             base_image = self._blank_capture()
+                        else:
+                            self._serve_raw_full(shared_state, captured=True)
                         base_image = base_image.convert("L")
 
                         base_image = base_image.rotate(solve_rotation)
@@ -446,6 +468,7 @@ class CameraInterface:
                         # No real raw matrix backs this frame; prevent a recent
                         # hardware radiometer sample from being paired with it.
                         shared_state.set_sqm_radiometer_sample(None)
+                        self._serve_raw_full(shared_state, captured=False)
                         base_image = Image.open(test_image_path)
                         base_image = base_image.convert(
                             "L"

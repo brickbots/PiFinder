@@ -11,11 +11,11 @@ import multiprocessing
 from datetime import timezone
 
 import pydeepskylog as pds
-from PIL import Image
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
 from PiFinder import timez
+from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -285,8 +285,11 @@ class Server:
         gps_queue=None,
         shared_state=None,
         is_debug=False,
+        display_resolution=(128, 128),
     ):
         self._software_version = utils.get_version()
+        # Size of the blank screen image before the UI shows a screen
+        self.display_resolution = tuple(display_resolution)
         self.keyboard_queue = keyboard_queue or multiprocessing.Queue()
         self.ui_queue = ui_queue or multiprocessing.Queue()
         self.gps_queue = gps_queue or multiprocessing.Queue()
@@ -1533,22 +1536,9 @@ class Server:
 
         @app.route("/image")
         def serve_pil_image():
-            empty_img = Image.new(
-                "RGB", (60, 30), color=(73, 109, 137)
-            )  # create an image using PIL
-            img = None
-            try:
-                img = self.shared_state.screen()
-            except (BrokenPipeError, EOFError):
-                pass
-
-            if img is None:
-                img = empty_img
-            img_byte_arr = io.BytesIO()
-            img.save(img_byte_arr, format="PNG")  # adjust for your image format
-            img_byte_arr.seek(0)
-
-            return send_file(img_byte_arr, mimetype="image/png")
+            # The same PNG as /api/screen
+            png = screen_png(self.shared_state, self.display_resolution)
+            return send_file(io.BytesIO(png), mimetype="image/png")
 
         # # If you want to see a log of all requests for debugging, you can uncomment this:
         # @app.after_request
@@ -1559,8 +1549,6 @@ class Server:
         #     return response
 
         try:
-            from PiFinder.api_extensions import register_api_routes
-
             register_api_routes(app, self, require_auth=False)
         except Exception:
             logger.exception("Failed to register API extension routes")
@@ -1625,10 +1613,23 @@ class Server:
 
 
 def run_server(
-    keyboard_queue, ui_queue, gps_queue, shared_state, log_queue, verbose=False
+    keyboard_queue,
+    ui_queue,
+    gps_queue,
+    shared_state,
+    log_queue,
+    verbose=False,
+    display_resolution=(128, 128),
 ):
     MultiprocLogging.configurer(log_queue)
-    server = Server(keyboard_queue, ui_queue, gps_queue, shared_state, verbose)
+    server = Server(
+        keyboard_queue,
+        ui_queue,
+        gps_queue,
+        shared_state,
+        verbose,
+        display_resolution=display_resolution,
+    )
     server.run()
 
 
