@@ -1,3 +1,5 @@
+import subprocess
+
 import pytest
 
 try:
@@ -232,6 +234,19 @@ try:
             50,
         )
 
+    @pytest.mark.unit
+    @pytest.mark.parametrize("returncode, expected", [(0, True), (1, False)])
+    def test_switch_camera_returns_the_script_result(monkeypatch, returncode, expected):
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            return subprocess.CompletedProcess(cmd, returncode, "", "Unknown camera")
+
+        monkeypatch.setattr(sys_utils, "_run", fake_run)
+
+        assert sys_utils.switch_cam_imx296() is expected
+        assert calls == [["sudo", "pifinder-switch-camera", "imx296"]]
 
 except (ImportError, ValueError):
     pass

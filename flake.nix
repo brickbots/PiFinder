@@ -235,7 +235,10 @@
       specialArgs = pythonInputs // { pifinderKernel = null; };
       modules = commonModules ++ [
         { pifinder.devMode = true; }
-        { pifinder.cameraType = nixpkgs.lib.mkDefault "imx477"; }  # HQ camera for netboot dev
+        {
+          pifinder.cameraType = nixpkgs.lib.mkDefault "imx477";  # HQ camera for netboot dev
+          pifinder.baseCameraType = "imx477";
+        }
         # Camera specialisations for netboot (base is imx477)
         ({ ... }: {
           specialisation = {
@@ -558,6 +561,9 @@
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/packs/test.nix;
+    # VM test of the camera switch scripts with fake systems.
+    checks.x86_64-linux.camera-switch =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;
     # VM test of the diagnostics record that each failure path writes.
     checks.x86_64-linux.diagnostics =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/diagnostics/test.nix;

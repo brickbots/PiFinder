@@ -185,9 +185,23 @@ in {
       default = "imx462";
       description = "Camera sensor type for PiFinder";
     };
+    baseCameraType = lib.mkOption {
+      type = lib.types.enum [ "imx296" "imx462" "imx477" ];
+      default = "imx462";
+      description = ''
+        Camera of the base system. Each other camera has a specialisation
+        that sets cameraType. A specialisation keeps this value, so the
+        camera switch scripts know the base camera in each system.
+      '';
+    };
   };
 
   config = {
+    assertions = [ {
+      assertion = config.isSpecialisation || cfg.cameraType == cfg.baseCameraType;
+      message = "pifinder.baseCameraType must equal pifinder.cameraType in the base system.";
+    } ];
+
     # Scripted stage 1, as on NixOS 25.11. 26.05 defaults to the systemd
     # initrd; moving to it changes the early boot path and needs its own
     # device test. The netboot config also uses scripted-initrd options.

@@ -896,15 +896,18 @@ def change_password(username: str, current_password: str, new_password: str) -> 
 CAMERA_TYPE_FILE = "/var/lib/pifinder/camera-type"
 
 
-def switch_camera(cam_type: str) -> None:
+def switch_camera(cam_type: str) -> bool:
     """
     Switch camera via NixOS specialisation.
     Requires reboot (dtoverlay change).
+    Returns True when the switch script started the reboot.
     """
     logger.info("SYS: Switching camera to %s via specialisation", cam_type)
     result = _run(["sudo", "pifinder-switch-camera", cam_type])
     if result.returncode != 0:
         logger.error("SYS: Camera switch failed: %s", result.stderr)
+        return False
+    return True
 
 
 def get_camera_type() -> list[str]:
@@ -915,19 +918,19 @@ def get_camera_type() -> list[str]:
         return ["imx462"]
 
 
-def switch_cam_imx477() -> None:
+def switch_cam_imx477() -> bool:
     logger.info("SYS: Switching cam to imx477")
-    switch_camera("imx477")
+    return switch_camera("imx477")
 
 
-def switch_cam_imx296() -> None:
+def switch_cam_imx296() -> bool:
     logger.info("SYS: Switching cam to imx296")
-    switch_camera("imx296")
+    return switch_camera("imx296")
 
 
-def switch_cam_imx462() -> None:
+def switch_cam_imx462() -> bool:
     logger.info("SYS: Switching cam to imx462")
-    switch_camera("imx462")
+    return switch_camera("imx462")
 
 
 # Raspberry Pi red power LED — a plain gpio-led (on/off only, not dimmable).

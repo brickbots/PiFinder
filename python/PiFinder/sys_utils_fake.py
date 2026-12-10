@@ -115,16 +115,19 @@ def get_camera_type() -> list[str]:
     return ["imx462"]
 
 
-def switch_cam_imx477() -> None:
+def switch_cam_imx477() -> bool:
     logger.info("SYS: Switching cam to imx477")
+    return True
 
 
-def switch_cam_imx296() -> None:
+def switch_cam_imx296() -> bool:
     logger.info("SYS: Switching cam to imx296")
+    return True
 
 
-def switch_cam_imx462() -> None:
+def switch_cam_imx462() -> bool:
     logger.info("SYS: Switching cam to imx462")
+    return True
 
 
 def check_and_sync_gpsd_config(baud_rate: int) -> bool:

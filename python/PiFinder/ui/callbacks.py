@@ -15,7 +15,7 @@ from datetime import datetime
 
 import pytz
 
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import utils, calc_utils
 from PiFinder import timez
 from PiFinder.locations import Location as SavedLocation
@@ -217,22 +217,28 @@ def restart_system(ui_module: UIModule) -> None:
     sys_utils.restart_system()
 
 
-def switch_cam_imx477(ui_module: UIModule) -> None:
+def _switch_cam(ui_module: UIModule, switch: Callable[[], bool]) -> None:
+    """
+    Runs a camera switch and restarts the system. When the switch fails,
+    shows a message and does not restart: a restart boots the same camera.
+    """
     ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx477()
+    if not switch():
+        ui_module.message(_("Cam switch\nfailed"), 5)
+        return
     restart_system(ui_module)
+
+
+def switch_cam_imx477(ui_module: UIModule) -> None:
+    _switch_cam(ui_module, sys_utils.switch_cam_imx477)
 
 
 def switch_cam_imx296(ui_module: UIModule) -> None:
-    ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx296()
-    restart_system(ui_module)
+    _switch_cam(ui_module, sys_utils.switch_cam_imx296)
 
 
 def switch_cam_imx462(ui_module: UIModule) -> None:
-    ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx462()
-    restart_system(ui_module)
+    _switch_cam(ui_module, sys_utils.switch_cam_imx462)
 
 
 def get_camera_lens(ui_module: UIModule) -> list[str]:
