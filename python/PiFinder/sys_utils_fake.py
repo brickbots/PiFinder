@@ -1,11 +1,20 @@
+import filecmp
 import logging
+import tempfile
+import zipfile
+from pathlib import Path
 
+from PiFinder import utils
 from PiFinder.sys_utils_base import (
     NetworkBase,
     BACKUP_PATH,
 )
 
 logger = logging.getLogger("SysUtils.Fake")
+
+# The backup holds the files at their paths on a PiFinder, so that a
+# PiFinder can restore a backup that a development computer made.
+DEVICE_DATA_DIR = "home/pifinder/PiFinder_data"
 
 
 class Network(NetworkBase):
@@ -46,15 +55,59 @@ class Network(NetworkBase):
 
 
 def remove_backup() -> None:
-    pass
+    Path(BACKUP_PATH).unlink(missing_ok=True)
+
+
+def _backup_files() -> list[Path]:
+    files = [utils.data_dir / "config.json", utils.data_dir / "observations.db"]
+    files.extend(sorted(utils.data_dir.glob("obslists/*")))
+    return [path for path in files if path.is_file()]
 
 
 def backup_userdata() -> str:
+    """
+    Writes config.json, observations.db and obslists/* from the data dir to
+    the backup zip. Returns the path of the zip.
+    """
+    remove_backup()
+    with zipfile.ZipFile(BACKUP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in _backup_files():
+            zf.write(path, f"{DEVICE_DATA_DIR}/{path.relative_to(utils.data_dir)}")
     return BACKUP_PATH
 
 
 def restore_userdata(zip_path) -> None:
-    pass
+    """
+    Compares the backup zip with the data dir and writes nothing, so that a
+    test of the restore does not change the data of the development computer.
+
+    Raises FileNotFoundError when the zip does not exist. Raises ValueError
+    when the zip has no PiFinder data dir, or when a file in the zip is not
+    in the data dir or has different content.
+    """
+    if not Path(zip_path).exists():
+        raise FileNotFoundError(f"Backup file not found: {zip_path}")
+
+    with tempfile.TemporaryDirectory() as temp_dir:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            zf.extractall(temp_dir)
+        backup_dir = Path(temp_dir, DEVICE_DATA_DIR)
+        if not backup_dir.is_dir():
+            raise ValueError(
+                "Invalid backup file: missing expected directory structure"
+            )
+
+        for backup_file in sorted(backup_dir.rglob("*")):
+            if not backup_file.is_file():
+                continue
+            name = backup_file.relative_to(backup_dir)
+            current_file = utils.data_dir / name
+            if not current_file.is_file():
+                raise ValueError(f"Backup has {name}, which is not in {utils.data_dir}")
+            if not filecmp.cmp(backup_file, current_file, shallow=False):
+                raise ValueError(f"Backup file {name} differs from current version")
+
+    logger.info("SYS: Restore check passed, the backup matches the current data")
 
 
 def shutdown() -> None:

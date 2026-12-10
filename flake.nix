@@ -451,15 +451,8 @@
     mkDevShell = system: let
       pkgs = import nixpkgs {
         inherit system;
-        overlays = [(final: prev: {
-          libcamera = prev.libcamera.overrideAttrs (old: {
-            mesonFlags = (old.mesonFlags or []) ++ [ "-Dpycamera=enabled" ];
-            buildInputs = (old.buildInputs or []) ++ [
-              final.python313
-              final.python313.pkgs.pybind11
-            ];
-          });
-        })];
+        # Same libcamera as the device, for picamera2.
+        overlays = [ (import ./nixos/libcamera-overlay.nix) ];
       };
       pyPkgs = import ./nixos/pkgs/uv-python.nix {
         inherit pkgs pyproject-nix uv2nix pyproject-build-systems;
