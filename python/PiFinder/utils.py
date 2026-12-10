@@ -21,11 +21,20 @@ astro_data_dir = pifinder_dir / "astro_data"
 data_dir = Path(Path.home(), "PiFinder_data")
 pifinder_db = astro_data_dir / "pifinder_objects.db"
 observations_db = data_dir / "observations.db"
-# The device's single identity file: seeded with the store path at image
-# build, rewritten (with version/label/channel) by every upgrade. Human
-# version labels come from the update manifest, which maps store paths to
-# versions — the retired pifinder-build.json duplicated that mapping.
+# The device's single identity file. The image build writes the store path
+# (and the version, for a release image). Every upgrade rewrites it with the
+# version, label and channel from the update manifest, which maps store paths
+# to versions.
 current_build_json = Path("/var/lib/pifinder/current-build.json")
+# Version labels by store path. The upgrade writes the label of each build it
+# installs and of the build it leaves (nixos_upgrade.remember_build_label).
+# A rollback removes current_build_json, and get_version then finds the label
+# of the running build here.
+build_labels_json = Path("/var/lib/pifinder/build-labels.json")
+# Part of the store path name of every PiFinder system (networking.hostName is
+# "pifinder"). A NixOS development computer also has /run/current-system, but
+# its system name does not contain this text.
+pifinder_system_marker = "-nixos-system-pifinder"
 # The booted system's own toplevel — ground truth for "what is actually
 # running". current_build_json is written at upgrade time, before the reboot,
 # so it can outlive a failed boot or a rollback; this symlink cannot.
@@ -103,31 +112,74 @@ def _store_path_hash(store_path: str) -> str:
     return name.split("-", 1)[0][:8] if name else "Unknown"
 
 
-def get_version() -> str:
-    """Best available version string for the running build.
+def _running_pifinder_system() -> Optional[str]:
+    """Store path of the running system when it is a PiFinder system, else None.
 
-    The upgrade service writes an explicit version; a freshly-flashed image
-    only knows its store path, so fall back to its hash prefix (the update
-    screen upgrades that to a proper label once the manifest is fetched).
-
-    current_build_json is written before the reboot, so its label can be stale
-    (failed boot, rollback). When it doesn't describe the running system, ignore
-    the label and report the running build's hash rather than assert an identity
-    the device isn't running.
+    None in development runs: off NixOS there is no /run/current-system, and on
+    a NixOS development computer the running system is not a PiFinder build.
     """
+    running = running_system_store_path()
+    if running and pifinder_system_marker in running.rsplit("/", 1)[-1]:
+        return running
+    return None
+
+
+def _read_current_build() -> dict:
+    """The contents of current_build_json, or {} when it is absent or invalid."""
     try:
         with open(current_build_json, "r") as f:
             data = json.load(f)
-    except (OSError, json.JSONDecodeError):
-        return "Unknown"
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _remembered_label() -> Optional[str]:
+    """The label that build_labels_json has for the running build, or None.
+
+    The labels are keyed by the base store path. build_is_running also matches
+    a running camera specialisation of that base. The newest entry is last.
+    """
+    try:
+        labels = json.loads(build_labels_json.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(labels, dict):
+        return None
+    for store_path, label in reversed(list(labels.items())):
+        if isinstance(label, str) and label and build_is_running(store_path):
+            return label
+    return None
+
+
+def get_version() -> str:
+    """Best available version string for the running build.
+
+    The upgrade service writes an explicit version, and a release SD image
+    records its version at image build. An image without a version only knows
+    its store path, so it shows the hash prefix of that path.
+
+    current_build_json is written before the reboot, so its label can be stale
+    (failed boot, rollback), and a rollback removes the file. When the file
+    does not describe the running system, use the label that the upgrade kept
+    for the running build (build_labels_json). Without such a label, report
+    the hash prefix of the running build. Never report a version that the
+    device does not run.
+    """
+    data = _read_current_build()
     store_path = data.get("store_path") or ""
-    if store_path and not build_is_running(store_path):
-        running = running_system_store_path()
-        return _store_path_hash(running) if running else "Unknown"
+    recorded_is_running = bool(store_path) and build_is_running(store_path)
     version = data.get("version")
-    if version:
-        return version
-    return _store_path_hash(store_path) if store_path else "Unknown"
+    if version and (recorded_is_running or not store_path):
+        return str(version)
+    running = _running_pifinder_system()
+    if running:
+        label = _remembered_label()
+        if label:
+            return label
+    if recorded_is_running:
+        return _store_path_hash(store_path)
+    return _store_path_hash(running) if running else "Unknown"
 
 
 debug_dump_dir = data_dir / "solver_debug_dumps"

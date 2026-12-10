@@ -815,8 +815,9 @@ in {
         rm -f "$MARKER"
         # current-build.json was written for the (now failed) generation before
         # its reboot; left in place it makes the rolled-back system misreport
-        # its identity (and the update UI mis-hide entries). Remove it — version
-        # display falls back to the baked build metadata.
+        # its identity (and the update UI mis-hide entries). Remove it. The app
+        # then shows the label that build-labels.json has for the running
+        # build, or the hash prefix of its store path (utils.get_version).
         rm -f /var/lib/pifinder/current-build.json
         nix-env -p /nix/var/nix/profiles/system --set "$1"
         "$1/bin/switch-to-configuration" boot || true

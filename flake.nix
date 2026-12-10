@@ -26,6 +26,12 @@
   outputs = { self, nixpkgs, nixos-hardware, pyproject-nix, uv2nix, pyproject-build-systems, ... }: let
     # Flake inputs the python-env module needs, passed via specialArgs.
     pythonInputs = { inherit nixos-hardware pyproject-nix uv2nix pyproject-build-systems; };
+    # The release version that the SD images record in current-build.json.
+    # The release workflow sets PIFINDER_IMAGE_VERSION and builds the images
+    # with --impure. A pure evaluation reads an empty string, and the image
+    # then records only its store path. Only the image contents use this
+    # value, so the system store paths do not change.
+    imageVersion = builtins.getEnv "PIFINDER_IMAGE_VERSION";
     crossPkgsAarch64 = import nixpkgs {
       localSystem = "x86_64-linux";
       crossSystem = "aarch64-linux";
@@ -140,12 +146,16 @@
           # system.
           #
           # current-build.json seeds the device's identity with its own store
-          # path; human version labels come from the update manifest (which maps
-          # store paths to versions), and every upgrade rewrites this file.
-          sdImage.populateRootCommands = ''
+          # path and, for a release image, its version (imageVersion). The
+          # image system is not in the update manifest, so the manifest cannot
+          # name its version. Every upgrade rewrites this file.
+          sdImage.populateRootCommands = let
+            currentBuild = { store_path = "${config.system.build.toplevel}"; }
+              // lib.optionalAttrs (imageVersion != "") { version = imageVersion; };
+          in ''
             mkdir -p ./files/home/pifinder/PiFinder_data
             mkdir -p ./files/var/lib/pifinder
-            printf '{"store_path": "%s"}\n' "${config.system.build.toplevel}" \
+            printf '%s\n' ${lib.escapeShellArg (builtins.toJSON currentBuild)} \
               > ./files/var/lib/pifinder/current-build.json
           '' + lib.optionalString fullImage (fullImagePacks config);
           sdImage.storePaths = lib.optionals fullImage

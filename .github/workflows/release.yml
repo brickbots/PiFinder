@@ -102,10 +102,14 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
-      # Lean image: the system and an empty PiFinder_data.
+      # Lean image: the system and an empty PiFinder_data. --impure lets the
+      # flake read PIFINDER_IMAGE_VERSION, the version that the image records
+      # in current-build.json. The system store path does not change.
       - name: Build SD image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder -L -o result-sd
+          nix build --impure .#images.pifinder -L -o result-sd
 
       - name: Upload SD image
         uses: actions/upload-artifact@v4
@@ -119,8 +123,10 @@ jobs:
       - name: Build full SD image
         id: full
         if: inputs.full_image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder-full -L -o result-full
+          nix build --impure .#images.pifinder-full -L -o result-full
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
@@ -249,10 +255,14 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
-      # Lean image: the system and an empty PiFinder_data.
+      # Lean image: the system and an empty PiFinder_data. --impure lets the
+      # flake read PIFINDER_IMAGE_VERSION, the version that the image records
+      # in current-build.json. The system store path does not change.
       - name: Build SD image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder -L -o result-sd
+          nix build --impure .#images.pifinder -L -o result-sd
 
       - name: Upload SD image
         uses: actions/upload-artifact@v4
@@ -266,8 +276,10 @@ jobs:
       - name: Build full SD image
         id: full
         if: inputs.full_image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder-full -L -o result-full
+          nix build --impure .#images.pifinder-full -L -o result-full
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
