@@ -4,10 +4,8 @@
 POSS image provider - loads pre-downloaded survey images from disk
 """
 
-import math
 import os
-import time
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Optional
 from PIL import Image
 from PiFinder import data_packs
@@ -28,34 +26,12 @@ logger = logging.getLogger("PiFinder.POSSProvider")
 BASE_IMAGE_PATH = f"{utils.data_dir}/catalog_images"
 # Seconds between two checks of the catalog-images pack. A pack that becomes
 # installed then shows without an app restart.
-PACK_ROOT_CHECK_SECONDS = 5.0
+PACK_ROOT_CHECK_SECONDS = data_packs.PACK_ROOT_CHECK_SECONDS
 
-
-class _PackRootCache:
-    """The folder of the catalog-images pack (ADR 0040), checked again at
-    most every PACK_ROOT_CHECK_SECONDS. The folder is the profile link, so a
-    switch to a new pack version shows at the next image open."""
-
-    def __init__(self) -> None:
-        self._root: Optional[Path] = None
-        self._checked = -math.inf
-
-    def get(self) -> Optional[Path]:
-        now = time.monotonic()
-        if now - self._checked >= PACK_ROOT_CHECK_SECONDS:
-            self._root = data_packs.pack_root(
-                data_packs.CATALOG_IMAGES.name,
-                data_packs.load_pack_list(data_packs.PACK_LIST_FILE),
-                data_packs.PROFILE_DIR,
-            )
-            self._checked = now
-        return self._root
-
-    def clear(self) -> None:
-        self._checked = -math.inf
-
-
-catalog_pack_root = _PackRootCache()
+catalog_pack_root = data_packs.PackRootCache(
+    data_packs.CATALOG_IMAGES.name,
+    interval=PACK_ROOT_CHECK_SECONDS,
+)
 
 
 def resolve_image_name(catalog_object, source: str) -> str:

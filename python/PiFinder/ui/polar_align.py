@@ -69,7 +69,7 @@ class UIPolarAlign(UIModule):
     """
 
     __title__ = "POLAR ALIGN"
-    __help_name__ = ""
+    __help_name__ = "polar_align"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -17,6 +17,7 @@ from PiFinder.object_images.star_catalog import CatalogState
 from PiFinder.object_sequence import ObjectSequence, listing_keys
 from PiFinder.composite_object import MagnitudeObject
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
+from PiFinder.catalog_names import designation_prefix
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
 from PiFinder.ui.base import CurrentSnapshot, UIModule
@@ -354,7 +355,9 @@ class UIObjectDetails(UIModule):
                 continue  # the home listing is shown first, unlabeled
             desc = (row["description"] or "").strip()
             if desc:
-                out[f"{row['catalog_code']} {row['sequence']}"] = desc
+                out[f"{designation_prefix(row['catalog_code'])} {row['sequence']}"] = (
+                    desc
+                )
         return out
 
     def update_object_info(self):

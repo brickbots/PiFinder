@@ -101,26 +101,19 @@ let
       };
     };
 
-  totalNarSize = pkgs.lib.foldl' (sum: info: sum + info.narSize) 0 (
-    builtins.attrValues shardInfo
-  );
+  links =
+    [
+      {
+        name = "metadata.json";
+        path = metadata;
+      }
+    ]
+    ++ pkgs.lib.mapAttrsToList (band: drv: {
+      name = band;
+      path = drv;
+    }) bandDrvs;
 in
-(pkgs.linkFarm "pifinder-gaia-stars" (
-  [
-    {
-      name = "metadata.json";
-      path = metadata;
-    }
-  ]
-  ++ pkgs.lib.mapAttrsToList (band: drv: {
-    name = band;
-    path = drv;
-  }) bandDrvs
-)).overrideAttrs (_: {
-  passthru = {
-    inherit shards shardInfo formatVersion;
-    packName = "gaia-stars";
-    bytes = totalNarSize;
-    narSize = totalNarSize;
-  };
-})
+import ./mk-data-pack.nix {
+  inherit pkgs shards shardInfo formatVersion links;
+  packName = "gaia-stars";
+}

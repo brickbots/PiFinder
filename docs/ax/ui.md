@@ -178,9 +178,9 @@ Key things the constructor does:
   message popup is still showing (`ui_state.message_timeout()`).
 - `clear_screen()` / `message(...)` (`base.py:219`, `:233`) — helpers;
   `message` draws a transient popup and sets a timeout on `ui_state`.
-- `help()` (`base.py:180`) — returns a list of help images loaded from
-  `utils.pifinder_dir / "help" / __help_name__ / N.png`, or `None` if
-  `__help_name__` is empty. Triggered from the marking menu.
+- `help()` (`base.py`) — returns the help screens of `__help_name__`
+  drawn for this display, or `None` if `__help_name__` is empty.
+  Triggered from the marking menu. See section 6.1.
 
 ### 3.3 The `key_*` methods
 
@@ -326,20 +326,43 @@ A **marking menu** is a four-direction radial overlay (up/down/left/right
 slices) drawn on top of the current screen. The data model is two
 dataclasses in `marking_menus.py`: `MarkingMenu` (the four
 `MarkingMenuOption`s) and `MarkingMenuOption` (`enabled`, `label`,
-`selected`, `callback`, `menu_jump`). `up` defaults to a "HELP" option
-(`marking_menus.py:38`).
+`selected`, `callback`, `menu_jump`, `is_help`). `up` defaults to the
+HELP option from `help_option()`: its label is translated, and `is_help`
+marks it.
 
 - A long-press of square (`key_long_square`, `menu_manager.py:357`)
   pushes the active module's `self.marking_menu` onto
   `self.marking_menu_stack` and renders it; pressing again exits.
 - While the marking menu is up, direction keys call `mm_select`
   (`menu_manager.py:483`): a `MarkingMenuOption` whose `callback` is
-  itself a `MarkingMenu` opens a nested marking menu; `label == "HELP"`
-  loads `self.help()`; `menu_jump` calls `jump_to_label`; a plain
+  itself a `MarkingMenu` opens a nested marking menu; an option with
+  `is_help` loads `self.help()`; `menu_jump` calls `jump_to_label`; a plain
   `callback` is invoked with `(marking_menu, option)`.
 - `render_marking_menu` (`marking_menus.py:49`) draws the pie slices,
   curved labels and arrows over a dimmed copy of the screen captured into
   `self.marking_menu_bg`.
+
+### 6.1 Help screens
+
+The help of a screen is text, drawn when the user opens it (ADR 0051).
+
+- `ui/help/content.py` has one function per help. It returns pages:
+  `KeyPage` (title, key rows, optional text) and `TextPage` (text, an
+  optional icon such as the heart). `HELP` maps each `__help_name__` to
+  its function. The functions call `_()` when they run, so the help
+  follows a language change.
+- A `{name}` placeholder in the text, such as `{square}` or
+  `{plusminus}`, draws a key icon. `render.KEY_ICONS` lists the names.
+  Translations must keep the placeholders; `tests/test_help.py` checks
+  the `.po` files.
+- `ui/help/render.py` lays the pages out for the display. Sizes come from
+  the display fonts, `titlebar_height` and the `help_key_font_size` knob.
+  Text wraps by pixel width, and CJK text wraps at each character. A page
+  that does not fit continues on the next screen, with "more" marks.
+- `help_screens()` (`ui/help/__init__.py`) keeps the drawn screens per
+  help, language and display.
+- `python/scripts/help_preview.py OUT_DIR` writes a contact sheet of all
+  help screens per language and display.
 
 ---
 

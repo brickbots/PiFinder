@@ -686,6 +686,7 @@ def main(
                 shared_state,
                 server_logqueue,
                 verbose,
+                display_device.resolution,
             ),
         )
         server_process.start()

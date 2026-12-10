@@ -3621,6 +3621,457 @@ msgstr ""
 msgid "Do It"
 msgstr "Valider"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:227 PiFinder/ui/menu_structure.py:410
+msgid "Named Stars"
+msgstr "Etoiles nommées"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1029
+msgid "Plug in USB-C power"
+msgstr "Branchez l'USB-C"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu option that shows the help of the screen
+#: PiFinder/ui/marking_menus.py:44
+msgid "HELP"
+msgstr "AIDE"
+
+#: PiFinder/ui/help/content.py:31
+msgid "ALIGN HELP"
+msgstr "AIDE ALIGN"
+
+#: PiFinder/ui/help/content.py:33 PiFinder/ui/help/content.py:93
+#: PiFinder/ui/help/content.py:119
+msgid "Zoom"
+msgstr "Zoom"
+
+#: PiFinder/ui/help/content.py:35
+msgid "Abort"
+msgstr "Arrêt"
+
+#: PiFinder/ui/help/content.py:36
+msgid "Reset"
+msgstr "RàZ"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:42
+msgid ""
+"The Align screen tells the PiFinder where in the sky your telescope "
+"points, so that objects end up in your eyepiece."
+msgstr ""
+"L'écran Aligner indique au PiFinder où votre télescope pointe dans le "
+"ciel, pour que les objets arrivent dans votre oculaire."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}, {updown}, {left} and {right}. They show key
+#. icons.
+#: PiFinder/ui/help/content.py:47
+#, python-brace-format
+msgid ""
+"Point your telescope at a bright star. Press {square} to start. Use "
+"{updown} {left} {right} to select the star in your eyepiece. Press "
+"{square} again to set the alignment."
+msgstr ""
+"Pointez le télescope sur une étoile brillante. Appuyez sur {square} pour "
+"commencer. Choisissez l'étoile de l'oculaire avec {updown} {left} "
+"{right}. Appuyez de nouveau sur {square} pour fixer l'alignement."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:59
+msgid "ALIGN DAY HELP"
+msgstr "AIDE JOUR"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:61
+msgid "Start/Save"
+msgstr "Début/Sauver"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:63 PiFinder/ui/help/content.py:94
+msgid "Exposure"
+msgstr "Exposition"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:70
+#, python-brace-format
+msgid ""
+"In daylight, center a far object in your eyepiece. Then press {square} to"
+" start."
+msgstr ""
+"De jour, centrez un objet lointain dans l'oculaire. Puis appuyez sur "
+"{square} pour commencer."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:74
+msgid ""
+"Keys 7, 9, 1 and 3 select a quarter of the image. Do this up to three "
+"times. Then move the mark with the arrow keys."
+msgstr ""
+"Les touches 7, 9, 1 et 3 choisissent un quart de l'image. Répétez jusqu'à"
+" trois fois. Puis déplacez la marque avec les flèches."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:79
+#, python-brace-format
+msgid "Press {square} to save the point. Hold {square} for Center and Exp Auto."
+msgstr ""
+"Appuyez sur {square} pour sauver le point. Maintenez {square} pour "
+"Centrer et Exp Auto."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:90
+msgid "FOCUS HELP"
+msgstr "AIDE MAP"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {plusminus}. They show key icons.
+#: PiFinder/ui/help/content.py:101
+#, python-brace-format
+msgid ""
+"Shows the stars large for focusing. {square} cycles Stars, Single, Image "
+"and Stats. {plusminus} zooms in Stars and Single."
+msgstr ""
+"Montre les étoiles en grand pour la mise au point. {square} passe de "
+"Stars à Single, Image et Stats. {plusminus} zoome en Stars et Single."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {updown}. It shows a key icon.
+#: PiFinder/ui/help/content.py:106
+#, python-brace-format
+msgid ""
+"{updown} sets a longer or shorter exposure. The exposure goes back to "
+"normal when you leave."
+msgstr ""
+"{updown} choisit une exposition plus longue ou plus courte. L'exposition "
+"normale revient quand vous quittez."
+
+#: PiFinder/ui/help/content.py:117
+msgid "CHART HELP"
+msgstr "AIDE CARTE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:120
+msgid "Reset Zoom"
+msgstr "Zoom initial"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:121
+msgid "Details"
+msgstr "Détails"
+
+#: PiFinder/ui/help/content.py:126
+msgid "A star chart with constellation lines and DSOs plotted"
+msgstr "Carte stellaire avec constellations et DSO affichés"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {right} and {square}. They show key icons.
+#: PiFinder/ui/help/content.py:129
+#, python-brace-format
+msgid ""
+"{right} opens the object in the center when the center object setting is "
+"on. Hold {square} for the chart settings."
+msgstr ""
+"{right} ouvre l'objet au centre si le réglage d'objet central est actif. "
+"Maintenez {square} pour les réglages de la carte."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:140
+msgid "EQUIPMENT"
+msgstr "ÉQUIPEMENT"
+
+#: PiFinder/ui/help/content.py:142 PiFinder/ui/help/content.py:181
+msgid "Choose"
+msgstr "Choisir"
+
+#: PiFinder/ui/help/content.py:143 PiFinder/ui/help/content.py:182
+#: PiFinder/ui/help/content.py:201 PiFinder/ui/help/content.py:248
+msgid "Select"
+msgstr "Choisir"
+
+#: PiFinder/ui/help/content.py:144 PiFinder/ui/help/content.py:202
+msgid "Back"
+msgstr "Retour"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:149
+msgid ""
+"Select your telescope and eyepiece to calculate magnification and field "
+"of view. This affects object visibility and targeting accuracy."
+msgstr ""
+"Choisissez votre télescope et votre oculaire pour calculer le "
+"grossissement et le champ. Cela agit sur la visibilité des objets et la "
+"précision."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:160
+msgid "GPS STATUS"
+msgstr "ÉTAT GPS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:161
+msgid "Toggle Details"
+msgstr "Détails"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:165
+msgid "Shows the GPS fix and the satellites."
+msgstr "Montre la position GPS et les satellites."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:168
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. Save stores this location with a name. "
+"Lock keeps the current location."
+msgstr ""
+"Maintenez {square} pour le menu rapide. Sauvegarder enregistre ce lieu "
+"avec un nom. Vérouillé garde le lieu actuel."
+
+#: PiFinder/ui/help/content.py:179
+msgid "LOGGING HELP"
+msgstr "AIDE LOG"
+
+#: PiFinder/ui/help/content.py:183
+msgid "Stars"
+msgstr "Étoiles"
+
+#: PiFinder/ui/help/content.py:188
+msgid ""
+"Writes an entry to the log of your observing session. Set ratings and "
+"choose SAVE"
+msgstr ""
+"Écrit une entrée dans le journal de votre session d'observation. Réglez "
+"les notes et choisissez SAVE"
+
+#: PiFinder/ui/help/content.py:198
+msgid "MENU HELP"
+msgstr "AIDE MENU"
+
+#: PiFinder/ui/help/content.py:200 PiFinder/ui/help/content.py:247
+#: PiFinder/ui/help/content.py:322
+msgid "Scroll"
+msgstr "Défiler"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {left}. They show key icons.
+#: PiFinder/ui/help/content.py:207
+#, python-brace-format
+msgid "Hold {square} for the Quick Menu. Hold {left} to go to the top menu."
+msgstr ""
+"Maintenez {square} pour le menu rapide. Maintenez {left} pour le menu "
+"principal."
+
+#: PiFinder/ui/help/content.py:209
+msgid "Thank you for using a PiFinder"
+msgstr "Merci d'utiliser un PiFinder"
+
+#: PiFinder/ui/help/content.py:216
+msgid "OBJECT DETAILS"
+msgstr "DETAIL OBJET"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:218
+msgid "Prev/Next"
+msgstr "Préc./Suiv."
+
+#: PiFinder/ui/help/content.py:219
+msgid "Log"
+msgstr "Journal"
+
+#: PiFinder/ui/help/content.py:220
+msgid "Switch Info"
+msgstr "Changer"
+
+#: PiFinder/ui/help/content.py:227
+msgid "The OBJECT DETAILS page shows info on the currently selected object"
+msgstr "La page DÉTAIL OBJET montre les infos sur l'objet sélectionné"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {plusminus}. They show key icons.
+#: PiFinder/ui/help/content.py:231
+#, python-brace-format
+msgid ""
+"{square} cycles through push-to, image, description and contrast. "
+"{plusminus} scrolls the description or changes the eyepiece."
+msgstr ""
+"{square} passe du push-to à l'image, la description et le contraste. "
+"{plusminus} fait défiler la description ou change l'oculaire."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:236
+#, python-brace-format
+msgid "Hold {square} and select ALIGN to align on this object."
+msgstr "Maintenez {square} et choisissez ALIGNER pour aligner sur cet objet."
+
+#: PiFinder/ui/help/content.py:245
+msgid "OBJECT LIST"
+msgstr "LISTE OBJETS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:249
+msgid "Info"
+msgstr "Info"
+
+#: PiFinder/ui/help/content.py:250
+msgid "Jump To"
+msgstr "Aller à"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:257
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. It sorts the list by nearest or "
+"standard order and sets the filter."
+msgstr ""
+"Maintenez {square} pour le menu rapide. Il trie la liste par proximité ou"
+" ordre standard et règle le filtre."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:262
+#, python-brace-format
+msgid ""
+"{square} cycles the object info. Type a number to jump to that object. "
+"{square} clears the number."
+msgstr ""
+"{square} change l'info de l'objet. Tapez un numéro pour aller à cet "
+"objet. {square} efface le numéro."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:273
+msgid "POLAR ALIGN HELP"
+msgstr "AIDE MISE EN STATION"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:275 PiFinder/ui/help/content.py:344
+msgid "Next"
+msgstr "Suivant"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:277
+msgid "Solve Now"
+msgstr "Résoudre"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:283
+msgid ""
+"Aligns an equatorial platform. Rotate the platform and take two or three "
+"solves."
+msgstr ""
+"Aligne une plateforme équatoriale. Tournez la plateforme et faites deux "
+"ou trois résolutions."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:286
+msgid "Then turn the alt and az knobs until the arrows show 0."
+msgstr "Puis tournez les boutons alt et az jusqu'à ce que les flèches indiquent 0."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:288
+#, python-brace-format
+msgid "Hold {square} for REDO PT, STATS and Roll."
+msgstr "Maintenez {square} pour REFAIRE, DÉTAILS et Roll."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:297
+msgid "SEARCH HELP"
+msgstr "AIDE RECHERCHE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:299
+msgid "Letters"
+msgstr "Lettres"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:300
+msgid "Space"
+msgstr "Espace"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:302
+msgid "Symbols"
+msgstr "Symboles"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:308
+msgid "Press a number key more than once for its letters."
+msgstr "Appuyez plusieurs fois sur une touche chiffre pour ses lettres."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:310
+#, python-brace-format
+msgid "Hold {square} and select Input to change the input method."
+msgstr "Maintenez {square} et choisissez Saisie pour changer le mode de saisie."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:319
+msgid "SQM HELP"
+msgstr "AIDE SQM"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:321
+msgid "Bortle"
+msgstr "Bortle"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:327
+msgid "Shows the sky brightness in mag/arcsec² and the Bortle class."
+msgstr "Montre la luminosité du ciel en mag/arcsec² et la classe de Bortle."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:330
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It"
+" sets the noise floor and the exposure."
+msgstr ""
+"Maintenez {square} pour le menu rapide. ÉTAL. lance l'assistant "
+"d'étalonnage. Il règle le bruit de fond et l'exposition."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:333
+msgid "SWEEP takes test exposures at different camera settings."
+msgstr "SCAN fait des expositions de test avec divers réglages de caméra."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:342
+msgid "SQM CAL HELP"
+msgstr "AIDE SQM ÉTAL."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:345
+msgid "Skip/Cancel"
+msgstr "Passer/Annuler"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:351
+msgid ""
+"Follow the steps on the screen. Put the lens cap on for the dark frames. "
+"Remove it for the sky frames."
+msgstr ""
+"Suivez les étapes à l'écran. Mettez le bouchon pour les images sombres. "
+"Retirez-le pour les images du ciel."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {left}. It shows a key icon.
+#: PiFinder/ui/help/content.py:355
+#, python-brace-format
+msgid "{left} leaves the wizard at any time."
+msgstr "{left} quitte l'assistant à tout moment."
+
+#: PiFinder/ui/help/render.py:110 PiFinder/ui/help/render.py:505
+msgid "more"
+msgstr "suite"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -3709,10 +4160,6 @@ msgstr "Valider"
 #~ msgstr "Correction SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#~ msgid "Del"
-#~ msgstr "Suppr."
-
-# AI-TRANSLATED (claude): needs human review
 #~ msgid "Original: {sqm:.2f}"
 #~ msgstr "Original: {sqm:.2f}"
 
@@ -3743,10 +4190,6 @@ msgstr "Valider"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Saving {label}..."
 #~ msgstr "Sauveg. {label}..."
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Enter Local Time"
-#~ msgstr "Entrez heure locale"
 
 #~ msgid "Download: {}MB"
 #~ msgstr ""

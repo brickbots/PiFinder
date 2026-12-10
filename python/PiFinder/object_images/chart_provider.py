@@ -4,8 +4,6 @@
 Gaia chart provider - generates star charts from Gaia catalog
 """
 
-import math
-import time
 from pathlib import Path
 from typing import Generator, Optional
 from PIL import ImageChops
@@ -17,33 +15,12 @@ logger = logging.getLogger("PiFinder.ChartProvider")
 
 # Seconds between two checks of the gaia-stars pack. A pack that becomes
 # installed then works without an app restart.
-PACK_ROOT_CHECK_SECONDS = 5.0
+PACK_ROOT_CHECK_SECONDS = data_packs.PACK_ROOT_CHECK_SECONDS
 
-
-class _GaiaPackRootCache:
-    """The folder of the gaia-stars pack (ADR 0040), checked again at most
-    every PACK_ROOT_CHECK_SECONDS."""
-
-    def __init__(self) -> None:
-        self._root: Optional[Path] = None
-        self._checked = -math.inf
-
-    def get(self) -> Optional[Path]:
-        now = time.monotonic()
-        if now - self._checked >= PACK_ROOT_CHECK_SECONDS:
-            self._root = data_packs.pack_root(
-                data_packs.GAIA_STARS.name,
-                data_packs.load_pack_list(data_packs.PACK_LIST_FILE),
-                data_packs.PROFILE_DIR,
-            )
-            self._checked = now
-        return self._root
-
-    def clear(self) -> None:
-        self._checked = -math.inf
-
-
-gaia_pack_root = _GaiaPackRootCache()
+gaia_pack_root = data_packs.PackRootCache(
+    data_packs.GAIA_STARS.name,
+    interval=PACK_ROOT_CHECK_SECONDS,
+)
 
 
 def gaia_catalog_dir() -> Optional[Path]:
