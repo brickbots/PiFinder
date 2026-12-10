@@ -351,6 +351,8 @@
       disable_overscan=1
       arm_boost=1
 
+      # The firmware connects the CM4 USB 2 pins to the xhci controller.
+      # The kernel DTB enables xhci through an overlay (nixos/hardware.nix).
       [cm4]
       otg_mode=1
 

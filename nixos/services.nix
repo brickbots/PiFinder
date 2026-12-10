@@ -426,6 +426,15 @@ in {
   # ---------------------------------------------------------------------------
   # Cedar Detect star detection gRPC server
   # ---------------------------------------------------------------------------
+  # The solver gives images to cedar-detect through POSIX shared memory in
+  # /dev/shm, owned by pifinder. pifinder is a normal user, so with the
+  # default RemoveIPC=yes, logind deletes that memory when the last pifinder
+  # login session ends (for example an SSH logout). The services hold no
+  # login session. After the deletion, each solve uses the slower gRPC path
+  # that sends the image inline. Raspbian sets the same value in
+  # /etc/systemd/logind.conf.d/pifinder-removeipc.conf.
+  services.logind.settings.Login.RemoveIPC = false;
+
   systemd.services.cedar-detect = {
     description = "Cedar Detect Star Detection Server";
     after = [ "basic.target" "pifinder-recovery-hold.service" ];
