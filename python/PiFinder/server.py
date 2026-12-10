@@ -998,13 +998,13 @@ class Server:
 
             try:
                 if eyepiece_id >= 0:
-                    cfg.equipment.eyepieces[eyepiece_id] = eyepiece
+                    cfg.equipment.update_eyepiece(eyepiece_id, eyepiece)
                 else:
                     try:
                         index = cfg.equipment.eyepieces.index(eyepiece)
                         cfg.equipment.update_eyepiece(index, eyepiece)
                     except ValueError:
-                        cfg.equipment.eyepieces.append(eyepiece)
+                        cfg.equipment.add_eyepiece(eyepiece)
 
                 cfg.save_equipment()
                 self.ui_queue.put("reload_config")

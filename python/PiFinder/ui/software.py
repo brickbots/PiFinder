@@ -415,6 +415,8 @@ class UISoftware(UIModule):
     _last_fault: Optional[str] = None
     # Rollback channel only, with no manifest refresh (recovery, no WiFi).
     _local_only = False
+    # The live WiFi mode, read from NetworkManager when the screen opens.
+    _wifi_mode = "Client"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -481,6 +483,11 @@ class UISoftware(UIModule):
                 self._show_rollback_only(rollback)
                 self._phase = "browse"
                 return
+        if self._wifi_mode != "Client":
+            # The screen shows only the WiFi notice. A manifest fetch
+            # cannot work without a WiFi client connection.
+            self._phase = "loading"
+            return
 
         # Render the last cached manifest immediately; a fresh copy is fetched
         # in the background and swapped in when it lands.
@@ -695,7 +702,8 @@ class UISoftware(UIModule):
     # ------------------------------------------------------------------
 
     def _draw_separator(self, y):
-        self.draw.line([(0, y), (127, y)], fill=self.colors.get(64))
+        right = self.display_class.resX - 1
+        self.draw.line([(0, y), (right, y)], fill=self.colors.get(64))
 
     def _draw_loading(self):
         y = self.display_class.titlebar_height + 2
@@ -1103,7 +1111,7 @@ class UISoftware(UIModule):
             self._draw_failed()
             return self.screen_update()
 
-        if self._wifi_mode != "Client" and not self._local_only:
+        if self._shows_wifi_notice():
             self._draw_wifi_warning()
             return self.screen_update()
 
@@ -1124,12 +1132,21 @@ class UISoftware(UIModule):
 
         return self.screen_update()
 
+    def _shows_wifi_notice(self) -> bool:
+        """True when update() shows only the WiFi notice. The keys then
+        do nothing, because the list and the options are not on screen."""
+        return (
+            self._phase not in ("upgrading", "failed")
+            and self._wifi_mode != "Client"
+            and not self._local_only
+        )
+
     # ------------------------------------------------------------------
     # Key handlers
     # ------------------------------------------------------------------
 
     def key_up(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             self._fail_option = "Cancel" if self._fail_option == "Retry" else "Retry"
@@ -1146,7 +1163,7 @@ class UISoftware(UIModule):
                 self._confirm_index -= 1
 
     def key_down(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             self._fail_option = "Cancel" if self._fail_option == "Retry" else "Retry"
@@ -1167,7 +1184,7 @@ class UISoftware(UIModule):
                 self._confirm_index += 1
 
     def key_right(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             if self._fail_option == "Retry":
@@ -1212,6 +1229,8 @@ class UISoftware(UIModule):
         # Manual refresh: re-fetch the manifest with the same feedback as the
         # automatic check on entry — the bottom status line in browse, the
         # full "Checking for updates" screen when currently offline.
+        if self._shows_wifi_notice():
+            return
         if self._phase == "browse":
             if not self._local_only:
                 self._start_refresh()
@@ -1306,8 +1325,9 @@ class UISoftware(UIModule):
         )
         y += 20
 
-        # Progress bar
-        bar_x, bar_w, bar_h = 4, 120, 12
+        # Progress bar, with a 4 px margin on each side of the screen
+        bar_x, bar_h = 4, 12
+        bar_w = self.display_class.resX - 2 * bar_x
         # Background fill so bar is always visible
         self.draw.rectangle(
             [bar_x, y, bar_x + bar_w, y + bar_h],

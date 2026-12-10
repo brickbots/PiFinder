@@ -151,7 +151,6 @@ try:
         status.write_text("nospace 900 100")
         got = sys_utils.get_upgrade_progress()
         assert (got["phase"], got["total"], got["done"]) == ("nospace", 900, 100)
-        assert sys_utils.get_upgrade_state() == sys_utils.UPGRADE_STATE_FAILED
         status.write_text("nospace")
         assert sys_utils.get_upgrade_progress()["phase"] == "nospace"
 
@@ -162,7 +161,6 @@ try:
         monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "activating")
         status.write_text("freeing")
         assert sys_utils.get_upgrade_progress()["phase"] == "freeing"
-        assert sys_utils.get_upgrade_state() == sys_utils.UPGRADE_STATE_RUNNING
         # A stale status of a service that stopped is a failure.
         monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "failed")
         assert sys_utils.get_upgrade_progress()["phase"] == "failed"

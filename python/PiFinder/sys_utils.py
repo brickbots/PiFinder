@@ -527,11 +527,6 @@ def shutdown() -> None:
 # Software updates — async upgrade via systemd service
 # ---------------------------------------------------------------------------
 
-UPGRADE_STATE_IDLE = "idle"
-UPGRADE_STATE_RUNNING = "running"
-UPGRADE_STATE_SUCCESS = "success"
-UPGRADE_STATE_FAILED = "failed"
-
 UPGRADE_REF_FILE = Path("/run/pifinder/upgrade-ref")
 UPGRADE_SELECTION_FILE = Path("/run/pifinder/upgrade-selection.json")
 UPGRADE_STATUS_FILE = Path("/run/pifinder/upgrade-status")
@@ -651,35 +646,6 @@ def list_rollback_targets(
         )
     targets.sort(key=lambda t: t[0], reverse=True)
     return [entry for _generation, entry in targets]
-
-
-def get_upgrade_state() -> str:
-    """Poll upgrade status file written by the upgrade service."""
-    try:
-        status = UPGRADE_STATUS_FILE.read_text().strip()
-    except FileNotFoundError:
-        # Service hasn't written status yet — check if it's still starting
-        svc = _upgrade_service_state()
-        if svc in ("activating", "active"):
-            return UPGRADE_STATE_RUNNING
-        if svc == "failed":
-            return UPGRADE_STATE_FAILED
-        return UPGRADE_STATE_IDLE
-
-    if status == "success":
-        return UPGRADE_STATE_SUCCESS
-    elif status in ("failed", "unavailable", "connfail") or status.startswith(
-        "nospace"
-    ):
-        return UPGRADE_STATE_FAILED
-    elif status.startswith("downloading") or status in (
-        "starting",
-        "freeing",
-        "activating",
-        "rebooting",
-    ):
-        return UPGRADE_STATE_RUNNING
-    return UPGRADE_STATE_IDLE
 
 
 def get_upgrade_progress() -> dict:

@@ -337,15 +337,13 @@ def go_wifi_cli(ui_module: UIModule) -> None:
 
 
 def get_wifi_mode(ui_module: UIModule) -> list[str]:
-    # Report the live mode from NetworkManager (as the web UI does), not the
-    # static wifi_status.txt — that file is written once at setup and never
-    # tracks reality, so it showed "Client" while the device was on the AP.
+    """The live WiFi mode from NetworkManager, as the web UI shows it.
+    No mode is selected when NetworkManager does not answer."""
     try:
         return [sys_utils.get_wifi_mode()]
-    except Exception:
-        wifi_txt = f"{utils.pifinder_dir}/wifi_status.txt"
-        with open(wifi_txt, "r") as wfs:
-            return [wfs.read()]
+    except Exception as e:  # noqa: BLE001 - the menu must open
+        logger.warning("Could not read the WiFi mode: %s", e)
+        return []
 
 
 def set_location(ui_module: UIModule) -> None:

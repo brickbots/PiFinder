@@ -396,9 +396,18 @@ def serialize_solution(solution) -> str:
 _sys_utils_module = None
 
 
+# Set to 1, true or yes to use the fake sys_utils on any machine.
+FAKE_SYS_UTILS_ENV = "PIFINDER_USE_FAKE_SYS_UTILS"
+
+
 def get_sys_utils():
     global _sys_utils_module
     if _sys_utils_module is not None:
+        return _sys_utils_module
+
+    if os.environ.get(FAKE_SYS_UTILS_ENV, "").lower() in ("1", "true", "yes"):
+        logger.info("%s is set: using the fake sys_utils", FAKE_SYS_UTILS_ENV)
+        _sys_utils_module = importlib.import_module("PiFinder.sys_utils_fake")
         return _sys_utils_module
 
     try:
