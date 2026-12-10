@@ -104,7 +104,16 @@ jobs:
         with:
           determinate: false
 
+      - name: Build missing data packs
+        id: packbuild
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build ./source .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
@@ -112,10 +121,11 @@ jobs:
           role-duration-seconds: 14400
 
       - name: Upload data packs to the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
         env:
           PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
         run: |
           if [ -z "$PACKS_SIGNING_KEY" ]; then
             echo "::error::The packs environment has no PACKS_SIGNING_KEY"; exit 1
           fi
-          .trusted-ci/.github/scripts/push_packs.sh ./source
+          .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
