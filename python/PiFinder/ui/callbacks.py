@@ -82,8 +82,10 @@ def activate_debug(ui_module: UIModule) -> None:
 def test_mode_suffix(ui_module: UIModule) -> str:
     """Returns ON/OFF suffix for Test Mode menu entry."""
     if ui_module.config_object.get_option("test_mode", False):
-        return " ON"
-    return " OFF"
+        # TRANSLATORS: suffix after the Test Mode menu item
+        return " " + _("ON")
+    # TRANSLATORS: suffix after the Test Mode menu item
+    return " " + _("OFF")
 
 
 def set_exposure(ui_module: UIModule) -> None:

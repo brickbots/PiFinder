@@ -7,6 +7,7 @@ This module contains the UI Status class
 
 import time
 
+from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder import calc_utils
 from PiFinder import utils
@@ -56,7 +57,7 @@ class UIStatus(UIModule):
     Displays various status information
     """
 
-    __title__ = "STATUS"
+    __title__ = N_("STATUS")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

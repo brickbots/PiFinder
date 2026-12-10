@@ -26,6 +26,7 @@ from typing import (
     Tuple,
 )
 
+from PiFinder.i18n import N_
 from PiFinder import data_packs, utils
 from PiFinder.data_packs import Pack
 from PiFinder.ui.base import UIModule
@@ -222,8 +223,10 @@ def pack_view(
         if percent is None:
             text = _("Starting")
         else:
-            text = _("{percent}% of {size}").format(
-                percent=percent, size=format_size(size)
+            # TRANSLATORS: {percent} is a percentage with its sign, for
+            # example "37%"
+            text = _("{percent} of {size}").format(
+                percent=f"{percent}%", size=format_size(size)
             )
         question = delete_question(size) if has_profile else stop_question()
         return PackView(text, (DELETE,), question, MARK_BUSY)
@@ -387,7 +390,7 @@ class UIDataPacks(UIModule):
       confirm - the question before "Delete"
     """
 
-    __title__ = "DATA PACKS"
+    __title__ = N_("DATA PACKS")
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

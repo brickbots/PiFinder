@@ -1,3 +1,4 @@
+import builtins
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -17,6 +18,9 @@ from PiFinder.ui.software import (
     UISoftware,
     UPDATE_MANIFEST_URL,
     _annotate_trunk_entries,
+    _channel_label,
+    _entry_from_manifest,
+    _option_label,
     _entry_detail,
     _entry_row_parts,
     _fetch_update_manifest,
@@ -989,3 +993,36 @@ def test_draw_upgrading_checking_count_shows_the_amount():
 )
 def test_format_amount_picks_the_unit_by_total(done, total, text):
     assert format_amount(done, total) == text
+
+
+@pytest.mark.unit
+class TestUserLabels:
+    """Channel names, option texts and build subtitles go through _()."""
+
+    @pytest.fixture
+    def marked(self, monkeypatch):
+        monkeypatch.setattr(builtins, "_", lambda text: f"<{text}>")
+
+    def test_channel_labels(self, marked):
+        assert _channel_label("stable") == "<Stable>"
+        assert _channel_label("beta") == "<Beta>"
+        assert _channel_label("unstable") == "<Unstable>"
+        assert _channel_label("rollback") == "<Rollback>"
+
+    def test_unknown_channel_is_capitalized(self, marked):
+        assert _channel_label("nightly") == "Nightly"
+
+    def test_option_labels(self, marked):
+        for option in ("Install", "Notes", "Cancel", "Retry"):
+            assert _option_label(option) == f"<{option}>"
+
+    def test_english_labels_do_not_change(self):
+        assert _channel_label("rollback") == "Rollback"
+        assert _option_label("Install") == "Install"
+
+    def test_invalid_build_subtitle(self, marked):
+        entry = _entry_from_manifest(
+            {"label": "v3.1.3", "store_path": "not-a-store-path"}, "stable"
+        )
+        assert entry is not None
+        assert entry["subtitle"] == "<v3.1.3 (invalid build)>"
