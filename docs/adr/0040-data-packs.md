@@ -121,7 +121,7 @@ There are no pop-ups in the observing tool, and no web UI for packs for now.
 ## Consequences
 
 - Each pack update opens its own differ session, with the pack as the target. The server sizes the budget from the pack closure, so it needs no change.
-- CI uploads the shards and the packs to the pack cache. It needs the secrets `PACKS_AWS_ACCESS_KEY_ID`, `PACKS_AWS_SECRET_ACCESS_KEY` and `PACKS_SIGNING_KEY`. Without them it does not upload the packs.
+- CI uploads the shards and the packs to the pack cache. Each upload job runs in the GitHub environment `packs`. It gets write access to the bucket through GitHub OIDC (the AWS role `pifinder-packs-ci`, ARN in the environment variable `PACKS_AWS_ROLE_ARN`), so no AWS key is stored. The signing key `PACKS_SIGNING_KEY` is a secret of that environment. Without it the release does not upload the packs. Only two workflows upload: the release, and the manual run "Upload data packs" (`packs.yml`) for a branch or a reviewed PR commit. Both use the upload script from their own repository and commit, never the copy in the code they build. A testable PR build does not upload packs and gets none of these secrets, because it runs code from the PR.
 - Each download from S3 has a charge, about $0.09 for each GB. A full download of the catalog images is about $0.36.
 - The bucket allows public reads and public listing. With the listing, a missing narinfo gives 404, not 403, so the device can tell "not in the cache" from "offline".
 - A new image means: build the new `tar.zst` of its shard, upload it to `files.pifinder.eu`, and change the hash in Nix. A shard that passes 256 MiB must be cut again, and its new shards download in full.

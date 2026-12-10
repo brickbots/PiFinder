@@ -19,6 +19,13 @@ name: Build PiFinder NixOS (testable PRs)
 # the only slow one; every build after it is fast. The self-hosted Pi5 is a
 # last-resort fallback that only runs if the hosted build fails.
 #
+# Data packs: a PR build does not upload them. No job here uses the packs
+# environment, so none gets the pack signing key or AWS access to the pack
+# cache. push_packs.sh would come from the PR head, so its author could read
+# them. Packs upload only in the release and in the manual "Upload data
+# packs" run (packs.yml). A PR that changes a pack builds and installs, but
+# a device gets the new pack only after one of these runs (ADR 0040).
+#
 # When a PR closes, the prune-manifest job removes the builds of all PRs that
 # are no longer open. Otherwise devices offer code that will never be merged.
 on:
@@ -102,21 +109,6 @@ jobs:
             echo "No ATTIC_TOKEN — skipping push; build is verify-only"
           fi
 
-      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). A
-      # pack changes rarely, so a PR build uploads a new pack there too.
-      - name: Upload data packs to the pack cache
-        if: steps.push.outcome == 'success'
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
-          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: |
-          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            .github/scripts/push_packs.sh
-          else
-            echo "::warning::No pack cache secrets: the data packs are not uploaded"
-          fi
-
   # Last-resort fallback: self-hosted Pi5. Only runs if the hosted build failed
   # (e.g. hosted-runner outage or capacity). The Pi5 is slow for a from-scratch
   # kernel, hence the longer timeout.
@@ -172,18 +164,6 @@ jobs:
           attic push pifinder:pifinder "$STORE_PATH"
           attic push pifinder:pifinder "$DEV_SHELL_PATH"
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
-
-      - name: Upload data packs to the pack cache
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
-          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: |
-          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            .github/scripts/push_packs.sh
-          else
-            echo "::warning::No pack cache secrets: the data packs are not uploaded"
-          fi
 
   # Stamp the PR's build into the metadata-only nixos-manifest branch. Runs the
   # TRUSTED scripts from the base branch (default checkout), never the fork's,

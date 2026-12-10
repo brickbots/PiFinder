@@ -55,6 +55,10 @@ jobs:
     needs: build-hosted
     if: always() && needs.build-hosted.result == 'failure'
     runs-on: [self-hosted, aarch64]
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 240
     outputs:
       store_path: ${{ steps.push.outputs.store_path }}
@@ -97,19 +101,6 @@ jobs:
             attic push pifinder:pifinder-release "$STORE_PATH"
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
-
-      # Data packs go to the pack cache, a public S3 bucket (ADR 0040).
-      - name: Upload data packs to the pack cache
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
-          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: |
-          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            .github/scripts/push_packs.sh
-          else
-            echo "::warning::No pack cache secrets: the data packs are not uploaded"
-          fi
 
       # Lean image: the system and an empty PiFinder_data.
       - name: Build SD image
@@ -157,11 +148,55 @@ jobs:
           path: result-mig/pifinder-migration.tar.zst
           retention-days: 1
 
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). These
+      # steps come last, because the AWS credentials stay in the environment
+      # of the job after they are set. The upload script comes from this
+      # repository at the commit of this workflow, not from the source
+      # checkout, which can be another repository (source_repository). The
+      # signing key is a secret of the packs environment, and the bucket
+      # accepts only the OIDC token of that environment.
+      - name: Check for the pack signing key
+        id: packkey
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No pack signing key: the data packs are not uploaded"
+          fi
+
+      - name: Check out the trusted upload script
+        if: steps.packkey.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: AWS credentials for the pack cache
+        if: steps.packkey.outputs.set == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        if: steps.packkey.outputs.set == 'true'
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: .trusted-ci/.github/scripts/push_packs.sh
+
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU). Attic
   # substitutes anything already built, so only a kernel/source change compiles
   # from scratch (~1 h here); the result is pushed back so the next build is fast.
   build-hosted:
     runs-on: ubuntu-24.04-arm
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 150
     outputs:
       store_path: ${{ steps.push.outputs.store_path }}
@@ -205,19 +240,6 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
-      # Data packs go to the pack cache, a public S3 bucket (ADR 0040).
-      - name: Upload data packs to the pack cache
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
-          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: |
-          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            .github/scripts/push_packs.sh
-          else
-            echo "::warning::No pack cache secrets: the data packs are not uploaded"
-          fi
-
       # Lean image: the system and an empty PiFinder_data.
       - name: Build SD image
         run: |
@@ -260,6 +282,46 @@ jobs:
           name: migimage-hosted
           path: result-mig/pifinder-migration.tar.zst
           retention-days: 1
+
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). These
+      # steps come last, because the AWS credentials stay in the environment
+      # of the job after they are set. The upload script comes from this
+      # repository at the commit of this workflow, not from the source
+      # checkout, which can be another repository (source_repository). The
+      # signing key is a secret of the packs environment, and the bucket
+      # accepts only the OIDC token of that environment.
+      - name: Check for the pack signing key
+        id: packkey
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No pack signing key: the data packs are not uploaded"
+          fi
+
+      - name: Check out the trusted upload script
+        if: steps.packkey.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: AWS credentials for the pack cache
+        if: steps.packkey.outputs.set == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        if: steps.packkey.outputs.set == 'true'
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: .trusted-ci/.github/scripts/push_packs.sh
 
   # Arch-independent: package the migration tarball + checksums and publish. Runs
   # on whichever build succeeded (hosted preferred).

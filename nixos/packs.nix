@@ -63,7 +63,9 @@ in {
     };
     publicKey = lib.mkOption {
       type = lib.types.str;
-      default = "";
+      # The secret key is PACKS_SIGNING_KEY in the GitHub environment packs
+      # of brickbots/PiFinder (ADR 0040).
+      default = "pifinder-packs-1:QFIQKArux7Ht4WPGDhEv38csFiFyvEZs4M3mIJ5Zk6A=";
       description = ''
         The key that signs the pack cache, "pifinder-packs-1:<base64>".
         Empty: the device does not use the pack cache. Never set a

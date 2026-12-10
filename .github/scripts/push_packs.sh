@@ -15,12 +15,20 @@
 # `nix copy` uploads only the paths that the bucket does not have.
 #
 # Environment:
-#   AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY   write access to the bucket
-#   PACKS_SIGNING_KEY                          the secret key pifinder-packs-1
+#   AWS credentials     write access to the bucket. In CI, these are the
+#                       short-lived credentials of the OIDC role that
+#                       aws-actions/configure-aws-credentials sets.
+#   PACKS_SIGNING_KEY   the secret key pifinder-packs-1
 #
 # Usage:
-#   push_packs.sh
+#   push_packs.sh [FLAKE]
+#
+# FLAKE is the folder of the flake with the packs, the current folder by
+# default. The flake is evaluated in pure mode and the packs build in the
+# sandbox, so code in FLAKE cannot read the keys.
 set -euo pipefail
+
+FLAKE="${1:-.}"
 
 # The same bucket as pifinder.packCache.url in nixos/packs.nix.
 BUCKET="pifinder-packs"
@@ -32,10 +40,10 @@ trap 'rm -f "$key"' EXIT
 printf '%s\n' "$PACKS_SIGNING_KEY" > "$key"
 public_key=$(nix key convert-secret-to-public < "$key")
 
-mapfile -t PACKS < <(nix eval --json .#dataPacks --apply builtins.attrNames | jq -r '.[]')
+mapfile -t PACKS < <(nix eval --json "${FLAKE}#dataPacks" --apply builtins.attrNames | jq -r '.[]')
 
 for pack in "${PACKS[@]}"; do
-  attr=".#dataPacks.${pack}"
+  attr="${FLAKE}#dataPacks.${pack}"
   out=$(nix eval --raw "${attr}.outPath")
   hash=$(basename "$out" | cut -d- -f1)
   if curl -sf -o /dev/null "${CACHE_URL}/${hash}.narinfo"; then
