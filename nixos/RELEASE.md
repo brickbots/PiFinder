@@ -92,7 +92,9 @@ gh workflow run release.yml -R brickbots/PiFinder --ref main \
 ```
 
 - `version`: semver, no `v`. A beta gets the tag `vX.Y.Z-beta`, and GitHub
-  marks its release as a pre-release.
+  marks its release as a pre-release. A second beta of the same version has a
+  suffix, for example `3.1.3-beta2`. Its tag is then `v3.1.3-beta2`, without
+  one more `-beta`.
 - A beta goes first in the `beta` list of the manifest. The Software screen
   shows it only on a device that has the beta channel on.
 - While the manifest has only betas, 2.6.4 migrates to the newest beta. Keep

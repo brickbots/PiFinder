@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (e.g., 2.5.0)'
+        description: 'Version (e.g., 3.1.3, or 3.1.3-beta2 for a second beta of 3.1.3)'
         required: true
       notes:
         description: 'Release notes'
@@ -416,10 +416,17 @@ jobs:
           name: migimage-hosted
           path: mig-hosted
 
+      # A beta gets "-beta" after the version, unless the version already
+      # has a suffix (for example 3.1.3-beta2).
       - name: Compute tag
+        env:
+          VERSION: ${{ inputs.version }}
+          TYPE: ${{ inputs.type }}
         run: |
-          TAG="v${{ inputs.version }}"
-          [[ "${{ inputs.type }}" == "beta" ]] && TAG="${TAG}-beta"
+          TAG="v${VERSION}"
+          if [[ "$TYPE" == "beta" && "$VERSION" != *-* ]]; then
+            TAG="${TAG}-beta"
+          fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Assemble image + migration tarball + checksums
