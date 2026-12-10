@@ -1,7 +1,7 @@
 name: Release NixOS image
 
-# Builds the PiFinder NixOS SD images (lean, and full when flake.nix has
-# catalog images) and the migration tarball and publishes them as
+# Builds the PiFinder NixOS SD images (lean, and full on request) and the
+# migration tarball and publishes them as
 # a GitHub (pre-)release, and records the closure in the nixos-manifest branch.
 #
 # Runners are native aarch64 (no QEMU): the free GitHub-hosted
@@ -39,6 +39,10 @@ on:
         description: 'Build a new migration tarball (only when the migration itself changes; off = use the newest tarball in the manifest)'
         type: boolean
         default: false
+      full_image:
+        description: 'Also build the full SD image with the data packs (ADR 0040). It is larger than the 2 GiB limit of a release file.'
+        type: boolean
+        default: false
 
 # Read-only by default. The release job asks for contents: write itself.
 permissions:
@@ -51,6 +55,10 @@ jobs:
     needs: build-hosted
     if: always() && needs.build-hosted.result == 'failure'
     runs-on: [self-hosted, aarch64]
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 240
     outputs:
       store_path: ${{ steps.push.outputs.store_path }}
@@ -106,17 +114,14 @@ jobs:
           path: result-sd/sd-image/*.img.zst
           retention-days: 1
 
-      # Full image: the lean image plus the catalog images. It exists only when
-      # flake.nix sets catalogImagesSrc (plan A4 and B8).
+      # Full image: the lean image plus the data packs with inFullImage
+      # (ADR 0040). Only on request: see the size check in the release job.
       - name: Build full SD image
         id: full
+        if: inputs.full_image
         run: |
-          if [ "$(nix eval --json .#images --apply 'i: i ? pifinder-full')" = true ]; then
-            nix build .#images.pifinder-full -L -o result-full
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No images.pifinder-full: publishing the lean image only."
-          fi
+          nix build .#images.pifinder-full -L -o result-full
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
         if: steps.full.outputs.built == 'true'
@@ -143,11 +148,64 @@ jobs:
           path: result-mig/pifinder-migration.tar.zst
           retention-days: 1
 
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). These
+      # steps come last, because the AWS credentials stay in the environment
+      # of the job after they are set. The upload script comes from this
+      # repository at the commit of this workflow, not from the source
+      # checkout, which can be another repository (source_repository). The
+      # signing key is a secret of the packs environment, and the bucket
+      # accepts only the OIDC token of that environment.
+      - name: Check for the pack signing key
+        id: packkey
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No pack signing key: the data packs are not uploaded"
+          fi
+
+      - name: Check out the trusted upload script
+        if: steps.packkey.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Build missing data packs
+        id: packbuild
+        if: steps.packkey.outputs.set == 'true'
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build . .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
+
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU). Attic
   # substitutes anything already built, so only a kernel/source change compiles
   # from scratch (~1 h here); the result is pushed back so the next build is fast.
   build-hosted:
     runs-on: ubuntu-24.04-arm
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 150
     outputs:
       store_path: ${{ steps.push.outputs.store_path }}
@@ -203,17 +261,14 @@ jobs:
           path: result-sd/sd-image/*.img.zst
           retention-days: 1
 
-      # Full image: the lean image plus the catalog images. It exists only when
-      # flake.nix sets catalogImagesSrc (plan A4 and B8).
+      # Full image: the lean image plus the data packs with inFullImage
+      # (ADR 0040). Only on request: see the size check in the release job.
       - name: Build full SD image
         id: full
+        if: inputs.full_image
         run: |
-          if [ "$(nix eval --json .#images --apply 'i: i ? pifinder-full')" = true ]; then
-            nix build .#images.pifinder-full -L -o result-full
-            echo "built=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No images.pifinder-full: publishing the lean image only."
-          fi
+          nix build .#images.pifinder-full -L -o result-full
+          echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
         if: steps.full.outputs.built == 'true'
@@ -236,6 +291,55 @@ jobs:
           name: migimage-hosted
           path: result-mig/pifinder-migration.tar.zst
           retention-days: 1
+
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). These
+      # steps come last, because the AWS credentials stay in the environment
+      # of the job after they are set. The upload script comes from this
+      # repository at the commit of this workflow, not from the source
+      # checkout, which can be another repository (source_repository). The
+      # signing key is a secret of the packs environment, and the bucket
+      # accepts only the OIDC token of that environment.
+      - name: Check for the pack signing key
+        id: packkey
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No pack signing key: the data packs are not uploaded"
+          fi
+
+      - name: Check out the trusted upload script
+        if: steps.packkey.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Build missing data packs
+        id: packbuild
+        if: steps.packkey.outputs.set == 'true'
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build . .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
 
   # Arch-independent: package the migration tarball + checksums and publish. Runs
   # on whichever build succeeded (hosted preferred).
@@ -328,8 +432,15 @@ jobs:
           fi
           mkdir -p release
           cp "$IMAGE_SRC" "release/pifinder-${TAG}.img.zst"
-          # The full image is optional (flake.nix catalogImagesSrc).
+          # The full image comes only with the full_image input. A release
+          # file can be at most 2 GiB, and the catalog images alone are
+          # 4 GB, so the release stops here with the size.
           if [ -n "$FULL_SRC" ]; then
+            FULL_MB=$(( $(stat -c%s "$FULL_SRC") / 1048576 ))
+            if [ "${FULL_MB}" -ge 2048 ]; then
+              echo "::error::full image is ${FULL_MB}MB; a GitHub release file can be at most 2048MB"
+              exit 1
+            fi
             cp "$FULL_SRC" "release/pifinder-full-${TAG}.img.zst"
           fi
 
