@@ -1,6 +1,9 @@
 import nox
 
 nox.options.sessions = ["lint", "format", "type_hints", "smoke_tests"]
+# virtualenv 21+ requires Python 3.10+ to create environments; stdlib venv
+# creates the Python 3.9 session environments directly.
+nox.options.default_venv_backend = "venv"
 
 
 @nox.session(reuse_venv=True, python="3.9")
