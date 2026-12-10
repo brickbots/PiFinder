@@ -194,9 +194,10 @@ built the 2.1 catalog from the Gaia archive is not in this repository.
    `/srv/copyparty/public/pifinder/gaia_stars_vN/` on proxnix. Never change
    the files of a published folder: a fixed-output hash that no longer
    matches breaks each build that needs the path.
-5. In `gaia-stars.nix`, set `version`, `baseUrl` and the hashes. The hash of
-   a band is `nix hash path mag_XX_YY` of the unpacked directory. The hash of
-   the metadata is `nix hash file metadata.json`.
+5. In `gaia-stars.nix`, set `baseUrl` and the hashes. The hash of a band
+   is `nix hash path mag_XX_YY` of the unpacked directory. The hash of the
+   metadata is `nix hash path metadata.json`. Do not change the shard names:
+   the differ finds the old band by its name.
 6. If the format changes, change the reader and `CATALOG_MAJOR_VERSION` in
    `star_catalog.py` in the same change.
 
