@@ -1,0 +1,121 @@
+name: Upload data packs
+
+# Manual run: build the data packs of a branch or a PR of this repository and
+# upload them to the pack cache (ADR 0040). Only a user with write access can
+# start it.
+#
+# The pack cache secrets never reach code from the branch or the PR:
+# - The upload script comes from the commit of this workflow (.trusted-ci),
+#   not from the source checkout (source).
+# - The signing key is a secret of the packs environment. The bucket accepts
+#   uploads only with the OIDC token of that environment, so no AWS key is
+#   stored anywhere.
+# - The script evaluates the source flake in pure mode, and the packs build
+#   in the Nix sandbox. Neither can read the environment or /tmp.
+# - For a PR, the run needs the commit you reviewed. It stops when the PR
+#   head is another commit, so a push after the review is not signed.
+on:
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: 'PR number in this repository (blank = build the branch below)'
+        required: false
+        default: ''
+      sha:
+        description: 'For a PR: the full commit SHA that you reviewed'
+        required: false
+        default: ''
+      branch:
+        description: 'Branch of this repository, when no PR is given'
+        required: false
+        default: 'main'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packs-upload
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    # The packs are aarch64 derivations (pkgsAarch64 in flake.nix).
+    runs-on: ubuntu-24.04-arm
+    environment: packs
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    timeout-minutes: 240
+    steps:
+      - name: Select the source
+        id: src
+        env:
+          PR: ${{ inputs.pr }}
+          SHA: ${{ inputs.sha }}
+          BRANCH: ${{ inputs.branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ -n "$PR" ]; then
+            if ! [[ "$PR" =~ ^[0-9]+$ ]]; then
+              echo "::error::pr must be a number"; exit 1
+            fi
+            if ! [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::A PR run needs the full commit SHA that you reviewed"; exit 1
+            fi
+            HEAD=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.sha)
+            if [ "$HEAD" != "$SHA" ]; then
+              echo "::error::PR #$PR head is $HEAD, not the reviewed $SHA"; exit 1
+            fi
+            echo "ref=refs/pull/$PR/head" >> "$GITHUB_OUTPUT"
+            echo "label=PR #$PR at $SHA" >> "$GITHUB_OUTPUT"
+          else
+            echo "ref=$BRANCH" >> "$GITHUB_OUTPUT"
+            echo "label=branch $BRANCH" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.src.outputs.ref }}
+          path: source
+          persist-credentials: false
+
+      - name: Check the source commit
+        env:
+          SHA: ${{ inputs.sha }}
+          LABEL: ${{ steps.src.outputs.label }}
+        run: |
+          set -euo pipefail
+          GOT=$(git -C source rev-parse HEAD)
+          if [ -n "$SHA" ] && [ "$GOT" != "$SHA" ]; then
+            echo "::error::Checked out $GOT, not $SHA"; exit 1
+          fi
+          echo "Data packs from $LABEL, commit $GOT" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check out the trusted upload script
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - uses: DeterminateSystems/nix-installer-action@main
+        with:
+          determinate: false
+
+      - name: AWS credentials for the pack cache
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -z "$PACKS_SIGNING_KEY" ]; then
+            echo "::error::The packs environment has no PACKS_SIGNING_KEY"; exit 1
+          fi
+          .trusted-ci/.github/scripts/push_packs.sh ./source
