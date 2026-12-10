@@ -15,7 +15,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (e.g., 2.5.0)'
+        description: 'Version (e.g., 3.1.3, or 3.1.3-beta2 for a second beta of 3.1.3)'
         required: true
       notes:
         description: 'Release notes'
@@ -102,10 +102,14 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
-      # Lean image: the system and an empty PiFinder_data.
+      # Lean image: the system and an empty PiFinder_data. --impure lets the
+      # flake read PIFINDER_IMAGE_VERSION, the version that the image records
+      # in current-build.json. The system store path does not change.
       - name: Build SD image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder -L -o result-sd
+          nix build --impure .#images.pifinder -L -o result-sd
 
       - name: Upload SD image
         uses: actions/upload-artifact@v4
@@ -119,8 +123,10 @@ jobs:
       - name: Build full SD image
         id: full
         if: inputs.full_image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder-full -L -o result-full
+          nix build --impure .#images.pifinder-full -L -o result-full
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
@@ -249,10 +255,14 @@ jobs:
           fi
           echo "store_path=$STORE_PATH" >> "$GITHUB_OUTPUT"
 
-      # Lean image: the system and an empty PiFinder_data.
+      # Lean image: the system and an empty PiFinder_data. --impure lets the
+      # flake read PIFINDER_IMAGE_VERSION, the version that the image records
+      # in current-build.json. The system store path does not change.
       - name: Build SD image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder -L -o result-sd
+          nix build --impure .#images.pifinder -L -o result-sd
 
       - name: Upload SD image
         uses: actions/upload-artifact@v4
@@ -266,8 +276,10 @@ jobs:
       - name: Build full SD image
         id: full
         if: inputs.full_image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder-full -L -o result-full
+          nix build --impure .#images.pifinder-full -L -o result-full
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
@@ -404,10 +416,17 @@ jobs:
           name: migimage-hosted
           path: mig-hosted
 
+      # A beta gets "-beta" after the version, unless the version already
+      # has a suffix (for example 3.1.3-beta2).
       - name: Compute tag
+        env:
+          VERSION: ${{ inputs.version }}
+          TYPE: ${{ inputs.type }}
         run: |
-          TAG="v${{ inputs.version }}"
-          [[ "${{ inputs.type }}" == "beta" ]] && TAG="${TAG}-beta"
+          TAG="v${VERSION}"
+          if [[ "$TYPE" == "beta" && "$VERSION" != *-* ]]; then
+            TAG="${TAG}-beta"
+          fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
       - name: Assemble image + migration tarball + checksums
