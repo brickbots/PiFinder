@@ -3,6 +3,21 @@
     "beta": [
       {
         "available": true,
+        "built_at": "2026-12-10T18:34:22+00:00",
+        "kind": "release",
+        "label": "v3.1.3-beta2",
+        "migration_v2_sha256_url": "https://github.com/brickbots/PiFinder/releases/download/v3.1.3-beta/pifinder-migration-v3.1.3-beta.tar.zst.sha256",
+        "migration_v2_url": "https://github.com/brickbots/PiFinder/releases/download/v3.1.3-beta/pifinder-migration-v3.1.3-beta.tar.zst",
+        "notes": "Second beta of PiFinder software 3.1.3 (NixOS). Use it to test. It is not a stable release.\n\nNew:\n- Data packs. The POSS catalog images are a download in Tools > Data packs. A unit that moves from Pi OS keeps its images.\n- Recovery mode for a PiFinder that does not start.\n- Help text on every display, in every language.\n- Translations of the new screens in German, Spanish, French and Chinese.\n\nFixes:\n- A unit with an imx296 or imx477 camera can change its camera in the menu again.\n- The version shows correctly after a rollback and on a new SD card.\n- When you save a WiFi network over the PiFinder AP, the AP stays on.\n- The GPS baud rate menu works again.\n- USB host mode works on the Pi 4B USB-C port and on the CM4.\n- An SSH logout does not slow down the solver.\n- A change to Chinese restarts PiFinder, so the font loads.\n- Log configuration uploads work.\n- Safer upgrades and rollback, a check of free space on the SD card, and one diagnostics record for each failure.\n\nNot tested on all hardware. Please report faults.",
+        "source_ref": "v3.1.3-beta2",
+        "source_repo": "mrosseel/PiFinder",
+        "source_sha": "31bf430f826b4d6fcdf72f64764b3fdec9a7245d",
+        "store_path": "/nix/store/n8hpm78vazyycwpwpz2k9ww0cpd3n3fv-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "title": "PiFinder v3.1.3-beta2",
+        "version": "3.1.3-beta2"
+      },
+      {
+        "available": true,
         "built_at": "2026-11-11T00:33:53+00:00",
         "kind": "release",
         "label": "v3.1.3-beta",
@@ -288,6 +303,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-10T18:31:27+00:00",
+  "generated_at": "2026-12-10T18:34:23+00:00",
   "schema": 1
 }
