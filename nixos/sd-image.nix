@@ -40,7 +40,7 @@
   sdImage.expandOnBoot = false;
 
   # First boot: grow partition 2 to the end of the card, then the btrfs on
-  # it. Runs once: register-nix-paths deletes /nix-path-registration.
+  # it. Runs once: nix-path-registration deletes /nix-path-registration.
   systemd.services.pifinder-grow-root = {
     description = "Grow the btrfs root to fill the SD card";
     unitConfig = {
@@ -51,7 +51,7 @@
     before = [
       "sysinit.target"
       "shutdown.target"
-      "register-nix-paths.service"
+      "nix-path-registration.service"
     ];
     after = [ "local-fs.target" ];
     conflicts = [ "shutdown.target" ];
