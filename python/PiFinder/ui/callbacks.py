@@ -311,6 +311,11 @@ def switch_language(ui_module: UIModule) -> None:
     )
     lang.install()
     logger.info("Switch Language: %s", iso2_code)
+    if iso2_code == "zh":
+        # The fonts load once at start. Chinese needs the CJK font, so restart.
+        # The CJK font also has Latin glyphs, so a switch away from Chinese
+        # shows correct text without a restart.
+        restart_pifinder(ui_module)
 
 
 def go_wifi_ap(ui_module: UIModule) -> None:

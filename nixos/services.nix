@@ -138,6 +138,25 @@ let
     fi
     printf 'pifinder:%s\n' "$NEW_PASSWORD" | ${pkgs.shadow}/bin/chpasswd
   '';
+  # gpsd start script. GPSD_OPTIONS, OPTIONS and DEVICES come from
+  # /etc/default/gpsd, as in the packaged gpsd.service. The GPS Baud Rate menu
+  # writes gps_baud_rate to config.json. 115200 sets a fixed speed. All other
+  # values keep GPSD_OPTIONS, which is the autobaud hunt unless gpsBaud is set.
+  # The script writes the speed to /run/pifinder-gpsd/speed for the app.
+  pifinder-gpsd-start = pkgs.writeShellScript "pifinder-gpsd-start" ''
+    BAUD=$(${pkgs.jq}/bin/jq -r '.gps_baud_rate // empty' \
+      /home/pifinder/PiFinder_data/config.json 2>/dev/null || true)
+    if [ "$BAUD" = "115200" ]; then
+      SPEED=115200
+      SPEED_OPTIONS="-s 115200"
+    else
+      SPEED=auto
+      SPEED_OPTIONS="''${GPSD_OPTIONS:-}"
+    fi
+    printf '%s\n' "$SPEED" > /run/pifinder-gpsd/speed || true
+    # The option variables contain more than one word, so they are not quoted.
+    exec ${pkgs.gpsd}/sbin/gpsd $SPEED_OPTIONS ''${OPTIONS:-} ''${DEVICES:-}
+  '';
   pifinder-switch-camera = pkgs.writeShellScriptBin "pifinder-switch-camera" ''
     set -euo pipefail
     CAM="''${1:?usage: pifinder-switch-camera <camera>}"
@@ -411,6 +430,7 @@ in {
       { command = "/run/current-system/sw/bin/systemctl restart pifinder.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl stop pifinder.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl start pifinder.service"; options = [ "NOPASSWD" ]; }
+      { command = "/run/current-system/sw/bin/systemctl restart gpsd.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl restart avahi-daemon.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/avahi-set-host-name *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/shutdown -r now"; options = [ "NOPASSWD" ]; }
@@ -992,6 +1012,16 @@ in {
     GPSD_OPTIONS="${lib.optionalString (cfg.gpsBaud != null) "-s ${toString cfg.gpsBaud}"}"
     USBAUTO="true"
   '';
+
+  # Start gpsd through pifinder-gpsd-start, so that it uses the speed from the
+  # GPS Baud Rate menu. The app restarts gpsd after a change (sudo rule above).
+  systemd.services.gpsd = {
+    unitConfig.RequiresMountsFor = "/home/pifinder/PiFinder_data";
+    serviceConfig = {
+      RuntimeDirectory = "pifinder-gpsd";
+      ExecStart = [ "" "${pifinder-gpsd-start}" ];
+    };
+  };
 
   # Ensure gpsd user/group exist (normally created by services.gpsd module)
   users.users.gpsd = {

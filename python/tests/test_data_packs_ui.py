@@ -12,6 +12,7 @@ import PiFinder.i18n  # noqa: F401
 from PiFinder import cat_images, data_packs
 from PiFinder.data_packs import Pack
 from PiFinder.ui import data_packs as ui_packs
+from PiFinder.ui import object_details
 from PiFinder.ui.ui_utils import wrap_to_width
 
 pytestmark = pytest.mark.unit
@@ -205,6 +206,85 @@ def test_no_image_lines_without_a_total():
 def test_no_image_lines_without_a_download(state):
     entry = {"state": state, "done": 1, "total": 2, "error": "offline"}
     assert ui_packs.no_image_lines(entry, SQUARE, RIGHT)[0] == "No image"
+
+
+def test_no_image_lines_with_the_pack_installed():
+    entry = {"state": data_packs.INSTALLED, "done": 2, "total": 2}
+    assert ui_packs.no_image_lines(entry, SQUARE, RIGHT) == ["No image"]
+
+
+@pytest.mark.parametrize(
+    "entry", [None, {"state": data_packs.OFF}, {"state": data_packs.FAILED}]
+)
+def test_no_image_lines_with_the_pack_folder_present(entry):
+    lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
+    assert lines == ["No image"]
+
+
+def test_no_image_lines_shows_an_update_of_an_installed_pack():
+    entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
+    lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
+    assert lines == ["Downloading 25%"]
+
+
+# ------------------------------------------------------------ object details
+
+
+def _details(monkeypatch, entry, pack_root):
+    """A UIObjectDetails reduced to the state of the image view."""
+    monkeypatch.setattr(object_details, "catalog_images_status", lambda: entry)
+    monkeypatch.setattr(cat_images, "resolve_image_name", lambda obj, source: "")
+    monkeypatch.setattr(
+        cat_images, "catalog_pack_root", SimpleNamespace(get=lambda: pack_root)
+    )
+    monkeypatch.setattr(cat_images, "get_display_image", lambda *a, **kw: None)
+    equipment = SimpleNamespace(
+        calc_magnification=lambda: 1.0,
+        active_telescope_image_orientation=lambda: (False, False),
+        active_eyepiece="eyepiece",
+        calc_tfov=lambda: 1.0,
+    )
+    details = object_details.UIObjectDetails.__new__(object_details.UIObjectDetails)
+    details.object = SimpleNamespace()
+    details.snapshot = SimpleNamespace(solution=lambda: None)
+    details.config_object = SimpleNamespace(
+        equipment=equipment, get_option=lambda key, default=None: default
+    )
+    details.display_class = None
+    details.object_display_mode = object_details.DM_POSS
+    details._load_image()
+    return details
+
+
+def _poll(monkeypatch, details):
+    """Run one poll a second after the last check. True if it read the status."""
+    reads = []
+    monkeypatch.setattr(
+        object_details, "catalog_images_status", lambda: reads.append(1)
+    )
+    details._image_checked -= 2.0
+    details._refresh_missing_image()
+    return bool(reads)
+
+
+def test_object_details_stops_polling_when_the_pack_has_no_image(monkeypatch, tmp_path):
+    details = _details(monkeypatch, {"state": data_packs.INSTALLED}, tmp_path)
+    assert details._no_image_lines == ["No image"]
+    assert not _poll(monkeypatch, details)
+
+
+def test_object_details_polls_without_the_pack(monkeypatch):
+    details = _details(monkeypatch, None, None)
+    assert details._no_image_lines[0] == "No image"
+    assert len(details._no_image_lines) == 3
+    assert _poll(monkeypatch, details)
+
+
+def test_object_details_polls_during_an_update_of_the_pack(monkeypatch, tmp_path):
+    entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
+    details = _details(monkeypatch, entry, tmp_path)
+    assert details._no_image_lines == ["Downloading 25%"]
+    assert _poll(monkeypatch, details)
 
 
 def test_status_is_read_at_most_once_per_second(monkeypatch, tmp_path):

@@ -7,6 +7,7 @@ platform backends (Debian, NixOS, fake/testing).
 
 import logging
 import socket
+import subprocess
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
@@ -179,3 +180,49 @@ def restart_pifinder() -> None:
     )
     if result.returncode != 0:
         logger.error("SYS: PiFinder restart failed: %s", result.stderr.strip())
+
+
+# ---------------------------------------------------------------------------
+# GPSD serial speed
+# ---------------------------------------------------------------------------
+
+# The gpsd start script (nixos/services.nix) reads gps_baud_rate from
+# config.json. It writes the speed that it gave gpsd to this file: "115200",
+# or "auto" for the autobaud hunt. The file exists while gpsd runs.
+GPSD_SPEED_FILE = Path("/run/pifinder-gpsd/speed")
+
+
+def gpsd_speed(baud_rate: int) -> str:
+    """The gpsd speed for a menu choice. Only 115200 sets a fixed speed."""
+    return "115200" if baud_rate == 115200 else "auto"
+
+
+def check_and_sync_gpsd_config(baud_rate: int) -> bool:
+    """
+    Restarts gpsd when it runs with a speed that is not the menu choice.
+    Returns True if gpsd restarted. When gpsd does not run, it reads the
+    choice at its next start, so there is nothing to do.
+    """
+    try:
+        running = GPSD_SPEED_FILE.read_text().strip()
+    except OSError:
+        logger.info("SYS: gpsd does not run, it reads baud %d at start", baud_rate)
+        return False
+    if running == gpsd_speed(baud_rate):
+        logger.info("SYS: gpsd speed %s is correct", running)
+        return False
+    update_gpsd_config(baud_rate)
+    return True
+
+
+def update_gpsd_config(baud_rate: int) -> None:
+    """Restarts gpsd, which then reads the baud rate from config.json."""
+    logger.info("SYS: Restarting gpsd for baud rate %d", baud_rate)
+    # The NixOS sudoers rule allows exactly this command.
+    result = subprocess.run(
+        ["sudo", "-n", "systemctl", "restart", "gpsd.service"],
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"gpsd restart failed: {result.stderr.strip()}")

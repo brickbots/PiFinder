@@ -133,20 +133,38 @@ def get_version() -> str:
 debug_dump_dir = data_dir / "solver_debug_dumps"
 comet_file = data_dir / "comets.txt"
 
-# Logging-config presets ship read-only in the source tree; the user's active
-# selection is persisted in the writable data dir (like config.json), stored as
-# a bare filename so it survives upgrades (no immutable store path is baked in).
+# Logging-config presets ship read-only in the source tree. Presets that the
+# user uploads go to a writable directory in the data dir. The active selection
+# is stored in the data dir as a bare filename, so it stays valid after an
+# upgrade (no immutable store path is stored).
 logconf_dir = pifinder_dir / "python"
+user_logconf_dir = data_dir / "log_configs"
 _active_logconf_file = data_dir / "log_config"
 DEFAULT_LOGCONF = "logconf_default.json"
 
 
-def _valid_logconf_name(name: str) -> bool:
+def is_logconf_name(name: str) -> bool:
+    """True if name is a bare logconf_*.json filename with no directory part."""
     return (
         name.startswith("logconf_")
         and name.endswith(".json")
-        and (logconf_dir / name).is_file()
+        and os.path.basename(name) == name
     )
+
+
+def find_logconf(name: str) -> Optional[Path]:
+    """Path of the named preset, shipped presets first, or None if not found."""
+    if not is_logconf_name(name):
+        return None
+    for directory in (logconf_dir, user_logconf_dir):
+        path = directory / name
+        if path.is_file():
+            return path
+    return None
+
+
+def _valid_logconf_name(name: str) -> bool:
+    return find_logconf(name) is not None
 
 
 def active_logconf_name() -> str:
@@ -159,13 +177,16 @@ def active_logconf_name() -> str:
 
 
 def active_logconf_path() -> Path:
-    """Absolute path to the active logging-config file in the source tree."""
-    return logconf_dir / active_logconf_name()
+    """Absolute path to the active logging-config file."""
+    return find_logconf(active_logconf_name()) or logconf_dir / DEFAULT_LOGCONF
 
 
 def available_logconfs() -> list:
-    """Sorted bare filenames of the available logconf_*.json presets."""
-    return sorted(p.name for p in logconf_dir.glob("logconf_*.json"))
+    """Sorted bare filenames of the shipped and the uploaded logconf_*.json presets."""
+    names: set = set()
+    for directory in (logconf_dir, user_logconf_dir):
+        names.update(p.name for p in directory.glob("logconf_*.json") if p.is_file())
+    return sorted(names)
 
 
 def set_active_logconf(name: str) -> None:

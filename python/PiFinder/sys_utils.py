@@ -34,6 +34,8 @@ from PiFinder.sys_utils_base import (  # noqa: E402
     backup_userdata,  # noqa: F401
     restore_userdata,  # noqa: F401
     restart_pifinder,  # noqa: F401
+    check_and_sync_gpsd_config,  # noqa: F401
+    update_gpsd_config,  # noqa: F401
 )
 
 AP_CONNECTION_NAME = "PiFinder-AP"
@@ -926,27 +928,6 @@ def switch_cam_imx296() -> None:
 def switch_cam_imx462() -> None:
     logger.info("SYS: Switching cam to imx462")
     switch_camera("imx462")
-
-
-# ---------------------------------------------------------------------------
-# GPSD config (declarative on NixOS — no-ops)
-# ---------------------------------------------------------------------------
-
-
-def check_and_sync_gpsd_config(baud_rate: int) -> bool:
-    """
-    On NixOS, GPSD config is managed declaratively via services.nix.
-    This is a no-op.
-    """
-    logger.info("SYS: GPSD baud rate %d — managed by NixOS configuration", baud_rate)
-    return False
-
-
-def update_gpsd_config(baud_rate: int) -> None:
-    """On NixOS, GPSD configuration is declarative. This is a no-op."""
-    logger.info(
-        "SYS: GPSD config is managed declaratively on NixOS (baud=%d)", baud_rate
-    )
 
 
 # Raspberry Pi red power LED — a plain gpio-led (on/off only, not dimmable).
