@@ -40,8 +40,8 @@ class NetworkBase(ABC):
     def local_ip(self) -> str:
         # In AP mode the only address is the AP's own — unless an ethernet
         # cable is plugged in, in which case the device is really reachable on
-        # the wired IP, so fall through to it.
-        if self._wifi_mode == "AP" and not self.is_wired_connected():
+        # the wired IP, so fall through to it. wifi_mode() gives the live mode.
+        if self.wifi_mode() == "AP" and not self.is_wired_connected():
             return "10.10.10.1"
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         try:
@@ -73,8 +73,8 @@ class NetworkBase(ABC):
         return self._wifi_networks
 
     def set_wifi_mode(self, mode: str) -> None:
-        if mode == self._wifi_mode:
-            return
+        """Apply the WiFi mode. _go_ap() and _go_client() must be safe to call
+        when the radio is already in that mode."""
         if mode == "AP":
             self._go_ap()
         elif mode == "Client":

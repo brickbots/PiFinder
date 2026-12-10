@@ -38,6 +38,9 @@ from PiFinder.sys_utils_base import (  # noqa: E402
 
 AP_CONNECTION_NAME = "PiFinder-AP"
 
+# Upper limit of main-context iterations for one cache refresh.
+NM_REFRESH_MAX_ITERATIONS = 100
+
 logger = logging.getLogger("SysUtils.NixOS")
 
 
@@ -62,6 +65,20 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
 def _nm_client() -> NM.Client:
     """Create a NetworkManager client (synchronous)."""
     return NM.Client.new(None)
+
+
+def _nm_refresh(client: NM.Client) -> None:
+    """Apply the pending NetworkManager D-Bus signals to the client cache.
+
+    NM.Client changes its cached devices and connections only when its GLib
+    main context runs. The UI process and the web server do not run a main
+    loop, so this function runs the pending events without blocking. When no
+    event is pending, the cost is one non-blocking iteration.
+    """
+    context = client.get_main_context()
+    for _ in range(NM_REFRESH_MAX_ITERATIONS):
+        if not context.iteration(False):
+            break
 
 
 def _nm_run_async(async_fn, *args):
@@ -109,8 +126,13 @@ class Network(NetworkBase):
         self._wifi_mode = self._detect_wifi_mode()
         self.populate_wifi_networks()
 
+    def _refresh(self) -> None:
+        """Bring the NetworkManager cache up to date before a read."""
+        _nm_refresh(self._client)
+
     def _detect_wifi_mode(self) -> str:
         """Detect whether we're in AP or Client mode."""
+        self._refresh()
         for ac in self._client.get_active_connections():
             if ac.get_id() == AP_CONNECTION_NAME:
                 return "AP"
@@ -118,6 +140,7 @@ class Network(NetworkBase):
 
     def populate_wifi_networks(self) -> None:
         """Get saved WiFi connections from NetworkManager."""
+        self._refresh()
         self._wifi_networks = []
         network_id = 0
         for conn in self._client.get_connections():
@@ -153,11 +176,9 @@ class Network(NetworkBase):
     def wifi_mode(self) -> str:
         """Report the actual current mode from NetworkManager.
 
-        AP fallback (or any out-of-band change) can flip the radio after init,
-        so detect live rather than trusting the value cached at construction —
-        otherwise the UI shows "Client" while the device is really broadcasting
-        the AP. Refreshing the cached field keeps local_ip()/set_wifi_mode()
-        consistent too.
+        The net_policy AP fallback or another process can change the radio
+        after init. This method refreshes the NetworkManager cache and reads
+        the active connections each time.
         """
         self._wifi_mode = self._detect_wifi_mode()
         return self._wifi_mode
@@ -165,6 +186,7 @@ class Network(NetworkBase):
     def is_wired_connected(self) -> bool:
         """True if an ethernet device has an active connection."""
         try:
+            self._refresh()
             for dev in self._client.get_devices():
                 if (
                     dev.get_device_type() == NM.DeviceType.ETHERNET
@@ -236,6 +258,14 @@ class Network(NetworkBase):
             self.populate_wifi_networks()
             return
 
+        # In AP mode, only save the profile. Activation on wlan0 stops the AP,
+        # and a user on the AP loses the connection. NetworkManager uses the
+        # saved profile when the unit goes to Client mode.
+        if self.wifi_mode() != "Client":
+            logger.info("Saved '%s'. AP mode is active, so it is not activated.", ssid)
+            self.populate_wifi_networks()
+            return
+
         # Best effort: bring it up now if the radio is available.
         device = self._client.get_device_by_iface("wlan0")
         if device is not None:
@@ -250,6 +280,7 @@ class Network(NetworkBase):
 
     def get_ap_name(self) -> str:
         """Get the current AP SSID from the PiFinder-AP profile."""
+        self._refresh()
         for conn in self._client.get_connections():
             if conn.get_id() == AP_CONNECTION_NAME:
                 s_wifi = conn.get_setting_wireless()
@@ -350,14 +381,23 @@ class Network(NetworkBase):
         (data_dir / "hostname").write_text(hostname)
 
     def _go_ap(self) -> None:
-        """Activate the AP connection and remember the choice across reboots."""
+        """Remember AP mode across reboots and activate the AP connection.
+
+        If the AP is already active, it stays up, so its clients keep the
+        connection.
+        """
         self._persist_wifi_mode("AP")
-        self._activate_connection(AP_CONNECTION_NAME)
+        if self.wifi_mode() != "AP":
+            self._activate_connection(AP_CONNECTION_NAME)
 
     def _go_client(self) -> None:
-        """Deactivate the AP connection (fall back to client)."""
+        """Remember Client mode and deactivate the AP connection if it is up.
+
+        NetworkManager then connects wlan0 to a saved client network.
+        """
         self._persist_wifi_mode("Client")
-        self._deactivate_connection(AP_CONNECTION_NAME)
+        if self.wifi_mode() == "AP":
+            self._deactivate_connection(AP_CONNECTION_NAME)
 
     @staticmethod
     def _persist_wifi_mode(mode: str) -> None:
