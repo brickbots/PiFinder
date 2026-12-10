@@ -57,6 +57,7 @@ IN_PROGRESS = (
 
 # The actions on a pack. The UI shows them through action_label.
 DOWNLOAD = "download"
+UPDATE = "update"
 DELETE = "delete"
 RETRY = "retry"
 CANCEL = "cancel"
@@ -78,6 +79,7 @@ def pack_title(name: str) -> str:
 def action_label(action: str) -> str:
     labels = {
         DOWNLOAD: _("Download"),
+        UPDATE: _("Update"),
         DELETE: _("Delete"),
         RETRY: _("Retry"),
         CANCEL: _("Cancel"),
@@ -173,23 +175,35 @@ def pack_view(
     requested: Optional[bool],
     installed: bool,
     free: int,
+    update_pending: bool = False,
+    incompatible: bool = False,
 ) -> PackView:
     """The state text and the actions of a pack.
 
     entry: the status of the pack, or None.
     selected: the pack is on in the selection file.
     requested: the request that the service did not apply yet, or None.
-    installed: the profile of the pack exists.
+    installed: a usable profile of the pack exists.
     free: the free bytes on the card.
+    update_pending: the installed profile points to an older store path than
+        the running system lists.
+    incompatible: a profile exists, but its installed formatVersion does not
+        match what this app expects.
     """
     state = entry.get("state") if entry is not None else None
     size = pack.nar_size
+    has_profile = installed or incompatible
     if requested is False and (
-        installed or state in IN_PROGRESS or state == data_packs.INSTALLED
+        has_profile or state in IN_PROGRESS or state == data_packs.INSTALLED
     ):
         return PackView(_("Deleting"), mark=MARK_BUSY)
-    if requested is True and not installed and state not in IN_PROGRESS:
-        return PackView(_("Starting"), (DELETE,), stop_question(), MARK_BUSY)
+    if (
+        requested is True
+        and (not installed or update_pending or incompatible)
+        and state not in IN_PROGRESS
+    ):
+        question = delete_question(size) if has_profile else stop_question()
+        return PackView(_("Starting"), (DELETE,), question, MARK_BUSY)
     if state == data_packs.REMOVING:
         return PackView(_("Deleting"), mark=MARK_BUSY)
     if entry is not None and state in IN_PROGRESS:
@@ -200,7 +214,7 @@ def pack_view(
             text = _("{percent}% of {size}").format(
                 percent=percent, size=format_size(size)
             )
-        question = delete_question(size) if installed else stop_question()
+        question = delete_question(size) if has_profile else stop_question()
         return PackView(text, (DELETE,), question, MARK_BUSY)
     if entry is not None and state == data_packs.NEEDS_SPACE:
         try:
@@ -208,7 +222,7 @@ def pack_view(
         except (TypeError, ValueError):
             needed = 0
         text = needs_text(needed or size)
-        question = delete_question(size) if installed else text
+        question = delete_question(size) if has_profile else text
         return PackView(text, (RETRY, DELETE), question)
     if entry is not None and state == data_packs.FAILED:
         error = str(entry.get("error") or "")
@@ -216,8 +230,19 @@ def pack_view(
             text = _("Failed: {error}").format(error=error_text(error))
         else:
             text = _("Failed")
-        question = delete_question(size) if installed else text
+        question = delete_question(size) if has_profile else text
         return PackView(text, (RETRY, DELETE), question)
+    if incompatible:
+        return PackView(
+            _("Update needed"), (UPDATE, DELETE), delete_question(size), MARK_NONE
+        )
+    if installed and update_pending:
+        return PackView(
+            _("Update pending"),
+            (UPDATE, DELETE),
+            delete_question(size),
+            MARK_INSTALLED,
+        )
     if state == data_packs.INSTALLED or installed:
         return PackView(
             _("Installed"), (DELETE,), delete_question(size), MARK_INSTALLED
@@ -285,6 +310,8 @@ class PackState:
     selection: Dict[str, bool] = field(default_factory=dict)
     requests: Dict[str, bool] = field(default_factory=dict)
     installed: Dict[str, bool] = field(default_factory=dict)
+    update_pending: Dict[str, bool] = field(default_factory=dict)
+    incompatible: Dict[str, bool] = field(default_factory=dict)
     free: int = 0
 
     def view(self, pack: Pack) -> PackView:
@@ -295,21 +322,32 @@ class PackState:
             self.requests.get(pack.name),
             self.installed.get(pack.name, False),
             self.free,
+            update_pending=self.update_pending.get(pack.name, False),
+            incompatible=self.incompatible.get(pack.name, False),
         )
 
 
 def read_pack_state() -> PackState:
     pack_list = data_packs.load_pack_list(data_packs.PACK_LIST_FILE)
+    installed: Dict[str, bool] = {}
+    update_pending: Dict[str, bool] = {}
+    incompatible: Dict[str, bool] = {}
+    for name, pack in pack_list.items():
+        target = data_packs.installed_store_path(name, data_packs.PROFILE_DIR)
+        usable = data_packs.pack_root(name, data_packs.PROFILE_DIR) is not None
+        installed[name] = usable
+        incompatible[name] = target is not None and not usable
+        update_pending[name] = (
+            usable and target is not None and target != pack.store_path
+        )
     return PackState(
         packs=list(pack_list.values()),
         status=data_packs.load_status(data_packs.STATUS_FILE),
         selection=data_packs.load_selection(data_packs.SELECTION_FILE),
         requests=data_packs.load_selection(data_packs.SELECTION_REQUEST_FILE),
-        installed={
-            name: data_packs.pack_root(name, pack_list, data_packs.PROFILE_DIR)
-            is not None
-            for name in pack_list
-        },
+        installed=installed,
+        update_pending=update_pending,
+        incompatible=incompatible,
         free=free_space(),
     )
 
@@ -613,7 +651,7 @@ class UIDataPacks(UIModule):
             # presses of RIGHT do not delete a pack.
             self._phase = "confirm"
             self._confirm_index = 1
-        elif action in (DOWNLOAD, RETRY):
+        elif action in (DOWNLOAD, RETRY, UPDATE):
             self._request(pack.name, True)
             self._action_index = 0
 

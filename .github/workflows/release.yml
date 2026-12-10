@@ -174,8 +174,17 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - name: AWS credentials for the pack cache
+      - name: Build missing data packs
+        id: packbuild
         if: steps.packkey.outputs.set == 'true'
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build . .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
@@ -183,10 +192,10 @@ jobs:
           role-duration-seconds: 14400
 
       - name: Upload data packs to the pack cache
-        if: steps.packkey.outputs.set == 'true'
+        if: steps.packbuild.outputs.upload == 'true'
         env:
           PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: .trusted-ci/.github/scripts/push_packs.sh
+        run: .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
 
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU). Attic
   # substitutes anything already built, so only a kernel/source change compiles
@@ -309,8 +318,17 @@ jobs:
           sparse-checkout: .github/scripts
           persist-credentials: false
 
-      - name: AWS credentials for the pack cache
+      - name: Build missing data packs
+        id: packbuild
         if: steps.packkey.outputs.set == 'true'
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build . .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
@@ -318,10 +336,10 @@ jobs:
           role-duration-seconds: 14400
 
       - name: Upload data packs to the pack cache
-        if: steps.packkey.outputs.set == 'true'
+        if: steps.packbuild.outputs.upload == 'true'
         env:
           PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: .trusted-ci/.github/scripts/push_packs.sh
+        run: .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
 
   # Arch-independent: package the migration tarball + checksums and publish. Runs
   # on whichever build succeeded (hosted preferred).

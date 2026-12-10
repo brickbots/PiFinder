@@ -14,9 +14,12 @@ defaults.
 import base64
 import hashlib
 import json
+import math
 import os
 import stat
 import subprocess
+import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any, BinaryIO, Callable, Dict, List, Optional, Tuple
@@ -253,6 +256,8 @@ SELECTION_REQUEST_FILE = Path("/run/pifinder/pack-selection-request.json")
 STATUS_FILE = Path("/run/pifinder/packs-status.json")
 # One profile per pack. The app reads a pack only through its profile.
 PROFILE_DIR = Path("/nix/var/nix/profiles/packs")
+# Metadata stamped inside every pack store path (nixos/pkgs/data-pack.nix).
+PACK_META_FILE = ".pifinder-pack.json"
 SERVICE = "pifinder-packs.service"
 # Garbage-collection roots of the shards that a migrated card adopted (ADR
 # 0040). They keep the shards until the pack that refers to them is
@@ -354,13 +359,26 @@ def load_status(path: Path = STATUS_FILE) -> Dict[str, Dict[str, Any]]:
 def write_json(path: Path, data: Any) -> None:
     """Replace `path` atomically and fsync file and parent directory."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        fh.write(json.dumps(data, indent=1, sort_keys=True) + "\n")
-        fh.flush()
-        os.fsync(fh.fileno())
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, path)
+    tmp_path: Optional[Path] = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = Path(fh.name)
+            fh.write(json.dumps(data, indent=1, sort_keys=True) + "\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+            os.fchmod(fh.fileno(), 0o644)
+        os.replace(tmp_path, path)
+        tmp_path = None
+    finally:
+        if tmp_path is not None:
+            tmp_path.unlink(missing_ok=True)
     dir_fd = os.open(path.parent, os.O_RDONLY)
     try:
         os.fsync(dir_fd)
@@ -374,20 +392,70 @@ def known_format(name: str, format_version: int) -> bool:
     return spec is not None and spec.format_version == format_version
 
 
+def installed_format_version(root: Path) -> Optional[int]:
+    """The formatVersion stamped inside an installed pack folder, or None."""
+    raw = _load_json_dict(root / PACK_META_FILE)
+    version = raw.get("formatVersion")
+    if isinstance(version, int) and not isinstance(version, bool):
+        return version
+    return None
+
+
+def installed_store_path(name: str, profile_dir: Path = PROFILE_DIR) -> Optional[str]:
+    """Resolved store path behind the profile symlink of `name`, or None."""
+    link = profile_dir / name
+    try:
+        resolved = link.resolve(strict=True)
+    except OSError:
+        return None
+    return str(resolved) if resolved.is_dir() else None
+
+
 def pack_root(
     name: str,
-    pack_list: Optional[Dict[str, Pack]] = None,
     profile_dir: Path = PROFILE_DIR,
 ) -> Optional[Path]:
     """The folder of an installed pack, through its profile. None when the
-    pack is not installed or the running system lists a format that this
+    pack is not installed or the installed pack carries a format that this
     code does not know."""
-    packs = load_pack_list() if pack_list is None else pack_list
-    pack = packs.get(name)
-    if pack is not None and not known_format(name, pack.format_version):
-        return None
     root = profile_dir / name
-    return root if root.is_dir() else None
+    if not root.is_dir():
+        return None
+    fmt = installed_format_version(root)
+    if fmt is None or not known_format(name, fmt):
+        return None
+    return root
+
+
+PACK_ROOT_CHECK_SECONDS = 5.0
+
+
+class PackRootCache:
+    """Cached lookup of an installed pack's profile folder, re-checked at
+    most every `interval` seconds so newly installed packs show up without
+    restarting the app."""
+
+    def __init__(
+        self,
+        name: str,
+        interval: float = PACK_ROOT_CHECK_SECONDS,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._name = name
+        self._interval = interval
+        self._clock = clock
+        self._root: Optional[Path] = None
+        self._checked = -math.inf
+
+    def get(self) -> Optional[Path]:
+        now = self._clock()
+        if now - self._checked >= self._interval:
+            self._root = pack_root(self._name, profile_dir=PROFILE_DIR)
+            self._checked = now
+        return self._root
+
+    def clear(self) -> None:
+        self._checked = -math.inf
 
 
 def request_selection(

@@ -96,6 +96,9 @@ in {
       serviceConfig = {
         # simple: a 4 GB download must not block boot or systemctl transactions.
         Type = "simple";
+        # Yield CPU and SD-card I/O to live observing (camera, solver, UI).
+        Nice = 10;
+        IOSchedulingClass = "idle";
         WorkingDirectory = "/home/pifinder/PiFinder/python";
         ExecStart = "${pifinderPythonEnv}/bin/python -m PiFinder.pack_service";
       } // lib.optionalAttrs (serviceEnv != [ ]) {
