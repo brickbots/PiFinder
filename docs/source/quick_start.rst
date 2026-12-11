@@ -52,8 +52,8 @@ When you observe, the cap from the lens goes on the cap holder.
 .. image:: images/quick_start/qs_faceplate.*
    :width: 560px
    :alt: The rev4 faceplate. The POWER port (charge here) and the DATA port (accessories)
-         are on top of the case, POWER on the left. The SD card slot is on the left side. The
-         screen is on the left of the faceplate. The keypad, the SQUARE key and the
+         are on top of the case, POWER on the left. The SD card slot is on the left side.
+         The screen is on the left of the faceplate. The keypad, the SQUARE key and the
          joystick are on the right. The CHG label lights red while charging and goes out
          when full. The PWR button is at the bottom right: press and hold.
 
@@ -328,6 +328,22 @@ daylight on a distant object, see :ref:`user_guide:daytime alignment`.
    bottom number is up and down.
 
 When both numbers are near zero, the object is in your eyepiece.
+
+
+The Quick Menu
+--------------
+
+.. image:: images/quick_start/main_menu_marking.png
+   :width: 240px
+   :alt: The Quick Menu open over the main menu. A ring with HELP at the top, SHUTDOWN at
+         the bottom, and an arrow for each direction.
+
+Many screens have a Quick Menu with extra options for that screen. Press and hold
+**SQUARE** for more than a second to open it. It shows up to four options, one for each
+direction. Press **UP**, **DOWN**, **LEFT** or **RIGHT** to select the option on that side.
+On most screens the **UP** option is HELP, which explains the screen you are on. Press
+**UP** and **DOWN** to scroll the help pages. To exit the Quick Menu or the help, press
+**SQUARE**. See :ref:`user_guide:quick menu` and :ref:`user_guide:help system`.
 
 
 .. _shutting-down-the-pifinder:

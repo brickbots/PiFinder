@@ -1826,7 +1826,9 @@ Power, and the Quick Menu is faster:
 - Press and hold **SQUARE** to open the Quick Menu
 
 .. image:: images/quick_start/main_menu_01_docs.png
+   :width: 45%
 .. image:: images/quick_start/main_menu_marking.png
+   :width: 45%
 
 - Press **DOWN** to select the SHUTDOWN option
 
