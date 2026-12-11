@@ -89,7 +89,7 @@ A few things are worth knowing about the connection:
 .. note::
    If the PiFinder enters power-save mode, it stops sending position updates.  SkySafari then
    appears to freeze.  When you rely on SkySafari, lengthen the sleep timer or turn it off.
-   See :ref:`quick_start:adjusting brightness`.
+   See :ref:`user_guide:brightness and sleep`.
 
 Stellarium
 ----------

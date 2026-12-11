@@ -7,8 +7,8 @@ PiFinder™ User Manual
    above.  You can see which version you're running in the upper right of the welcome screen.
 
    Not sure which you have?  See
-   :ref:`Which PiFinder do I have? <quick_start:which pifinder do i have?>` in the Quick
-   Start.
+   :ref:`Which PiFinder do I have? <troubleshooting:which pifinder do i have?>` in
+   Troubleshooting.
 
    This manual follows the current release. Manuals for three earlier releases are kept:
    `2.0.x <https://pifinder.readthedocs.io/en/v2.0.4/index.html>`_, `2.1.x <https://pifinder.readthedocs.io/en/v2.1.1/index.html>`_ and
@@ -45,8 +45,8 @@ eyepiece.  Because it measures where the telescope actually points, you can trus
 guidance.
 
 .. note::
-   For a general overview of using the PiFinder, read the :doc:`quick_start`.  This manual
-   goes deeper but doesn't cover the first-time set-up steps in the Quick Start.
+   For a step-by-step first night with the PiFinder, read the :doc:`quick_start`.  This
+   manual goes deeper into each task.
 
 The Menu System
 =====================================
@@ -59,7 +59,8 @@ You reach all of the PiFinder's functions through its menu system:
 Each menu is a list of items.  A menu item leads to a submenu, a screen, or a set of
 options.  Scroll through a menu and select items with these keys:
 
-.. This key list is duplicated in quick_start.rst (Using the PiFinder).  Keep the two in sync.
+.. This is the manual's full key list.  The Quick Start no longer repeats it.  Its joystick
+   step gives only a short summary, so check that summary if you change the keys here.
 
 - The **UP** and **DOWN** arrows scroll the current menu
 - The **RIGHT** arrow selects the current menu item, which either sets an option or opens another menu
@@ -70,6 +71,8 @@ options.  Scroll through a menu and select items with these keys:
 - **SQUARE** does not confirm.  Press and hold it to open the :ref:`user_guide:quick menu`.
   A short press does whatever the screen you're on uses it for, such as cycling through
   extra information
+- Hold **SQUARE** and press **+** or **-** to change the brightness.  See
+  :ref:`user_guide:brightness and sleep`
 
 The arrows are the four directions of the joystick.  Pressing the joystick straight in does
 the same as the **SQUARE** key, and holding it in opens the Quick Menu.  To confirm, press
@@ -80,7 +83,39 @@ the same as the **SQUARE** key, and holding it in opens the Quick Menu.  To conf
    of the keypad rather than a joystick.  The key names are the same on both.
    |v3_docs|
 
-The status bar at the top of the screen shows the name of the menu you're viewing.
+The title bar at the top of the screen shows the name of the menu you are in.  Icons at the
+right of the title bar show what the PiFinder knows:
+
+- The satellite icon flashes until the PiFinder knows its location and the time.  Then it
+  stays on.
+- The camera icon shows after the camera solves the view.  It fades out when no new solve
+  follows, and it goes away while the telescope moves.  While the telescope moves, the
+  PiFinder uses its accelerometer to follow it.
+- An X in place of the camera icon shows that the PiFinder has no solve yet.  It shows
+  until the first solve.
+
+.. figure:: images/quick_start/status_both.png
+   :width: 352px
+   :alt: The title bar of the Start menu with the battery icon, the satellite icon and the
+         camera icon all on.
+
+   Ready.  The satellite icon and the camera icon are both on.
+
+.. figure:: images/quick_start/status_no_gps.png
+   :width: 352px
+   :alt: The title bar of the Start menu with the satellite icon dim. On the PiFinder the
+         satellite icon flashes while the GPS receiver searches.
+
+   No GPS lock yet.  On the PiFinder the satellite icon flashes.
+
+.. figure:: images/quick_start/status_no_solve.png
+   :width: 352px
+   :alt: The title bar of the Start menu with an X in the place of the camera icon.
+
+   No solve yet.  An X is in the place of the camera icon.
+
+On rev4 a battery icon sits to the left of these icons.  See
+:ref:`user_guide:the battery indicator`.
 
 For a bird's-eye view of every menu and what each menu item does, see the
 :doc:`menu_map`.
@@ -167,6 +202,313 @@ through them.
 
 .. image:: images/user_guide/camera_help_01.png
 .. image:: images/user_guide/camera_help_02.png
+
+Focus
+=====
+
+The PiFinder compares the stars in each picture from its camera with its star database.
+This is called *plate solving*.  It works only when the stars are sharp.  Bad focus is the
+most common reason a PiFinder does not solve.  Stars that look sharp by eye are often still
+too soft to solve.  Do not judge focus by eye.  Use the HFD number on the Focus screen.
+
+The lens is focused on the bench before the PiFinder ships.  That focus is close, but it is
+not the best the lens can do.  Focus the lens under real stars on your first night, then
+lock it with the :ref:`lock ring <user_guide:the lock ring>`.  The focus then holds from
+night to night.
+
+Focus is the first menu item in the Start menu, at the top of the main menu.  The Start menu
+also holds :ref:`Align <user_guide:alignment>`,
+:ref:`Align (Day) <user_guide:daytime alignment>` and
+:ref:`GPS Status <user_guide:getting a gps lock>`.
+
+.. image:: images/quick_start/start_menu.png
+   :alt: The Start menu with Focus selected. Below it are Align, Align (Day) and GPS
+         Status.
+
+To focus the lens:
+
+1. Wait until several stars show in the part of the sky the camera sees.  Under light
+   pollution that can be full darkness.
+2. Take the cap off the lens and push it onto the cap holder.  The cap holder is on the face
+   of the body opposite the lens, directly behind the camera.  Point the telescope at a
+   bright star.
+
+   .. figure:: images/quick_start/rev4_cap_holder.jpeg
+      :width: 360px
+      :alt: A rev4 PiFinder seen from behind and above. A lens cap sits on the cap holder,
+            directly behind the camera. The lens points out of the opposite face, with no
+            cap on it and with its lock ring showing.
+
+      The lens cap on the cap holder, as step 2 leaves it.  The lens points out of the
+      opposite face.
+
+3. From the main menu, select Start, then select Focus.
+4. If the lock ring is tight, loosen it.  Turn it counterclockwise, seen from the front of
+   the lens.  Turn the lens an eighth of a turn either way in the lens holder.  Take your
+   hand away, so the vibration settles and the HFD number catches up.
+5. Keep turning the lens in small steps in the direction that makes the number smaller.
+   When the number starts to rise, turn back to the lowest number.
+6. Turn the lock ring by hand, clockwise as seen from the front of the lens, until it is
+   tight against the lens holder.  Check the HFD number again.
+
+.. note::
+   v3 and v2.5 PiFinders have no cap holder and no lock ring.  On those PiFinders, take the
+   cap off the lens in step 2 but skip the cap holder.  Also skip the first two sentences of
+   step 4, and step 6.  The starting point below, about 6 mm between the lens holder and the
+   aperture ring of the lens, is the same on v3 and v2.5.  Ignore the sentence there about
+   the lock ring.
+   |v3_docs|
+
+.. image:: images/quick_start/focus_stars_docs.png
+   :alt: The Focus screen. Four magnified stars, with the HFD number 5.4 in the center. The
+         bar along the bottom shows the exposure at the left and the key hints at the right.
+
+.. image:: images/quick_start/qs_hfd_scale.*
+   :width: 520px
+   :alt: A scale of HFD numbers on the Focus screen, with a star at each step. Higher
+         numbers are softer stars and lower numbers are sharper. Below 6 is good focus.
+         About 4.5 is as sharp as it gets, unless the air is very steady.
+
+A smaller HFD number means sharper stars.  Aim for a number below 6.  About 4.5 is as low as
+it goes, unless the air is very steady.
+
+From stars too soft to show on the screen to good focus is only a few turns of the lens.  The
+difference between fair focus and good focus is less than half a turn.  Turn the lens an
+eighth to a quarter of a turn at a time.  A large or continuous turn can take the lens
+through best focus before you see it.
+
+If you start from scratch, for example after a new build or after the lens has been moved,
+set the lens to a known starting point.  Set about 6 mm between the lens holder and the
+aperture ring of the lens.  With the lock ring on the thread, that is the lock ring plus
+about 4 mm of thread.  The lens is then close to focus.
+
+.. note::
+   If the PiFinder still does not solve when the HFD number is low, see
+   :ref:`troubleshooting:it won't plate solve ("can't find stars")`.  That section covers
+   the lens cap, the exposure, cloud and the Lens setting.
+
+The Focus Screen
+----------------
+
+The Focus screen finds the four brightest stars that the camera sees.  It shows each star
+magnified in its own tile, a quarter of the screen.  Each star keeps its tile while you work,
+even if the image moves as you handle the lens.  When a star drops out, the next brightest
+star takes its place.  The Focus screen does not need a plate solve, so it works however far
+out of focus you start.
+
+The tiles show raw camera pixels, cropped and enlarged, with no sharpening or smoothing.
+What you see is how tight your stars really are.  Each star is magnified about 10 times.  A
+star far out of focus gets a wider view, so its disc is not cut off.  The view tightens
+again as the focus improves.  Press **+** and **-** to change the magnification between 4
+and 16 times.
+
+At the center of the screen is the **HFD** number.  HFD is the half-flux diameter of the
+stars, in camera pixels.  It measures how far the light of each star spreads.  If the screen
+shows ``?.?``, the PiFinder could not measure a star in the current image.  Continue to turn
+the lens.  The number comes back as the stars get smaller.
+
+A line runs along the divider on each side of the number.  It is a trace of the HFD number
+for the last 10 seconds.  A lower line means a lower number.  The trace scales itself to the
+recent numbers, so it shows the change, not the size of the number.  As you turn the lens
+slowly through best focus, the trace falls and then rises again.  Turn the lens back to the
+low point.  Judge focus by the number and all four stars together, not by one bright star.
+
+The Focus screen holds the camera exposure steady while it is open.  On other screens the
+PiFinder sets the exposure from the result of each plate solve.  Soft stars stop the
+solves.  Without the hold, the exposure would drift while you turn the lens, and the HFD
+number would move with it.  With the exposure held, each change on the screen comes from the
+lens.
+
+Press **UP** for a longer exposure and **DOWN** for a shorter one.  The steps are the same
+values as the Camera Exp setting, from 0.025s to 1s.  The bar along the bottom of the screen
+shows the held exposure at the left and the keys that change it at the right.  The
+PiFinder does not save the exposure you set here.  When you leave the Focus screen, it
+restores your previous exposure setting.  To set an exposure that the PiFinder keeps, from
+the main menu select Settings, then select Camera Exp.
+
+Press **SQUARE** to cycle through four views:
+
+* **Stars**: the four magnified stars described above.
+* **Single**: the brightest star alone at twice the magnification, with the HFD number and
+  the trace along the bottom.
+* **Image**: the full camera image, brightened for the screen.
+* **Stats**: the HFD number with an FWHM estimate, the number of stars detected, the held
+  exposure marked ``HOLD``, the gain, and a histogram of the raw image.  This view shows the
+  exposure itself, so it has no bar along the bottom.
+
+.. image:: images/quick_start/focus_single_docs.png
+   :width: 45%
+   :alt: The Single view. One magnified star, with the HFD number along the bottom.
+.. image:: images/quick_start/focus_stats_docs.png
+   :width: 45%
+   :alt: The Stats view. The HFD number, the FWHM, the number of stars, the held exposure
+         marked HOLD, the gain and a histogram.
+
+**+** and **-** change the magnification in the Stars and Single views only.  Press and
+hold **SQUARE** in any view to open the :ref:`user_guide:quick menu`, which offers HELP for
+this screen.
+
+When the focus is good and the sky is dark enough, the camera icon shows at the right of the
+title bar and the title bar shows the current constellation.  The PiFinder then knows where
+it points.
+
+To check the focus on a later night, use the HFD number, not the camera icon.  A solve takes
+a second or so to follow each turn of the lens, so the icon is always a little late.  The
+HFD number changes much faster.
+
+The Lock Ring
+-------------
+
+The rev4 lens has a knurled lock ring on its thread, between the lens holder and the
+aperture ring of the lens.  The lock ring ships loose.
+
+.. image:: images/quick_start/qs_lock_ring.*
+   :width: 330px
+   :alt: A sketch, not to scale, in three numbered steps. 1, focus with the lock ring
+         loose on the thread between the lens holder and the lens, and turn the lens. 2,
+         turn the lock ring by hand until it is tight against the lens holder. 3, check the
+         HFD number again.
+
+.. PHOTO NEEDED: the rev4 lens close up, first with the lock ring loose on the thread, then
+   with the lock ring tight against the lens holder.  It belongs beside or in place of the
+   lock ring diagram above.
+
+Focus first, then lock.  If you tighten the lock ring before you focus under the stars, you
+lock in the bench focus, which is good but not sharp.
+
+The lock ring holds the focus through transport, so you do not focus again each time you
+move the telescope.  To change the focus later, loosen the lock ring, focus the lens, then
+tighten the lock ring again.
+
+Alignment
+=========
+
+Align the PiFinder with your telescope to get the most out of it.  The PiFinder uses
+*digital* alignment.  You do not adjust the PiFinder by hand to match your telescope.
+Instead, you tell the PiFinder where your telescope points inside the view of its camera.
+
+The camera sees about 10° of sky, about 20 full moons across.  The view of your eyepiece is
+much smaller and sits somewhere inside it.  When you align, you point your telescope at a
+star and select the same star on the PiFinder's chart.  The PiFinder then knows where to
+put objects so that they land in the center of your eyepiece.
+
+.. image:: images/quick_start/qs_align.*
+   :width: 520px
+   :alt: The camera sees about 10° of sky. Your eyepiece sees a small part of it, often
+         away from its center, which is normal. Center a bright star in your eyepiece,
+         then select the same star on the Align screen.
+
+Alignment needs a plate solve, so do it after you :ref:`focus <user_guide:focus>`.  If the
+Align screen shows "Can't plot" and "No Solve Yet", the PiFinder has no solve.  Check the
+focus first.  To align in daylight, see :ref:`user_guide:daytime alignment`.
+
+1. Center a star in the eyepiece of your telescope.  Use a star you recognize, for example a
+   bright one or one in a constellation you know.  Any naked-eye star works.  You cannot
+   align on a planet.
+2. From the main menu, select Start, then select Align.  A star chart shows the sky that the
+   PiFinder sees, with constellation lines.  A Telrad-style reticle marks the current
+   alignment point.  Press **+** and **-** to zoom the chart in and out.
+3. Find the star on the chart.  Press **SQUARE** to start.  The hint at the bottom of the
+   screen changes from START ALIGN to SELECT STAR, and a small marker replaces the reticle.
+4. Press the arrow keys to move the marker onto the same star.  Each press jumps the marker
+   to the nearest star in that direction.  The hint changes to SAVE / 0 CANCEL.
+5. Look in the eyepiece again and center the star as well as you can.
+6. Press **SQUARE** to save.  **SQUARE** saves only after you move the marker with an arrow
+   key.  To exit without changing the alignment, press **0**.
+
+.. image:: images/quick_start/align_intro.png
+   :width: 30%
+   :alt: The Align screen. A star chart with a reticle, and the hint START ALIGN.
+.. image:: images/quick_start/align_start.png
+   :width: 30%
+   :alt: The Align screen with a small marker and the hint SELECT STAR.
+.. image:: images/quick_start/align_select.png
+   :width: 30%
+   :alt: The Align screen with the marker on a star and the hint SAVE / 0 CANCEL.
+
+From left to right, the hint reads START ALIGN, then SELECT STAR, then SAVE / 0 CANCEL.
+
+The PiFinder shows the message "Aligned!".  The reticle comes back at the new alignment
+point.  The PiFinder now puts objects wherever that star sits in your eyepiece.
+
+.. note::
+   The reticle marks where your telescope points *inside* the camera's 10° view.  It
+   usually sits off to one side, not in the center.  This is normal.  It does not mean that
+   the PiFinder or its camera is out of line.
+
+The PiFinder saves the alignment for the
+:ref:`active telescope <equipment:choosing your active telescope and eyepiece>`.  Align
+again each time you put the PiFinder back on the telescope, the same as any finder.  If the
+PiFinder stays on the telescope, the alignment holds.  If you move the PiFinder between
+telescopes, align it once on each telescope.  When you change the active telescope, the
+PiFinder uses the alignment of that telescope.
+
+**SQUARE** starts and saves the alignment on the Align and Align (Day) screens only.  It is
+not a general confirm key.  On a screen that asks you to confirm, such as the shutdown
+screen, press **RIGHT**.
+
+You can also align on an object.  This helps when an object you found with the PiFinder is
+not quite centered.  Center the object in the eyepiece.  On the Object Details screen,
+press and hold **SQUARE** to open the Quick Menu, press **DOWN** for ALIGN, then press
+**RIGHT** to confirm.  This does not add alignment points, as some digital setting circles
+do.  It only moves the point in your eyepiece where the PiFinder puts objects.
+
+Daytime Alignment
+-----------------
+
+Alignment on a star needs a plate solve, so it works only when stars show.  To align in
+daylight, select Align (Day) in the Start menu.  It gets the same result by hand, with no
+solve.  You point the telescope at a distant object, find the object in the camera image,
+and mark it.
+
+Use an object far enough away that it is in focus, the same as the stars.  A distant
+treetop, chimney or hilltop works.  Do not use an object across the room.
+
+1. Center the distant object in the eyepiece of your telescope.
+2. From the main menu, select Start, then select Align (Day).  The camera changes to a
+   short daytime exposure, so you see what it points at.
+
+   .. image:: images/quick_start/align_day_start.png
+      :alt: The Align (Day) screen. A daylight image of a rooftop antenna, with the hint
+            START ALIGN.
+
+3. Press **SQUARE** to start.  A grid divides the image into four quarters, labelled to
+   match the corners of the keypad: **7** top left, **9** top right, **1** bottom left and
+   **3** bottom right.
+
+   .. image:: images/quick_start/align_day_quad1.png
+      :alt: The image divided into four quarters, labelled 7, 9, 1 and 3.
+
+4. Press the key for the quarter that holds the object.  The grid shrinks into that quarter
+   and divides it into four again.  Each press puts the marker in a smaller area.  Repeat
+   for up to three rounds.
+
+   .. image:: images/quick_start/align_day_quad2.png
+      :width: 45%
+      :alt: A smaller grid of four quarters inside the top right quarter of the image.
+   .. image:: images/quick_start/align_day_quad3.png
+      :width: 45%
+      :alt: A third, smaller grid around the antenna.
+
+5. Press the arrow keys to move the marker onto the object.  During the quarter selection,
+   the first arrow press only ends the selection and does not move the marker.  After the
+   third round the selection ends by itself.  After that, each arrow press moves the marker
+   one pixel on the screen.
+
+   .. image:: images/quick_start/align_day_fine.png
+      :alt: The marker on the antenna, with no grid.
+
+6. Press **SQUARE** to save.  The PiFinder shows the message "Aligned!" and goes back to the
+   Start menu.  To exit without changing the alignment, press **0**.
+
+The image can look tilted.  This is normal.  The angle depends on how the PiFinder sits on
+your telescope.
+
+.. note::
+   In daylight the PiFinder shows the image in grey, not red, because night vision does not
+   matter then.  If the image is too bright or too dark, press **+** and **-** to set the
+   exposure by hand.  Press and hold **SQUARE** for the Quick Menu.  Exp Auto gives the
+   exposure back to the camera, and Center moves the marker back to the middle.
 
 Observing with PiFinder
 ========================
@@ -261,7 +603,9 @@ current object.
 .. image:: images/user_guide/object_details_01.png
 
 The Push-To information shows which way, and how far, to move your telescope to put the
-object in your eyepiece.  As you move the telescope the numbers dim, which means the
+object in your eyepiece.  With the default Alt/Az setting, the top number and arrow tell you
+how far to turn the telescope left or right.  The bottom number and arrow tell you how far
+to move it up or down.  As you move the telescope the numbers dim, which means the
 PiFinder is using the accelerometer to estimate where the telescope points.  When you stop,
 or move slowly enough, the camera plate solves to give an absolute position and the numbers
 brighten again.
@@ -776,15 +1120,16 @@ Every rev4 PiFinder has an internal battery, good for a full night on a single c
 can also keep one running indefinitely from any USB-C power source.  This section covers the
 power button, how charging behaves, what the battery indicator tells you, how long a charge
 lasts, and how to look after the cell.  For the first time you turn one on, the
-:ref:`quick_start:powering the pifinder` section of the Quick Start walks through it step
-by step.
+:ref:`Quick Start <powering-the-pifinder>` walks through it step by step.
 
 Power button and shutdown
 -------------------------
 
 To turn the PiFinder on, press and hold the button marked **PWR**, on the front below the
-keypad, for about two seconds.  The **PWR** label lights while the PiFinder starts up, and
-goes out once the screen and keypad come up.
+keypad, for about two seconds.  Holding it until the **PWR** label stays on does no harm.
+The **PWR** label gives two short flashes, then stays on.  The welcome screen appears 15 to
+20 seconds after the label stays on.  Then the **PWR** label goes out.  This is normal.  The
+PiFinder stays on.
 
 .. image:: images/quick_start/rev4_power.jpeg
 
@@ -811,8 +1156,7 @@ Two USB-C ports sit on top of the case, each named on the faceplate just below i
 
 - **POWER** runs the PiFinder and charges the battery.  This is the one to plug a charger
   or a power bank into.
-- **DATA** is for connecting accessories, such as the PiFinder remote or other USB
-  devices.
+- **DATA** is for connecting accessories and other USB devices.
 
 From empty, a full charge takes about six hours with the PiFinder turned off.  Charging
 draws up to **1.5A**, so use a supply that can deliver it.  A weaker source charges
@@ -823,13 +1167,14 @@ PiFinder off first.  Expect the charge to take considerably longer that way, bec
 PiFinder consumes much of what the charger supplies.  A long charge that leaves the battery
 still low almost always means the PiFinder was running the whole time.
 
-A charge indicator labelled **CHG** lights while the battery is charging and goes out once
-it's full.  It is red, but bright enough to be distracting once your eyes are dark adapted,
-so it's worth knowing what it is before it appears beside you at the eyepiece.
+The printed letters **CHG** on the faceplate glow red while the battery charges, the same way
+the letters **PWR** light up.  They go out once the battery is full.  The glow is bright
+enough to distract you once your eyes are dark adapted.  Know what it is before it appears
+beside you at the eyepiece.
 
 .. note::
    The last stretch of charging is slow.  As the cell approaches full the charging current
-   tapers off, so the **CHG** light can stay on for a while after the battery is nearly
+   tapers off, so the **CHG** letters can stay lit for a while after the battery is nearly
    there.  That's normal, not a fault.
 
 .. note::
@@ -902,8 +1247,8 @@ and keypad at any time.
 .. note::
    The PiFinder drops into power-save mode after it has been idle for a while.  It dims the
    screen and slows the camera to save power.  Any key press, or movement of the telescope,
-   wakes it.  You can change the idle time, or turn it off entirely, in the
-   :ref:`user_guide:settings menu`.
+   wakes it.  You can change the idle time, or turn it off entirely.  See
+   :ref:`user_guide:brightness and sleep`.
 
 Running on external power
 -------------------------
@@ -990,9 +1335,39 @@ PiFinder is in, and for its physical configuration.
 .. image:: images/user_guide/settings_03.png
 
 The Advanced submenu, near the bottom of the Settings Menu, holds the hardware setup you
-normally configure once: PiFinder Type, Camera Type, and GPS Settings (type and baud rate).
-Opening it shows a brief "Options for DIY PiFinders" reminder, because on a fully built
-PiFinder these already match your hardware.
+normally configure once: PiFinder Type, Camera Type, Lens, and GPS Settings (type and baud
+rate).  Opening it shows a brief "Options for DIY PiFinders" reminder, because on a fully
+built PiFinder these already match your hardware.  For PiFinder Type, see
+:ref:`user_guide:positions and pifinder type`.
+
+Brightness and Sleep
+--------------------
+
+Hold **SQUARE** and press **+** to make the screen and keypad brighter.  Hold **SQUARE** and
+press **-** to make them dimmer.  This works on any screen.
+
+Press and let go of the first **-** or **+** within about a second of pressing **SQUARE**,
+or the Quick Menu opens.  If it opens, press **SQUARE** to exit it, then try again.  After
+the first step, you can keep **SQUARE** held for more presses.
+
+Each press gives one step when you let go of the key.  Holding **-** or **+** down does not
+repeat it.  To change the brightness a lot, press several times.  A new rev4 PiFinder ships
+at full brightness, so the first press of **+** does nothing.  Press **-** first.  The steps
+are hard to see in daylight.  At a dark site, turn the brightness right down to protect your
+night vision.
+
+The keypad backlight follows the screen.  To set the keys brighter or dimmer than the
+screen, from the main menu select Settings, select User Pref, then select Key Bright.
+
+By default, after 30 seconds with no key press, the PiFinder goes to sleep, also called
+power-save mode.  It dims the screen and slows the camera and its other work, to save
+battery and prevent glare at the eyepiece.  A key press or movement of the PiFinder wakes
+it.
+
+Only a key press resets the timer, so slow work at the telescope can dim the screen while
+you watch it.  To change the delay, or to turn sleep off, from the main menu select
+Settings, select User Pref, then select Sleep Time.  The options are Off, 10s, 20s, 30s, 1m
+and 2m.
 
 Sounds
 ------
@@ -1011,6 +1386,115 @@ you'd rather observe in silence.
 .. note::
    v3 and v2.5 PiFinders have no buzzer.  The Volume setting appears on those PiFinders too,
    but nothing sounds.
+   |v3_docs|
+
+Positions and PiFinder Type
+---------------------------
+
+The rev4 body rotates on its foot to three positions: Left, Right and Straight.  Use the
+position that turns the screen toward you when you observe.  The PiFinder Type setting tells
+the software which position the body is in.  The star chart and the Push-To directions then
+come out the right way round.  A wrong PiFinder Type sends you the wrong way.  You move the
+telescope the way the arrows point, and the object moves further away.
+
+A new PiFinder is set to Rev4 Right, and it usually ships in the Right position.  Check the
+PiFinder Type each time you rotate the body.
+
+.. image:: images/quick_start/qs_positions.*
+   :width: 560px
+   :alt: Face the screen. Where does the camera point? Three pictures of the PiFinder
+         seen from above. If the camera points to your left, select Rev4 Left. If it
+         points away from you, select Rev4 Straight. If it points to your right, select
+         Rev4 Right.
+
+To find the right PiFinder Type, face the screen and look at where the camera points:
+
+- The camera points to your left: **Rev4 Left**.
+- The camera points to your right: **Rev4 Right**.
+- The camera points away from you: **Rev4 Straight**.
+
+On a Dobsonian, most owners turn the screen toward the side with the focuser, so the position
+is Left or Right.  A screen that faces back, away from the aperture of the telescope, is
+Straight on any telescope.
+
+.. figure:: images/quick_start/rev4_on_scope.jpeg
+   :width: 60%
+   :alt: A rev4 PiFinder in the Right position on the upper end of a truss Dobsonian. The
+         focuser and an eyepiece are below it.
+
+   Rev4 Right on a truss Dobsonian.
+
+.. PHOTO NEEDED: a rev4 on a telescope in the Left position, from where the observer stands.
+   Three photos of the positions, each taken facing the screen, are planned.  Until they
+   exist, the qs_positions diagram above stands in for them.
+
+.. figure:: images/mounting/dob_straight_cross_slot_shoe.jpg
+   :width: 60%
+   :alt: A rev4 PiFinder in a finder shoe beside the focuser of a Dobsonian. The screen
+         faces the viewer.
+
+   Rev4 Straight on a Dobsonian.  The screen faces back, away from the aperture.
+
+In the Straight position the screen tilts up toward you at 45°.  It leans back, so it faces
+up toward you when you stand behind the telescope.  The Straight position suits a telescope
+that you focus from the rear, such as a refractor or a Schmidt-Cassegrain.  You read the
+angled screen from behind the telescope, where you already stand to observe.  This is why
+rev4 has no Flat position.  If the telescope sits above head height, or you point it very
+high, turn the body to Left or Right.  The screen is easier to read from the side.
+
+Rotate the body first.  Then set the PiFinder Type to match.
+
+To rotate the body, take hold of it and turn it firmly.  You do not need to loosen anything.
+The rotation joint is spring-loaded, and the body drops into each position and stays there.
+It can be stiff.
+
+The body turns through 180° only.  If it stops, turn it the other way.  Do not force it.
+
+.. image:: images/quick_start/rev4_convert.gif
+   :width: 50%
+   :alt: The body of the PiFinder turning on its foot between the three positions.
+
+To set the PiFinder Type:
+
+1. From the main menu, select Settings, scroll down to Advanced, then select PiFinder Type.
+   Advanced shows the message "Options for DIY PiFinders" for two seconds as it opens.  The
+   message clears by itself.  PiFinder Type applies to every PiFinder, ready-built ones
+   included.
+2. Scroll to the Rev4 option that matches the position, and press **RIGHT** to select it.
+   The three Rev4 options are at the bottom of the list.  A check mark shows the current
+   PiFinder Type.
+3. The PiFinder software restarts.
+
+The four pictures below show steps 1 and 2 in order.
+
+.. image:: images/quick_start/settings_advanced_select.png
+   :width: 45%
+   :alt: The Settings menu with Advanced selected.
+.. image:: images/user_guide/advanced_message_docs.png
+   :width: 45%
+   :alt: The message "Options for DIY PiFinders" over the Settings menu.
+
+.. image:: images/quick_start/settings_menu_config.png
+   :width: 45%
+   :alt: The Advanced menu with PiFinder Type selected.
+.. image:: images/quick_start/pifinder_type_select.png
+   :width: 45%
+   :alt: The PiFinder Type list. Rev4 Left, Rev4 Right and Rev4 Straight are at the bottom.
+         A check mark shows Rev4 Right.
+
+The full list of PiFinder Types, from the top: Left, Right, Straight, Flat v3, Flat v2,
+AS Bloom, AS Heart, Rev4 Left, Rev4 Right and Rev4 Straight.
+
+**AS Bloom** and **AS Heart** sit just above the Rev4 options.  Each one names a
+telescope, not a position.  You can order the Bloom and the Heart telescopes from Analog Sky
+with a PiFinder built into the telescope.  If you observe with one of them, select the
+option that matches it.
+
+.. note::
+   The five options at the top of the list are for v3 and v2.5 PiFinders.  Left, Right
+   and Straight mean the same as on rev4, but on those PiFinders the build sets the
+   position, not a rotation.  Flat v3 and Flat v2 sit with the lens on top and the screen
+   angled back toward you.
    |v3_docs|
 
 Connectivity
@@ -1100,6 +1584,18 @@ quicker, because the PiFinder still holds usable data.
 Open the Start menu and select GPS Status to watch progress.  That screen turns the camera
 off, which cuts electrical noise and helps the receiver hear more satellites.  It shows
 **Lock boost on** while it does this.  Leave the PiFinder on that screen and let it work.
+The screen has two views, a large-text summary and a full details view.  Press **SQUARE** to
+change between them.  When the lock shows, press **LEFT** to go back.  The camera then turns
+on again.
+
+.. image:: images/quick_start/GPS_Status.png
+   :width: 45%
+   :alt: The GPS Status summary. Lock boost on, Lock Type None, and Sats seen/used 16/0.
+.. image:: images/quick_start/GPS_Status_details.png
+   :width: 45%
+   :alt: The GPS Status details view. Sats seen/used 5/0, the error 57.6 km, Lock No, the
+         altitude and the time. The latitude and longitude values are blacked out in this
+         picture.
 
 Four things are worth knowing while you wait:
 
@@ -1114,7 +1610,9 @@ Four things are worth knowing while you wait:
   phone showing dozens of satellites next to your PiFinder tells you nothing about
   conditions.
 - **Give the receiver a clear view.**  It needs open sky.  Indoors, under a roof, or hard up
-  against a wall all slow it down or stop it.
+  against a wall all slow it down or stop it.  On every PiFinder the GPS antenna is under the
+  top of the case.  On rev4 that is the side with the USB ports.  When your view of the sky
+  is limited, point the top of the case at the open sky.
 
 Once the fix arrives, the Lock Type on the GPS Status screen tells you how good it is:
 
@@ -1124,6 +1622,10 @@ Once the fix arrives, the Lock Type on the GPS Status screen tells you how good 
 Both are plenty.  The PiFinder only needs a rough position on Earth to point your telescope,
 so a night that reads Accurate works exactly as well as one that reads Precise.  **Limited**
 and **Basic** appear before a full fix, while the receiver is still settling.
+
+After the first lock, the PiFinder does not go back to no lock.  In sleep, the satellite icon
+fades slowly while it flashes, and that can look like a lost lock.  Press a key to wake the
+PiFinder, then look at the title bar again.
 
 .. note::
    You do not have to wait.  If the sky is good and you would rather start observing, enter
@@ -1236,7 +1738,7 @@ the PiFinder solves again.
    the motion sensor to notice, so the screen dims part way through an adjustment even
    though you are working.  Only key presses hold the PiFinder awake, and the longest sleep
    delay is 2 minutes, so **Off** is the setting that suits this job.  Sleep Time sits under
-   User Pref in the :ref:`user_guide:settings menu`.
+   User Pref.  See :ref:`user_guide:brightness and sleep`.
 
    The same applies to a motorized mount at guide speed.  A slow slew may not register as
    motion, so the Push-To numbers appear to freeze and then jump when the PiFinder wakes.
@@ -1311,8 +1813,8 @@ confirmation below appears from wherever you are.
 .. image:: images/quick_start/shutdown_confirm.png
 
 Press and hold the power button again, or press the **RIGHT** arrow, to confirm.  Press the
-**LEFT** arrow to go back.  The screen and keypad turn off within a few seconds, and the
-PiFinder turns itself off.
+**LEFT** arrow to go back.  The shutdown takes about 10 seconds.  When the screen and keypad
+turn off, the PiFinder is off.
 
 **SQUARE** does not confirm on this screen.  Press and hold it and the Quick Menu opens
 instead.  For what each key does, see :ref:`user_guide:the menu system`.
@@ -1324,7 +1826,9 @@ Power, and the Quick Menu is faster:
 - Press and hold **SQUARE** to open the Quick Menu
 
 .. image:: images/quick_start/main_menu_01_docs.png
+   :width: 45%
 .. image:: images/quick_start/main_menu_marking.png
+   :width: 45%
 
 - Press **DOWN** to select the SHUTDOWN option
 
