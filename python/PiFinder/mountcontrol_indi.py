@@ -162,6 +162,9 @@ class MountControlIndi(MountControlBase):
         # Set by the reader thread when the connection to indiserver or the
         # telescope device goes away (see check_connection).
         self._connection_lost = False
+        # Set on automatic reconnect after a lost connection so init_mount
+        # does not unpark or start tracking without a user command.
+        self._auto_reconnect = False
 
         self.available_slew_rates: List[str] = []
 
@@ -208,11 +211,14 @@ class MountControlIndi(MountControlBase):
     def loop_period(self) -> float:
         return super().loop_period() if self.settings.enabled else IDLE_LOOP_S
 
-    def apply_service(self) -> None:
+    def apply_service(self) -> bool:
         """Start or stop indiserver and set the gpsd rule for the mount
-        port (mount_service)."""
-        if mount_service.apply(self.settings.enabled, self.settings.usb_port):
+        port (mount_service). Return True if a plugged-in USB device needs a
+        replug."""
+        replug = mount_service.apply(self.settings.enabled, self.settings.usb_port)
+        if replug:
             self.warn(_("Replug USB device"))
+        return replug
 
     def reload_settings(self) -> None:
         """Apply changed settings at once: stop a move, disconnect, change
@@ -234,22 +240,26 @@ class MountControlIndi(MountControlBase):
             self.disconnect_mount()
         self.device = None
         self._slewing = False
+        self._auto_reconnect = False
         self._last_error = ""
         if not new.enabled or new.model != old.model:
             indi_drivers.stop_driver()
             self._ra_rate_sign = -1.0
             self._dec_rate_sign = 1.0
         self.settings = new
+        replug = False
         if (new.enabled, new.usb_port) != (old.enabled, old.usb_port):
-            self.apply_service()
+            replug = self.apply_service()
         self.client = self._new_client()
         self._last_synced_location = None
         if new.enabled:
             self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
-            self.notify(_("Mount settings applied"))
+            if not replug:
+                self.notify(_("Mount settings applied"))
         else:
             self.state = MountControlPhases.MOUNT_UNKNOWN
-            self.notify(_("Mount control off"))
+            if not replug:
+                self.notify(_("Mount control off"))
 
     #
     # INDI events (reader thread of the client)
@@ -292,7 +302,7 @@ class MountControlIndi(MountControlBase):
             return
         if (
             not self._slew_busy_seen
-            and time.time() - self._slew_start < SLEW_START_GRACE_S
+            and time.monotonic() - self._slew_start < SLEW_START_GRACE_S
         ):
             # Not this goto's end yet, for example the reply to a sync.
             return
@@ -358,14 +368,49 @@ class MountControlIndi(MountControlBase):
             return None
         return self.client.get_property(device, name)
 
-    def _wait_state(self, name: str, states: Tuple[str, ...], timeout: float) -> bool:
-        device = self.device or ""
+    def _is_driver_connected(self) -> bool:
+        prop = self.client.get_property(self.device or "", "CONNECTION")
+        return (
+            prop is not None
+            and prop.state == "Ok"
+            and prop.elements.get("CONNECT") is True
+        )
 
-        def check() -> bool:
-            prop = self.client.get_property(device, name)
-            return prop is not None and prop.state in states
+    def _connect_driver(self) -> bool:
+        """Configure the link, send CONNECT and wait for this attempt's reply.
 
-        return self._wait(check, timeout)
+        Before this attempt, CONNECTION can be Alert (previous failed connect)
+        or Ok with CONNECT=Off (previous clean disconnect). Wait first for Busy
+        or Ok+CONNECT=On, then for Ok+CONNECT=On or Alert.
+        """
+        if not self._configure_connection():
+            return False
+        if not self._set_switch("CONNECTION", "CONNECT"):
+            return False
+
+        def started() -> bool:
+            prop = self.client.get_property(self.device or "", "CONNECTION")
+            return prop is not None and (
+                prop.state == "Busy"
+                or (prop.state == "Ok" and prop.elements.get("CONNECT") is True)
+            )
+
+        def finished() -> bool:
+            prop = self.client.get_property(self.device or "", "CONNECTION")
+            return prop is not None and (
+                prop.state == "Alert"
+                or (prop.state == "Ok" and prop.elements.get("CONNECT") is True)
+            )
+
+        self._wait(started, CONNECT_START_S)
+        if (
+            not self._wait(finished, CONNECT_TIMEOUT_S)
+            or not self._is_driver_connected()
+        ):
+            logger.error("Mount did not connect on %s", self.where())
+            self.warn(_("Mount not found"))
+            return False
+        return True
 
     def _has(self, name: str) -> bool:
         return self.device is not None and (
@@ -444,10 +489,15 @@ class MountControlIndi(MountControlBase):
         unpark, track, and sync to the solve if one is given. A STOP, an
         exit or a settings change ends it early (init_interrupted)."""
         try:
-            return self._init_mount(solve_ra_deg, solve_dec_deg)
+            ok = self._init_mount(solve_ra_deg, solve_dec_deg)
         except InitInterrupted:
             self.init_interrupted = True
-            return False
+            ok = False
+        if not ok and not self._switch_on("CONNECTION", "CONNECT"):
+            self.device = None
+        if ok or self.init_interrupted:
+            self._auto_reconnect = False
+        return ok
 
     def _init_mount(
         self, solve_ra_deg: Optional[float], solve_dec_deg: Optional[float]
@@ -495,34 +545,17 @@ class MountControlIndi(MountControlBase):
         self._connection_lost = False
         logger.info("Telescope device: %s", self.device)
 
-        if not self._switch_on("CONNECTION", "CONNECT"):
-            if not self._configure_connection():
-                return False
-            if not self._set_switch("CONNECTION", "CONNECT"):
-                return False
-            # The state can still be Alert from the last attempt: wait for
-            # the driver's answer to this one first.
-            self._wait_state("CONNECTION", ("Busy", "Ok"), CONNECT_START_S)
-            connected = self._wait_state(
-                "CONNECTION", ("Ok", "Alert"), CONNECT_TIMEOUT_S
-            )
-            prop = self.client.get_property(self.device, "CONNECTION")
-            if not connected or prop is None or prop.state != "Ok":
-                logger.error("Mount did not connect on %s", self.where())
-                self.warn(_("Mount not found"))
-                return False
+        if not self._switch_on("CONNECTION", "CONNECT") and not self._connect_driver():
+            return False
         if self._wait_property(POSITION, 5.0) is None:
             logger.error("Mount has no %s", POSITION)
             self._last_error = _("Mount not ready")
             return False
         logger.info("Telescope %s connected", self.device)
         # A continuous move can still run, for example when PiFinder ended
-        # during a held arrow.
-        for name in ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE"):
-            prop = self.client.get_property(self.device, name)
-            if prop is not None and any(v is True for v in prop.elements.values()):
-                logger.warning("%s was on, stopping it", name)
-                self.client.set_switch_off(self.device, name)
+        # during a held arrow. Check now and again after the remaining
+        # properties arrive.
+        self._stop_active_motion_switches()
 
         # The driver defines the location and time properties a moment
         # after the connection. Without a wait, the first send fails and the
@@ -530,6 +563,7 @@ class MountControlIndi(MountControlBase):
         if self._wait_property("GEOGRAPHIC_COORD", LOCATION_PROPERTY_WAIT_S) is None:
             logger.warning("Mount has no GEOGRAPHIC_COORD")
         self._wait_property("TIME_UTC", TIME_PROPERTY_WAIT_S)
+        self._stop_active_motion_switches()
         # A new connection: the driver can have any location and time.
         self._last_synced_location = None
         self._last_synced_time = None
@@ -545,19 +579,29 @@ class MountControlIndi(MountControlBase):
         # such as the AZ-GTi driver and the newer telescope simulator do a
         # sync through it.
 
-        if self._switch_on("TELESCOPE_PARK", "PARK"):
-            logger.info("Mount is parked, unparking")
-            if not self._set_switch("TELESCOPE_PARK", "UNPARK"):
-                logger.warning("Failed to unpark mount, continuing anyway")
-        if self._has("TELESCOPE_TRACK_MODE"):
-            self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
-        if self._has("TELESCOPE_TRACK_STATE"):
-            self._set_switch("TELESCOPE_TRACK_STATE", "TRACK_ON")
+        if not self._auto_reconnect:
+            if self._switch_on("TELESCOPE_PARK", "PARK"):
+                logger.info("Mount is parked, unparking")
+                if not self._set_switch("TELESCOPE_PARK", "UNPARK"):
+                    logger.warning("Failed to unpark mount, continuing anyway")
+            if self._has("TELESCOPE_TRACK_MODE"):
+                self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+            if self._has("TELESCOPE_TRACK_STATE"):
+                self._set_switch("TELESCOPE_TRACK_STATE", "TRACK_ON")
 
         if solve_ra_deg is not None and solve_dec_deg is not None:
             if not self.sync_mount(solve_ra_deg, solve_dec_deg):
                 logger.warning("Failed to sync mount to the solve during init")
         return True
+
+    def _stop_active_motion_switches(self) -> None:
+        if self.device is None:
+            return
+        for name in ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE"):
+            prop = self.client.get_property(self.device, name)
+            if prop is not None and any(v is True for v in prop.elements.values()):
+                logger.warning("%s was on, stopping it", name)
+                self.client.set_switch_off(self.device, name)
 
     def sync_mount(
         self, current_position_ra_deg: float, current_position_dec_deg: float
@@ -606,11 +650,16 @@ class MountControlIndi(MountControlBase):
         self._last_drift = None
 
     def mount_connected(self) -> bool:
-        return self.device is not None and self.client.is_connected()
+        return (
+            self.device is not None
+            and self.client.is_connected()
+            and self._switch_on("CONNECTION", "CONNECT")
+        )
 
     def check_connection(self) -> None:
         """After a lost connection (indiserver or the driver restarted),
-        connect again. The status does not show the old phase."""
+        connect again without unparking or starting tracking. The status does
+        not show the old phase."""
         if not self._connection_lost:
             return
         self._connection_lost = False
@@ -628,7 +677,11 @@ class MountControlIndi(MountControlBase):
         self._last_drift = None
         self.client.disconnect()
         self._connection_lost = False
+        self._auto_reconnect = True
         self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+    def on_manual_init(self) -> None:
+        self._auto_reconnect = False
 
     def close(self) -> None:
         self._reset_tracking_rate()
@@ -637,12 +690,13 @@ class MountControlIndi(MountControlBase):
     def _goto(self, ra_deg: float, dec_deg: float) -> bool:
         if not self._set_switch("ON_COORD_SET", "TRACK"):
             return False
-        if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
-            return False
         self._slewing = True
         self._slew_busy_seen = False
-        self._slew_start = time.time()
+        self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
+        if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
+            self._slewing = False
+            return False
         self.current_time = time.time()
         return True
 
@@ -942,7 +996,7 @@ class MountControlIndi(MountControlBase):
     def slew_active(self) -> bool:
         """True while a goto, a manual step or a continuous move runs, or
         the driver reports Busy."""
-        if self._slewing and time.time() - self._slew_start < SLEW_TIMEOUT_S:
+        if self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S:
             return True
         if self._motion_started is not None:
             return True
@@ -963,8 +1017,12 @@ class MountControlIndi(MountControlBase):
         # location waits until the mount stands still.
         if self.slew_active():
             return
-        if self.last_periodic_update + self.periodic_update_interval < time.time():
-            self.last_periodic_update = time.time()
+        now = time.monotonic()
+        if (
+            self.last_periodic_update == 0.0
+            or now - self.last_periodic_update >= self.periodic_update_interval
+        ):
+            self.last_periodic_update = now
             self.sync_mount_location_and_time()
 
 

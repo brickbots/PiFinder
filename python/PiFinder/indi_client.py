@@ -373,14 +373,18 @@ class IndiClient:
 
     def _resync(self, data: bytes) -> "_ElementStream":
         """A new stream that starts at the first element start in data that
-        parses, so the elements after the bad part are not lost. The
-        elements of data before the bad part are lost."""
+        parses, so the elements after the bad part are not lost. Elements
+        before the bad part were already handled and are not delivered again."""
         for match in _ELEMENT_START.finditer(data):
-            stream = _ElementStream(self._handle_element)
+            pending: list[ET.Element] = []
+            stream = _ElementStream(pending.append)
             try:
                 stream.feed(data[match.start() :])
             except ET.ParseError:
                 continue
+            stream.set_handler(self._handle_element)
+            for elem in pending:
+                self._handle_element(elem)
             return stream
         return _ElementStream(self._handle_element)
 
@@ -554,6 +558,9 @@ class _ElementStream:
         self._parser.feed(b"<indi>")
         self._root: ET.Element | None = None
         self._depth = 0
+
+    def set_handler(self, handle: Callable[[ET.Element], None]) -> None:
+        self._handle = handle
 
     def feed(self, data: bytes) -> None:
         self._parser.feed(data)

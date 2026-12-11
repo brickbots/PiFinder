@@ -483,6 +483,28 @@ def test_bad_xml_and_good_xml_in_one_chunk(
     assert client.wait_state("Mount", "CONNECTION", ["Busy"], 2.0)
 
 
+@pytest.mark.unit
+def test_resync_does_not_replay_valid_elements_before_bad_xml(
+    server: FakeIndiServer, client: IndiClient
+) -> None:
+    """Valid elements before corrupt XML in the same chunk must not be
+    delivered a second time while _resync scans forward."""
+    seen: list[tuple[str, str, str | None]] = []
+    client.add_listener(lambda ev, dev, name, _p: seen.append((ev, dev, name)))
+    chunk = (
+        b'<message device="Mount" message="before"/>'
+        b"<broken <<>>"
+        b'<message device="Mount" message="after"/>'
+    )
+    server.send(chunk)
+    assert client.wait_for(lambda: len(client.messages("Mount")) >= 2, 2.0)
+    msgs = [m for m in client.messages("Mount")]
+    assert len(msgs) == 2
+    assert msgs[0].endswith("before")
+    assert msgs[1].endswith("after")
+    assert len([e for e in seen if e[0] == "message"]) == 2
+
+
 # Integration test with a real indiserver and the telescope simulator.
 
 SIMULATOR = "Telescope Simulator"

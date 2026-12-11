@@ -55,8 +55,14 @@ class MountSettings:
 
     @property
     def usb_port(self) -> Optional[str]:
-        """The serial port with a USB connection, else None."""
-        return self.port if self.connection == "usb" else None
+        """The serial port with a real USB mount connection, else None."""
+        if (
+            self.connection != "usb"
+            or not self.model
+            or self.model == indi_drivers.SIMULATOR
+        ):
+            return None
+        return self.port
 
     def as_dict(self) -> dict:
         return asdict(self)

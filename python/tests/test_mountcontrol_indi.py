@@ -285,9 +285,12 @@ def test_wifi_mount_driver_connects_to_the_address(indi: int) -> None:
         mount.init_mount()
         thread.join(timeout=30)
         assert accepted, "the driver did not connect to the WiFi address"
-        assert mount.client.get_value(mount.device, "CONNECTION_MODE", "CONNECTION_TCP")
+        assert mount.device is None
+        assert mount.client.get_value(
+            model.device_name, "CONNECTION_MODE", "CONNECTION_TCP"
+        )
         assert (
-            mount.client.get_value(mount.device, "DEVICE_ADDRESS", "PORT")
+            mount.client.get_value(model.device_name, "DEVICE_ADDRESS", "PORT")
             == (address.split(":")[1])
         )
     finally:

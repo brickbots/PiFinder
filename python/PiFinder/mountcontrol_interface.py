@@ -17,7 +17,7 @@ import signal
 import sys
 import threading
 import time
-from typing import TYPE_CHECKING, Generator, Iterator, Optional, Any
+from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
 from PiFinder.state import SharedStateObj
@@ -461,6 +461,11 @@ class MountControlBase:
 
     def check_connection(self) -> None:
         """Called by the main loop: handle a lost connection. Override in
+        subclasses."""
+        pass
+
+    def on_manual_init(self) -> None:
+        """Called when the user asks to connect/init the mount. Override in
         subclasses."""
         pass
 
@@ -951,8 +956,8 @@ class MountControlBase:
                 return
             while retry_count > 0 and not self._stop_mount():
                 # Wait for delay before retrying
-                start_time = time.time()
-                while time.time() - start_time <= delay:
+                start_time = time.monotonic()
+                while time.monotonic() - start_time <= delay:
                     yield
                 retry_count -= 1
                 if retry_count == 0:
@@ -982,8 +987,8 @@ class MountControlBase:
             logger.debug(f"Mount: Syncing - RA={sync_ra}, DEC={sync_dec}")
             while retry_count > 0 and not self.sync_mount(sync_ra, sync_dec):
                 # Wait for delay before retrying
-                start_time = time.time()
-                while time.time() - start_time <= delay:
+                start_time = time.monotonic()
+                while time.monotonic() - start_time <= delay:
                     yield
                 retry_count -= 1
                 if retry_count == 0:
@@ -1019,8 +1024,8 @@ class MountControlBase:
                 self.target_ra, self.target_dec
             ):
                 # Wait for delay before retrying
-                start_time = time.time()
-                while time.time() - start_time <= delay:
+                start_time = time.monotonic()
+                while time.monotonic() - start_time <= delay:
                     yield
                 retry_count -= 1
                 if retry_count == 0:
@@ -1120,12 +1125,39 @@ class MountControlBase:
 
         elif command["type"] == "init":
             logger.debug("Mount: init command received")
+            self.on_manual_init()
             # Sync to the last plate solve after the init, if there is one.
             latest = self.latest_solve()
             if latest is not None:
                 self.init_solve_ra, self.init_solve_dec, _solve_time = latest
             # Set state to MOUNT_INIT_TELESCOPE to trigger re-initialization
             self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+    def _retry(
+        self,
+        action: Callable[[], bool],
+        attempts: int,
+        delay: float,
+        label: str,
+        while_phase: Optional[MountControlPhases] = None,
+    ) -> Generator[None, None, bool]:
+        """Try action up to attempts times, yielding for delay seconds between
+        attempts. Stops early and returns False if self.state leaves
+        while_phase."""
+        for remaining in range(attempts - 1, -1, -1):
+            if while_phase is not None and self.state != while_phase:
+                return False
+            if action():
+                return while_phase is None or self.state == while_phase
+            if remaining == 0:
+                return False
+            logger.warning("Retrying %s. Attempts left: %d", label, remaining)
+            deadline = time.monotonic() + delay
+            while time.monotonic() <= deadline:
+                if while_phase is not None and self.state != while_phase:
+                    return False
+                yield
+        return False
 
     def _process_phase(
         self, retry_count: int = 3, delay: float = 1.0
@@ -1150,9 +1182,11 @@ class MountControlBase:
                     if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
                         self.state = MountControlPhases.MOUNT_UNKNOWN
                     return
-                start_time = time.time()  # Used for determining timeouts for retries.
+                start_time = (
+                    time.monotonic()
+                )  # Used for determining timeouts for retries.
                 # Wait for delay before retrying
-                while time.time() - start_time <= delay:
+                while time.monotonic() - start_time <= delay:
                     yield
                 retry_count -= 1
                 if retry_count <= 0:
@@ -1219,7 +1253,7 @@ class MountControlBase:
 
             # Wait for a plate solve taken after the mount settled and
             # after the last change of the mount's location or time.
-            wait_start = time.time()
+            wait_start = time.monotonic()
             solve = self.latest_solve()
             while solve is None or solve[2] < self._refine_after:
                 if self.is_mount_moving():
@@ -1234,7 +1268,7 @@ class MountControlBase:
                         self.state,
                     )
                     return
-                if time.time() - wait_start > self.refine_solve_timeout_s:
+                if time.monotonic() - wait_start > self.refine_solve_timeout_s:
                     logger.error("Phase REFINE: no solve after the move.")
                     self.warn(_("Solve failed!"))
                     self.state = MountControlPhases.MOUNT_TRACKING
@@ -1278,88 +1312,42 @@ class MountControlBase:
                 logger.info(
                     "Phase REFINE: Sync mount to solved position and move again."
                 )
-                retries = retry_count  # reset retry count
-                while (
-                    retries > 0
-                    and not self.sync_mount(solve_ra, solve_dec)
-                    and self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                ):
-                    if self.state != MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:
-                        logger.debug(
-                            "PHASE REFINE: State changed to %s, aborting sync.",
-                            self.state,
-                        )
-                        return  # State changed, exit
-                    # Wait for delay before retrying
-                    start_time = (
-                        time.time()
-                    )  # Used for determining timeouts for retries.
-                    while (
-                        time.time() - start_time <= delay
-                        and self.state
-                        == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                    ):
-                        yield
-                    retries -= 1
-                    if retries <= 0:
+                refine = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+                synced = yield from self._retry(
+                    lambda: self.sync_mount(solve_ra, solve_dec),
+                    retry_count,
+                    delay,
+                    "sync mount",
+                    while_phase=refine,
+                )
+                if not synced:
+                    if self.state == refine:
                         logger.error(
                             "Phase REFINE: Failed to sync mount after move (after retrying)."
                         )
                         self.warn(_("Cannot sync mount!"))
                         self.state = MountControlPhases.MOUNT_STOPPED
-                        return
-                    elif (
-                        self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                    ):
-                        logger.warning(
-                            "Phase REFINE: Retrying to sync mount. Attempts left: %d",
-                            retries,
-                        )
-                        yield
+                    return
 
                 logger.info("Phase REFINE: Sync successful.")
                 self._sync_stale = False
 
-                ##
-                ## Now move again to the original target position
-                ##
-                retries = retry_count  # reset retry count
-                while (
-                    retry_count > 0
-                    and not self.move_mount_to_target(self.target_ra, self.target_dec)
-                    and self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                ):
-                    if self.state != MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:
-                        logger.debug(
-                            "PHASE REFINE: State changed to %s, aborting move.",
-                            self.state,
-                        )
-                        return  # State changed, exit
-
-                    # Wait for delay before retrying
-                    start_time = time.time()
-                    while (
-                        time.time() - start_time <= delay
-                        and self.state
-                        == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                    ):
-                        yield
-                    retry_count -= 1
-                    if retry_count <= 0:
+                moved = yield from self._retry(
+                    lambda: self.move_mount_to_target(self.target_ra, self.target_dec),
+                    retry_count,
+                    delay,
+                    "move mount to target",
+                    while_phase=refine,
+                )
+                if not moved:
+                    if self.state == refine:
                         logger.error(
                             "Failed to command mount to move to target (after retrying)."
                         )
                         self.warn(_("Cannot move to target!"))
                         self.state = MountControlPhases.MOUNT_TRACKING
-                        return
-                    elif (
-                        self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                    ):
-                        logger.warning(
-                            "Retrying to move mount to target. Attempts left: %d",
-                            retry_count,
-                        )
-                        yield
+                    return
+
                 logger.info("Phase REFINE: Move to target command successful.")
                 self._refine_count += 1
                 self.notify(
@@ -1472,30 +1460,26 @@ class MountControlBase:
                 ra_adjustment * 3600.0,
                 dec_adjustment * 3600.0,
             )
-            retries = retry_count
-            while retries > 0 and not self.adjust_mount_drift_rates(
-                ra_adjustment,
-                dec_adjustment,
-                ra_se=ra_adjustment_se,
-                dec_se=dec_adjustment_se,
-            ):
-                # Wait for delay before retrying
-                start_time = time.time()
-                while time.time() - start_time <= delay:
-                    yield
-                retries -= 1
-                if retries <= 0:
+            drift = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+            adjusted = yield from self._retry(
+                lambda: self.adjust_mount_drift_rates(
+                    ra_adjustment,
+                    dec_adjustment,
+                    ra_se=ra_adjustment_se,
+                    dec_se=dec_adjustment_se,
+                ),
+                retry_count,
+                delay,
+                "adjust drift rates",
+                while_phase=drift,
+            )
+            if not adjusted:
+                if self.state == drift:
                     logger.error("Failed to adjust drift rates after retrying.")
                     self.warn(_("Drift failure!"))
                     self.state = MountControlPhases.MOUNT_TRACKING
                     self._start_drift_window()
-                    return
-                else:
-                    logger.warning(
-                        "Retrying to adjust drift rates. Attempts left: %d",
-                        retries,
-                    )
-                    yield
+                return
             # The rates changed: measure the drift again in a new window.
             self._start_drift_window()
             return
@@ -1529,6 +1513,7 @@ class MountControlBase:
         try:
             command_step = None
             phase_step = None
+            urgent_running = False
             while True:
                 self.check_connection()
                 self.periodic_mount_task()
@@ -1538,13 +1523,17 @@ class MountControlBase:
                 #
                 # Process commands from UI
                 #
-                # A STOP or an exit runs at once, before the command that
-                # runs now.
+                # A STOP or an exit runs at once, before the command and the
+                # phase step that run now.
                 urgent = self._take_urgent()
                 if urgent is not None:
                     if command_step is not None:
                         command_step.close()
+                    if phase_step is not None:
+                        phase_step.close()
+                        phase_step = None
                     command_step = self._process_command(urgent)
+                    urgent_running = True
                 try:
                     # Process retries
                     if command_step is not None:
@@ -1554,6 +1543,7 @@ class MountControlBase:
                             command_step = (
                                 None  # Finished processing the current command
                             )
+                            urgent_running = False
 
                     # Check for new commands if not currently processing one
                     if command_step is None:
@@ -1567,14 +1557,17 @@ class MountControlBase:
                 # State-based processing
                 #
 
-                if phase_step is not None:
-                    try:
-                        next(phase_step)
-                    except StopIteration:
-                        phase_step = None  # Finished processing the current phase step
+                if not urgent_running:
+                    if phase_step is not None:
+                        try:
+                            next(phase_step)
+                        except StopIteration:
+                            phase_step = (
+                                None  # Finished processing the current phase step
+                            )
 
-                if phase_step is None:
-                    phase_step = self._process_phase()
+                    if phase_step is None:
+                        phase_step = self._process_phase()
 
                 time.sleep(self.loop_period())
         except SystemExit:

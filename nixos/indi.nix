@@ -47,8 +47,8 @@ in
     #   at boot, before PiFinder starts.
     networking.modemmanager.enable = false;
     services.udev.extraRules = ''
-      SUBSYSTEM=="tty", TEST=="/var/lib/pifinder/mount/usb", IMPORT{program}="${mountPort} $devnode $links"
-      SUBSYSTEM=="tty", ENV{PIFINDER_MOUNT_PORT}=="1", ENV{SYSTEMD_WANTS}=""
+      ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyUSB*|ttyACM*", TEST=="/var/lib/pifinder/mount/usb", IMPORT{program}="${mountPort} $devnode $links"
+      ACTION=="add|change", SUBSYSTEM=="tty", ENV{PIFINDER_MOUNT_PORT}=="1", ENV{SYSTEMD_WANTS}=""
     '';
     systemd.tmpfiles.rules = [ "d /var/lib/pifinder/mount 0755 pifinder users -" ];
 
