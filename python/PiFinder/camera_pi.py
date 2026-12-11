@@ -14,13 +14,36 @@ from PiFinder import config
 from PiFinder.camera_interface import CameraInterface
 from PiFinder.sqm import get_camera_profile, detect_camera_type
 from PiFinder.sqm.radiometer import collect_radiometer_sample
-from typing import Tuple
+from typing import Optional, Tuple
 import logging
 from PiFinder.multiproclogging import MultiprocLogging
 import numpy as np
 import time
 
 logger = logging.getLogger("Camera.Pi")
+
+
+def optical_black_pedestal(metadata, bit_depth):
+    """Return the per-frame optical-black level in native raw ADU.
+
+    libcamera reports SensorBlackLevels on a 16-bit scale.  The patched
+    IMX290/462 helper marks a measured value with a one-count sentinel in the
+    fourth channel; an unpatched stack's static tuning value is therefore not
+    mistaken for a measurement.
+    """
+    levels = metadata.get("SensorBlackLevels")
+    if not isinstance(levels, (tuple, list)) or len(levels) != 4:
+        return None
+    values = np.asarray(levels, dtype=np.float64)
+    if not np.all(np.isfinite(values)) or np.any(values <= 0):
+        return None
+    if not (values[0] == values[1] == values[2] and values[3] == values[0] + 1):
+        return None
+    scale = float(1 << (16 - int(bit_depth)))
+    pedestal = float(values[0] / scale)
+    if pedestal <= 0 or pedestal >= 2 ** int(bit_depth):
+        return None
+    return pedestal
 
 
 class CameraPI(CameraInterface):
@@ -45,6 +68,7 @@ class CameraPI(CameraInterface):
         # Initialize runtime gain from profile (can be changed via commands)
         self.gain = self.profile.analog_gain
         self._radiometer_sequence = 0
+        self._raw_full: Optional[np.ndarray] = None
 
         self.camType = f"PI {self.camera_type}"
         self.initialize()
@@ -107,7 +131,17 @@ class CameraPI(CameraInterface):
         # driver chooses to report.
         self.last_frame_metadata = metadata
 
+        frame_optical_black = None
+        if self.camera_type in ("imx290", "imx462"):
+            frame_optical_black = optical_black_pedestal(
+                metadata, self.profile.bit_depth
+            )
+
         _request.release()
+
+        # Kept for /api/camera/rawfull. A reference, not a copy: the camera
+        # loop hands it to shared state only when a request waits.
+        self._raw_full = raw_capture
 
         # Apply camera-specific crop and rotation
         raw_capture = self.profile.crop_and_rotate(raw_capture)
@@ -127,6 +161,7 @@ class CameraPI(CameraInterface):
                 radiometer_exposure,
                 sequence=self._radiometer_sequence,
                 captured_at=time.time(),
+                optical_black_pedestal=frame_optical_black,
                 analogue_gain=metadata.get("AnalogueGain"),
             )
             if sample is not None:
@@ -159,6 +194,9 @@ class CameraPI(CameraInterface):
         raw_image = Image.fromarray(raw_capture).resize((512, 512))
 
         return raw_image
+
+    def raw_full_frame(self) -> Optional[np.ndarray]:
+        return self._raw_full
 
     def capture_bias(self) -> np.ndarray:
         """Capture a bias frame for measuring black level offset.
