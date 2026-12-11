@@ -43,19 +43,26 @@ Set up the mount
 You can set up the mount on the PiFinder or in the web interface.  The settings
 apply at once.  The PiFinder does not restart.
 
+With **Mount Control** off, the PiFinder runs no INDI software, and a USB GPS on
+any USB port works as usual.
+
 On the PiFinder
-   Open **Settings > Experimental > Mount Control**:
+   Open **Tools > Experimental > Mount Control**:
 
    - **Mount Control**: On or Off.
    - **Mount**: select the manufacturer, then the model.
+   - **Arrows**: what the direction keys move to, the eyepiece view or the
+     compass (see `Use the mount`_).
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
      default.  For another address, use the web interface.
    - **Port** and **Baud Rate**: for USB.  OnStep and most mounts use 9600 baud.
 
 In the web interface
-   Open **Mount** in the menu of the web interface.  The page has the same settings,
-   a free field for the WiFi address (``host:port``), and the **presets**.
+   Open **Mount** in the menu of the web interface.  The page has the same settings
+   except **Arrows**.  It also has a free field for the USB port (for example a
+   ``/dev/serial/by-id/...`` link), a free field for the WiFi address
+   (``host:port``), and the **presets**.
 
 Presets
    A preset sets the mount, the connection, the port, the baud rate and the
@@ -113,6 +120,9 @@ On the mount page the arrow keys (and the rev 4 joystick) move the mount like **
 **2**, **4** and **6**: a short press moves one step.  Hold an arrow to move the mount
 continuously at a medium slew speed; it stops when you let go, and after 30 seconds at
 the latest.  The key shows inverted while you hold it, and the band shows **MOVING**.
+On an alt-az mount (for example the AZ-GTi in alt-az mode), holding an arrow moves one
+step, because INDI moves these mounts in altitude and azimuth, not in sky
+directions.
 So **LEFT** moves the mount on this page and does not go back.  To leave the page,
 press the **square** key.
 
@@ -123,8 +133,9 @@ to 20% of the field) and **ARROWS** (switch between the eyepiece view and the co
 When no mount is connected, the mount page is a connection screen instead.  It shows
 why the mount is not connected (for example **Mount not found** or **No INDI
 server**), the mount and the link that are set up, and two actions: **1 Connect** and
-**2 Settings**.  **2** opens the Mount Control settings.  The other keys do nothing on
-this screen.
+**2 Settings**.  **2** opens the Mount Control settings.  **0** still stops the mount,
+because a goto can run while the PiFinder connects.  The other number keys do nothing
+on this screen, and the arrow keys work as on the other pages of the object.
 
 After each command, the PiFinder shows a short message: **Slewing**, **Target
 reached**, **Refining 1/3**, **On target**, **Mount synced**, **Mount stopped**, or
@@ -138,6 +149,19 @@ mount and moves again, at most three times.  It then shows **On target** or
 After a manual move the band shows **TRACKING** and the distance to the object,
 because the object is no longer in the center.
 
+What the PiFinder does to keep the mount safe
+   - **0** sends a stop to the mount every time you press it, also when the
+     PiFinder already shows **Stopped**.
+   - When the PiFinder stops or restarts, it stops a slew and a held-arrow move
+     first.  The mount keeps tracking.
+   - When you change a mount setting or turn mount control off during a slew, the
+     PiFinder stops the slew first.
+   - When the PiFinder loses the connection to the mount software, it shows
+     **Mount connection lost** and connects again.
+   - When a stop, a goto or a sync fails three times, the PiFinder does not connect
+     again by itself, because a new connection unparks the mount and starts
+     tracking.  Press **1** to connect again.
+
 
 Troubleshooting
 ---------------
@@ -150,14 +174,25 @@ Troubleshooting
    The driver of the selected mount has no network connection.  Use USB, or select
    the WiFi model of your mount (for example "AZ-GTi Alt-Az WiFi").
 
-**Replug USB device**
-   You changed the GPS Type.  A USB-serial cable that is already plugged in keeps
-   its old owner until you plug it in again.
+**Mount not connected**
+   You pressed **0**, but no mount is connected.  If the mount moves, use its hand
+   controller or its own stop button.
 
-A USB GPS dongle and a USB mount on the same type of USB-serial chip
-   With GPS Type **GPSD (generic)**, the PiFinder gives these chips to the GPS
-   software, so a mount on the same chip type does not work.  The built-in GPS of the
-   PiFinder is not affected.
+**Mount connection lost**
+   The mount software restarted, for example after a driver fault.  The PiFinder
+   connects again.  Check the mount position before the next goto.
+
+**Replug USB device**
+   You turned mount control on or off, or you changed the USB port.  A USB device
+   that is already plugged in keeps its old owner (the GPS software or the mount)
+   until you plug it in again.
+
+A USB GPS and a USB mount at the same time
+   The GPS software takes every USB-serial port except the mount port.  With two
+   USB-serial cables, the numbers ``ttyUSB0`` and ``ttyUSB1`` can change when you
+   plug them in.  On the **Mount** page of the web interface, set the port to the
+   ``/dev/serial/by-id/...`` link of the mount: it does not change.  The built-in GPS
+   of the PiFinder is not affected.
 
 The mount does not go exactly to the object
    Mount controllers such as OnStepX can have their own pointing model.  It can
