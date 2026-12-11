@@ -742,6 +742,8 @@ def test_object_details_mount_keys(
 
     # The test sets the class snapshot: restore it after the test.
     monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    # English labels, whatever language an earlier test installed.
+    monkeypatch.setattr(builtins, "_", lambda text: text)
 
     cfg = Config()
     shared_state = _make_shared_state("warm")
