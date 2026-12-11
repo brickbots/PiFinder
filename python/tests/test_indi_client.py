@@ -470,6 +470,19 @@ def test_bad_xml_recovers(server: FakeIndiServer, client: IndiClient) -> None:
     assert client.is_connected()
 
 
+@pytest.mark.unit
+def test_bad_xml_and_good_xml_in_one_chunk(
+    server: FakeIndiServer, client: IndiClient
+) -> None:
+    """The parser starts again at the first element after the bad part, so
+    the good elements in the same chunk are not lost."""
+    server.send(b"<broken <<>>\n" + MOUNT_DEFS)
+    assert client.wait_property("Mount", "CONNECTION", 2.0) is not None
+    # The stream continues with no new error.
+    server.send(b'<setSwitchVector device="Mount" name="CONNECTION" state="Busy"/>')
+    assert client.wait_state("Mount", "CONNECTION", ["Busy"], 2.0)
+
+
 # Integration test with a real indiserver and the telescope simulator.
 
 SIMULATOR = "Telescope Simulator"
@@ -511,6 +524,8 @@ def indiserver_port(tmp_path: Path) -> Iterator[int]:
                 break
             except OSError:
                 time.sleep(0.1)
+        else:
+            pytest.fail("indiserver did not start")
         yield port
     finally:
         proc.kill()

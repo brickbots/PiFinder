@@ -683,7 +683,7 @@ def test_location_change_during_the_goto_restarts_the_refine(
         shared_state.location.return_value = Location(lock=False)
 
         def lock_while_slewing(mount: MountControlIndi) -> None:
-            if not changed and mount._slew_active():
+            if not changed and mount.slew_active():
                 gps_fix()
 
         each_step = lock_while_slewing
@@ -805,6 +805,7 @@ DRIFT_CASES = {
 }
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("case", list(DRIFT_CASES))
 def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
     """The mount drifts on target. Drift compensation must stop the drift,
@@ -904,3 +905,56 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
         runner.join(timeout=10)
         mount.disconnect_mount()
         indi_drivers.stop_driver()
+
+
+def test_connect_stops_a_move_that_still_runs(indi: int) -> None:
+    """PiFinder ended during a held arrow: the driver still moves. The next
+    connect turns the motion switches off."""
+    first = _simulator_mount(indi)
+    try:
+        assert first.init_mount()
+        assert first.start_motion(1.0, 0.0)
+        assert _wait(
+            lambda: first.client.get_value(
+                first.device, "TELESCOPE_MOTION_NS", "MOTION_NORTH"
+            )
+            is True,
+            5,
+        )
+    finally:
+        # The process ends with no stop.
+        first.client.disconnect()
+    second = _simulator_mount(indi)
+    try:
+        assert second.init_mount()
+        assert _wait(
+            lambda: second.client.get_value(
+                second.device, "TELESCOPE_MOTION_NS", "MOTION_NORTH"
+            )
+            is False,
+            5,
+        )
+    finally:
+        second.disconnect_mount()
+
+
+def test_a_driver_restart_is_a_lost_connection(indi: int) -> None:
+    """The driver goes away during a goto (a crash, an indiserver
+    restart): PiFinder does not keep showing the old phase, and it
+    connects again."""
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+        assert mount.move_mount_to_target(120.0, 10.0)
+        indi_drivers.stop_driver()
+        assert _wait(lambda: mount._connection_lost, 10)
+        mount.check_connection()
+        assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+        assert not mount.is_mount_moving()
+        assert ["WARNING", "Mount connection lost"] in list(mount.console_queue.queue)
+        # The connect starts the driver again.
+        assert mount.init_mount()
+        assert mount.device == "Telescope Simulator"
+    finally:
+        mount.disconnect_mount()

@@ -174,6 +174,7 @@ def _code_of(key):
     return keypad.KEYMAP.index(key)
 
 
+@pytest.mark.unit
 def test_short_arrow_press_has_no_hold_events():
     tracker = keypad.HoldTracker(keypad.KEYMAP)
     up = _code_of(K.UP)
@@ -182,6 +183,7 @@ def test_short_arrow_press_has_no_hold_events():
     assert tracker.release(up) == []
 
 
+@pytest.mark.unit
 def test_held_arrow_starts_once_and_ends_on_release():
     tracker = keypad.HoldTracker(keypad.KEYMAP)
     left = _code_of(K.LEFT)
@@ -192,6 +194,7 @@ def test_held_arrow_starts_once_and_ends_on_release():
     assert tracker.release(left) == []
 
 
+@pytest.mark.unit
 def test_number_keys_and_second_arrows_do_not_hold():
     tracker = keypad.HoldTracker(keypad.KEYMAP)
     five = keypad.KEYMAP.index(5)
@@ -206,6 +209,7 @@ def test_number_keys_and_second_arrows_do_not_hold():
     assert tracker.release(up) == [K.HOLD_END]
 
 
+@pytest.mark.unit
 def test_keyboard_pi_has_a_hold_tracker(keyboard_pi_module):
     kb = keyboard_pi_module.KeyboardPi.__new__(keyboard_pi_module.KeyboardPi)
     keyboard_pi_module.KeyboardPi.__init__(kb, None)

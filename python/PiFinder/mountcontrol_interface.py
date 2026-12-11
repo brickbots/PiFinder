@@ -7,12 +7,15 @@
 # the Free Software Foundation, either version 3 of the License, or
 # (at your option) any later version.
 
+import collections
 import logging
 import math
 from enum import Enum, auto
 import queue
 from multiprocessing import Queue
+import signal
 import sys
+import threading
 import time
 from typing import TYPE_CHECKING, Generator, Iterator, Optional, Any
 
@@ -131,6 +134,12 @@ STATUS_DISTANCE_PERIOD_S = 1.0
 # A continuous move (a held arrow) stops after this time, if the release
 # never comes.
 MAX_MOTION_S = 30.0
+# Commands that end a slow mount connect, and that a STOP or exit runs
+# before the command that runs now.
+INTERRUPTING_COMMANDS = ("stop_movement", "exit", "reload_config")
+URGENT_COMMANDS = ("stop_movement", "exit")
+# Commands that a STOP or exit drops when they wait before it in the queue.
+MOVING_COMMANDS = ("goto_target", "manual_movement", "motion_start", "sync", "init")
 STATUS_HEARTBEAT_S = 2.0
 # Drift compensation fits a line when the solves span this part of the
 # drift window.
@@ -253,8 +262,13 @@ class MountControlBase:
 
         # The last fault, for the status (cleared by a good init).
         self._last_error = ""
-        # When the running continuous move started, or None.
+        # When the running continuous move started (time.monotonic()), or
+        # None.
         self._motion_started: Optional[float] = None
+        # Commands taken from the queue that wait for the loop.
+        self._pending: collections.deque = collections.deque()
+        # Set by init_mount when a command ended the connect.
+        self.init_interrupted = False
         # The last status written to the shared state (publish_status).
         self._status_key: Optional[tuple] = None
         self._status_distance: Optional[float] = None
@@ -430,6 +444,35 @@ class MountControlBase:
         """Stop a continuous move. Override in subclasses."""
         return True
 
+    def continuous_motion(self) -> bool:
+        """True if start_motion moves in sky directions. If False, a held
+        arrow makes one step. Override in subclasses."""
+        return True
+
+    def mount_connected(self) -> bool:
+        """True if PiFinder can send commands to the mount. Override in
+        subclasses."""
+        return True
+
+    def slew_active(self) -> bool:
+        """True while a goto or a manual step runs. Override in
+        subclasses."""
+        return False
+
+    def check_connection(self) -> None:
+        """Called by the main loop: handle a lost connection. Override in
+        subclasses."""
+        pass
+
+    def close(self) -> None:
+        """Release the connection when the process ends. The mount keeps
+        tracking. Override in subclasses."""
+        pass
+
+    def loop_period(self) -> float:
+        """Seconds between two runs of the main loop."""
+        return 0.1
+
     def _stop_motion(self) -> None:
         if self._motion_started is not None:
             self._motion_started = None
@@ -437,8 +480,10 @@ class MountControlBase:
                 self.warn(_("Move not stopped!"))
 
     def check_motion_timeout(self, now: Optional[float] = None) -> None:
-        """Stop a continuous move that runs longer than MAX_MOTION_S."""
-        now = time.time() if now is None else now
+        """Stop a continuous move that runs longer than MAX_MOTION_S. The
+        time is time.monotonic(), so a clock change does not move the
+        limit."""
+        now = time.monotonic() if now is None else now
         if (
             self._motion_started is not None
             and now - self._motion_started > MAX_MOTION_S
@@ -709,18 +754,16 @@ class MountControlBase:
         self.console_queue.put(["MOUNT", text])
 
     def _stop_mount(self) -> bool:
-        if self.state != MountControlPhases.MOUNT_STOPPED:
-            # Reset drift compensation data when stopping
-            if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
-                self._reset_drift_compensation_data()
-            # State is set in mount_stopped() callback
-            stopped = self.stop_mount()
-            if stopped:
-                self.notify(_("Mount stopped"))
-            return stopped
-        else:
-            logger.debug("Mount already stopped, not sending stop command")
-            return True
+        """Send the stop in every phase: the phase can show STOPPED while
+        the mount still moves, for example after a stop that the driver
+        did not do."""
+        if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
+            self._reset_drift_compensation_data()
+        # State is set in mount_stopped() callback
+        stopped = self.stop_mount()
+        if stopped:
+            self.notify(_("Mount stopped"))
+        return stopped
 
     def _move_mount_manual(
         self, direction: MountDirections, step_size_deg: float
@@ -880,8 +923,15 @@ class MountControlBase:
         # Process the command based on its type
         if command["type"] == "motion_start":
             self._stop_motion()
-            if self.start_motion(command["north"], command["east"]):
-                self._motion_started = time.time()
+            if not self.continuous_motion():
+                # One step in the sky direction instead (see
+                # continuous_motion).
+                if not self._move_mount_offset(
+                    command["north"], command["east"], self.step_size
+                ):
+                    self.warn(_("Mount did not move!"))
+            elif self.start_motion(command["north"], command["east"]):
+                self._motion_started = time.monotonic()
                 self._manual_move_done()
             else:
                 self.warn(_("Mount did not move!"))
@@ -890,14 +940,15 @@ class MountControlBase:
             self._stop_motion()
 
         elif command["type"] == "exit":
-            # This is here for debugging and testing purposes.
-            logger.warning("Mount control exiting on command.")
-            self._stop_mount()
+            # run() stops a move and a slew on the way out (shutdown).
+            logger.info("Mount control exiting on command.")
             sys.exit(0)
-            # raise KeyboardInterrupt("Mount control exiting on command.")
 
         elif command["type"] == "stop_movement":
             logger.debug("Mount: stop command received")
+            if not self.mount_connected():
+                self.warn(_("Mount not connected"))
+                return
             while retry_count > 0 and not self._stop_mount():
                 # Wait for delay before retrying
                 start_time = time.time()
@@ -905,11 +956,11 @@ class MountControlBase:
                     yield
                 retry_count -= 1
                 if retry_count == 0:
-                    logger.error(
-                        "Failed to stop mount after retrying. Re-initializing mount."
-                    )
+                    # No new connect: it would unpark the mount and start
+                    # tracking. The user connects again with Init.
+                    logger.error("Failed to stop mount after retrying.")
                     self.warn(_("Cannot stop mount!"))
-                    self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+                    self.state = MountControlPhases.MOUNT_UNKNOWN
                 else:
                     logger.warning(
                         "Retrying to stop mount. Attempts left: %d", retry_count
@@ -936,11 +987,9 @@ class MountControlBase:
                     yield
                 retry_count -= 1
                 if retry_count == 0:
-                    logger.error(
-                        "Failed to sync mount after retrying. Re-initializing."
-                    )
+                    logger.error("Failed to sync mount after retrying.")
                     self.warn(_("Cannot sync mount!"))
-                    self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+                    self.state = MountControlPhases.MOUNT_UNKNOWN
                 else:
                     logger.warning(
                         "Retrying to sync mount. Attempts left: %d", retry_count
@@ -1090,9 +1139,17 @@ class MountControlBase:
             # Do nothing, until we receive a command to initialize the mount.
             return
         if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+            self.init_interrupted = False
             while retry_count > 0 and not self.init_mount(
                 solve_ra_deg=self.init_solve_ra, solve_dec_deg=self.init_solve_dec
             ):
+                if self.init_interrupted:
+                    # A stop, exit or settings change waits: it decides
+                    # what comes next.
+                    logger.info("Mount connect ended by a command")
+                    if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+                        self.state = MountControlPhases.MOUNT_UNKNOWN
+                    return
                 start_time = time.time()  # Used for determining timeouts for retries.
                 # Wait for delay before retrying
                 while time.time() - start_time <= delay:
@@ -1464,15 +1521,16 @@ class MountControlBase:
 
         """
         logger.info("Starting mount control.")
-        # Setup back-off and retry logic for initialization
-        # TODO implement back-off and retry logic
+        old_handler = None
+        if threading.current_thread() is threading.main_thread():
+            # Process.terminate() sends SIGTERM: leave through shutdown().
+            old_handler = signal.signal(signal.SIGTERM, _exit_on_signal)
 
-        cmd_steps = 0
-        phase_steps = 0
         try:
             command_step = None
             phase_step = None
             while True:
+                self.check_connection()
                 self.periodic_mount_task()
                 self.check_motion_timeout()
                 self.publish_status()
@@ -1480,12 +1538,18 @@ class MountControlBase:
                 #
                 # Process commands from UI
                 #
+                # A STOP or an exit runs at once, before the command that
+                # runs now.
+                urgent = self._take_urgent()
+                if urgent is not None:
+                    if command_step is not None:
+                        command_step.close()
+                    command_step = self._process_command(urgent)
                 try:
                     # Process retries
                     if command_step is not None:
                         try:
                             next(command_step)
-                            cmd_steps += 1
                         except StopIteration:
                             command_step = (
                                 None  # Finished processing the current command
@@ -1493,8 +1557,7 @@ class MountControlBase:
 
                     # Check for new commands if not currently processing one
                     if command_step is None:
-                        command = self.mount_queue.get(block=False)
-                        command_step = self._process_command(command)
+                        command_step = self._process_command(self._next_command())
 
                 except queue.Empty:
                     # No command in queue, continue with state-based processing
@@ -1507,26 +1570,74 @@ class MountControlBase:
                 if phase_step is not None:
                     try:
                         next(phase_step)
-                        phase_steps += 1
                     except StopIteration:
                         phase_step = None  # Finished processing the current phase step
 
                 if phase_step is None:
                     phase_step = self._process_phase()
 
-                # Sleep for rate.
-                time.sleep(0.1)
-                # if (cmd_steps+phase_steps)%10 == 0:
-                #     logger.debug(
-                #         f"Mount control loop: {cmd_steps} command steps, {phase_steps} phase steps"
-                #     )
-                #     logger.debug(f"Mount state: {self.state}")
+                time.sleep(self.loop_period())
         except SystemExit:
             # The exit command ends the loop. A return ends the process (or
             # the thread in a test) with no unhandled exception.
             logger.info("Mount control stopped.")
             return
         except KeyboardInterrupt:
-            self.disconnect_mount()
             print("Mount control stopped.")
             raise
+        finally:
+            self.shutdown()
+            if old_handler is not None:
+                signal.signal(signal.SIGTERM, old_handler)
+
+    def _take_commands(self) -> None:
+        """Move the commands in the queue to the pending list."""
+        while True:
+            try:
+                self._pending.append(self.mount_queue.get(block=False))
+            except queue.Empty:
+                return
+
+    def _next_command(self) -> dict:
+        """The next command, or queue.Empty."""
+        self._take_commands()
+        if not self._pending:
+            raise queue.Empty
+        return self._pending.popleft()
+
+    def interrupt_requested(self) -> bool:
+        """True if a stop, exit or settings change waits. A slow step, for
+        example the mount connect, checks this and ends early."""
+        self._take_commands()
+        return any(c.get("type") in INTERRUPTING_COMMANDS for c in self._pending)
+
+    def _take_urgent(self) -> Optional[dict]:
+        """Take the first STOP or exit from the pending commands. The
+        commands that move the mount and wait before it are dropped: a
+        goto pressed just before STOP must not run after it."""
+        self._take_commands()
+        for index, command in enumerate(self._pending):
+            if command.get("type") in URGENT_COMMANDS:
+                before = [self._pending.popleft() for _i in range(index)]
+                self._pending.popleft()
+                kept = [c for c in before if c.get("type") not in MOVING_COMMANDS]
+                self._pending.extendleft(reversed(kept))
+                return command
+        return None
+
+    def shutdown(self) -> None:
+        """Leave the mount safe when the process ends: stop a continuous
+        move and a slew. The mount keeps tracking."""
+        try:
+            if self._motion_started is not None:
+                self._stop_motion()
+            if self.slew_active():
+                logger.info("Stopping the slew on exit")
+                self.stop_mount()
+            self.close()
+        except Exception:
+            logger.exception("Mount control shutdown failed")
+
+
+def _exit_on_signal(signum, _frame) -> None:
+    raise SystemExit(f"signal {signum}")

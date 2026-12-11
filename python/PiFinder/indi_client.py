@@ -43,6 +43,9 @@ _SET_TYPES = {
 }
 _SEXAGESIMAL_SPLIT = re.compile(r"[:\s]+")
 _RECV_SIZE = 65536
+# The start of a top-level INDI element: the parser starts again here after
+# a parse error.
+_ELEMENT_START = re.compile(rb"<(?:def|set|new|del|message|get)[A-Za-z]*[\s/>]")
 
 
 def parse_number(text: str) -> float:
@@ -350,15 +353,8 @@ class IndiClient:
 
     # Reader thread
 
-    def _new_parser(self) -> ET.XMLPullParser:
-        parser = ET.XMLPullParser(events=("start", "end"))
-        parser.feed(b"<indi>")
-        return parser
-
     def _read_loop(self, sock: socket.socket) -> None:
-        parser = self._new_parser()
-        root: ET.Element | None = None
-        depth = 0
+        stream = _ElementStream(self._handle_element)
         try:
             while True:
                 try:
@@ -368,30 +364,25 @@ class IndiClient:
                 if not data:
                     break
                 try:
-                    parser.feed(data)
-                    events = cast(Iterator[tuple[str, object]], parser.read_events())
-                    for event, elem in events:
-                        if not isinstance(elem, ET.Element):
-                            continue
-                        if event == "start":
-                            depth += 1
-                            if depth == 1:
-                                root = elem
-                            continue
-                        depth -= 1
-                        if elem.tag == "oneBLOB":
-                            elem.text = None
-                        if depth == 1:
-                            self._handle_element(elem)
-                            if root is not None:
-                                root.remove(elem)
+                    stream.feed(data)
                 except ET.ParseError as exc:
-                    logger.error("INDI XML parse error, parser reset: %s", exc)
-                    parser = self._new_parser()
-                    root = None
-                    depth = 0
+                    logger.error("INDI XML parse error: %s", exc)
+                    stream = self._resync(data)
         finally:
             self._mark_disconnected(sock)
+
+    def _resync(self, data: bytes) -> "_ElementStream":
+        """A new stream that starts at the first element start in data that
+        parses, so the elements after the bad part are not lost. The
+        elements of data before the bad part are lost."""
+        for match in _ELEMENT_START.finditer(data):
+            stream = _ElementStream(self._handle_element)
+            try:
+                stream.feed(data[match.start() :])
+            except ET.ParseError:
+                continue
+            return stream
+        return _ElementStream(self._handle_element)
 
     def _mark_disconnected(self, sock: socket.socket) -> None:
         with self._lock:
@@ -551,3 +542,34 @@ class IndiClient:
             queue.append(line)
         logger.info("INDI message [%s] %s", device or "server", line)
         return True
+
+
+class _ElementStream:
+    """Parses a stream of top-level INDI elements and calls handle for each
+    one. feed raises ET.ParseError on bad XML."""
+
+    def __init__(self, handle: Callable[[ET.Element], None]) -> None:
+        self._handle = handle
+        self._parser = ET.XMLPullParser(events=("start", "end"))
+        self._parser.feed(b"<indi>")
+        self._root: ET.Element | None = None
+        self._depth = 0
+
+    def feed(self, data: bytes) -> None:
+        self._parser.feed(data)
+        events = cast(Iterator[tuple[str, object]], self._parser.read_events())
+        for event, elem in events:
+            if not isinstance(elem, ET.Element):
+                continue
+            if event == "start":
+                self._depth += 1
+                if self._depth == 1:
+                    self._root = elem
+                continue
+            self._depth -= 1
+            if elem.tag == "oneBLOB":
+                elem.text = None
+            if self._depth == 1:
+                self._handle(elem)
+                if self._root is not None:
+                    self._root.remove(elem)

@@ -10,7 +10,7 @@ from unittest.mock import Mock
 import jinja2
 import pytest
 
-from PiFinder import indi_drivers, mount_settings
+from PiFinder import indi_drivers, mount_settings, mountcontrol_indi
 from PiFinder.mount_settings import MountSettings, Preset
 from PiFinder.indi_client import IndiProperty
 from PiFinder.mountcontrol_indi import MountControlIndi, split_address
@@ -39,8 +39,8 @@ class FakeClient:
         prop = self.props.get(name)
         return None if prop is None else prop.elements.get(element)
 
-    def wait_property(self, device, name, timeout):
-        return self.props.get(name)
+    def wait_for(self, predicate, timeout):
+        return predicate()
 
     def set_switch(self, device, name, element, on=True):
         self.sent.append(("switch", name, element))
@@ -433,6 +433,146 @@ def test_motion_commands_stop_and_time_out():
     mount.stop_motion.assert_called_once()
     # A move whose release never comes stops after MAX_MOTION_S.
     _run(mount, {"type": "motion_start", "north": 0.0, "east": 1.0})
-    mount.check_motion_timeout(time.time() + MAX_MOTION_S + 1)
+    mount.check_motion_timeout(time.monotonic() + MAX_MOTION_S + 1)
     assert mount.stop_motion.call_count == 2
     assert ["WARNING", "Move stopped"] in list(mount.console_queue.queue)
+
+
+def test_a_held_arrow_makes_one_step_on_an_alt_az_mount():
+    """INDI moves an alt-az mount with the motion switches in altitude and
+    azimuth, not in sky directions."""
+    mount = _mount(MotionClient(MOTION_DRIVER), "wifi")
+    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "wifi")
+    mount.start_motion = Mock(return_value=True)
+    mount.move_mount_offset = Mock(return_value=True)
+    _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
+    mount.start_motion.assert_not_called()
+    mount.move_mount_offset.assert_called_once_with(1.0, 0.0, mount.step_size)
+    assert mount._motion_started is None
+
+
+def test_the_driver_mount_type_marks_an_alt_az_mount():
+    client = MotionClient(
+        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
+    )
+    mount = _mount(client, "usb")
+    assert not mount.continuous_motion()
+    client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
+    assert mount.continuous_motion()
+
+
+TRACK_DRIVER = {
+    "TELESCOPE_ABORT_MOTION": {"ABORT": False},
+    "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False, "TRACK_CUSTOM": True},
+}
+
+
+def test_stop_and_manual_moves_end_the_custom_rates():
+    client = MotionClient(TRACK_DRIVER)
+    mount = _mount(client, "usb")
+    mount._custom_tracking = True
+    assert mount.stop_mount()
+    assert ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL") in client.sent
+    client.sent.clear()
+    assert mount.stop_mount()
+    # Already sidereal: nothing more.
+    assert ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL") not in client.sent
+
+
+def test_a_settings_change_stops_a_slew_first():
+    mount = _mount(MotionClient(TRACK_DRIVER), "usb")
+    mount._slewing = True
+    mount._slew_start = time.time()
+    mount.stop_mount = Mock(return_value=True)
+    mount.disconnect_mount = Mock(return_value=True)
+    mount._load_settings = lambda: MountSettings(False, "SAL-33", "usb")
+    indi_stop = indi_drivers.stop_driver
+    indi_drivers.stop_driver = Mock()
+    try:
+        mount.reload_settings()
+    finally:
+        indi_drivers.stop_driver = indi_stop
+    mount.stop_mount.assert_called_once()
+    mount.disconnect_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+
+
+def test_a_lost_connection_connects_again():
+    mount = _mount(MotionClient({}), "usb")
+    mount.client = Mock()
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount._slewing = True
+    mount._on_property("disconnected", "", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    assert mount.device is None
+    assert not mount._slewing
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount connection lost"]
+    # Only once.
+    mount.check_connection()
+    assert mount.console_queue.empty()
+
+
+def test_a_deleted_device_is_a_lost_connection():
+    mount = _mount(MotionClient({}), "usb")
+    mount.client = Mock()
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount._on_property("del", "Other", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_STOPPED
+    mount._on_property("del", "Mount", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_an_own_disconnect_is_not_a_lost_connection():
+    mount = _mount(MotionClient({}), "usb")
+    client = Mock()
+    client.is_connected.return_value = False
+    client.disconnect.side_effect = lambda: mount._on_property(
+        "disconnected", "", None, None
+    )
+    mount.client = client
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.disconnect_mount()
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+
+
+def test_a_stop_ends_a_slow_connect():
+    """The connect waits in slices and ends when a STOP waits. The INIT
+    phase then makes no new attempt."""
+    client = MotionClient({})
+    client.wait_for = Mock(return_value=False)
+    mount = _mount(client, "usb")
+    mount.mount_queue.put({"type": "stop_movement"})
+    with pytest.raises(mountcontrol_indi.InitInterrupted):
+        mount._wait(lambda: False, 10.0)
+    assert client.wait_for.call_count == 1
+
+    mount._init_mount = Mock(side_effect=mountcontrol_indi.InitInterrupted)
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    for _step in mount._process_phase(retry_count=3, delay=0.0):
+        pass
+    mount._init_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+    # The STOP still waits for the loop.
+    assert mount._next_command() == {"type": "stop_movement"}
+
+
+def test_the_wait_ends_at_its_timeout():
+    client = MotionClient({})
+    client.wait_for = Mock(return_value=False)
+    mount = _mount(client, "usb")
+    assert not mount._wait(lambda: False, 0.6)
+    assert client.wait_for.call_count >= 2
+
+
+def test_port_choices_have_the_by_id_links(tmp_path):
+    (tmp_path / "usb-Silicon_Labs_CP2102_0001-if00-port0").touch()
+    (tmp_path / "bad name; rm").touch()
+    choices = mount_settings.usb_port_choices(str(tmp_path))
+    assert choices[: len(mount_settings.USB_PORTS)] == list(mount_settings.USB_PORTS)
+    assert choices[len(mount_settings.USB_PORTS) :] == [
+        "/dev/serial/by-id/usb-Silicon_Labs_CP2102_0001-if00-port0"
+    ]
