@@ -814,3 +814,29 @@ class TestUrgentCommandsAndShutdown:
         with pytest.raises(RuntimeError):
             self.mount.run()
         self.mount.close.assert_called_once()
+
+
+class TestStopDuringConnect:
+    def test_stop_between_connect_attempts_ends_the_connect(self):
+        """STOP during the wait between two connect attempts ends the
+        connect: the INIT phase does not start again."""
+        mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
+        mount.init_mount = Mock(return_value=False)
+        mount.disconnect_mount = Mock(return_value=True)
+        mount.mount_connected = Mock(return_value=False)
+        mount.stop_mount = Mock(return_value=True)
+        mount.close = Mock()
+        mount.loop_period = Mock(return_value=0.0)
+        mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+        def first_attempt_fails(**_kwargs):
+            # The STOP and an exit arrive while INIT waits to retry.
+            mount.mount_queue.put({"type": "stop_movement"})
+            mount.mount_queue.put({"type": "exit"})
+            return False
+
+        mount.init_mount.side_effect = first_attempt_fails
+        mount.run()
+        mount.init_mount.assert_called_once()
+        assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+        assert ["WARNING", "Mount not connected"] in list(mount.console_queue.queue)

@@ -951,6 +951,11 @@ class MountControlBase:
 
         elif command["type"] == "stop_movement":
             logger.debug("Mount: stop command received")
+            if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+                # STOP also ends a connect, also between its attempts: run()
+                # closed the INIT step, and it must not start again.
+                logger.info("Mount connect ended by STOP")
+                self.state = MountControlPhases.MOUNT_UNKNOWN
             if not self.mount_connected():
                 self.warn(_("Mount not connected"))
                 return

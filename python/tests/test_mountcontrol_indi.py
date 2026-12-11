@@ -961,3 +961,19 @@ def test_a_driver_restart_is_a_lost_connection(indi: int) -> None:
         assert mount.device == "Telescope Simulator"
     finally:
         mount.disconnect_mount()
+
+
+def test_connect_again_after_a_clean_disconnect(indi: int) -> None:
+    """After DISCONNECT the driver reports CONNECTION Ok with CONNECT off.
+    A new connect must wait for CONNECT on, not take that state."""
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        mount.disconnect_mount()
+        assert not mount.mount_connected()
+        assert mount.init_mount()
+        assert mount.mount_connected()
+        assert mount.client.get_value(mount.device, "CONNECTION", "CONNECT") is True
+        assert mount.client.get_property(mount.device, POSITION) is not None
+    finally:
+        mount.disconnect_mount()
