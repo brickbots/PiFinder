@@ -1,0 +1,21 @@
+{
+  "base_url": "https://raw.githubusercontent.com/mrosseel/PiFinder/test-delete-pack/nixos/pkgs/packs/test-files",
+  "format_version": 1,
+  "pack": "test-delete",
+  "shards": {
+    "catalog-images-0-0": {
+      "bytes": 106511769,
+      "file": "catalog-images-0-0-6309f12e1abe.tar.zst",
+      "files": 434,
+      "hash": "sha256-Q6vsvIvKSny868gtx1DB9tNhSDUIjbQMi+jOibxMYIg=",
+      "nar_size": 106597000
+    },
+    "test-delete-0": {
+      "bytes": 56,
+      "file": "test-delete-0.tar.zst",
+      "files": 1,
+      "hash": "sha256-9VtzY3r1Bm6FW6kvgRwuBiIT9861m2IOEixNL6OqKj4=",
+      "nar_size": 344
+    }
+  }
+}
