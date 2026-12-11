@@ -1,3 +1,4 @@
+import builtins
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
@@ -17,6 +18,9 @@ from PiFinder.ui.software import (
     UISoftware,
     UPDATE_MANIFEST_URL,
     _annotate_trunk_entries,
+    _channel_label,
+    _entry_from_manifest,
+    _option_label,
     _entry_detail,
     _entry_row_parts,
     _fetch_update_manifest,
@@ -740,6 +744,76 @@ class TestConsumeRefreshResult:
         assert ui._checking is True
 
 
+@pytest.mark.unit
+class TestWifiNotice:
+    """In AP mode the screen shows only the WiFi notice."""
+
+    def _ui(self, wifi: str) -> UISoftware:
+        ui = _browse_ui("headless", versions=3)
+        ui._recovery = False
+        ui._local_only = False
+        ui._wifi_mode = wifi
+        ui._read_wifi_mode = lambda: wifi
+        ui._refresh_thread = None
+        ui._selected_version = None
+        return ui
+
+    def test_no_refresh_or_cached_list_in_ap_mode(self):
+        ui = self._ui("AP")
+        with (
+            patch.object(UISoftware, "_start_refresh") as refresh,
+            patch("PiFinder.ui.software._load_cached_manifest") as cached,
+        ):
+            ui.active()
+        refresh.assert_not_called()
+        cached.assert_not_called()
+        assert ui._shows_wifi_notice() is True
+
+    def test_refresh_starts_in_client_mode(self):
+        ui = self._ui("Client")
+        with (
+            patch.object(UISoftware, "_start_refresh") as refresh,
+            patch("PiFinder.ui.software._load_cached_manifest", return_value=None),
+        ):
+            ui.active()
+        refresh.assert_called_once()
+        assert ui._shows_wifi_notice() is False
+
+    def test_keys_do_nothing_behind_the_notice(self):
+        ui = self._ui("AP")
+        ui._phase = "browse"
+        ui._focus = "channel"
+        with (
+            patch.object(UISoftware, "update_software") as install,
+            patch.object(UISoftware, "_start_refresh") as refresh,
+        ):
+            ui.key_down()
+            ui.key_right()
+            ui.key_right()
+            ui.key_up()
+            ui.key_square()
+        install.assert_not_called()
+        refresh.assert_not_called()
+        assert (ui._phase, ui._focus, ui._list_index) == ("browse", "channel", 0)
+
+    def test_notice_is_drawn_in_ap_mode(self):
+        ui = self._ui("AP")
+        ui._phase = "browse"
+        ui.clear_screen = MagicMock()
+        ui.screen_update = MagicMock()
+        with patch.object(UISoftware, "_draw_wifi_warning") as notice:
+            ui.update()
+        notice.assert_called_once()
+
+    def test_local_rollback_list_takes_keys_in_ap_mode(self):
+        ui = self._ui("AP")
+        ui._local_only = True
+        ui._phase = "browse"
+        ui._focus = "channel"
+        ui.key_down()
+        assert ui._focus == "list"
+
+
 def _drawing_ui():
     from types import SimpleNamespace
 
@@ -751,8 +825,48 @@ def _drawing_ui():
     font = SimpleNamespace(font=ImageFont.load_default())
     ui.fonts = SimpleNamespace(bold=font, base=font, large=font)
     ui.colors = SimpleNamespace(get=lambda v: (v, 0, 0))
-    ui.display_class = SimpleNamespace(titlebar_height=16)
+    ui.display_class = SimpleNamespace(titlebar_height=16, resX=128)
     return ui
+
+
+def _display_ui(display_name: str) -> UISoftware:
+    """A UISoftware that draws on a blank screen of a real display class."""
+    display = get_display(display_name)
+    ui = UISoftware.__new__(UISoftware)
+    ui.display_class = display
+    ui.colors = display.colors
+    ui.fonts = display.fonts
+    ui.screen = Image.new("RGB", display.resolution)
+    ui.draw = ImageDraw.Draw(ui.screen)
+    return ui
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("display_name", ["headless", "headless_176", "headless_320"])
+def test_separator_spans_the_screen(display_name):
+    ui = _display_ui(display_name)
+    ui._draw_separator(40)
+    assert ui.screen.getbbox() == (0, 40, ui.display_class.resX, 41)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("display_name", ["headless", "headless_176", "headless_320"])
+def test_progress_bar_spans_the_screen(display_name):
+    ui = _display_ui(display_name)
+    progress = {
+        "phase": "downloading",
+        "done": 9 << 20,
+        "total": 9 << 20,
+        "unit": "bytes",
+        "percent": 100,
+    }
+    with patch(
+        "PiFinder.ui.software.sys_utils.get_upgrade_progress", return_value=progress
+    ):
+        ui._draw_upgrading()
+    _left, _top, right, _bottom = ui.screen.getbbox()
+    # The bar has a 4 px margin on each side.
+    assert right == ui.display_class.resX - 3
 
 
 @pytest.mark.unit
@@ -879,3 +993,36 @@ def test_draw_upgrading_checking_count_shows_the_amount():
 )
 def test_format_amount_picks_the_unit_by_total(done, total, text):
     assert format_amount(done, total) == text
+
+
+@pytest.mark.unit
+class TestUserLabels:
+    """Channel names, option texts and build subtitles go through _()."""
+
+    @pytest.fixture
+    def marked(self, monkeypatch):
+        monkeypatch.setattr(builtins, "_", lambda text: f"<{text}>")
+
+    def test_channel_labels(self, marked):
+        assert _channel_label("stable") == "<Stable>"
+        assert _channel_label("beta") == "<Beta>"
+        assert _channel_label("unstable") == "<Unstable>"
+        assert _channel_label("rollback") == "<Rollback>"
+
+    def test_unknown_channel_is_capitalized(self, marked):
+        assert _channel_label("nightly") == "Nightly"
+
+    def test_option_labels(self, marked):
+        for option in ("Install", "Notes", "Cancel", "Retry"):
+            assert _option_label(option) == f"<{option}>"
+
+    def test_english_labels_do_not_change(self):
+        assert _channel_label("rollback") == "Rollback"
+        assert _option_label("Install") == "Install"
+
+    def test_invalid_build_subtitle(self, marked):
+        entry = _entry_from_manifest(
+            {"label": "v3.1.3", "store_path": "not-a-store-path"}, "stable"
+        )
+        assert entry is not None
+        assert entry["subtitle"] == "<v3.1.3 (invalid build)>"

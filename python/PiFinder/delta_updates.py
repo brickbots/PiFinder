@@ -553,12 +553,17 @@ def stage_delta(
 def _work_root(root: Path = WORK_ROOT) -> str | None:
     """Create the scratch root and remove what an interrupted run left there.
 
-    None (the system temp dir) if it cannot be created.
+    Also sweeps any top-level `pifinder-delta.*` directories under `WORK_ROOT`
+    when `root` is a subdirectory of `WORK_ROOT`.
+    Returns None (falling back to the system temp dir) if it cannot be created.
     """
     try:
         root.mkdir(parents=True, exist_ok=True)
         for stale in root.glob("pifinder-delta.*"):
             shutil.rmtree(stale, ignore_errors=True)
+        if root.parent == WORK_ROOT:
+            for stale in WORK_ROOT.glob("pifinder-delta.*"):
+                shutil.rmtree(stale, ignore_errors=True)
         return str(root)
     except OSError as exc:
         logger.warning("delta work dir %s unusable: %s", root, exc)
@@ -571,10 +576,12 @@ class StagedCache:
 
     root: Optional[Path] = None
     count: int = 0
+    imported: int = 0
     failed: int = 0
     # NAR bytes of the staged paths: nix copies them from the staged cache,
     # so they are not part of the download.
     nar_bytes: int = 0
+    imported_bytes: int = 0
 
     @property
     def url(self) -> Optional[str]:
@@ -599,6 +606,8 @@ def prefetch_deltas(
     session: Optional[str] = None,
     bases: Optional[dict[str, list[str]]] = None,
     work_root: Path = WORK_ROOT,
+    on_staged: Optional[Callable[[str, Path], bool]] = None,
+    max_workers: int = WORKERS,
 ) -> StagedCache:
     """Stage patches for the missing paths. Returns the staged cache; the
     caller passes its url to nix build and calls cleanup() afterwards.
@@ -608,6 +617,10 @@ def prefetch_deltas(
     old shard of the same name: all its shards have the same stem. With
     `bases`, a session that this opens names no base system, because the
     running system is not a base of a pack.
+
+    When `on_staged(target, cache_dir)` is given, each patched NAR is handed
+    to it right after reconstruction and removed from `cache_dir` before the
+    next path is processed. This keeps peak scratch space to a single path.
 
     `caches` are the binary caches that serve the signed narinfo for each
     path. With none, nothing can be staged. `progress(step, done, total)`
@@ -653,18 +666,30 @@ def prefetch_deltas(
             else:
                 no_basis += 1
         if jobs:
-            _stage_all(staged, jobs, session, caches, progress, work_root=work_root)
+            _stage_all(
+                staged,
+                jobs,
+                session,
+                caches,
+                progress,
+                work_root=work_root,
+                on_staged=on_staged,
+                max_workers=max_workers,
+            )
     except Exception as exc:  # noqa: BLE001 — must never break the upgrade
         logger.warning("delta prefetch aborted: %s", exc)
     if missing:
+        patched = staged.count + staged.imported
+        verb = "imported" if on_staged is not None else "staged"
         logger.info(
-            "delta prefetch: %d of %d missing path(s) staged as patches; "
+            "delta prefetch: %d of %d missing path(s) %s as patches; "
             "%d had no local base, %d patch(es) failed, %d download in full",
-            staged.count,
+            patched,
             missing,
+            verb,
             no_basis,
             staged.failed,
-            missing - staged.count,
+            missing - patched,
         )
     return staged
 
@@ -676,8 +701,10 @@ def _stage_all(
     caches: tuple[str, ...],
     progress: Optional[Callable[[str, int, int], None]],
     work_root: Path = WORK_ROOT,
+    on_staged: Optional[Callable[[str, Path], bool]] = None,
+    max_workers: int = WORKERS,
 ) -> None:
-    """Ask for a patch for every job, then stage the hits into a new cache."""
+    """Ask for a patch for every job, then stage (or import) the hits."""
     root = Path(tempfile.mkdtemp(prefix="pifinder-delta.", dir=_work_root(work_root)))
     staged.root = root
     cache = root / "cache"
@@ -691,11 +718,21 @@ def _stage_all(
             progress(step, done, total)
 
     def apply(hit: tuple[int, str, dict]) -> tuple[str, int]:
-        """("staged", NAR bytes) or ("failed", 0)."""
+        """("staged" | "imported" | "failed", NAR bytes)."""
         n, target, info = hit
         try:
             stage_delta(target, info, root / f"job{n}", cache, session, caches)
-            return "staged", int(info.get("nar_size") or 0)
+            size = int(info.get("nar_size") or 0)
+            if on_staged is None:
+                return "staged", size
+            parts = split_store_path(target)
+            try:
+                ok = bool(on_staged(target, cache))
+            finally:
+                if parts is not None:
+                    (cache / "nar" / f"{parts[0]}.nar").unlink(missing_ok=True)
+                    (cache / f"{parts[0]}.narinfo").unlink(missing_ok=True)
+            return ("imported", size) if ok else ("failed", 0)
         except Exception as exc:  # noqa: BLE001 — one path must not stop the rest
             logger.warning("delta for %s failed: %s", target, exc)
             return "failed", 0
@@ -709,7 +746,7 @@ def _stage_all(
     answered: dict[str, str] = {}
     applying: list[Future] = []
     results: list[tuple[str, int]] = []
-    with ThreadPoolExecutor(max_workers=WORKERS) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, max_workers)) as pool:
 
         def start(n: int, target: str, info: dict) -> None:
             applying.append(pool.submit(apply, (n, target, info)))
@@ -763,4 +800,8 @@ def _stage_all(
             report("applying", len(results), len(applying))
     staged.count = sum(1 for result, _size in results if result == "staged")
     staged.nar_bytes = sum(size for result, size in results if result == "staged")
+    staged.imported = sum(1 for result, _size in results if result == "imported")
+    staged.imported_bytes = sum(
+        size for result, size in results if result == "imported"
+    )
     staged.failed = sum(1 for result, _size in results if result == "failed")

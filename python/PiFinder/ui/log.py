@@ -6,6 +6,7 @@ This module contains all the UI Module classes
 
 """
 
+from PiFinder.i18n import N_
 from PiFinder import obslog
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.ui.base import UIModule
@@ -20,7 +21,7 @@ class UILog(UIModule):
     """
 
     __help_name__ = "log"
-    __title__ = "LOG"
+    __title__ = N_("LOG")
     _STAR = ""
 
     def __init__(self, *args, **kwargs):

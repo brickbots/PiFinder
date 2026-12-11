@@ -13,8 +13,16 @@ Short string identifier for a catalog as a whole — `"M"`, `"NGC"`, `"IC"`, `"W
 _Avoid_: catalog id, prefix; for the readable form say **catalog display name**, not "catalog name".
 
 **Catalog display name**:
-The readable, human-facing label for a catalog as a whole — `"Collinder"`, `"Caldwell"`, `"SAC Doubles"` — the prose twin of the terse **catalog code** (`"Cr"`, `"C"`). Stored as `Catalog.name` (DB column `name`); `None` for virtual/legacy catalogs, where the UI falls back to the code. Distinct from an object's common names ("Andromeda"): a display name names the *catalog*, not a sky object.
+The readable, human-facing label for a catalog as a whole — `"Collinder"`, `"Caldwell"`, `"SAC Doubles"` — the prose twin of the terse **catalog code** (`"Col"`, `"C"`). Kept in the **catalog name table** (`PiFinder/catalog_names.py`), not in `objects.db`. It is a gettext msgid, translated where it is shown. It names menu items, not listings: see **designation prefix**. Distinct from an object's common names ("Andromeda"): a display name names the *catalog*, not a sky object.
 _Avoid_: catalog name (prefer the full term), catalog title, long name.
+
+**Catalog name table** (`CATALOG_NAMES`):
+The ordered list of catalogs that PiFinder shows by name, one `NamedCatalog` per **catalog code**. Each has its **catalog display name**, its menu group (`DSO...`, `Stars...`, or none) and an optional **designation prefix**. `TOP_LEVEL` lists the catalogs shown at the top of the catalog menus, before the groups; a catalog without a group is only there. It is the single source for Objects > By Catalog, Set Filters > Catalogs and the catalog-listing labels in object details. A new catalog must be added here, or it is in no menu.
+_Avoid_: catalog list, catalog registry.
+
+**Designation prefix**:
+The text before the **sequence** in a catalog-listing label: the catalog's proper name where astronomers write one and our sequence is the catalog's own number (`"Collinder 24"`, `"Barnard 33"`, `"Sharpless 155"`, `"Abell 39"`), else the **catalog code** (`"NGC 7000"`, `"H 244"`). Not translated. Harris and Lynga keep the code: their sequence is our row number, and `"Lynga 3"` names a different cluster.
+_Avoid_: catalog display name (that is the translated menu label).
 
 **Sequence**:
 Integer position of an object inside one catalog (e.g. `13` for M 13). Must be unique within a catalog (enforced by `CatalogBase.check_sequences()`). In the Named Stars catalog (`Nam`) it is the star's Hipparcos (HIP) number, so it stays the star's as names are added: Vega is Nam 91262.
@@ -243,7 +251,7 @@ The merged, multi-source description shown for the selected object in object det
 _Avoid_: aggregated description, full description, merged text.
 
 **Section source**:
-The provenance label on one section of a composed description. Three kinds: *observing-list source* — a per-list **observing list description**, labeled with the **observing list** name, shown **first**; *home* — the selected object's own catalog description, **unlabeled when it leads** (you already know what you're looking at), but labeled with the object's own **Designator** once an observing list description precedes it, so it doesn't read as part of it; *catalog-listing source* — the same sky object's description in another catalog listing, labeled with that listing's **Designator** (`"Cr 24"`, kept code-based — not the catalog display name — to stay short on a 128-px screen). The label is drawn as a rule (`─── Cr 24 ───`) above its text.
+The provenance label on one section of a composed description. Three kinds: *observing-list source* — a per-list **observing list description**, labeled with the **observing list** name, shown **first**; *home* — the selected object's own catalog description, **unlabeled when it leads** (you already know what you're looking at), but labeled with the object's own **Designator** once an observing list description precedes it, so it doesn't read as part of it; *catalog-listing source* — the same sky object's description in another catalog listing, labeled with that listing's **designation prefix** and **sequence** (`"Collinder 24"`, `"NGC 224"`). The label is drawn as a rule (`─── Collinder 24 ───`) above its text; a label too long for one line goes on its own line.
 _Avoid_: section header / section heading (that's the visual rendering of the label), provenance, origin.
 
 **Observing list description**:

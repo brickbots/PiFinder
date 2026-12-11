@@ -3,7 +3,7 @@
 # - The pack list names the pack, but the pack is not in the store.
 # - A migrated card adopts the shard whose kept files match, deletes those
 #   files and downloads only the other shard and the pack. The files are
-#   readable through the profile.
+#   readable through the profile. After the install, the old folder is gone.
 # - A system with a new pack version updates the pack. The old version stays
 #   while a kept system generation lists it.
 # - "Delete" removes the profile and deletes the pack and its shards.
@@ -37,16 +37,14 @@ let
   shardA2 = shard "catalog-images-0-0" "M20_POSS.jpg" "a2" "sha256-G0xQZX3IAR8CyhBWsH3S8yUkeIZmnuNlYkjpVjIYHig=";
   shardB = shard "catalog-images-0-2" "M10_POSS.jpg" "b1" "sha256-5kmqA97ZKlyn5NA7BB9MD2bqV8bY15XiYnhq/xbo58A=";
 
-  mkPack = version: shards: pkgs.symlinkJoin {
+  mkPack = version: shards: import ../../pkgs/mk-data-pack.nix {
+    inherit pkgs shards;
     name = "pifinder-catalog-images-${version}";
+    packName = "catalog-images";
+    formatVersion = 1;
+    shardInfo = lib.mapAttrs (_: s: { inherit (s) narHash narSize; }) shards;
+    bytes = 4;
     paths = builtins.attrValues shards;
-    passthru = {
-      inherit shards;
-      shardInfo = lib.mapAttrs (_: s: { inherit (s) narHash narSize; }) shards;
-      formatVersion = 1;
-      bytes = 4;
-      narSize = 928;
-    };
   };
   packV1 = mkPack "v1" { catalog-images-0-0 = shardA1; catalog-images-0-2 = shardB; };
   packV2 = mkPack "v2" { catalog-images-0-0 = shardA2; catalog-images-0-2 = shardB; };
@@ -56,7 +54,8 @@ let
     root = ../../../python;
     fileset = lib.fileset.unions (map (f: ../../../python/PiFinder + "/${f}") [
       "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
-      "generations.py" "nixos_upgrade.py" "pack_adoption.py" "pack_service.py"
+      "generations.py" "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
+      "pack_service.py"
     ]);
   };
   # data_packs.request_selection as the app calls it.
@@ -204,10 +203,9 @@ in
             return entry.get("signatures") or []
         assert signatures(A1) == [], signatures(A1)
         assert signatures(B) != [], signatures(B)
-        kept = "/home/pifinder/PiFinder_data/catalog_images/0"
-        pi.fail(f"test -e {kept}/M20_POSS.jpg")
-        assert pi.succeed(f"cat {kept}/M10_POSS.jpg") == "bX"
-        pi.succeed(f"test -e {kept}/M20_SDSS.jpg")
+        # The installed pack holds all the images that the app reads, so the
+        # old folder is gone, also the M10 file that differs and the SDSS file.
+        pi.fail("test -e /home/pifinder/PiFinder_data/catalog_images")
         done = json.loads(pi.succeed("cat /var/lib/pifinder/packs-adopted.json"))
         assert done == {"catalog-images": {"adopted": 1, "shards": 2}}, done
         selection = json.loads(pi.succeed("cat /var/lib/pifinder/pack-selection.json"))
