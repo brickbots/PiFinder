@@ -55,8 +55,10 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
    - `.github/workflows/release.yml`
    - `.github/workflows/packs.yml`
    - `.github/workflows/delete-packs.yml`
+   - `.github/workflows/list-packs.yml`
    - `.github/scripts/push_packs.sh`
    - `.github/scripts/delete_packs.sh`
+   - `.github/scripts/list_packs.py`
    - `.github/scripts/update_manifest.py`
 
    `main` also needs `.github/scripts/publish_manifest.sh`.
@@ -66,8 +68,9 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
    git fetch https://github.com/brickbots/PiFinder.git main && main=$(git rev-parse FETCH_HEAD)
    git fetch https://github.com/brickbots/PiFinder.git release && release=$(git rev-parse FETCH_HEAD)
    files=(.github/workflows/release.yml .github/workflows/packs.yml
-     .github/workflows/delete-packs.yml .github/scripts/push_packs.sh
-     .github/scripts/delete_packs.sh .github/scripts/update_manifest.py)
+     .github/workflows/delete-packs.yml .github/workflows/list-packs.yml
+     .github/scripts/push_packs.sh .github/scripts/delete_packs.sh
+     .github/scripts/list_packs.py .github/scripts/update_manifest.py)
    git diff --stat "$main" "$nixos" -- "${files[@]}" .github/scripts/publish_manifest.sh
    git diff --stat "$release" "$nixos" -- "${files[@]}"
    ```
