@@ -63,15 +63,17 @@
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = with pkgs; [ util-linux gawk parted btrfs-progs ];
+    path = with pkgs; [ util-linux parted btrfs-progs ];
     script = ''
       rootPart=$(findmnt -n -o SOURCE /)
       rootPart=''${rootPart%%[*}
-      bootDevice=$(lsblk -npo PKNAME "$rootPart")
-      partNum=$(lsblk -npo MAJ:MIN "$rootPart" | awk -F: '{print $2}')
+      part=$(basename "$(readlink -f "$rootPart")")
+      bootDevice=/dev/$(basename "$(readlink -f "/sys/class/block/$part/..")")
+      # lsblk pads its columns, and sfdisk does not accept "2  ".
+      partNum=$(cat "/sys/class/block/$part/partition")
 
       echo ",+," | sfdisk -N"$partNum" --no-reread "$bootDevice"
-      partprobe
+      partprobe "$bootDevice"
       btrfs filesystem resize max /
     '';
   };

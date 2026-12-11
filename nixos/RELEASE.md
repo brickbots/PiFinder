@@ -266,6 +266,7 @@ To update nixpkgs: `nix flake update nixpkgs`, then steps 5 to 7.
 | --- | --- | --- |
 | Migration simulation | `nixos/tests/migration-e2e/run.sh <PiFinder_2.6.3.img> <Pi OS checkout>` | about 2 hours, needs sudo and 40 GB |
 | Upgrade simulation | `nixos/tests/delta-e2e/run.sh` | see the script header |
+| SD image boot | `nixos/tests/sd-image-e2e/run.sh <image.img.zst> [full]` | about 15 minutes, needs sudo and 40 GB |
 | Hardware | migrate a Pi 4 and a rev 4 from a 2.6.4 card | before the gate opens |
 
 ## Files
