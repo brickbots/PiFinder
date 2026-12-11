@@ -10,7 +10,8 @@ name: Delete data packs
 #
 # - Give the packs to delete, as store paths or hashes. The run deletes each
 #   pack and each shard of it that no other pack in the bucket uses.
-# - With no pack, the run only lists the packs in the bucket.
+# - With no pack, the run only lists the packs in the bucket. "List data
+#   packs" (list-packs.yml) shows their sizes, shards and versions.
 # - The run summary lists the packs and the deleted objects.
 # - The run reads only the public bucket and evaluates no flake code. It gets
 #   delete access through the OIDC token of the packs environment, and runs
