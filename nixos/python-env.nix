@@ -4,6 +4,8 @@ let
     inherit pkgs lib pyproject-nix uv2nix pyproject-build-systems;
   }).pifinderEnv;
 in {
+  # libcamera with the Python bindings for picamera2. The dev shell in
+  # flake.nix uses the same overlay.
   nixpkgs.overlays = [ (import ./libcamera-overlay.nix) ];
 
   environment.systemPackages = [

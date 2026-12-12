@@ -10,6 +10,7 @@ import os
 import time
 
 from PIL import Image
+from PiFinder.i18n import N_
 from PiFinder.ui.base import GPS_ANIM_RATE, UIModule
 from PiFinder.ui.layout import rows_below_titlebar
 from PiFinder.image_util import convert_image_to_mode
@@ -28,7 +29,7 @@ def singleton(class_):
 
 @singleton
 class UIConsole(UIModule):
-    __title__ = "CONSOLE"
+    __title__ = N_("CONSOLE")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

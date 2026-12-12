@@ -192,3 +192,43 @@ def test_decodable_frame_still_yields_its_message(registered_parser):
     registered_parser.reader = FakeReader(make_frame(0x01, 0x61, b"\x00" * 4))
 
     assert [msg["class"] for msg in drain(registered_parser)] == ["NAV-EOE"]
+
+
+def make_nav_pvt_payload(t_acc_ns, nano_ns, lon_e7, lat_e7):
+    """Build a 92-byte UBX-NAV-PVT payload with the u-blox field offsets."""
+    payload = bytearray(92)
+    struct.pack_into("<IHBBBBBB", payload, 0, 1000, 2026, 12, 9, 21, 30, 45, 0x07)
+    struct.pack_into("<Ii", payload, 12, t_acc_ns, nano_ns)
+    struct.pack_into("<BBBB", payload, 20, 3, 0x01, 0, 11)
+    struct.pack_into("<iiiiII", payload, 24, lon_e7, lat_e7, 120500, 75250, 3500, 5200)
+    struct.pack_into("<H", payload, 76, 145)
+    return bytes(payload)
+
+
+@pytest.mark.unit
+def test_nav_pvt_field_offsets(parser):
+    # tAcc (U4) is at offset 12 and nano (I4) at 16. Before the fix the
+    # parser read both from offset 24, which holds the longitude.
+    payload = make_nav_pvt_payload(
+        t_acc_ns=25, nano_ns=-123456, lon_e7=43512345, lat_e7=508765432
+    )
+    result = parser._parse_nav_pvt(payload)
+
+    assert result["class"] == "NAV-PVT"
+    assert (result["UTCyear"], result["UTCmonth"], result["UTCday"]) == (2026, 12, 9)
+    assert (result["UTChour"], result["UTCminute"], result["UTCseconds"]) == (
+        21,
+        30,
+        45,
+    )
+    assert result["tAcc"] == pytest.approx(25e-9)
+    assert result["UTCnano"] == pytest.approx(-123456e-9)
+    assert result["mode"] == 3
+    assert result["numSV"] == 11
+    assert result["lon"] == pytest.approx(4.3512345)
+    assert result["lat"] == pytest.approx(50.8765432)
+    assert result["altHAE"] == pytest.approx(120.5)
+    assert result["hMSL"] == pytest.approx(75.25)
+    assert result["hAcc"] == pytest.approx(3.5)
+    assert result["vAcc"] == pytest.approx(5.2)
+    assert result["pDOP"] == pytest.approx(1.45)

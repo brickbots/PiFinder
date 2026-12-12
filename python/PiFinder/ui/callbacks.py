@@ -15,7 +15,7 @@ from datetime import datetime
 
 import pytz
 
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import track_rates
 from PiFinder import utils, calc_utils
 from PiFinder import mount_network
@@ -94,8 +94,10 @@ def activate_debug(ui_module: UIModule) -> None:
 def test_mode_suffix(ui_module: UIModule) -> str:
     """Returns ON/OFF suffix for Test Mode menu entry."""
     if ui_module.config_object.get_option("test_mode", False):
-        return " ON"
-    return " OFF"
+        # TRANSLATORS: suffix after the Test Mode menu item
+        return " " + _("ON")
+    # TRANSLATORS: suffix after the Test Mode menu item
+    return " " + _("OFF")
 
 
 def set_exposure(ui_module: UIModule) -> None:
@@ -251,22 +253,28 @@ def restart_system(ui_module: UIModule) -> None:
     sys_utils.restart_system()
 
 
-def switch_cam_imx477(ui_module: UIModule) -> None:
+def _switch_cam(ui_module: UIModule, switch: Callable[[], bool]) -> None:
+    """
+    Runs a camera switch and restarts the system. When the switch fails,
+    shows a message and does not restart: a restart boots the same camera.
+    """
     ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx477()
+    if not switch():
+        ui_module.message(_("Cam switch\nfailed"), 5)
+        return
     restart_system(ui_module)
+
+
+def switch_cam_imx477(ui_module: UIModule) -> None:
+    _switch_cam(ui_module, sys_utils.switch_cam_imx477)
 
 
 def switch_cam_imx296(ui_module: UIModule) -> None:
-    ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx296()
-    restart_system(ui_module)
+    _switch_cam(ui_module, sys_utils.switch_cam_imx296)
 
 
 def switch_cam_imx462(ui_module: UIModule) -> None:
-    ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx462()
-    restart_system(ui_module)
+    _switch_cam(ui_module, sys_utils.switch_cam_imx462)
 
 
 def get_camera_lens(ui_module: UIModule) -> list[str]:
@@ -345,6 +353,11 @@ def switch_language(ui_module: UIModule) -> None:
     )
     lang.install()
     logger.info("Switch Language: %s", iso2_code)
+    if iso2_code == "zh":
+        # The fonts load once at start. Chinese needs the CJK font, so restart.
+        # The CJK font also has Latin glyphs, so a switch away from Chinese
+        # shows correct text without a restart.
+        restart_pifinder(ui_module)
 
 
 def go_wifi_ap(ui_module: UIModule) -> None:
@@ -360,15 +373,13 @@ def go_wifi_cli(ui_module: UIModule) -> None:
 
 
 def get_wifi_mode(ui_module: UIModule) -> list[str]:
-    # Report the live mode from NetworkManager (as the web UI does), not the
-    # static wifi_status.txt — that file is written once at setup and never
-    # tracks reality, so it showed "Client" while the device was on the AP.
+    """The live WiFi mode from NetworkManager, as the web UI shows it.
+    No mode is selected when NetworkManager does not answer."""
     try:
         return [sys_utils.get_wifi_mode()]
-    except Exception:
-        wifi_txt = f"{utils.pifinder_dir}/wifi_status.txt"
-        with open(wifi_txt, "r") as wfs:
-            return [wfs.read()]
+    except Exception as e:  # noqa: BLE001 - the menu must open
+        logger.warning("Could not read the WiFi mode: %s", e)
+        return []
 
 
 def set_location(ui_module: UIModule) -> None:

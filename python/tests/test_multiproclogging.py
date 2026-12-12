@@ -7,6 +7,41 @@ import PiFinder.multiproclogging as mpl
 from io import StringIO
 from multiprocessing import Queue, Process
 
+pytestmark = pytest.mark.unit
+
+
+@pytest.fixture(autouse=True)
+def restore_logging():
+    """
+    configurer() and read_config() apply a logging config to this process.
+    Put back the levels and handlers of all loggers after each test, so that
+    later tests (for example caplog tests) see the default logging state.
+    """
+    loggers = [logging.getLogger()] + [
+        lg
+        for lg in logging.root.manager.loggerDict.values()
+        if isinstance(lg, logging.Logger)
+    ]
+    saved = {
+        lg: (lg.level, lg.handlers[:], lg.propagate, lg.disabled) for lg in loggers
+    }
+    yield
+    new_loggers = [
+        lg
+        for lg in logging.root.manager.loggerDict.values()
+        if isinstance(lg, logging.Logger) and lg not in saved
+    ]
+    for lg in new_loggers:
+        lg.setLevel(logging.NOTSET)
+        lg.handlers.clear()
+        lg.propagate = True
+        lg.disabled = False
+    for lg, (level, handlers, propagate, disabled) in saved.items():
+        lg.setLevel(level)
+        lg.handlers[:] = handlers
+        lg.propagate = propagate
+        lg.disabled = disabled
+
 
 def test_mpl_without_config():
     # Should not throw an error.
@@ -132,18 +167,22 @@ def test_2logs_2procs():
 
 
 def test_beforestart():
-    logging.getLogger().setLevel(logging.DEBUG)
     with tempfile.TemporaryDirectory() as d:
         log_file = os.path.join(d, "test.log")
         Mpl = mpl.MultiprocLogging(out_file=log_file)
 
-        # Log to the initial queque before starting MultiprocLogging ...
+        # Log to the initial queue before starting MultiprocLogging ...
         q = Mpl.get_queue()
         mpl.MultiprocLogging.configurer(q)
+        # configurer() applies the active logging config, which sets the root
+        # level. Set DEBUG after it, as log_a_thing() does.
+        logging.getLogger().setLevel(logging.DEBUG)
         logging.getLogger("before").info("A log message")
 
-        # ... then start the logging process and log something.
+        # ... then start the logging process and log something. start() calls
+        # configurer() again.
         Mpl.start()
+        logging.getLogger().setLevel(logging.DEBUG)
         logging.getLogger("after").info("Another msg")
 
         # Both messages should now be in the log file.
@@ -155,3 +194,20 @@ def test_beforestart():
         assert "Another msg" in str
         # print(str)
         # assert False
+
+
+def test_join_writes_the_last_main_process_records():
+    with tempfile.TemporaryDirectory() as d:
+        log_file = os.path.join(d, "test.log")
+        Mpl = mpl.MultiprocLogging(out_file=log_file)
+        q = Mpl.get_queue()
+        mpl.MultiprocLogging.configurer(q)
+        Mpl.start()
+        logging.getLogger().setLevel(logging.DEBUG)
+        for i in range(100):
+            logging.getLogger("last").info("record %d", i)
+
+        Mpl.join()
+        text = open(log_file, "r").read()
+        for i in range(100):
+            assert f"record {i}\n" in text

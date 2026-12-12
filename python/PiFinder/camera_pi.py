@@ -14,7 +14,7 @@ from PiFinder import config
 from PiFinder.camera_interface import CameraInterface
 from PiFinder.sqm import get_camera_profile, detect_camera_type
 from PiFinder.sqm.radiometer import collect_radiometer_sample
-from typing import Tuple
+from typing import Optional, Tuple
 import logging
 from PiFinder.multiproclogging import MultiprocLogging
 import numpy as np
@@ -68,6 +68,7 @@ class CameraPI(CameraInterface):
         # Initialize runtime gain from profile (can be changed via commands)
         self.gain = self.profile.analog_gain
         self._radiometer_sequence = 0
+        self._raw_full: Optional[np.ndarray] = None
 
         self.camType = f"PI {self.camera_type}"
         self.initialize()
@@ -138,6 +139,10 @@ class CameraPI(CameraInterface):
 
         _request.release()
 
+        # Kept for /api/camera/rawfull. A reference, not a copy: the camera
+        # loop hands it to shared state only when a request waits.
+        self._raw_full = raw_capture
+
         # Apply camera-specific crop and rotation
         raw_capture = self.profile.crop_and_rotate(raw_capture)
 
@@ -189,6 +194,9 @@ class CameraPI(CameraInterface):
         raw_image = Image.fromarray(raw_capture).resize((512, 512))
 
         return raw_image
+
+    def raw_full_frame(self) -> Optional[np.ndarray]:
+        return self._raw_full
 
     def capture_bias(self) -> np.ndarray:
         """Capture a bias frame for measuring black level offset.

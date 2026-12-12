@@ -47,6 +47,7 @@ def _log_in(client):
         ("post", "/api/key"),
         ("post", "/api/stop"),
         ("get", "/api/camera/raw"),
+        ("get", "/api/camera/rawfull"),
         ("get", "/api/camera/debug"),
     ],
 )

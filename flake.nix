@@ -26,6 +26,12 @@
   outputs = { self, nixpkgs, nixos-hardware, pyproject-nix, uv2nix, pyproject-build-systems, ... }: let
     # Flake inputs the python-env module needs, passed via specialArgs.
     pythonInputs = { inherit nixos-hardware pyproject-nix uv2nix pyproject-build-systems; };
+    # The release version that the SD images record in current-build.json.
+    # The release workflow sets PIFINDER_IMAGE_VERSION and builds the images
+    # with --impure. A pure evaluation reads an empty string, and the image
+    # then records only its store path. Only the image contents use this
+    # value, so the system store paths do not change.
+    imageVersion = builtins.getEnv "PIFINDER_IMAGE_VERSION";
     crossPkgsAarch64 = import nixpkgs {
       localSystem = "x86_64-linux";
       crossSystem = "aarch64-linux";
@@ -141,12 +147,16 @@
           # system.
           #
           # current-build.json seeds the device's identity with its own store
-          # path; human version labels come from the update manifest (which maps
-          # store paths to versions), and every upgrade rewrites this file.
-          sdImage.populateRootCommands = ''
+          # path and, for a release image, its version (imageVersion). The
+          # image system is not in the update manifest, so the manifest cannot
+          # name its version. Every upgrade rewrites this file.
+          sdImage.populateRootCommands = let
+            currentBuild = { store_path = "${config.system.build.toplevel}"; }
+              // lib.optionalAttrs (imageVersion != "") { version = imageVersion; };
+          in ''
             mkdir -p ./files/home/pifinder/PiFinder_data
             mkdir -p ./files/var/lib/pifinder
-            printf '{"store_path": "%s"}\n' "${config.system.build.toplevel}" \
+            printf '%s\n' ${lib.escapeShellArg (builtins.toJSON currentBuild)} \
               > ./files/var/lib/pifinder/current-build.json
           '' + lib.optionalString fullImage (fullImagePacks config);
           sdImage.storePaths = lib.optionals fullImage
@@ -226,7 +236,10 @@
       specialArgs = pythonInputs // { pifinderKernel = null; };
       modules = commonModules ++ [
         { pifinder.devMode = true; }
-        { pifinder.cameraType = nixpkgs.lib.mkDefault "imx477"; }  # HQ camera for netboot dev
+        {
+          pifinder.cameraType = nixpkgs.lib.mkDefault "imx477";  # HQ camera for netboot dev
+          pifinder.baseCameraType = "imx477";
+        }
         # Camera specialisations for netboot (base is imx477)
         ({ ... }: {
           specialisation = {
@@ -352,6 +365,8 @@
       disable_overscan=1
       arm_boost=1
 
+      # The firmware connects the CM4 USB 2 pins to the xhci controller.
+      # The kernel DTB enables xhci through an overlay (nixos/hardware.nix).
       [cm4]
       otg_mode=1
 
@@ -449,6 +464,7 @@
     mkDevShell = { system, web ? false }: let
       pkgs = import nixpkgs {
         inherit system;
+        # Same libcamera as the device, for picamera2.
         overlays = [ (import ./nixos/libcamera-overlay.nix) ];
       };
       pyPkgs = import ./nixos/pkgs/uv-python.nix {
@@ -567,6 +583,9 @@
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/packs/test.nix;
+    # VM test of the camera switch scripts with fake systems.
+    checks.x86_64-linux.camera-switch =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;
     # VM test of the diagnostics record that each failure path writes.
     checks.x86_64-linux.diagnostics =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/diagnostics/test.nix;

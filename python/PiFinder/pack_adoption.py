@@ -16,6 +16,11 @@ On any failure the copy is deleted, the originals stay, and the shard
 downloads later. The app reads an adopted shard through its root until the
 pack is installed. When a shard is adopted, the pack is selected.
 
+Before step 1, kept files with a known damage get their good bytes back
+(kept_file_repairs). Kept files that are not in the pack (the SDSS images)
+are deleted. When the pack is installed, pack_service deletes the folder
+with the files that are left.
+
 pack_service starts this module once, in a private mount namespace in which
 /nix/store is writable. Runs as root. Standard library only.
 """
@@ -25,14 +30,16 @@ from __future__ import annotations
 import base64
 import contextlib
 import fcntl
+import hashlib
 import logging
 import os
+import tempfile
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Dict, Iterator, List, Optional
 
-from PiFinder import data_packs, nixos_upgrade
+from PiFinder import data_packs, kept_file_repairs, nixos_upgrade
 from PiFinder.data_packs import Pack, PackSpec, Shard
 from PiFinder.pack_service import Status
 
@@ -210,6 +217,16 @@ def adopt_shard(shard: Shard, files: Dict[PurePosixPath, Path]) -> bool:
     return True
 
 
+def adopted_before(shard: Shard) -> bool:
+    """True when a run that stopped before its end adopted the shard: the
+    root exists and the path is valid. That run can have deleted all the
+    kept files of the shard."""
+    link = data_packs.ADOPTED_ROOT_DIR / shard.name
+    if not link.is_symlink() or os.readlink(link) != shard.store_path:
+        return False
+    return path_valid(shard.store_path)
+
+
 def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
     """Adopt each shard of `pack` from the kept files under `root`. Returns
     the number of shards in the store afterwards."""
@@ -221,8 +238,76 @@ def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
         files = by_name.get(shard.name)
         if files and adopt_shard(shard, files):
             adopted += 1
+        elif not files and adopted_before(shard):
+            adopted += 1
     logger.info("%s: adopted %d of %d shards", pack.name, adopted, total)
     return adopted
+
+
+def repair_kept_files(name: str, root: Path) -> int:
+    """Write the good block into each kept file of the pack `name` that has
+    a known damage (kept_file_repairs). A file with other bytes stays as it
+    is. Returns the number of repaired files."""
+    repaired = 0
+    for repair in kept_file_repairs.REPAIRS.get(name, ()):
+        path = root / repair.rel_path
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as fh:
+                stat = os.fstat(fh.fileno())
+                data = fh.read()
+        except OSError:
+            continue
+        if hashlib.sha256(data).hexdigest() != repair.damaged_sha256:
+            continue
+        block = base64.b64decode(repair.block_base64)
+        fixed = data[: repair.offset] + block + data[repair.offset + len(block) :]
+        if hashlib.sha256(fixed).hexdigest() != repair.good_sha256:
+            logger.warning("%s: the repair gives other bytes", repair.rel_path)
+            continue
+        tmp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".repair",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                fh.write(fixed)
+                fh.flush()
+                os.fchown(fh.fileno(), stat.st_uid, stat.st_gid)
+                os.fchmod(fh.fileno(), stat.st_mode & 0o7777)
+            os.replace(tmp_path, path)
+            tmp_path = None
+        except OSError as exc:
+            logger.warning("%s: cannot repair: %s", repair.rel_path, exc)
+            continue
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+        repaired += 1
+    return repaired
+
+
+def delete_unused(spec: PackSpec, root: Path) -> int:
+    """Delete the kept files under `root` that are not in the pack: the
+    SDSS images and stray files. The app does not read them. Returns the
+    number of deleted files."""
+    deleted = 0
+    for path in root.rglob("*"):
+        if path.is_dir() and not path.is_symlink():
+            continue
+        if spec.include(PurePosixPath(path.relative_to(root).as_posix())):
+            continue
+        try:
+            path.unlink()
+        except OSError as exc:
+            logger.warning("cannot delete %s: %s", path, exc)
+            continue
+        deleted += 1
+    return deleted
 
 
 def run() -> int:
@@ -238,7 +323,11 @@ def run() -> int:
             continue
         if not data_packs.known_format(name, pack.format_version):
             continue
+        repaired = repair_kept_files(name, root)
+        if repaired:
+            logger.info("%s: repaired %d damaged kept files", name, repaired)
         adopted = adopt(pack, spec, root, status)
+        logger.info("%s: deleted %d unused files", name, delete_unused(spec, root))
         result[name] = {"adopted": adopted, "shards": len(pack.shards)}
         if adopted:
             selection = data_packs.load_selection(data_packs.SELECTION_FILE)

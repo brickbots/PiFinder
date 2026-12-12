@@ -17,6 +17,7 @@ import time
 from dataclasses import dataclass
 from PIL import ImageChops, Image
 
+from PiFinder.i18n import N_
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder import plot
@@ -139,7 +140,7 @@ def dso_mag_limit(fov: float) -> float:
 
 
 class UIChart(UIModule):
-    __title__ = "CHART"
+    __title__ = N_("CHART")
     __help_name__ = "chart"
 
     # The key and the result of the last DSO marker collection. See
