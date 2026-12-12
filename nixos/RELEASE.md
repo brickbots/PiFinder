@@ -22,7 +22,8 @@ Decisions: [ADR 0037](../docs/adr/0037-nixos-builds-cache-and-update-channels.md
 | Release workflow | `brickbots/PiFinder`, branches `main` and `release` | Their CI files must be the same as the files on `nixos`. See release rule 4. |
 | Update manifest | `brickbots/PiFinder`, branch `nixos-manifest`, `update-manifest.json` | Devices read only this file. A build that is only in the `mrosseel` manifest does not show on a device. |
 | Migration gate | `brickbots/PiFinder`, branch `release`, `migration_gate.json` | Flag `nixos_migration`. |
-| Release assets | GitHub releases on `brickbots/PiFinder` | SD images, migration tarball, `.sha256` files. |
+| Release assets | GitHub releases on `brickbots/PiFinder` | Lean SD image, migration tarball, `.sha256` files. |
+| Image bucket | S3 `pifinder-images`, served at `https://ddbeeedxfpnp0.cloudfront.net/software/` | All SD images, so every image has a link in the same place. Betas go to `software/beta/`, and S3 deletes them after 60 days. Stable images are kept for ever. |
 | Dev cache | `cache.pifinder.io/pifinder` | Beta, PR and trunk builds. Retention 90 days. |
 | Release cache | `cache.pifinder.io/pifinder-release` | Stable builds. Kept for ever. |
 | Delta server | `deltas.pifinder.io` | Patches between store paths for upgrades. |
@@ -36,7 +37,8 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 | System closure | Attic: `pifinder-release` (stable) or `pifinder` (beta) | Every NixOS device that installs the release. |
 | Manifest entry | `nixos-manifest`, first in the `stable` or `beta` list | The Software screen, and 2.6.4 for the migration target. |
 | `pifinder-vX.Y.Z[-beta].img.zst` | Release asset | People who flash a new card (lean image, no data packs). |
-| `pifinder-full-vX.Y.Z[-beta].img.zst` | Release asset | Only when the run sets `full_image`. A release file can be at most 2 GiB. The catalog images are 4 GB, so the run stops with an error. |
+| `PiFinder_X.Y.Z[-beta].img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | The same lean image, for the link in the release notes. |
+| `PiFinder_X.Y.Z[-beta]_full.img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | Only when the run sets `full_image`. The image has the data packs, so it is larger than the 2 GiB limit of a release file. |
 | `pifinder-migration-vX.Y.Z[-beta].tar.zst` | Release asset | Pi OS 2.6.4, once. Only when `new_migration_tarball` is on. |
 | Git tag `vX.Y.Z[-beta]` | `brickbots/PiFinder`, on the built source commit | The workflow makes it, also for a source in `mrosseel/PiFinder`. Tag by hand only after a `Could not tag` warning. |
 

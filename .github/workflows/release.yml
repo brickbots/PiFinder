@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       full_image:
-        description: 'Also build the full SD image with the data packs (ADR 0040). It is larger than the 2 GiB limit of a release file.'
+        description: 'Also build the full SD image with the data packs (ADR 0040). It goes to the image bucket only, not to the GitHub release.'
         type: boolean
         default: false
 
@@ -119,7 +119,8 @@ jobs:
           retention-days: 1
 
       # Full image: the lean image plus the data packs with inFullImage
-      # (ADR 0040). Only on request: see the size check in the release job.
+      # (ADR 0040). Only on request. The release job puts it in the image
+      # bucket only, because it is larger than a release file can be.
       - name: Build full SD image
         id: full
         if: inputs.full_image
@@ -272,7 +273,8 @@ jobs:
           retention-days: 1
 
       # Full image: the lean image plus the data packs with inFullImage
-      # (ADR 0040). Only on request: see the size check in the release job.
+      # (ADR 0040). Only on request. The release job puts it in the image
+      # bucket only, because it is larger than a release file can be.
       - name: Build full SD image
         id: full
         if: inputs.full_image
@@ -361,8 +363,12 @@ jobs:
       always() &&
       (needs.build-hosted.result == 'success' || needs.build-native.result == 'success')
     runs-on: ubuntu-latest
+    # The image bucket accepts only the OIDC token of this environment, and
+    # the environment accepts only runs from main.
+    environment: release-images
     permissions:
       contents: write
+      id-token: write
     steps:
       # Base repo (this repo, not the fork source): supplies the TRUSTED manifest
       # scripts and the `origin` the manifest branch is pushed to. Keeps default
@@ -432,6 +438,7 @@ jobs:
       - name: Assemble image + migration tarball + checksums
         env:
           NEW_MIGRATION: ${{ inputs.new_migration_tarball }}
+          FULL_IMAGE: ${{ inputs.full_image }}
         run: |
           set -euo pipefail
           # Only some dirs may exist (downloads are continue-on-error); create
@@ -449,18 +456,17 @@ jobs:
             echo "Missing artifact: migration=[$MIG_SRC]" >&2
             exit 1
           fi
+          if [ "$FULL_IMAGE" = true ] && [ -z "$FULL_SRC" ]; then
+            echo "Missing artifact: full=[$FULL_SRC]" >&2
+            exit 1
+          fi
           mkdir -p release
           cp "$IMAGE_SRC" "release/pifinder-${TAG}.img.zst"
-          # The full image comes only with the full_image input. A release
-          # file can be at most 2 GiB, and the catalog images alone are
-          # 4 GB, so the release stops here with the size.
+          # The full image goes to the image bucket only. A release file can
+          # be at most 2 GiB, and the catalog images alone are 4 GB.
           if [ -n "$FULL_SRC" ]; then
-            FULL_MB=$(( $(stat -c%s "$FULL_SRC") / 1048576 ))
-            if [ "${FULL_MB}" -ge 2048 ]; then
-              echo "::error::full image is ${FULL_MB}MB; a GitHub release file can be at most 2048MB"
-              exit 1
-            fi
-            cp "$FULL_SRC" "release/pifinder-full-${TAG}.img.zst"
+            mkdir -p full
+            mv "$FULL_SRC" "full/pifinder-full-${TAG}.img.zst"
           fi
 
           if [ "$NEW_MIGRATION" = true ]; then
@@ -489,6 +495,45 @@ jobs:
             for f in pifinder-*.img.zst pifinder-migration-*.tar.zst; do
               sha256sum "$f" > "$f.sha256"
             done )
+
+      # The SD images go to the image bucket, before the tag and the
+      # release: a failed upload then publishes nothing, and a new run can
+      # start clean. The lean image is also a release asset. CloudFront
+      # serves the bucket at https://ddbeeedxfpnp0.cloudfront.net/software/.
+      # The names follow the 2.6.x images. S3 removes an image in
+      # software/beta/ 60 days after the upload.
+      - name: AWS credentials for the image bucket
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.RELEASE_IMAGES_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 7200
+
+      - name: Upload the SD images to the image bucket
+        env:
+          TYPE: ${{ inputs.type }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          PREFIX="software/"
+          if [ "$TYPE" = beta ]; then
+            PREFIX="software/beta/"
+          fi
+          mkdir -p s3
+          ln "release/pifinder-${TAG}.img.zst" "s3/PiFinder_${V}.img.zst"
+          if [ -f "full/pifinder-full-${TAG}.img.zst" ]; then
+            mv "full/pifinder-full-${TAG}.img.zst" "s3/PiFinder_${V}_full.img.zst"
+          fi
+          cd s3
+          echo "### SD images" >> "$GITHUB_STEP_SUMMARY"
+          for f in PiFinder_*.img.zst; do
+            # The checksum file names the file as it is in the bucket.
+            sha256sum "$f" > "$f.sha256"
+            # The image goes first, so a checksum file always has its image.
+            aws s3 cp --no-progress "$f" "s3://pifinder-images/${PREFIX}$f"
+            aws s3 cp --no-progress "$f.sha256" "s3://pifinder-images/${PREFIX}$f.sha256"
+            echo "- https://ddbeeedxfpnp0.cloudfront.net/${PREFIX}$f" >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Tag release source commit
         # Only when building this repo. A fork source_repository has a different
