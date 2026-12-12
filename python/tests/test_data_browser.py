@@ -6,11 +6,12 @@ upload / delete / zip behaviour on a temporary directory.
 """
 
 import io
+import re
 import zipfile
 
 import pytest
 
-from PiFinder import data_browser
+from PiFinder import data_browser, utils
 from PiFinder import server as server_module
 from PiFinder.data_browser import DataPathError
 
@@ -286,3 +287,16 @@ def test_route_page_requires_auth(root, monkeypatch):
     c = server_module.Server().app.test_client()
     assert c.get("/data").status_code == 302
     assert c.get("/data/api/list").status_code == 302
+
+
+@pytest.mark.unit
+def test_data_page_names_the_samba_share(client):
+    # The page must name the share that the NixOS samba config exports for
+    # the data folder.
+    services = (utils.pifinder_dir / "nixos" / "services.nix").read_text()
+    match = re.search(
+        r"(\w+) = \{\s*path = \"/home/pifinder/PiFinder_data\";", services
+    )
+    assert match, "no samba share for /home/pifinder/PiFinder_data"
+    page = client.get("/data").get_data(as_text=True)
+    assert f"<code>//pifinder.local/{match.group(1)}</code>" in page

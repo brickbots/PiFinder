@@ -8,7 +8,8 @@ centres a distant object in the eyepiece; the rigidly-mounted camera sees that
 object somewhere in its frame; the user marks that pixel by eye and we write it
 straight to ``target_pixel`` -- the same destination the solve-based
 ``ui/align.py::align_on_radec`` writes (``shared_state.set_target_pixel`` +
-``config.set_option("target_pixel", ...)``), reached by hand.
+``config.save_target_pixel(...)``, which stores it on the active telescope),
+reached by hand.
 
 See docs/ax/positioning/CONTEXT.md ("Daytime alignment" vs "Solve-based
 alignment") for the vocabulary. Both write the same ``target_pixel``, stored as
@@ -29,6 +30,7 @@ Interaction (the screen starts inactive, like the solve-based Align screen):
 
 from PIL import ImageOps
 
+from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.camera_render import resize_for_display
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
@@ -93,8 +95,8 @@ def display_to_native(selector, resolution, native_res=CAMERA_NATIVE_RES):
 
 
 class UIAlignDaytime(UIModule):
-    __title__ = "ALIGN DAY"
-    __help_name__ = ""
+    __title__ = N_("ALIGN DAY")
+    __help_name__ = "align_daytime"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -200,7 +202,7 @@ class UIAlignDaytime(UIModule):
 
     def _draw_inactive_overlay(self):
         # Show the current saved alignment point for context, then the start hint.
-        target = self.config_object.get_option("target_pixel", None)
+        target = self.config_object.active_target_pixel()
         if target:
             sx = target[1] * self.display_class.resX / CAMERA_NATIVE_RES
             sy = target[0] * self.display_class.resY / CAMERA_NATIVE_RES
@@ -305,7 +307,7 @@ class UIAlignDaytime(UIModule):
             (self.display_class.resX, self.display_class.resY),
         )
         self.shared_state.set_target_pixel(target_pixel)
-        self.config_object.set_option("target_pixel", target_pixel)
+        self.config_object.save_target_pixel(target_pixel)
         self.started = False
         self.message(_("Aligned!"), 1)
         if self.remove_from_stack:

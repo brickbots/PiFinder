@@ -11,8 +11,10 @@ star, and how the catalog gets to a PiFinder.
 
 ## 1. Layout on the device
 
-`~/PiFinder_data/gaia_stars` is a link to the Nix package. The package is a
-directory of links:
+On NixOS, the catalog is delivered as the `gaia-stars` data pack (ADR 0040)
+and installed to `/nix/var/nix/profiles/packs/gaia-stars`. For desktop
+development or manual installs, `chart_provider` falls back to
+`~/PiFinder_data/gaia_stars`. The package is a directory of links:
 
 ```
 gaia_stars/
@@ -164,11 +166,13 @@ its hash:
   because the patch window must hold the whole old path in RAM.
 
 `metadata.json` is a separate fixed-output fetch. The package itself is a
-`linkFarm` of links to the shards and the metadata. `nixos/services.nix`
-links it to `~/PiFinder_data/gaia_stars`.
+`linkFarm` of links to the shards and the metadata, declared as a data pack
+(`pifinder.packs.gaia-stars`, ADR 0040) outside the system closure. The full
+SD image ships it pre-installed; lean images and migrated cards download it
+on demand through Tools > Data packs.
 
 The builder fetches and unpacks. A PiFinder never builds the catalog. It
-substitutes the finished paths from the binary cache.
+substitutes the finished paths from the pack cache.
 
 ## 8. How to publish a new catalog version
 
@@ -190,9 +194,10 @@ built the 2.1 catalog from the Gaia archive is not in this repository.
    `/srv/copyparty/public/pifinder/gaia_stars_vN/` on proxnix. Never change
    the files of a published folder: a fixed-output hash that no longer
    matches breaks each build that needs the path.
-5. In `gaia-stars.nix`, set `version`, `baseUrl` and the hashes. The hash of
-   a band is `nix hash path mag_XX_YY` of the unpacked directory. The hash of
-   the metadata is `nix hash file metadata.json`.
+5. In `gaia-stars.nix`, set `baseUrl` and the hashes. The hash of a band
+   is `nix hash path mag_XX_YY` of the unpacked directory. The hash of the
+   metadata is `nix hash path metadata.json`. Do not change the shard names:
+   the differ finds the old band by its name.
 6. If the format changes, change the reader and `CATALOG_MAJOR_VERSION` in
    `star_catalog.py` in the same change.
 

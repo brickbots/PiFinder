@@ -75,6 +75,7 @@ class GaiaChartGenerator:
         self.config = config
         self.shared_state = shared_state
         self.catalog = None
+        self._catalog_path: Optional[Path] = None
         self.chart_cache = {}
         self._lm_cache = None  # Cache (sqm, eyepiece_id, lm) to avoid recalculation
 
@@ -97,6 +98,8 @@ class GaiaChartGenerator:
         Ensure catalog is loading or loaded
         Triggers background load if needed
         """
+        from .chart_provider import gaia_catalog_dir
+
         logger.debug(
             f">>> ensure_catalog_loading() called, catalog is None: {self.catalog is None}"
         )
@@ -105,6 +108,11 @@ class GaiaChartGenerator:
             logger.info(">>> Calling initialize_catalog()...")
             self.initialize_catalog()
             logger.info(f">>> initialize_catalog() done, state: {self.catalog.state}")
+        elif self._catalog_path is not None:
+            resolved = gaia_catalog_dir()
+            if resolved is not None and resolved.resolve() != self._catalog_path:
+                logger.info(">>> Gaia catalog path changed to %s, reloading", resolved)
+                self.initialize_catalog(resolved)
 
         if self.catalog.state == CatalogState.NOT_LOADED:
             # Trigger background load
@@ -122,17 +130,21 @@ class GaiaChartGenerator:
                 f">>> start_background_load() called, new state: {self.catalog.state}"
             )
 
-    def initialize_catalog(self):
+    def initialize_catalog(self, catalog_path: Optional[Path] = None):
         """Create catalog instance (doesn't load data yet)"""
-        catalog_path = Path(utils.data_dir, "gaia_stars")
+        from .chart_provider import gaia_catalog_dir
+
+        if catalog_path is None:
+            catalog_path = gaia_catalog_dir() or Path(utils.data_dir, "gaia_stars")
+        self._catalog_path = catalog_path.resolve()
         logger.info(f">>> initialize_catalog() - catalog_path: {catalog_path}")
 
         # Check if catalog exists before initializing
         metadata_file = catalog_path / "metadata.json"
         if not metadata_file.exists():
             logger.warning(
-                f"Gaia star catalog not found at {catalog_path}. On NixOS the "
-                "system links it there; see docs/ax/catalog/gaia-star-catalog.md"
+                f"Gaia star catalog not found at {catalog_path}. Install the "
+                "gaia-stars data pack or see docs/ax/catalog/gaia-star-catalog.md"
             )
 
         logger.info(">>> Creating GaiaStarCatalog instance...")

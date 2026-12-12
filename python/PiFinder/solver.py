@@ -771,8 +771,8 @@ class PFCedarDetectClient(cedar_detect_client.CedarDetectClient):
                     logger.warning(
                         "Cedar shared-memory handoff failed (%s); passing the "
                         "image inline over gRPC from now on. If %s was removed "
-                        "out from under us, check for the RemoveIPC=no drop-in "
-                        "in /etc/systemd/logind.conf.d/.",
+                        "out from under us, check that /etc/systemd/logind.conf "
+                        "has RemoveIPC=no.",
                         err.details(),
                         _CEDAR_DETECT_SHMEM_NAME,
                     )

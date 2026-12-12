@@ -3,9 +3,22 @@ let
   cfg = config.pifinder;
   cedar-detect = import ./pkgs/cedar-detect.nix { inherit pkgs; };
   pifinder-src = import ./pkgs/pifinder-src.nix { inherit pkgs; };
-  gaia-stars = import ./pkgs/gaia-stars.nix { inherit pkgs; };
   boot-splash = import ./pkgs/boot-splash.nix { inherit pkgs; };
   uboot-sd = import ./pkgs/uboot-sd.nix { inherit pkgs; };
+  # Recovery mode (ADR 0038). PiFinder.recovery_hold writes this file when
+  # SQUARE is held at power-on; PiFinder.generations.RECOVERY_FLAG names it.
+  recoveryFlag = "/run/pifinder-recovery-mode";
+  # Below this free space on the root file system the SD card is full: the
+  # app can fail to start, so pifinder-space-guard frees space at boot and
+  # the watchdog names the cause.
+  lowSpaceBytes = 256 * 1024 * 1024;
+  # One diagnostics record per failure (ADR 0038, nixos/pkgs/diagnostics.nix).
+  pifinder-diagnostics = import ./pkgs/diagnostics.nix { inherit pkgs; };
+  pifinder-space-guard = import ./pkgs/space-guard.nix {
+    inherit pkgs lowSpaceBytes;
+    diagnostics = pifinder-diagnostics;
+    bootSplash = boot-splash;
+  };
   # The U-Boot boot counter (ADR 0038, nixos/pkgs/uboot-sd.nix): two files on
   # the FAT FIRMWARE partition. pifinder.bootcount is 4 bytes: magic 0xbd,
   # version 1, count, upgrade_available. pifinder-fallback.env names the
@@ -74,46 +87,14 @@ let
         ;;
     esac
   '';
-  # Point the extlinux DEFAULT at a specific camera's boot entry. Device-tree
-  # overlays load only at boot and the generic-extlinux builder always writes
-  # DEFAULT=nixos-default (the base camera), so without this a switched camera
-  # never actually boots its matching DTB. Boot-critical and best-effort: on any
-  # doubt it leaves the existing (bootable) DEFAULT untouched.
-  set-extlinux-default = pkgs.writeShellScriptBin "set-extlinux-default" ''
-    set -euo pipefail
-    CAM="''${1:?usage: set-extlinux-default <camera>}"
-    CONF=/boot/extlinux/extlinux.conf
-
-    [ -f "$CONF" ] || { echo "set-extlinux-default: $CONF missing" >&2; exit 0; }
-
-    if [ "$CAM" = "${cfg.cameraType}" ]; then
-      # The base camera is the builder's own default entry.
-      TARGET=nixos-default
-    else
-      # Highest-numbered generation carrying this camera's specialisation entry.
-      TARGET=$(grep -oE "^LABEL nixos-[0-9]+-$CAM" "$CONF" \
-        | sed 's/^LABEL //' | sort -t- -k2,2n | tail -n1 || true)
-    fi
-
-    if [ -z "$TARGET" ] || ! grep -qx "LABEL $TARGET" "$CONF"; then
-      echo "set-extlinux-default: no boot entry for '$CAM'; DEFAULT left unchanged" >&2
-      exit 0
-    fi
-
-    TMP="$CONF.tmp.$$"
-    sed "s/^DEFAULT .*/DEFAULT $TARGET/" "$CONF" > "$TMP"
-    # Refuse to install anything that isn't exactly one DEFAULT pointing at a
-    # real LABEL — a malformed extlinux.conf would brick the next boot.
-    if [ "$(grep -c '^DEFAULT ' "$TMP")" = "1" ] && grep -qx "LABEL $TARGET" "$TMP"; then
-      mv "$TMP" "$CONF"
-      sync
-      echo "set-extlinux-default: DEFAULT -> $TARGET" >&2
-    else
-      rm -f "$TMP"
-      echo "set-extlinux-default: sanity check failed; DEFAULT left unchanged" >&2
-      exit 0
-    fi
-  '';
+  # The camera switch scripts. Each specialisation has its own copy, so the
+  # scripts get the base camera, not cfg.cameraType.
+  cameraSwitch = import ./pkgs/camera-switch.nix {
+    inherit pkgs;
+    baseCamera = cfg.baseCameraType;
+    inherit (config) isSpecialisation;
+  };
+  inherit (cameraSwitch) set-extlinux-default pifinder-switch-camera;
   # Password change for the web UI (via sudo). Takes one line on stdin, the
   # new password, and sets it for the pifinder user only.
   pifinder-set-password = pkgs.writeShellScriptBin "pifinder-set-password" ''
@@ -125,28 +106,24 @@ let
     fi
     printf 'pifinder:%s\n' "$NEW_PASSWORD" | ${pkgs.shadow}/bin/chpasswd
   '';
-  pifinder-switch-camera = pkgs.writeShellScriptBin "pifinder-switch-camera" ''
-    set -euo pipefail
-    CAM="''${1:?usage: pifinder-switch-camera <camera>}"
-    PERSIST="/var/lib/pifinder/camera-type"
-    mkdir -p /var/lib/pifinder
-
-    # Accept only the base camera or a camera with a built specialisation.
-    if [ "$CAM" != "${cfg.cameraType}" ] && [ ! -d "/run/current-system/specialisation/$CAM" ]; then
-      echo "Unknown camera: $CAM" >&2
-      exit 1
+  # gpsd start script. GPSD_OPTIONS, OPTIONS and DEVICES come from
+  # /etc/default/gpsd, as in the packaged gpsd.service. The GPS Baud Rate menu
+  # writes gps_baud_rate to config.json. 115200 sets a fixed speed. All other
+  # values keep GPSD_OPTIONS, which is the autobaud hunt unless gpsBaud is set.
+  # The script writes the speed to /run/pifinder-gpsd/speed for the app.
+  pifinder-gpsd-start = pkgs.writeShellScript "pifinder-gpsd-start" ''
+    BAUD=$(${pkgs.jq}/bin/jq -r '.gps_baud_rate // empty' \
+      /home/pifinder/PiFinder_data/config.json 2>/dev/null || true)
+    if [ "$BAUD" = "115200" ]; then
+      SPEED=115200
+      SPEED_OPTIONS="-s 115200"
+    else
+      SPEED=auto
+      SPEED_OPTIONS="''${GPSD_OPTIONS:-}"
     fi
-
-    # Regenerate the bootloader (installs every specialisation entry; 'boot'
-    # mode touches no running services), make the chosen camera the boot
-    # default, and persist the choice.
-    /run/current-system/bin/switch-to-configuration boot
-    ${set-extlinux-default}/bin/set-extlinux-default "$CAM"
-    echo "$CAM" > "$PERSIST"
-
-    # Device-tree overlays load only at boot, so apply the new camera by
-    # rebooting into its entry.
-    exec ${pkgs.systemd}/bin/systemctl reboot
+    printf '%s\n' "$SPEED" > /run/pifinder-gpsd/speed || true
+    # The option variables contain more than one word, so they are not quoted.
+    exec ${pkgs.gpsd}/sbin/gpsd $SPEED_OPTIONS ''${OPTIONS:-} ''${DEVICES:-}
   '';
 in {
   options.pifinder = {
@@ -239,6 +216,10 @@ in {
   # ---------------------------------------------------------------------------
   nix.settings = {
     experimental-features = [ "nix-command" "flakes" ];
+    # Cap per-device download concurrency so one device does not saturate the
+    # cache server's connection limit or exhaust Pi 4 RAM / SD card I/O.
+    max-substitution-jobs = 4;
+    http-connections = 8;
     substituters = [
       "https://cache.pifinder.io/pifinder-release"
       "https://cache.pifinder.io/pifinder"
@@ -261,17 +242,16 @@ in {
   # SD card optimizations
   # ---------------------------------------------------------------------------
 
-  # Keep 2 generations max in bootloader
-  boot.loader.generic-extlinux-compatible.configurationLimit = 2;
+  # Keep 3 generations in the bootloader (matching the 3 kept by the upgrade),
+  # so U-Boot bootcount fallback still finds the newest confirmed generation
+  # even when the previous trial was unconfirmed.
+  boot.loader.generic-extlinux-compatible.configurationLimit = 3;
 
-  # Removes store paths that no generation uses. It deletes no generations:
-  # the upgrade keeps the 3 newest (current + 2 rollback targets) by count,
-  # so an age limit here would delete the rollback targets.
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    options = "";
-  };
+  # No timer for the garbage collection, because a timer can start it during
+  # an observation. The upgrade service collects garbage after each update
+  # and when it needs space. pifinder-space-guard collects garbage at boot
+  # when the card is almost full.
+  nix.gc.automatic = false;
   # Disable store optimization on NFS (hard links cause issues)
   nix.settings.auto-optimise-store = !cfg.devMode;
 
@@ -357,14 +337,6 @@ in {
 
     # Create symlink to immutable Nix store path
     ln -sfT ${pifinder-src} "$PFHOME"
-
-    # Gaia deep-chart catalog — immutable, read-only; symlink from the closure
-    # into PiFinder_data where chart_provider expects it (utils.data_dir/gaia_stars)
-    GAIA=/home/pifinder/PiFinder_data/gaia_stars
-    if [ -e "$GAIA" ] && [ ! -L "$GAIA" ]; then
-      rm -rf "$GAIA"
-    fi
-    ln -sfT ${gaia-stars} "$GAIA"
   '';
 
   # ---------------------------------------------------------------------------
@@ -403,6 +375,7 @@ in {
       { command = "/run/current-system/sw/bin/systemctl restart pifinder.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl stop pifinder.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl start pifinder.service"; options = [ "NOPASSWD" ]; }
+      { command = "/run/current-system/sw/bin/systemctl restart gpsd.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl restart avahi-daemon.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/avahi-set-host-name *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/shutdown -r now"; options = [ "NOPASSWD" ]; }
@@ -418,10 +391,21 @@ in {
   # ---------------------------------------------------------------------------
   # Cedar Detect star detection gRPC server
   # ---------------------------------------------------------------------------
+  # The solver gives images to cedar-detect through POSIX shared memory in
+  # /dev/shm, owned by pifinder. pifinder is a normal user, so with the
+  # default RemoveIPC=yes, logind deletes that memory when the last pifinder
+  # login session ends (for example an SSH logout). The services hold no
+  # login session. After the deletion, each solve uses the slower gRPC path
+  # that sends the image inline. Raspbian sets the same value in
+  # /etc/systemd/logind.conf.d/pifinder-removeipc.conf.
+  services.logind.settings.Login.RemoveIPC = false;
+
   systemd.services.cedar-detect = {
     description = "Cedar Detect Star Detection Server";
-    after = [ "basic.target" ];
+    after = [ "basic.target" "pifinder-recovery-hold.service" ];
     wantedBy = [ "multi-user.target" ];
+    # Recovery mode has no solver.
+    unitConfig.ConditionPathExists = "!${recoveryFlag}";
     serviceConfig = {
       Type = "idle";
       User = "pifinder";
@@ -454,12 +438,59 @@ in {
   };
 
   # ---------------------------------------------------------------------------
+  # Recovery hold (ADR 0038): SQUARE held at power-on starts recovery mode
+  # ---------------------------------------------------------------------------
+  # Scans the keypad once, early, as root. When SQUARE is held it writes
+  # ${recoveryFlag} and shows "RECOVERY MODE" on the screen. pifinder.service
+  # then starts the recovery app (PiFinder.recovery). The detection never
+  # stops a normal boot: pifinder.service only "wants" this unit, the script
+  # always exits 0, and the time limit stops a scan that hangs.
+  systemd.services.pifinder-recovery-hold = {
+    description = "PiFinder recovery hold (SQUARE at power-on)";
+    wantedBy = [ "sysinit.target" ];
+    # After the splash, so that the recovery message is not overwritten.
+    after = [ "systemd-modules-load.service" "boot-splash.service" ];
+    before = [ "pifinder.service" "cedar-detect.service" ];
+    unitConfig.DefaultDependencies = false;
+    path = [ boot-splash ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = 30;
+      # The source in the store: /home is not needed this early.
+      WorkingDirectory = "${pifinder-src}/python";
+      ExecStart = "${pifinderPythonEnv}/bin/python -m PiFinder.recovery_hold";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
+  # Space guard: a full SD card must not stop the app
+  # ---------------------------------------------------------------------------
+  # A download that fails on a full card leaves store paths that no
+  # generation uses. With the card full, the app (and the recovery app) can
+  # fail to start. When the free space is below lowSpaceBytes, this unit
+  # deletes those paths and the delta work files before the app starts
+  # (nixos/pkgs/space-guard.nix). The VM test is nixos/tests/space-guard.
+  systemd.services.pifinder-space-guard = {
+    description = "Free space on a full SD card before PiFinder starts";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "local-fs.target" "nix-daemon.socket" "pifinder-recovery-hold.service" ];
+    before = [ "pifinder.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      TimeoutStartSec = "15min";
+      ExecStart = "${pifinder-space-guard}/bin/pifinder-space-guard";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
   # Main PiFinder application
   # ---------------------------------------------------------------------------
   systemd.services.pifinder = {
     description = "PiFinder";
-    after = [ "basic.target" "cedar-detect.service" "gpsd.socket" ];
-    wants = [ "cedar-detect.service" "gpsd.socket" ];
+    after = [ "basic.target" "cedar-detect.service" "gpsd.socket" "pifinder-recovery-hold.service" ];
+    wants = [ "cedar-detect.service" "gpsd.socket" "pifinder-recovery-hold.service" ];
     wantedBy = [ "multi-user.target" ];
     path = let
       # Runtime paths not in the nix store — symlinks resolve at boot, not build time
@@ -497,7 +528,15 @@ in {
       User = "pifinder";
       Group = "users";
       WorkingDirectory = "/home/pifinder/PiFinder/python";
-      ExecStart = "${pifinderPythonEnv}/bin/python -m PiFinder.main";
+      # In recovery mode the app is the Software screen alone
+      # (PiFinder.recovery). exec keeps the PID, so READY=1 still comes
+      # from the main process.
+      ExecStart = pkgs.writeShellScript "pifinder-start" ''
+        if [ -e ${recoveryFlag} ]; then
+          exec ${pifinderPythonEnv}/bin/python -m PiFinder.recovery
+        fi
+        exec ${pifinderPythonEnv}/bin/python -m PiFinder.main
+      '';
       # Allow binding to privileged ports (80 for web UI)
       AmbientCapabilities = "CAP_NET_BIND_SERVICE";
       Restart = "on-failure";
@@ -553,7 +592,7 @@ in {
     };
     # zstd applies delta patches (unused, harmless when deltaUrl is unset).
     # btrfs-progs takes the PiFinder_data snapshot before the switch.
-    path = with pkgs; [ nix systemd coreutils zstd btrfs-progs set-extlinux-default pifinder-bootcount ];
+    path = with pkgs; [ nix systemd coreutils zstd btrfs-progs set-extlinux-default pifinder-bootcount pifinder-diagnostics ];
   };
 
   # ---------------------------------------------------------------------------
@@ -567,12 +606,17 @@ in {
   #   - confirmed generation  -> never roll back, so a transient failure in
   #     the field can't cause a surprise downgrade
   #   - trial gen healthy     -> confirm it
-  #   - trial gen unhealthy   -> capture the journal to PiFinder_data (journald
-  #     is volatile to spare the SD card; a failed boot is the one moment worth
+  #   - trial gen unhealthy   -> write a diagnostics record (journald is
+  #     volatile to spare the SD card; a failed boot is the one moment worth
   #     a write), leave a notice the app shows after reboot, show the failure
   #     splash, roll back (marker hint first, else newest other generation),
   #     reboot. With no rollback target at all, stay up for rescue instead of
   #     boot-looping.
+  #   - confirmed gen whose app does not start -> write a diagnostics record
+  #     and show the recovery advisory; no other action.
+  #   - recovery boot (SQUARE held at power-on) -> check the recovery app
+  #     only. A recovery app that fails goes to the newest confirmed
+  #     generation that is not the running one.
   # A failure in stage 1 (the initrd) or a kernel panic restarts the Pi after
   # 10 s instead of waiting for ever. Each restart counts on the U-Boot boot
   # counter, so a trial generation that cannot boot falls back without a
@@ -592,6 +636,8 @@ in {
     # this job at each boot. See pifinder-migration-cleanup in migration.nix.
     after = [ "multi-user.target" "pifinder-watchdog.service" ];
     wantedBy = [ "multi-user.target" ];
+    # A recovery boot does not change the boot firmware.
+    unitConfig.ConditionPathExists = "!${recoveryFlag}";
     serviceConfig.Type = "oneshot";
     path = with pkgs; [ coreutils diffutils gnugrep util-linux pifinder-bootcount ];
     script = ''
@@ -632,7 +678,7 @@ in {
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = with pkgs; [ nix systemd coreutils jq gnugrep util-linux boot-splash pifinder-bootcount ];
+    path = with pkgs; [ nix systemd coreutils jq gnugrep util-linux boot-splash pifinder-bootcount pifinder-diagnostics ];
     script = ''
       set -euo pipefail
       MARKER=/var/lib/pifinder/trial-generation.json
@@ -643,6 +689,112 @@ in {
       is_confirmed() {
         [ -f "$CONFIRMED" ] && grep -qxF "$1" "$CONFIRMED"
       }
+
+      # Exit 0 when the SD card is full (pifinder-space-guard).
+      card_full() {
+        FREE=$(df --output=avail -B1 /nix/store | tail -n 1 | tr -d ' ')
+        [ "$FREE" -lt ${toString lowSpaceBytes} ]
+      }
+
+      # Exit 0 when pifinder.service becomes active and stays up for 15 s
+      # (not crash-looping), within $1 checks 5 s apart.
+      app_healthy() {
+        for i in $(seq 1 "$1"); do
+          if systemctl is-active --quiet pifinder.service; then
+            UPTIME=$(systemctl show pifinder.service --property=ExecMainStartTimestamp --value)
+            START_EPOCH=$(date -d "$UPTIME" +%s 2>/dev/null || echo 0)
+            NOW_EPOCH=$(date +%s)
+            RUNNING_FOR=$((NOW_EPOCH - START_EPOCH))
+            if [ "$RUNNING_FOR" -ge 15 ]; then
+              echo "pifinder.service healthy (running ''${RUNNING_FOR}s)."
+              return 0
+            fi
+          fi
+          sleep 5
+        done
+        return 1
+      }
+
+      # Print the newest confirmed system that is not the running one: the
+      # toplevel of a generation or one of its camera specialisations. A
+      # generation that can boot the running system is skipped.
+      newest_confirmed() {
+        for GEN in $(ls -d /nix/var/nix/profiles/system-*-link 2>/dev/null | sort -t- -k2 -rn); do
+          G=$(readlink -f "$GEN")
+          SYSTEMS="$G"
+          for S in "$G"/specialisation/*/; do
+            [ -e "$S" ] || continue
+            SYSTEMS="$SYSTEMS $(readlink -f "$S")"
+          done
+          SKIP=0
+          for S in $SYSTEMS; do
+            [ "$S" = "$CURRENT" ] && SKIP=1
+          done
+          [ "$SKIP" = 1 ] && continue
+          for S in $SYSTEMS; do
+            if is_confirmed "$S"; then
+              echo "$S"
+              return 0
+            fi
+          done
+        done
+        return 1
+      }
+
+      # Write the notice that the app shows after the reboot (the rollback
+      # notice). $1: the failed system, $2: the rollback target (empty for
+      # none), $3: the cause. The data folder is writable by the pifinder
+      # user, so the file is written as pifinder: root never opens a path in
+      # it, and a symlink there cannot redirect the write.
+      write_notice() {
+        TS=$(date +%Y%m%d-%H%M%S)
+        runuser -u pifinder -- mkdir -p "$DATA" || true
+        jq -n --arg failed "$1" --arg reverted_to "''${2:-none}" --arg at "$TS" --arg by "$3" \
+          '{failed: $failed, reverted_to: $reverted_to, at: $at, by: $by}' \
+          | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
+      }
+
+      # Make $1 the boot default and reboot into it.
+      boot_into() {
+        echo "Rolling back to $1 and rebooting..."
+        rm -f "$MARKER"
+        # current-build.json was written for the (now failed) generation before
+        # its reboot; left in place it makes the rolled-back system misreport
+        # its identity (and the update UI mis-hide entries). Remove it. The app
+        # then shows the label that build-labels.json has for the running
+        # build, or the hash prefix of its store path (utils.get_version).
+        rm -f /var/lib/pifinder/current-build.json
+        nix-env -p /nix/var/nix/profiles/system --set "$1"
+        "$1/bin/switch-to-configuration" boot || true
+        systemctl reboot
+      }
+
+      if [ -e ${recoveryFlag} ]; then
+        # Recovery mode (ADR 0038): SQUARE was held at power-on, and the app
+        # is the Software screen alone. Its health check does not confirm a
+        # trial and does not roll one back: the next normal boot does that.
+        # A recovery app that fails its health check goes to the newest
+        # confirmed generation that is not this one.
+        echo "Recovery mode: waiting up to 120s for the recovery app..."
+        if app_healthy 24; then
+          exit 0
+        fi
+        TARGET=$(newest_confirmed || true)
+        echo "ERROR: the recovery app is not healthy."
+        pifinder-diagnostics recovery-failed "rollback target: ''${TARGET:-none}"
+        write_notice "$CURRENT" "$TARGET" recovery
+        systemctl stop pifinder.service || true
+        # This watchdog does the rollback; U-Boot must not count on top of it.
+        pifinder-bootcount reset || true
+        if [ -z "$TARGET" ]; then
+          echo "FATAL: no confirmed generation to roll back to; staying up for rescue (SSH)."
+          boot-splash --message "RECOVERY" "FAILED" "NO ROLLBACK" "USE SSH OR REFLASH" || true
+          exit 1
+        fi
+        boot-splash --message "RECOVERY" "FAILED" "ROLLING BACK" "PLEASE WAIT" || true
+        boot_into "$TARGET"
+        exit 0
+      fi
 
       if is_confirmed "$CURRENT"; then
         # A counting boot counter on a confirmed generation: U-Boot fell back
@@ -660,11 +812,8 @@ in {
           done
           if [ "$SAME" = 0 ]; then
             echo "U-Boot fell back to $CURRENT: $PROFILE did not boot. Making $CURRENT the default again."
-            TS=$(date +%Y%m%d-%H%M%S)
-            runuser -u pifinder -- mkdir -p "$DATA" || true
-            jq -n --arg failed "$PROFILE" --arg reverted_to "$CURRENT" --arg at "$TS" \
-              '{failed: $failed, reverted_to: $reverted_to, at: $at, by: "boot counter"}' \
-              | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
+            pifinder-diagnostics boot-fallback "$PROFILE did not boot; U-Boot started $CURRENT"
+            write_notice "$PROFILE" "$CURRENT" "boot counter"
             rm -f /var/lib/pifinder/current-build.json
             nix-env -p /nix/var/nix/profiles/system --set "$CURRENT"
             "$CURRENT/bin/switch-to-configuration" boot || true
@@ -686,6 +835,11 @@ in {
           sleep 5
         done
         echo "Confirmed generation's app is not starting — showing recovery advisory (no action taken)."
+        if card_full; then
+          pifinder-diagnostics app-not-starting "confirmed generation; SD card full"
+        else
+          pifinder-diagnostics app-not-starting "confirmed generation"
+        fi
         # The crash-looping app redraws its boot console between restarts, so
         # re-assert the advisory periodically (bounded — 30 min, then leave
         # the last draw standing) while bailing out if the app recovers.
@@ -693,31 +847,25 @@ in {
           if systemctl is-active --quiet pifinder.service; then
             exit 0
           fi
-          boot-splash --message "PIFINDER" "FAILED TO START" "HOLD SQUARE" "AT POWER ON" "FOR RECOVERY" || true
+          if card_full; then
+            boot-splash --message "PIFINDER" "FAILED TO START" "SD CARD FULL" "HOLD SQUARE" "AT POWER ON" "FOR RECOVERY" || true
+          else
+            boot-splash --message "PIFINDER" "FAILED TO START" "HOLD SQUARE" "AT POWER ON" "FOR RECOVERY" || true
+          fi
           sleep 30
         done
         exit 0
       fi
 
       echo "Trial boot of unconfirmed generation $CURRENT: waiting up to 120s for pifinder.service..."
-      for i in $(seq 1 24); do
-        if systemctl is-active --quiet pifinder.service; then
-          # Verify it stays running (not crash-looping)
-          UPTIME=$(systemctl show pifinder.service --property=ExecMainStartTimestamp --value)
-          START_EPOCH=$(date -d "$UPTIME" +%s 2>/dev/null || echo 0)
-          NOW_EPOCH=$(date +%s)
-          RUNNING_FOR=$((NOW_EPOCH - START_EPOCH))
-          if [ "$RUNNING_FOR" -ge 15 ]; then
-            echo "pifinder.service healthy (running ''${RUNNING_FOR}s) — confirming generation."
-            mkdir -p "$(dirname "$CONFIRMED")"
-            echo "$CURRENT" >> "$CONFIRMED"
-            rm -f "$MARKER"
-            pifinder-bootcount reset || true
-            exit 0
-          fi
-        fi
-        sleep 5
-      done
+      if app_healthy 24; then
+        echo "Confirming generation $CURRENT."
+        mkdir -p "$(dirname "$CONFIRMED")"
+        echo "$CURRENT" >> "$CONFIRMED"
+        rm -f "$MARKER"
+        pifinder-bootcount reset || true
+        exit 0
+      fi
 
       # ----- unhealthy: pick a rollback target ------------------------------
       # Marker hint (exact pre-upgrade system, specialisation included) first;
@@ -742,26 +890,26 @@ in {
             [ "$(readlink -f "$S")" = "$CURRENT" ] && SKIP=1 && break
           done
           [ "$SKIP" = 1 ] && continue
-          if is_confirmed "$G"; then
-            TARGET="$G"
-            break
-          fi
+          # The ledger holds the system that ran: the camera specialisation
+          # on a device with another camera than the base one.
+          for S in "$G" "$G"/specialisation/*/; do
+            [ -e "$S" ] || continue
+            S=$(readlink -f "$S")
+            if is_confirmed "$S"; then
+              TARGET="$S"
+              break
+            fi
+          done
+          [ -n "$TARGET" ] && break
           [ -z "$FALLBACK" ] && FALLBACK="$G"
         done
         [ -z "$TARGET" ] && TARGET="$FALLBACK"
       fi
 
-      # ----- capture evidence ------------------------------------------------
-      echo "ERROR: trial generation unhealthy. Capturing evidence..."
-      TS=$(date +%Y%m%d-%H%M%S)
-      # The data folder is writable by the pifinder user, so the files are
-      # written as pifinder: root never opens a path in it, and a symlink
-      # there cannot redirect the write.
-      runuser -u pifinder -- mkdir -p "$DATA" || true
-      journalctl -b | runuser -u pifinder -- tee "$DATA/failed-boot-$TS.log" > /dev/null || true
-      jq -n --arg failed "$CURRENT" --arg reverted_to "''${TARGET:-none}" --arg at "$TS" \
-        '{failed: $failed, reverted_to: $reverted_to, at: $at}' \
-        | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
+      # ----- diagnostics record -----------------------------------------------
+      echo "ERROR: trial generation unhealthy."
+      pifinder-diagnostics trial-rollback "rollback target: ''${TARGET:-none}"
+      write_notice "$CURRENT" "$TARGET" trial
 
       # Stop the crash-looping app so the display is free for the failure
       # message (and so the reboot is clean).
@@ -778,16 +926,7 @@ in {
 
       boot-splash --message "UPDATE" "FAILED" "ROLLING BACK" "PLEASE WAIT" "HOLD SQ AT POWER ON" "FOR RECOVERY" || true
 
-      echo "Rolling back to $TARGET and rebooting..."
-      rm -f "$MARKER"
-      # current-build.json was written for the (now failed) generation before
-      # its reboot; left in place it makes the rolled-back system misreport
-      # its identity (and the update UI mis-hide entries). Remove it — version
-      # display falls back to the baked build metadata.
-      rm -f /var/lib/pifinder/current-build.json
-      nix-env -p /nix/var/nix/profiles/system --set "$TARGET"
-      "$TARGET/bin/switch-to-configuration" boot || true
-      systemctl reboot
+      boot_into "$TARGET"
     '';
   };
 
@@ -819,6 +958,16 @@ in {
     GPSD_OPTIONS="${lib.optionalString (cfg.gpsBaud != null) "-s ${toString cfg.gpsBaud}"}"
     USBAUTO="true"
   '';
+
+  # Start gpsd through pifinder-gpsd-start, so that it uses the speed from the
+  # GPS Baud Rate menu. The app restarts gpsd after a change (sudo rule above).
+  systemd.services.gpsd = {
+    unitConfig.RequiresMountsFor = "/home/pifinder/PiFinder_data";
+    serviceConfig = {
+      RuntimeDirectory = "pifinder-gpsd";
+      ExecStart = [ "" "${pifinder-gpsd-start}" ];
+    };
+  };
 
   # Ensure gpsd user/group exist (normally created by services.gpsd module)
   users.users.gpsd = {

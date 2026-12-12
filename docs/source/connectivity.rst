@@ -101,8 +101,11 @@ Internet access, follow these steps:
 7) Enter the name (SSID) and password of your network.  If your network has no password, leave the Password field blank.
 8) Click the 'SAVE' button to save the new network
 9)  The network you added now appears in the 'Wifi Networks' section
-10) Scroll up and change the Wifi mode from 'Access Point' to 'Client' so the PiFinder connects to your network on its next restart
-11) Click the 'UPDATE AND RESTART' button
+10) Scroll up and change the Wifi mode from 'Access Point' to 'Client'
+11) Click the 'UPDATE' button.  The PiFinder changes to Client mode at once.  It does not restart.
+
+In Client mode the PiFinderAP network stops.  Connect your phone, tablet, or computer to your
+own network, then open http://pifinder.local again.
 
 To add more WiFi networks, open the Network Setup page of the
 :ref:`connectivity:web interface`, click the + button near the WiFi networks list, and
@@ -147,6 +150,7 @@ This needs no extra setup on your computer.  If you prefer to mount the folder a
 network drive, use the SMB share below.
 
 **SMB share.** The PiFinder shares the same folder over SMB (samba) at
+``//pifinder.local/PiFinder_data``.  Software 2.x, before the NixOS upgrade, uses
 ``//pifinder.local/shared``.  Access depends on your operating system, but the PiFinder
 should appear in a network browser.  The share needs no password.  Connect as ``guest`` and
 leave the password blank.

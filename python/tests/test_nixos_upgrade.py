@@ -18,9 +18,16 @@ _REAL_STOP_BTRFS_TIDY = nixos_upgrade.stop_btrfs_tidy
 
 
 @pytest.fixture(autouse=True)
-def _no_host_btrfs(monkeypatch):
+def _no_host_btrfs(monkeypatch, tmp_path):
     monkeypatch.setattr(nixos_upgrade, "snapshot_user_data", lambda _store: None)
     monkeypatch.setattr(nixos_upgrade, "stop_btrfs_tidy", lambda: None)
+    monkeypatch.setattr(nixos_upgrade, "stop_pack_service", lambda: None)
+    # No test reads the free space of the host or writes to /var/lib.
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
+    monkeypatch.setattr(
+        nixos_upgrade, "FAILURE_ATTACHMENT", tmp_path / "upgrade-failure.txt"
+    )
+    monkeypatch.setattr(nixos_upgrade, "UPGRADE_LOG_FILE", tmp_path / "nix.log")
 
 
 class _FakeResp:
@@ -955,3 +962,562 @@ def test_run_upgrade_dry_run_without_a_closure(tmp_path, monkeypatch):
 
     assert statuses == ["starting", "checking", "unavailable"]
     assert dry_runs == [STORE]
+
+
+# --- Recovery mode (ADR 0038) ------------------------------------------------
+
+
+@pytest.mark.unit
+def test_fallback_is_the_running_system_in_normal_mode(monkeypatch):
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    running = Path("/run/current-system")
+    assert nixos_upgrade.fallback_system(STORE, running) == running
+
+
+@pytest.mark.unit
+def test_fallback_is_the_newest_confirmed_in_recovery(monkeypatch):
+    confirmed = Path("/nix/store/old-confirmed")
+    seen = []
+
+    def newest(exclude=None):
+        seen.append(exclude)
+        return confirmed
+
+    monkeypatch.setattr(nixos_upgrade.generations, "recovery_mode_active", lambda: True)
+    monkeypatch.setattr(nixos_upgrade.generations, "newest_confirmed", newest)
+    assert nixos_upgrade.fallback_system(STORE) == confirmed
+    assert seen == [STORE]
+
+
+@pytest.mark.unit
+def test_fallback_in_recovery_without_a_confirmed_generation(monkeypatch):
+    monkeypatch.setattr(nixos_upgrade.generations, "recovery_mode_active", lambda: True)
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "newest_confirmed", lambda exclude=None: None
+    )
+    running = Path("/run/current-system")
+    assert nixos_upgrade.fallback_system(STORE, running) == running
+
+
+@pytest.mark.unit
+def test_trial_marker_names_the_fallback(tmp_path, monkeypatch):
+    previous = tmp_path / "confirmed"
+    previous.mkdir()
+    target = tmp_path / "target"
+    target.mkdir()
+    marker = tmp_path / "trial-generation.json"
+    monkeypatch.setattr(nixos_upgrade, "TRIAL_MARKER_FILE", marker)
+    monkeypatch.setattr(nixos_upgrade, "fallback_system", lambda _target: previous)
+    nixos_upgrade.arm_trial_marker(target)
+    assert json.loads(marker.read_text()) == {
+        "previous": str(previous),
+        "new": str(target),
+    }
+
+
+@pytest.mark.unit
+def test_boot_counter_in_recovery_names_the_confirmed_generation(monkeypatch):
+    confirmed = Path("/nix/store/old-confirmed")
+    calls = []
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: calls.append(args)
+    )
+    monkeypatch.setattr(
+        nixos_upgrade, "fallback_system", lambda _target, _running: confirmed
+    )
+    nixos_upgrade.arm_boot_counter(boot_target=STORE)
+    assert calls == [["pifinder-bootcount", "arm", str(confirmed)]]
+
+
+@pytest.mark.unit
+def test_recovery_mode_keeps_the_old_generations(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: calls.append(args)
+    )
+    monkeypatch.setattr(nixos_upgrade.generations, "recovery_mode_active", lambda: True)
+    nixos_upgrade.cleanup_old_generations()
+    assert calls == []
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    nixos_upgrade.cleanup_old_generations()
+    assert calls[0][:2] == ["nix-env", "--delete-generations"]
+
+
+@pytest.mark.unit
+def test_activation_makes_the_pick_the_boot_default(tmp_path, monkeypatch):
+    """A pick (a rollback generation or an internet build) is sticky: the
+    profile points at it before the boot loader is written."""
+    store, calls, _armed = _setup_activation(tmp_path, monkeypatch, "imx462", [])
+    nixos_upgrade.activate_system(str(store), "imx462")
+    assert calls[0] == [
+        "nix-env",
+        "-p",
+        "/nix/var/nix/profiles/system",
+        "--set",
+        str(store),
+    ]
+
+
+# --- A full SD card ---------------------------------------------------------
+
+MIB = 1024 * 1024
+
+
+def _free_space(monkeypatch, values):
+    """free_bytes returns the next value of `values` at each call; the last
+    value stays."""
+    values = list(values)
+
+    def free(*_args):
+        return values.pop(0) if len(values) > 1 else values[0]
+
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", free)
+
+
+def _capture_commands(monkeypatch):
+    commands = []
+
+    def run(args, **_kwargs):
+        commands.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(nixos_upgrade, "command", run)
+    return commands
+
+
+@pytest.mark.unit
+def test_ensure_space_does_nothing_when_the_download_fits(monkeypatch):
+    _free_space(monkeypatch, [2000 * MIB])
+    commands = _capture_commands(monkeypatch)
+    statuses = _capture_status(monkeypatch)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert commands == []
+    assert statuses == []
+
+
+@pytest.mark.unit
+def test_ensure_space_deletes_unused_paths_first(monkeypatch):
+    _free_space(monkeypatch, [100 * MIB, 2000 * MIB])
+    commands = _capture_commands(monkeypatch)
+    statuses = _capture_status(monkeypatch)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert statuses == ["freeing"]
+    assert commands == [["nix-store", "--gc"]]
+
+
+@pytest.mark.unit
+def test_ensure_space_then_deletes_old_generations(monkeypatch):
+    _free_space(monkeypatch, [100 * MIB, 200 * MIB, 2000 * MIB])
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    commands = _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert commands == [
+        ["nix-store", "--gc"],
+        ["nix-env", "--delete-generations", "+2", "-p", nixos_upgrade.SYSTEM_PROFILE],
+        ["nix-store", "--gc"],
+    ]
+
+
+@pytest.mark.unit
+def test_ensure_space_raises_when_the_card_stays_full(monkeypatch):
+    _free_space(monkeypatch, [100 * MIB])
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+
+    with pytest.raises(nixos_upgrade.NoSpaceError) as raised:
+        nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert raised.value.needed == 1000 * MIB + nixos_upgrade.SPACE_RESERVE_BYTES
+    assert raised.value.free == 100 * MIB
+
+
+@pytest.mark.unit
+def test_ensure_space_keeps_all_generations_in_recovery_mode(monkeypatch):
+    _free_space(monkeypatch, [100 * MIB])
+    monkeypatch.setattr(nixos_upgrade.generations, "recovery_mode_active", lambda: True)
+    commands = _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+
+    with pytest.raises(nixos_upgrade.NoSpaceError):
+        nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert commands == [["nix-store", "--gc"]]
+
+
+@pytest.mark.unit
+def test_ensure_space_drops_old_pack_rollback_generations_when_still_tight(
+    monkeypatch,
+):
+    _free_space(monkeypatch, [100 * MIB, 100 * MIB, 100 * MIB, 2000 * MIB])
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    commands = _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+    pruned = []
+
+    def fake_prune(*, keep_rollback):
+        pruned.append(keep_rollback)
+        return 0 if keep_rollback else 1
+
+    monkeypatch.setattr(nixos_upgrade, "_prune_pack_profiles", fake_prune)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert pruned == [True, True, False]
+    assert commands == [
+        ["nix-store", "--gc"],
+        ["nix-env", "--delete-generations", "+2", "-p", nixos_upgrade.SYSTEM_PROFILE],
+        ["nix-store", "--gc"],
+        ["nix-store", "--gc"],
+    ]
+
+
+@pytest.mark.unit
+def test_is_no_space():
+    assert nixos_upgrade.is_no_space(nixos_upgrade.NoSpaceError(1, 0))
+    assert nixos_upgrade.is_no_space(OSError(28, "No space left on device"))
+    assert nixos_upgrade.is_no_space(
+        nixos_upgrade.UpgradeError("cp failed rc=1: No space left on device")
+    )
+    assert nixos_upgrade.is_no_space(
+        nixos_upgrade.UpgradeError("SQLite error: database or disk is full")
+    )
+    assert not nixos_upgrade.is_no_space(RuntimeError("boom"))
+
+
+@pytest.mark.unit
+def test_run_build_keeps_error_messages_despite_progress_chatter(tmp_path, monkeypatch):
+    """High-frequency internal-json progress and stop events must not evict
+    actual nix error messages from the 40-line log tail."""
+    lines = [
+        '@nix {"action":"msg","level":0,"msg":"error: writing to file: No space left on device"}\n',
+        *[
+            f'@nix {{"action":"result","id":{i},"type":105,"fields":[{i * 100},1000,1,0]}}\n'
+            for i in range(60)
+        ],
+        *[f'@nix {{"action":"stop","id":{i}}}\n' for i in range(60)],
+    ]
+
+    class FakeProc:
+        stdout = iter(lines)
+
+        def wait(self):
+            return 1
+
+    monkeypatch.setattr(nixos_upgrade.subprocess, "Popen", lambda *a, **kw: FakeProc())
+    log_file = tmp_path / "nix.log"
+    rc = nixos_upgrade.run_build(
+        STORE,
+        nixos_upgrade.DownloadEstimate(()),
+        status_file=tmp_path / "status",
+        log_file=log_file,
+    )
+    assert rc == 1
+    text = log_file.read_text()
+    assert "error: writing to file: No space left on device" in text
+    assert nixos_upgrade.log_says_no_space(log_file)
+
+
+def _failing_build(monkeypatch, log_text):
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "estimate_download",
+        lambda _store: nixos_upgrade.DownloadEstimate((STORE,), 300 * MIB),
+    )
+
+    def build(_store, _estimate, **_kw):
+        nixos_upgrade.UPGRADE_LOG_FILE.write_text(log_text)
+        return 1
+
+    monkeypatch.setattr(nixos_upgrade, "run_build", build)
+    monkeypatch.setattr(
+        nixos_upgrade, "classify_store_path", lambda _store: nixos_upgrade.AVAILABLE
+    )
+
+
+@pytest.mark.unit
+def test_run_upgrade_full_card_during_the_build_writes_nospace(tmp_path, monkeypatch):
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    statuses = _capture_status(monkeypatch)
+    _failing_build(monkeypatch, "error: writing to file: No space left on device\n")
+    _free_space(monkeypatch, [10**12, 10**12, 50 * MIB])
+    commands = _capture_commands(monkeypatch)
+
+    rc = nixos_upgrade.run_upgrade(ref_file, "imx462")
+
+    needed = 300 * MIB + nixos_upgrade.SPACE_RESERVE_BYTES
+    status = f"nospace {needed} {50 * MIB}"
+    assert rc == 1
+    assert statuses[-1] == status
+    assert ["nix-store", "--gc"] in commands
+    attachment = str(nixos_upgrade.FAILURE_ATTACHMENT)
+    assert commands[-1] == [
+        "pifinder-diagnostics",
+        "update-nospace",
+        status,
+        attachment,
+    ]
+    assert "No space left on device" in nixos_upgrade.FAILURE_ATTACHMENT.read_text()
+
+
+@pytest.mark.unit
+def test_run_upgrade_full_card_before_the_download_writes_nospace(
+    tmp_path, monkeypatch
+):
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    statuses = _capture_status(monkeypatch)
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "estimate_download",
+        lambda _store: nixos_upgrade.DownloadEstimate((STORE,), 300 * MIB),
+    )
+    builds = []
+    monkeypatch.setattr(
+        nixos_upgrade, "run_build", lambda *_a, **_kw: builds.append(1) or 0
+    )
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    _free_space(monkeypatch, [100 * MIB])
+    _capture_commands(monkeypatch)
+
+    rc = nixos_upgrade.run_upgrade(ref_file, "imx462")
+
+    assert rc == 1
+    assert builds == []
+    assert statuses[:3] == ["starting", "checking", "freeing"]
+    assert statuses[-1].startswith("nospace ")
+
+
+@pytest.mark.unit
+def test_run_upgrade_full_card_at_activation_writes_nospace(tmp_path, monkeypatch):
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    statuses = _capture_status(monkeypatch)
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "estimate_download",
+        lambda _store: nixos_upgrade.DownloadEstimate(()),
+    )
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda _store, _estimate, **_kw: 0)
+    monkeypatch.setattr(nixos_upgrade, "load_selection", dict)
+    monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
+
+    def activate(_store, _camera):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(nixos_upgrade, "activate_system", activate)
+    _capture_commands(monkeypatch)
+
+    rc = nixos_upgrade.run_upgrade(ref_file, "imx462")
+
+    assert rc == 1
+    assert statuses[-1].startswith("nospace ")
+
+
+@pytest.mark.unit
+def test_run_upgrade_failure_writes_a_diagnostics_record(tmp_path, monkeypatch):
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    statuses = _capture_status(monkeypatch)
+    _failing_build(monkeypatch, "line 1\nerror: hash mismatch\n")
+    commands = _capture_commands(monkeypatch)
+
+    rc = nixos_upgrade.run_upgrade(ref_file, "imx462")
+
+    assert rc == 1
+    assert statuses[-1] == "failed"
+    attachment = nixos_upgrade.FAILURE_ATTACHMENT
+    assert commands == [
+        ["pifinder-diagnostics", "update-failed", "failed", str(attachment)]
+    ]
+    assert attachment.read_text() == (
+        f"Status: failed\nStore path: {STORE}\nError: nix build failed rc=1\n"
+        "Nix log, last lines:\nline 1\nerror: hash mismatch\n"
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("availability", ["absent", "unreachable"])
+def test_run_upgrade_writes_no_record_for_a_missing_build(
+    tmp_path, monkeypatch, availability
+):
+    """A build that is gone or a cache that cannot be reached is not a fault
+    of the device."""
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    _capture_status(monkeypatch)
+    _failing_build(monkeypatch, "")
+    monkeypatch.setattr(
+        nixos_upgrade, "classify_store_path", lambda _store: availability
+    )
+    commands = _capture_commands(monkeypatch)
+
+    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 1
+    assert not [c for c in commands if c[0] == "pifinder-diagnostics"]
+
+
+@pytest.mark.unit
+def test_a_record_that_cannot_be_written_does_not_stop_the_upgrade(
+    tmp_path, monkeypatch
+):
+    def fail(_args, **_kwargs):
+        raise FileNotFoundError("pifinder-diagnostics")
+
+    monkeypatch.setattr(nixos_upgrade, "command", fail)
+    nixos_upgrade.write_diagnostics("update-failed", "failed", STORE, RuntimeError())
+
+
+@pytest.mark.unit
+def test_activate_system_reverts_profile_when_switch_fails(tmp_path, monkeypatch):
+    old_store = tmp_path / "store" / "old-system"
+    new_store = tmp_path / "store" / "new-system"
+    old_store.mkdir(parents=True)
+    (new_store / "bin").mkdir(parents=True)
+    profile = tmp_path / "profiles" / "system"
+    profile.parent.mkdir(parents=True)
+    profile.symlink_to(old_store)
+    marker = tmp_path / "trial.json"
+
+    monkeypatch.setattr(nixos_upgrade, "SYSTEM_PROFILE", str(profile))
+    monkeypatch.setattr(nixos_upgrade, "TRIAL_MARKER_FILE", marker)
+    monkeypatch.setattr(nixos_upgrade, "CAMERA_TYPE_FILE", tmp_path / "missing-cam")
+    _capture_status(monkeypatch)
+    calls = []
+
+    def fake_cmd(args, **_kwargs):
+        calls.append(args)
+        if args[0].endswith("switch-to-configuration"):
+            raise nixos_upgrade.UpgradeError("switch failed: No space left on device")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(nixos_upgrade, "command", fake_cmd)
+
+    with pytest.raises(nixos_upgrade.UpgradeError):
+        nixos_upgrade.activate_system(str(new_store), "imx462")
+
+    assert calls[0] == ["nix-env", "-p", str(profile), "--set", str(new_store)]
+    assert calls[-1] == [
+        "nix-env",
+        "-p",
+        str(profile),
+        "--set",
+        str(old_store.resolve()),
+    ]
+    assert not marker.exists()
+
+
+@pytest.mark.unit
+def test_persist_current_build_write_error_does_not_raise(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        nixos_upgrade, "CURRENT_BUILD_FILE", tmp_path / "no-dir" / "build.json"
+    )
+    monkeypatch.setattr(
+        Path,
+        "mkdir",
+        lambda *_a, **_kw: (_ for _ in ()).throw(OSError(28, "No space left")),
+    )
+    nixos_upgrade.persist_current_build(STORE, {"version": "v3.1.0"})
+
+
+@pytest.mark.unit
+def test_ensure_space_deletes_unconfirmed_generations_before_confirmed(
+    tmp_path, monkeypatch
+):
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    gen1 = tmp_path / "store-1"
+    gen2 = tmp_path / "store-2"
+    gen3 = tmp_path / "store-3"
+    for g in (gen1, gen2, gen3):
+        g.mkdir()
+    (profiles / "system-1-link").symlink_to(gen1)
+    (profiles / "system-2-link").symlink_to(gen2)
+    (profiles / "system-3-link").symlink_to(gen3)
+    (profiles / "system").symlink_to(profiles / "system-3-link")
+    ledger = tmp_path / "confirmed"
+    ledger.write_text(f"{gen1.resolve()}\n{gen3.resolve()}\n")
+
+    monkeypatch.setattr(nixos_upgrade.generations, "PROFILE_DIR", profiles)
+    monkeypatch.setattr(nixos_upgrade.generations, "CONFIRMED_LEDGER", ledger)
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    _free_space(monkeypatch, [100 * MIB, 200 * MIB, 2000 * MIB])
+    commands = _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert commands == [
+        ["nix-store", "--gc"],
+        [
+            "nix-env",
+            "--delete-generations",
+            "2",
+            "-p",
+            nixos_upgrade.SYSTEM_PROFILE,
+        ],
+        ["nix-store", "--gc"],
+    ]
+
+
+@pytest.mark.unit
+def test_run_upgrade_arms_boot_counter_before_persist_and_cleanup(
+    tmp_path, monkeypatch
+):
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    _capture_status(monkeypatch)
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "estimate_download",
+        lambda _store: nixos_upgrade.DownloadEstimate(()),
+    )
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda _store, _estimate, **_kw: 0)
+    monkeypatch.setattr(nixos_upgrade, "load_selection", dict)
+    monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
+    order = []
+    monkeypatch.setattr(
+        nixos_upgrade, "activate_system", lambda _s, _c: order.append("activate")
+    )
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "arm_boot_counter",
+        lambda **_kw: order.append("bootcount"),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "persist_current_build",
+        lambda _s, _sel: order.append("persist"),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "cleanup_old_generations",
+        lambda: order.append("cleanup"),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: order.append(args[0])
+    )
+
+    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 0
+    assert order[:4] == ["activate", "bootcount", "persist", "cleanup"]

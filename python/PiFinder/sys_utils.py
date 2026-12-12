@@ -16,7 +16,7 @@ import json
 import subprocess
 import logging
 
-from PiFinder import timez
+from PiFinder import generations, timez
 from pathlib import Path
 from typing import Optional
 
@@ -34,9 +34,14 @@ from PiFinder.sys_utils_base import (  # noqa: E402
     backup_userdata,  # noqa: F401
     restore_userdata,  # noqa: F401
     restart_pifinder,  # noqa: F401
+    check_and_sync_gpsd_config,  # noqa: F401
+    update_gpsd_config,  # noqa: F401
 )
 
 AP_CONNECTION_NAME = "PiFinder-AP"
+
+# Upper limit of main-context iterations for one cache refresh.
+NM_REFRESH_MAX_ITERATIONS = 100
 
 logger = logging.getLogger("SysUtils.NixOS")
 
@@ -62,6 +67,20 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess:
 def _nm_client() -> NM.Client:
     """Create a NetworkManager client (synchronous)."""
     return NM.Client.new(None)
+
+
+def _nm_refresh(client: NM.Client) -> None:
+    """Apply the pending NetworkManager D-Bus signals to the client cache.
+
+    NM.Client changes its cached devices and connections only when its GLib
+    main context runs. The UI process and the web server do not run a main
+    loop, so this function runs the pending events without blocking. When no
+    event is pending, the cost is one non-blocking iteration.
+    """
+    context = client.get_main_context()
+    for _ in range(NM_REFRESH_MAX_ITERATIONS):
+        if not context.iteration(False):
+            break
 
 
 def _nm_run_async(async_fn, *args):
@@ -109,8 +128,13 @@ class Network(NetworkBase):
         self._wifi_mode = self._detect_wifi_mode()
         self.populate_wifi_networks()
 
+    def _refresh(self) -> None:
+        """Bring the NetworkManager cache up to date before a read."""
+        _nm_refresh(self._client)
+
     def _detect_wifi_mode(self) -> str:
         """Detect whether we're in AP or Client mode."""
+        self._refresh()
         for ac in self._client.get_active_connections():
             if ac.get_id() == AP_CONNECTION_NAME:
                 return "AP"
@@ -118,6 +142,7 @@ class Network(NetworkBase):
 
     def populate_wifi_networks(self) -> None:
         """Get saved WiFi connections from NetworkManager."""
+        self._refresh()
         self._wifi_networks = []
         network_id = 0
         for conn in self._client.get_connections():
@@ -153,11 +178,9 @@ class Network(NetworkBase):
     def wifi_mode(self) -> str:
         """Report the actual current mode from NetworkManager.
 
-        AP fallback (or any out-of-band change) can flip the radio after init,
-        so detect live rather than trusting the value cached at construction —
-        otherwise the UI shows "Client" while the device is really broadcasting
-        the AP. Refreshing the cached field keeps local_ip()/set_wifi_mode()
-        consistent too.
+        The net_policy AP fallback or another process can change the radio
+        after init. This method refreshes the NetworkManager cache and reads
+        the active connections each time.
         """
         self._wifi_mode = self._detect_wifi_mode()
         return self._wifi_mode
@@ -165,6 +188,7 @@ class Network(NetworkBase):
     def is_wired_connected(self) -> bool:
         """True if an ethernet device has an active connection."""
         try:
+            self._refresh()
             for dev in self._client.get_devices():
                 if (
                     dev.get_device_type() == NM.DeviceType.ETHERNET
@@ -236,6 +260,14 @@ class Network(NetworkBase):
             self.populate_wifi_networks()
             return
 
+        # In AP mode, only save the profile. Activation on wlan0 stops the AP,
+        # and a user on the AP loses the connection. NetworkManager uses the
+        # saved profile when the unit goes to Client mode.
+        if self.wifi_mode() != "Client":
+            logger.info("Saved '%s'. AP mode is active, so it is not activated.", ssid)
+            self.populate_wifi_networks()
+            return
+
         # Best effort: bring it up now if the radio is available.
         device = self._client.get_device_by_iface("wlan0")
         if device is not None:
@@ -250,6 +282,7 @@ class Network(NetworkBase):
 
     def get_ap_name(self) -> str:
         """Get the current AP SSID from the PiFinder-AP profile."""
+        self._refresh()
         for conn in self._client.get_connections():
             if conn.get_id() == AP_CONNECTION_NAME:
                 s_wifi = conn.get_setting_wireless()
@@ -350,14 +383,23 @@ class Network(NetworkBase):
         (data_dir / "hostname").write_text(hostname)
 
     def _go_ap(self) -> None:
-        """Activate the AP connection and remember the choice across reboots."""
+        """Remember AP mode across reboots and activate the AP connection.
+
+        If the AP is already active, it stays up, so its clients keep the
+        connection.
+        """
         self._persist_wifi_mode("AP")
-        self._activate_connection(AP_CONNECTION_NAME)
+        if self.wifi_mode() != "AP":
+            self._activate_connection(AP_CONNECTION_NAME)
 
     def _go_client(self) -> None:
-        """Deactivate the AP connection (fall back to client)."""
+        """Remember Client mode and deactivate the AP connection if it is up.
+
+        NetworkManager then connects wlan0 to a saved client network.
+        """
         self._persist_wifi_mode("Client")
-        self._deactivate_connection(AP_CONNECTION_NAME)
+        if self.wifi_mode() == "AP":
+            self._deactivate_connection(AP_CONNECTION_NAME)
 
     @staticmethod
     def _persist_wifi_mode(mode: str) -> None:
@@ -485,11 +527,6 @@ def shutdown() -> None:
 # Software updates — async upgrade via systemd service
 # ---------------------------------------------------------------------------
 
-UPGRADE_STATE_IDLE = "idle"
-UPGRADE_STATE_RUNNING = "running"
-UPGRADE_STATE_SUCCESS = "success"
-UPGRADE_STATE_FAILED = "failed"
-
 UPGRADE_REF_FILE = Path("/run/pifinder/upgrade-ref")
 UPGRADE_SELECTION_FILE = Path("/run/pifinder/upgrade-selection.json")
 UPGRADE_STATUS_FILE = Path("/run/pifinder/upgrade-status")
@@ -541,8 +578,13 @@ def start_upgrade(ref: str = "release", selection: Optional[dict] = None) -> boo
 def list_rollback_targets(
     profile_dir: Path = Path("/nix/var/nix/profiles"),
     labels_file: Path = Path("/var/lib/pifinder/build-labels.json"),
+    ledger: Path = generations.CONFIRMED_LEDGER,
+    include_default: bool = False,
 ) -> list:
     """On-disk system generations available for rollback (all but the current).
+
+    With include_default, the list also has the generation that the profile
+    boots, with "default": True. Recovery mode shows it (ADR 0038).
 
     The list comes from the generation data: the profile symlinks and the
     store-path names, so it works even when the updater is offline. A store
@@ -550,7 +592,8 @@ def list_rollback_targets(
     "v3.1.1-beta") comes from labels_file, which the upgrade writes
     (nixos_upgrade.remember_build_label). Without an entry there, the
     NixOS version is the label. Each entry mirrors a Software-screen version
-    entry so the same list UI can render it.
+    entry so the same list UI can render it. "confirmed" is True when the
+    generation passed the boot health check once (the watchdog's ledger).
     """
     try:
         current = (profile_dir / "system").resolve()
@@ -562,6 +605,7 @@ def list_rollback_targets(
             known = {}
     except (OSError, ValueError):
         known = {}
+    confirmed = generations.read_ledger(ledger)
 
     targets = []
     for link in profile_dir.glob("system-*-link"):
@@ -571,7 +615,8 @@ def list_rollback_targets(
             mtime = link.lstat().st_mtime
         except (OSError, ValueError, IndexError):
             continue
-        if store_path == current:
+        is_default = store_path == current
+        if is_default and not include_default:
             continue
         marker = "nixos-system-pifinder-"
         name = store_path.name
@@ -580,6 +625,9 @@ def list_rollback_targets(
             label = name.split(marker, 1)[-1] if marker in name else name
         # Local time for display, via the tz-aware timez helper (DTZ)
         date = timez.utc_from_timestamp(mtime).astimezone().strftime("%d %b %H:%M")
+        subtitle = f"gen {generation} · {date}"
+        if is_default:
+            subtitle = f"boots now · {subtitle}"
         targets.append(
             (
                 generation,
@@ -588,8 +636,11 @@ def list_rollback_targets(
                     "label": label,
                     "version": label,
                     "notes": None,
-                    "subtitle": f"gen {generation} · {date}",
+                    "subtitle": subtitle,
                     "channel": "rollback",
+                    "default": is_default,
+                    "confirmed": generations.confirmed_system(link, confirmed)
+                    is not None,
                 },
             )
         )
@@ -597,39 +648,14 @@ def list_rollback_targets(
     return [entry for _generation, entry in targets]
 
 
-def get_upgrade_state() -> str:
-    """Poll upgrade status file written by the upgrade service."""
-    try:
-        status = UPGRADE_STATUS_FILE.read_text().strip()
-    except FileNotFoundError:
-        # Service hasn't written status yet — check if it's still starting
-        svc = _upgrade_service_state()
-        if svc in ("activating", "active"):
-            return UPGRADE_STATE_RUNNING
-        if svc == "failed":
-            return UPGRADE_STATE_FAILED
-        return UPGRADE_STATE_IDLE
-
-    if status == "success":
-        return UPGRADE_STATE_SUCCESS
-    elif status in ("failed", "unavailable", "connfail"):
-        return UPGRADE_STATE_FAILED
-    elif status.startswith("downloading") or status in (
-        "starting",
-        "activating",
-        "rebooting",
-    ):
-        return UPGRADE_STATE_RUNNING
-    return UPGRADE_STATE_IDLE
-
-
 def get_upgrade_progress() -> dict:
     """Return structured upgrade progress for UI display.
 
     Returns dict with keys:
-      phase: "starting" | "checking" | "patching" | "installing"
+      phase: "starting" | "checking" | "freeing" | "patching" | "installing"
              | "downloading" | "activating" | "rebooting"
-             | "success" | "failed" | "unavailable" | "connfail" | ""
+             | "success" | "failed" | "unavailable" | "connfail"
+             | "nospace" | ""
       done: int (downloaded so far, in `unit`)
       total: int (total to download, in `unit`)
       unit: "bytes" | "paths"
@@ -639,6 +665,9 @@ def get_upgrade_progress() -> dict:
     The download status line is "downloading <done>/<total>" in bytes;
     a trailing " paths" marks the fallback where byte sizes were not
     available and the figures are path counts instead.
+
+    "nospace <needed> <free>" is a full SD card: done is the free bytes and
+    total the bytes that the upgrade needs.
     """
     empty = {
         "phase": "",
@@ -660,7 +689,7 @@ def get_upgrade_progress() -> dict:
         return empty
 
     svc = _upgrade_service_state()
-    if raw in ("starting", "checking", "activating") or raw.startswith(
+    if raw in ("starting", "checking", "freeing", "activating") or raw.startswith(
         ("downloading ", "patching ", "installing ", "checking ")
     ):
         if svc in ("failed", "inactive"):
@@ -760,6 +789,15 @@ def get_upgrade_progress() -> dict:
         return {**empty, "phase": "unavailable"}
     if raw == "connfail":
         return {**empty, "phase": "connfail"}
+    if raw == "freeing":
+        return {**empty, "phase": "freeing"}
+    if raw.startswith("nospace"):
+        try:
+            needed_s, free_s = raw[len("nospace") :].split()
+            needed, free = int(needed_s), int(free_s)
+        except ValueError:
+            needed, free = 0, 0
+        return {**empty, "phase": "nospace", "done": free, "total": needed}
     if raw == "failed":
         return {**empty, "phase": "failed"}
     return empty
@@ -824,15 +862,18 @@ def change_password(username: str, current_password: str, new_password: str) -> 
 CAMERA_TYPE_FILE = "/var/lib/pifinder/camera-type"
 
 
-def switch_camera(cam_type: str) -> None:
+def switch_camera(cam_type: str) -> bool:
     """
     Switch camera via NixOS specialisation.
     Requires reboot (dtoverlay change).
+    Returns True when the switch script started the reboot.
     """
     logger.info("SYS: Switching camera to %s via specialisation", cam_type)
     result = _run(["sudo", "pifinder-switch-camera", cam_type])
     if result.returncode != 0:
         logger.error("SYS: Camera switch failed: %s", result.stderr)
+        return False
+    return True
 
 
 def get_camera_type() -> list[str]:
@@ -843,40 +884,19 @@ def get_camera_type() -> list[str]:
         return ["imx462"]
 
 
-def switch_cam_imx477() -> None:
+def switch_cam_imx477() -> bool:
     logger.info("SYS: Switching cam to imx477")
-    switch_camera("imx477")
+    return switch_camera("imx477")
 
 
-def switch_cam_imx296() -> None:
+def switch_cam_imx296() -> bool:
     logger.info("SYS: Switching cam to imx296")
-    switch_camera("imx296")
+    return switch_camera("imx296")
 
 
-def switch_cam_imx462() -> None:
+def switch_cam_imx462() -> bool:
     logger.info("SYS: Switching cam to imx462")
-    switch_camera("imx462")
-
-
-# ---------------------------------------------------------------------------
-# GPSD config (declarative on NixOS — no-ops)
-# ---------------------------------------------------------------------------
-
-
-def check_and_sync_gpsd_config(baud_rate: int) -> bool:
-    """
-    On NixOS, GPSD config is managed declaratively via services.nix.
-    This is a no-op.
-    """
-    logger.info("SYS: GPSD baud rate %d — managed by NixOS configuration", baud_rate)
-    return False
-
-
-def update_gpsd_config(baud_rate: int) -> None:
-    """On NixOS, GPSD configuration is declarative. This is a no-op."""
-    logger.info(
-        "SYS: GPSD config is managed declaratively on NixOS (baud=%d)", baud_rate
-    )
+    return switch_camera("imx462")
 
 
 # Raspberry Pi red power LED — a plain gpio-led (on/off only, not dimmable).

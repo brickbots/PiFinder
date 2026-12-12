@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Update the generated PiFinder software update manifest."""
 
+# The unit tests import this script on Python 3.9, which cannot read
+# "bool | None" without this import.
+from __future__ import annotations
+
 import argparse
 import json
 import re
@@ -187,6 +191,32 @@ def update_build(args: argparse.Namespace) -> None:
     save_manifest(args.manifest, manifest)
 
 
+def prune_closed(args: argparse.Namespace) -> None:
+    """Remove the PR builds of PRs that are no longer open.
+
+    A closed PR keeps its build in the unstable channel until something
+    removes it, and devices then offer code that will never be merged.
+    --open lists every open PR number. A PR build whose number is not in
+    that list is removed. With --none-open, all PR builds are removed.
+    Release and trunk entries are kept.
+    """
+    manifest = load_manifest(args.manifest)
+    keep = set(args.open or [])
+    unstable = manifest["channels"]["unstable"]
+    kept = [
+        item
+        for item in unstable
+        if item.get("kind") != "pr" or int(item.get("number") or 0) in keep
+    ]
+    for item in unstable:
+        if item not in kept:
+            print(f"removed {item.get('label')}")
+    if len(kept) == len(unstable):
+        return
+    manifest["channels"]["unstable"] = kept
+    save_manifest(args.manifest, manifest)
+
+
 def newest_migration(manifest: dict) -> tuple[str, str]:
     """The migration_v2 keys of the newest release entry that has them.
 
@@ -294,6 +324,25 @@ def parser() -> argparse.ArgumentParser:
     release.add_argument("--notes")
     add_cache_args(release)
     release.set_defaults(func=update_release)
+
+    prune = sub.add_parser("prune")
+    prune.add_argument("--manifest", type=Path, required=True)
+    # One of the two is required, so that a call without a list (for example
+    # after a failed query) cannot remove all PR builds.
+    open_prs = prune.add_mutually_exclusive_group(required=True)
+    open_prs.add_argument(
+        "--open",
+        type=int,
+        action="append",
+        metavar="NUMBER",
+        help="number of an open PR; repeat for each open PR",
+    )
+    open_prs.add_argument(
+        "--none-open",
+        action="store_true",
+        help="no PR is open; remove all PR builds",
+    )
+    prune.set_defaults(func=prune_closed)
 
     return root
 

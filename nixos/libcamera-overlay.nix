@@ -1,6 +1,5 @@
-# libcamera with the Python bindings for picamera2. The PiFinder system
-# (python-env.nix) and the flake dev shells both use this overlay, so
-# development and the device run the same libcamera.
+# libcamera with the Python bindings for picamera2. The device
+# (nixos/python-env.nix) and the dev shell (flake.nix) use this overlay.
 final: prev: {
   libcamera = prev.libcamera.overrideAttrs (old: {
     # v0.7.2 binds Camera with pybind11's smart holder (upstream cb5fcd20).

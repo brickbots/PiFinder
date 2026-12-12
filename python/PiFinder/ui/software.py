@@ -25,7 +25,8 @@ if TYPE_CHECKING:
     def _(message: str) -> str: ...
 
 
-from PiFinder import utils
+from PiFinder.i18n import N_
+from PiFinder import diagnostics, utils
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll
 
@@ -91,7 +92,7 @@ def _entry_from_manifest(item: dict, channel: str) -> Optional[dict]:
     elif not _STORE_PATH_RE.fullmatch(store_path):
         entry["ref"] = None
         entry["unavailable"] = True
-        entry["subtitle"] = f"{title} (invalid build)"
+        entry["subtitle"] = _("{title} (invalid build)").format(title=title)
 
     return entry
 
@@ -240,8 +241,14 @@ def _entry_row_parts(entry: dict) -> Tuple[str, str]:
 
     PR rows lead with the bare PR number, trunk rows with a dot; the store
     hash never appears in the list — titles/branch names are what a human
-    scans for.
+    scans for. A confirmed generation in the rollback list leads with a
+    check mark: it passed the boot health check once (ADR 0038). In
+    recovery mode, the generation that boots now leads with ">".
     """
+    if entry.get("default"):
+        return "> ", entry["label"]
+    if entry.get("confirmed"):
+        return f"{UIModule._CHECKMARK} ", entry["label"]
     if entry.get("kind") == "pr" and entry.get("number"):
         return f"{entry['number']} ", entry.get("title") or entry["label"]
     if entry.get("is_trunk"):
@@ -267,6 +274,58 @@ def _entry_detail(entry: dict) -> str:
     if parts:
         return " · ".join(parts)
     return entry.get("subtitle", "")
+
+
+def _fault_line(record: Optional[diagnostics.Record]) -> Optional[str]:
+    """The line that recovery mode shows for the newest diagnostics record:
+    the event and its local time. The record itself is on the FAT partition
+    (PIFINDER-DIAG.TXT) and on the Samba share."""
+    if record is None:
+        return None
+    labels = {
+        "app-not-starting": _("App did not start"),
+        "trial-rollback": _("Update rolled back"),
+        "recovery-failed": _("Recovery failed"),
+        "boot-fallback": _("Boot failed"),
+        "update-failed": _("Update failed"),
+        "update-nospace": _("SD card full"),
+        "space-freed": _("SD card was full"),
+    }
+    label = labels.get(record.event, record.event)
+    when = record.time.astimezone().strftime("%d %b %H:%M")
+    return _("Last fault: {label} {when}").format(label=label, when=when)
+
+
+def _no_space_reason(needed: int, free: int) -> str:
+    """The failure text for a full SD card, with the sizes in MB."""
+    mib = 1024 * 1024
+    lines = [_("SD card full")]
+    if needed > 0:
+        lines.append(_("Needs {mb} MB").format(mb=-(-needed // mib)))
+        lines.append(_("Free {mb} MB").format(mb=free // mib))
+    return "\n".join(lines)
+
+
+def _channel_label(channel: str) -> str:
+    """The name of an update channel for the user."""
+    labels = {
+        "stable": _("Stable"),
+        "beta": _("Beta"),
+        "unstable": _("Unstable"),
+        "rollback": _("Rollback"),
+    }
+    return labels.get(channel, channel.capitalize())
+
+
+def _option_label(option: str) -> str:
+    """The text of a confirm or failure option for the user."""
+    labels = {
+        "Install": _("Install"),
+        "Notes": _("Notes"),
+        "Cancel": _("Cancel"),
+        "Retry": _("Retry"),
+    }
+    return labels.get(option, option)
 
 
 def _current_store_path() -> Optional[str]:
@@ -363,19 +422,31 @@ class UISoftware(UIModule):
       confirm   - selected version details + Install / Notes / Cancel
       upgrading - progress bar with download progress, then reboot
       failed    - update failed + Retry / Cancel
+
+    With "recovery": True in the item definition (recovery mode, ADR 0038)
+    the Rollback channel comes first. Without a WiFi client connection the
+    screen then shows the Rollback channel alone, because a rollback needs
+    no internet.
     """
 
-    __title__ = "SOFTWARE"
+    __title__ = N_("SOFTWARE")
     # Version rows on screen; _draw_browse sets it from the screen height.
     _visible_rows = 4
+    # Recovery mode, from the item definition.
+    _recovery = False
+    # Recovery mode: the newest diagnostics record, in place of the subtitle.
+    _last_fault: Optional[str] = None
+    # Rollback channel only, with no manifest refresh (recovery, no WiFi).
+    _local_only = False
+    # The live WiFi mode, read from NetworkManager when the screen opens.
+    _wifi_mode = "Client"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
-        self.wifi_txt = f"{utils.pifinder_dir}/wifi_status.txt"
-        with open(self.wifi_txt, "r") as f:
-            self._wifi_mode = f.read().strip()
+        self._wifi_mode = "Client"
         self._software_version = utils.get_version()
         self._software_subtitle: Optional[str] = None
+        self._recovery = bool(self.item_definition.get("recovery", False))
 
         self._channels: Dict[str, List[dict]] = {}
         self._manifest_channels: Dict[str, List[dict]] = {}
@@ -424,6 +495,23 @@ class UISoftware(UIModule):
         self._scroller_index = None
         self._check_failed = False
 
+        self._local_only = False
+        self._wifi_mode = self._read_wifi_mode()
+        if self._recovery:
+            self._last_fault = _fault_line(diagnostics.newest())
+        if self._recovery and self._wifi_mode != "Client":
+            rollback = self._list_rollback_targets()
+            if rollback:
+                self._local_only = True
+                self._show_rollback_only(rollback)
+                self._phase = "browse"
+                return
+        if self._wifi_mode != "Client":
+            # The screen shows only the WiFi notice. A manifest fetch
+            # cannot work without a WiFi client connection.
+            self._phase = "loading"
+            return
+
         # Render the last cached manifest immediately; a fresh copy is fetched
         # in the background and swapped in when it lands.
         cached = _load_cached_manifest()
@@ -438,6 +526,17 @@ class UISoftware(UIModule):
     # Data
     # ------------------------------------------------------------------
 
+    def _read_wifi_mode(self) -> str:
+        """The live WiFi mode from NetworkManager ("AP" or "Client").
+        "Client" when NetworkManager does not answer: the manifest fetch
+        then fails, and recovery mode falls back to the Rollback channel."""
+        try:
+            mode = sys_utils.get_wifi_mode()
+        except Exception as e:  # noqa: BLE001 — the screen must open
+            logger.warning("Could not read the WiFi mode: %s", e)
+            return "Client"
+        return mode if isinstance(mode, str) and mode else "Client"
+
     def _list_rollback_targets(self) -> List[dict]:
         # Rollback targets come from local, immutable generation data, so they
         # are available even when the manifest can't be fetched — which is
@@ -445,7 +544,12 @@ class UISoftware(UIModule):
         # manifest entries: anything without a string label can't be rendered
         # or installed, so it is dropped rather than crash the screen.
         try:
-            targets = sys_utils.list_rollback_targets()
+            # In recovery mode the list also shows the generation that
+            # boots now: it is the one whose app can fail.
+            if self._recovery:
+                targets = sys_utils.list_rollback_targets(include_default=True)
+            else:
+                targets = sys_utils.list_rollback_targets()
             return [
                 t
                 for t in targets
@@ -501,14 +605,18 @@ class UISoftware(UIModule):
         rollback = self._list_rollback_targets()
         if rollback:
             self._check_failed = True
-            self._manifest_channels = {}
-            self._channels = {"rollback": rollback}
-            self._channel_names = list(self._channels.keys())
-            self._channel_index = 0
-            self._refresh_version_list()
+            self._show_rollback_only(rollback)
             self._phase = "browse"
         else:
             self._phase = "offline"
+
+    def _show_rollback_only(self, rollback: List[dict]):
+        """Offer the local generations as the only channel."""
+        self._manifest_channels = {}
+        self._channels = {"rollback": rollback}
+        self._channel_names = list(self._channels.keys())
+        self._channel_index = 0
+        self._refresh_version_list()
 
     def _apply_manifest(
         self, manifest_channels: Dict[str, List[dict]], keep_position: bool = False
@@ -526,6 +634,12 @@ class UISoftware(UIModule):
         rollback = self._list_rollback_targets()
         if rollback:
             self._channels["rollback"] = rollback
+            if self._recovery:
+                # Recovery mode shows the local generations first.
+                self._channels = {
+                    "rollback": rollback,
+                    **{k: v for k, v in self._channels.items() if k != "rollback"},
+                }
 
         # Try to find subtitle for current version from fetched entries
         self._software_subtitle = self._find_current_subtitle()
@@ -611,7 +725,8 @@ class UISoftware(UIModule):
     # ------------------------------------------------------------------
 
     def _draw_separator(self, y):
-        self.draw.line([(0, y), (127, y)], fill=self.colors.get(64))
+        right = self.display_class.resX - 1
+        self.draw.line([(0, y), (right, y)], fill=self.colors.get(64))
 
     def _draw_loading(self):
         y = self.display_class.titlebar_height + 2
@@ -699,10 +814,11 @@ class UISoftware(UIModule):
         )
         ver_scroller.draw((0, y))
         y += 12
-        if self._software_subtitle:
+        subtitle = self._last_fault or self._software_subtitle
+        if subtitle:
             sub_scroller = self._get_scroller(
                 "browse_cur_sub",
-                self._software_subtitle,
+                subtitle,
                 self.fonts.base,
                 self.colors.get(128),
                 self.fonts.base.line_length,
@@ -714,7 +830,7 @@ class UISoftware(UIModule):
 
         # Channel selector
         channel_name = (
-            self._channel_names[self._channel_index].capitalize()
+            _channel_label(self._channel_names[self._channel_index])
             if self._channel_names
             else "---"
         )
@@ -961,14 +1077,14 @@ class UISoftware(UIModule):
                 )
                 self.draw.text(
                     (10, item_y),
-                    _(opt),
+                    _option_label(opt),
                     font=self.fonts.bold.font,
                     fill=self.colors.get(255),
                 )
             else:
                 self.draw.text(
                     (10, item_y),
-                    _(opt),
+                    _option_label(opt),
                     font=self.fonts.base.font,
                     fill=self.colors.get(192),
                 )
@@ -995,7 +1111,7 @@ class UISoftware(UIModule):
                 )
             self.draw.text(
                 (10, y),
-                _(label),
+                _option_label(label),
                 font=self.fonts.bold.font,
                 fill=self.colors.get(255),
             )
@@ -1018,7 +1134,7 @@ class UISoftware(UIModule):
             self._draw_failed()
             return self.screen_update()
 
-        if self._wifi_mode != "Client":
+        if self._shows_wifi_notice():
             self._draw_wifi_warning()
             return self.screen_update()
 
@@ -1039,12 +1155,21 @@ class UISoftware(UIModule):
 
         return self.screen_update()
 
+    def _shows_wifi_notice(self) -> bool:
+        """True when update() shows only the WiFi notice. The keys then
+        do nothing, because the list and the options are not on screen."""
+        return (
+            self._phase not in ("upgrading", "failed")
+            and self._wifi_mode != "Client"
+            and not self._local_only
+        )
+
     # ------------------------------------------------------------------
     # Key handlers
     # ------------------------------------------------------------------
 
     def key_up(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             self._fail_option = "Cancel" if self._fail_option == "Retry" else "Retry"
@@ -1061,7 +1186,7 @@ class UISoftware(UIModule):
                 self._confirm_index -= 1
 
     def key_down(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             self._fail_option = "Cancel" if self._fail_option == "Retry" else "Retry"
@@ -1082,7 +1207,7 @@ class UISoftware(UIModule):
                 self._confirm_index += 1
 
     def key_right(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             if self._fail_option == "Retry":
@@ -1127,8 +1252,11 @@ class UISoftware(UIModule):
         # Manual refresh: re-fetch the manifest with the same feedback as the
         # automatic check on entry — the bottom status line in browse, the
         # full "Checking for updates" screen when currently offline.
+        if self._shows_wifi_notice():
+            return
         if self._phase == "browse":
-            self._start_refresh()
+            if not self._local_only:
+                self._start_refresh()
         elif self._phase == "offline":
             self._phase = "loading"
             self._elipsis_count = 0
@@ -1173,8 +1301,10 @@ class UISoftware(UIModule):
         unit = progress.get("unit", "bytes")
         step = progress.get("step", "")
 
-        if phase in ("failed", "unavailable", "connfail"):
-            if phase == "unavailable":
+        if phase in ("failed", "unavailable", "connfail", "nospace"):
+            if phase == "nospace":
+                self._fail_reason = _no_space_reason(total, done)
+            elif phase == "unavailable":
                 self._fail_reason = _("Version no\nlonger available")
             elif phase == "connfail":
                 self._fail_reason = _("Can't reach\nupdate server")
@@ -1205,6 +1335,8 @@ class UISoftware(UIModule):
             label = _("Installing patches")
         elif phase == "starting":
             label = _("Preparing...")
+        elif phase == "freeing":
+            label = _("Freeing space")
         else:
             label = _("Downloading...")
 
@@ -1216,8 +1348,9 @@ class UISoftware(UIModule):
         )
         y += 20
 
-        # Progress bar
-        bar_x, bar_w, bar_h = 4, 120, 12
+        # Progress bar, with a 4 px margin on each side of the screen
+        bar_x, bar_h = 4, 12
+        bar_w = self.display_class.resX - 2 * bar_x
         # Background fill so bar is always visible
         self.draw.rectangle(
             [bar_x, y, bar_x + bar_w, y + bar_h],
@@ -1272,7 +1405,7 @@ class UISoftware(UIModule):
             elif unit == "bytes":
                 amount_text = format_amount(done, total)
             else:
-                amount_text = f"{done}/{total} paths"
+                amount_text = _("{done}/{total} paths").format(done=done, total=total)
             # The amount is the main fact on this screen: large and bright.
             self.draw.text(
                 (4, y),
@@ -1297,7 +1430,7 @@ class UIReleaseNotes(UIModule):
     Accepts markdown text directly via notes_text in item_definition.
     """
 
-    __title__ = "NOTES"
+    __title__ = N_("NOTES")
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

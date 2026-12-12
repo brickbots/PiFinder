@@ -8,18 +8,22 @@ Decisions: [ADR 0037](../docs/adr/0037-nixos-builds-cache-and-update-channels.md
 (cache and channels), [ADR 0039](../docs/adr/0039-card-layout-and-migration.md)
 (card layout and migration). Terms: [NixOS CONTEXT](../docs/ax/nixos/CONTEXT.md).
 
-> The repo-root `RELEASE.md` holds the release notes of one version. This
-> file is about the release process.
+> The Pi OS (2.x) release process, the migration gate and the plan for the
+> `release` branch are in
+> [`release_notes/RELEASE-PLAYBOOK.md`](../release_notes/RELEASE-PLAYBOOK.md).
+> The release notes of each version are in `release_notes/`. This file is about
+> the NixOS release process.
 
 ## Where things are
 
 | Item | Place | Note |
 | --- | --- | --- |
 | NixOS source | `mrosseel/PiFinder`, branch `nixos` | Releases are built from here. |
-| Release workflow | `brickbots/PiFinder`, branch `ci/btrfs-migration-release` | Its `release.yml` and `.github/scripts/` are copies of the files on `nixos`. |
+| Release workflow | `brickbots/PiFinder`, branches `main` and `release` | Their CI files must be the same as the files on `nixos`. See release rule 4. |
 | Update manifest | `brickbots/PiFinder`, branch `nixos-manifest`, `update-manifest.json` | Devices read only this file. A build that is only in the `mrosseel` manifest does not show on a device. |
 | Migration gate | `brickbots/PiFinder`, branch `release`, `migration_gate.json` | Flag `nixos_migration`. |
-| Release assets | GitHub releases on `brickbots/PiFinder` | SD images, migration tarball, `.sha256` files. |
+| Release assets | GitHub releases on `brickbots/PiFinder` | Lean SD image, migration tarball, `.sha256` files. |
+| Image bucket | S3 `pifinder-images`, served at `https://ddbeeedxfpnp0.cloudfront.net/software/` | All SD images, so every image has a link in the same place. Betas go to `software/beta/`, and S3 deletes them after 60 days. Stable images are kept for ever. |
 | Dev cache | `cache.pifinder.io/pifinder` | Beta, PR and trunk builds. Retention 90 days. |
 | Release cache | `cache.pifinder.io/pifinder-release` | Stable builds. Kept for ever. |
 | Delta server | `deltas.pifinder.io` | Patches between store paths for upgrades. |
@@ -32,10 +36,11 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 | --- | --- | --- |
 | System closure | Attic: `pifinder-release` (stable) or `pifinder` (beta) | Every NixOS device that installs the release. |
 | Manifest entry | `nixos-manifest`, first in the `stable` or `beta` list | The Software screen, and 2.6.4 for the migration target. |
-| `pifinder-vX.Y.Z[-beta].img.zst` | Release asset | People who flash a new card (lean image). |
-| `pifinder-full-vX.Y.Z[-beta].img.zst` | Release asset | Only when `flake.nix` has catalog images. |
+| `pifinder-vX.Y.Z[-beta].img.zst` | Release asset | People who flash a new card (lean image, no data packs). |
+| `PiFinder_X.Y.Z[-beta].img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | The same lean image, for the link in the release notes. |
+| `PiFinder_X.Y.Z[-beta]_full.img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | Only when the run sets `full_image`. The image has the data packs, so it is larger than the 2 GiB limit of a release file. |
 | `pifinder-migration-vX.Y.Z[-beta].tar.zst` | Release asset | Pi OS 2.6.4, once. Only when `new_migration_tarball` is on. |
-| Git tag | Source repo | Only when the source repo is the repo that runs the workflow. A release from `mrosseel/PiFinder` makes no tag. |
+| Git tag `vX.Y.Z[-beta]` | `brickbots/PiFinder`, on the built source commit | The workflow makes it, also for a source in `mrosseel/PiFinder`. Tag by hand only after a `Could not tag` warning. |
 
 ## Release rules
 
@@ -46,18 +51,35 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 3. Open the migration gate only when a **stable** release is in the
    manifest. The migration downloads the newest system at first boot. A beta
    closure can be gone by then.
-4. Before each release, compare the release files on the brickbots CI
-   branch with `nixos`:
+4. Before each release, compare the CI files on brickbots `main` and
+   `release` with `nixos`. Both branches need these files from `nixos`:
+
+   - `.github/workflows/release.yml`
+   - `.github/workflows/packs.yml`
+   - `.github/workflows/delete-packs.yml`
+   - `.github/workflows/list-packs.yml`
+   - `.github/scripts/push_packs.sh`
+   - `.github/scripts/delete_packs.sh`
+   - `.github/scripts/list_packs.py`
+   - `.github/scripts/update_manifest.py`
+
+   `main` also needs `.github/scripts/publish_manifest.sh`.
 
    ```sh
-   git fetch https://github.com/brickbots/PiFinder.git ci/btrfs-migration-release && ci=$(git rev-parse FETCH_HEAD)
    git fetch https://github.com/mrosseel/PiFinder.git nixos && nixos=$(git rev-parse FETCH_HEAD)
-   git diff --stat "$ci" "$nixos" -- .github/workflows/release.yml \
-     .github/scripts/update_manifest.py .github/scripts/publish_manifest.sh
+   git fetch https://github.com/brickbots/PiFinder.git main && main=$(git rev-parse FETCH_HEAD)
+   git fetch https://github.com/brickbots/PiFinder.git release && release=$(git rev-parse FETCH_HEAD)
+   files=(.github/workflows/release.yml .github/workflows/packs.yml
+     .github/workflows/delete-packs.yml .github/workflows/list-packs.yml
+     .github/scripts/push_packs.sh .github/scripts/delete_packs.sh
+     .github/scripts/list_packs.py .github/scripts/update_manifest.py)
+   git diff --stat "$main" "$nixos" -- "${files[@]}" .github/scripts/publish_manifest.sh
+   git diff --stat "$release" "$nixos" -- "${files[@]}"
    ```
 
-   No output means that the files are the same. If they are different, add a commit to the CI branch that copies them.
-   Push it as a fast-forward. Never force-push.
+   No output means that the files are the same. If they are different, copy
+   the files to that brickbots branch with a pull request before the
+   release.
 5. Set `new_migration_tarball` only when the migration must change. See
    [When a new tarball is needed](#when-a-new-tarball-is-needed). When it is
    off, the new entry names the tarball of the newest release that has one.
@@ -68,15 +90,37 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 
 ## Start a release
 
+A stable release:
+
 ```sh
-gh workflow run release.yml -R brickbots/PiFinder --ref ci/btrfs-migration-release \
+gh workflow run release.yml -R brickbots/PiFinder --ref main \
   -f version=3.1.3 -f type=stable \
   -f source_repository=mrosseel/PiFinder -f source_branch=nixos \
-  -f new_migration_tarball=false \
-  -f notes="..."
+  -f new_migration_tarball=false
 ```
 
-- `version`: semver, no `v`. A beta gets the tag `vX.Y.Z-beta`.
+A beta: the same command with `-f type=beta`.
+
+```sh
+gh workflow run release.yml -R brickbots/PiFinder --ref main \
+  -f version=3.1.4 -f type=beta \
+  -f source_repository=mrosseel/PiFinder -f source_branch=nixos \
+  -f new_migration_tarball=false
+```
+
+- Release text: the run reads `release_notes/<version>.md` from the source
+  commit. A beta such as `3.1.3-beta2` also reads `release_notes/3.1.3.md`.
+  Without a file, the run uses `-f notes="..."`. A stable release stops when
+  both are empty. The run adds the SD image links under the text. The
+  manifest entry gets the text without the links.
+- `version`: semver, no `v`. A beta gets the tag `vX.Y.Z-beta`, and GitHub
+  marks its release as a pre-release. A second beta of the same version has a
+  suffix, for example `3.1.3-beta2`. Its tag is then `v3.1.3-beta2`, without
+  one more `-beta`.
+- A beta goes first in the `beta` list of the manifest. The Software screen
+  shows it only on a device that has the beta channel on.
+- While the manifest has only betas, 2.6.4 migrates to the newest beta. Keep
+  one beta that is newer than 90 days, or the migration fails at first boot.
 - The run takes about 15 minutes when Attic already has most paths.
 
 Then check:
@@ -93,6 +137,9 @@ Then check:
 
 4. The `.sha256` URL of the tarball returns 200. For some minutes after a
    publish, GitHub can return 504 for a new asset.
+5. The tag is on the built source commit. If the run log has the warning
+   `Could not tag`, the tag is on the head of the default branch. Then move
+   the tag by hand to the commit that the run built.
 
 ## The migration from Pi OS
 
@@ -167,9 +214,6 @@ and a rev 4 (CM4) before the manifest names it.
 
 ## Known faults
 
-- **The release workflow on brickbots `main` is old.** It writes
-  `migration_url`, and 2.6.3 units then start the ext4 migration. Start
-  releases only from the CI branch until `main` has the `nixos` workflow.
 - **The FAT partition does not change after the migration.** NixOS updates
   only U-Boot there (`pifinder-uboot-update`). A fix in `config.txt` or a
   device tree on FAT reaches new migrations and new cards, not cards that
@@ -227,13 +271,14 @@ To update nixpkgs: `nix flake update nixpkgs`, then steps 5 to 7.
 | --- | --- | --- |
 | Migration simulation | `nixos/tests/migration-e2e/run.sh <PiFinder_2.6.3.img> <Pi OS checkout>` | about 2 hours, needs sudo and 40 GB |
 | Upgrade simulation | `nixos/tests/delta-e2e/run.sh` | see the script header |
+| SD image boot | `nixos/tests/sd-image-e2e/run.sh <image.img.zst> [full]` | about 15 minutes, needs sudo and 40 GB |
 | Hardware | migrate a Pi 4 and a rev 4 from a 2.6.4 card | before the gate opens |
 
 ## Files
 
 | File | Role |
 | --- | --- |
-| `.github/workflows/release.yml` | Release workflow (copy it to the brickbots CI branch) |
+| `.github/workflows/release.yml` | Release workflow (copy it to brickbots `main` and `release`) |
 | `.github/workflows/nixos-pr-build.yml` | Testable PR and trunk builds, unstable entries |
 | `.github/scripts/update_manifest.py` | Writes manifest entries |
 | `.github/scripts/publish_manifest.sh` | Pushes the manifest branch, with retries |

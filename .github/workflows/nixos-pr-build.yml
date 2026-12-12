@@ -18,9 +18,19 @@ name: Build PiFinder NixOS (testable PRs)
 # is pushed back to Attic, so the first build after a kernel/source change is
 # the only slow one; every build after it is fast. The self-hosted Pi5 is a
 # last-resort fallback that only runs if the hosted build fails.
+#
+# Data packs: a PR build does not upload them. No job here uses the packs
+# environment, so none gets the pack signing key or AWS access to the pack
+# cache. push_packs.sh would come from the PR head, so its author could read
+# them. Packs upload only in the release and in the manual "Upload data
+# packs" run (packs.yml). A PR that changes a pack builds and installs, but
+# a device gets the new pack only after one of these runs (ADR 0040).
+#
+# When a PR closes, the prune-manifest job removes the builds of all PRs that
+# are no longer open. Otherwise devices offer code that will never be merged.
 on:
   pull_request_target:
-    types: [labeled, synchronize, opened]
+    types: [labeled, synchronize, opened, reopened, closed]
 
 concurrency:
   group: nixos-build-${{ github.event.pull_request.number }}
@@ -33,7 +43,9 @@ permissions:
 jobs:
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU).
   build-hosted:
-    if: contains(github.event.pull_request.labels.*.name, 'testable')
+    if: |
+      github.event.action != 'closed' &&
+      contains(github.event.pull_request.labels.*.name, 'testable')
     runs-on: ubuntu-24.04-arm
     # Generous: only a kernel/source change compiles from scratch (~1 h on this
     # 4-core runner); everything else substitutes from Attic in minutes.
@@ -95,6 +107,7 @@ jobs:
     needs: build-hosted
     if: |
       always() &&
+      github.event.action != 'closed' &&
       contains(github.event.pull_request.labels.*.name, 'testable') &&
       needs.build-hosted.result == 'failure'
     runs-on: [self-hosted, aarch64]
@@ -201,3 +214,47 @@ jobs:
               --head-repo "$HEAD_REPO" \
               --head-ref "$HEAD_REF" \
               --head-sha "$HEAD_SHA"
+
+  # Remove the builds of closed PRs from the manifest. This runs for every
+  # closed PR, with or without a label, so builds that an earlier close left
+  # behind are also removed. It checks out the PR's base branch, for the same
+  # reason as update-manifest: the default branch can lack the prune command.
+  # It runs no PR code.
+  prune-manifest:
+    if: github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: read
+    concurrency:
+      group: manifest-write
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+
+      - name: Remove builds of closed PRs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+
+          # A failed query stops the job here. The updater needs --open or
+          # --none-open, so a call without a list cannot remove all PR
+          # builds. With no open PR, --none-open removes the last PR build.
+          OPEN="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
+            --limit 1000 --json number --jq '.[].number')"
+          args=()
+          for n in $OPEN; do
+            args+=( --open "$n" )
+          done
+          if [ ${#args[@]} -eq 0 ]; then
+            args=( --none-open )
+          fi
+
+          bash .github/scripts/publish_manifest.sh \
+            "chore: remove builds of closed PRs [skip ci]" \
+            python3 .github/scripts/update_manifest.py prune \
+              --manifest @MANIFEST@ \
+              "${args[@]}"

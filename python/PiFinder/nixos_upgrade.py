@@ -8,11 +8,13 @@ terminal status for every non-reboot exit.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import logging
 import os
 import re
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from collections import deque
@@ -21,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates
+from PiFinder import delta_updates, diagnostics, generations
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -37,6 +39,17 @@ CURRENT_BUILD_FILE = Path("/var/lib/pifinder/current-build.json")
 BUILD_LABELS_FILE = Path("/var/lib/pifinder/build-labels.json")
 MAX_BUILD_LABELS = 20
 CAMERA_TYPE_FILE = Path("/var/lib/pifinder/camera-type")
+# The attachment of the diagnostics record of a failed upgrade: the status,
+# the store path, the error and the tail of the nix log.
+FAILURE_ATTACHMENT = RUN_DIR / "upgrade-failure.txt"
+SYSTEM_PROFILE = "/nix/var/nix/profiles/system"
+# Free space that the upgrade keeps on top of the download. The activation,
+# the boot loader files and the app need space after the build.
+SPACE_RESERVE_BYTES = 512 * 1024**2
+NO_SPACE_TEXT = "No space left on device"
+# Substrings (lowercase) that indicate a full file system in nix or SQLite
+# errors from nix-daemon.
+NO_SPACE_TEXTS = ("no space left on device", "database or disk is full")
 # Arms pifinder-watchdog: present = the next boot is a trial of an unproven
 # generation (roll back on failure); absent = committed system, never touched.
 TRIAL_MARKER_FILE = Path("/var/lib/pifinder/trial-generation.json")
@@ -50,6 +63,9 @@ SNAPSHOT_KEEP = 2
 # The one-time btrfs balance after the migration (services.nix). An upgrade
 # stops it; it starts again at the next boot.
 BTRFS_TIDY_UNIT = "pifinder-btrfs-tidy.service"
+# Data pack downloads compete with an OS upgrade for disk space, bandwidth and
+# GC locks (ADR 0040). An upgrade stops it; it runs again after the reboot.
+PACK_SERVICE_UNIT = "pifinder-packs.service"
 
 RELEASE_CACHE = "https://cache.pifinder.io/pifinder-release"
 DEV_CACHE = "https://cache.pifinder.io/pifinder"
@@ -80,6 +96,15 @@ class UpgradeError(RuntimeError):
 
 class UnavailableError(UpgradeError):
     """Selected store path is no longer available from configured caches."""
+
+
+class NoSpaceError(UpgradeError):
+    """The SD card has not enough free space for the upgrade."""
+
+    def __init__(self, needed: int, free: int) -> None:
+        super().__init__(f"not enough free space: {needed} bytes needed, {free} free")
+        self.needed = needed
+        self.free = free
 
 
 @dataclass(frozen=True)
@@ -346,7 +371,11 @@ class _DownloadProgress:
         status_file: Path,
         local_source: str | None = None,
         local_total: int = 0,
+        writer: Callable[[str], None] | None = None,
     ):
+        # writer gets each status line. Without one, the line goes to
+        # status_file.
+        self._writer = writer
         # Copies from local_source (the staged patch cache) are not downloads:
         # they are the "installing" step, counted in paths, not bytes.
         self.local_source = local_source.rstrip("/") if local_source else None
@@ -436,18 +465,44 @@ class _DownloadProgress:
         msg = f"downloading {pct}/{self.total_bytes}"
         if self._label:
             msg += f" {self._label}"
-        write_status(msg, self.status_file)
+        self._emit(msg)
 
     def _write_installing(self, label: str) -> None:
         total = max(self.local_total, self._local_done)
         msg = f"installing {self._local_done}/{total}"
         if label:
             msg += f" {label}"
-        write_status(msg, self.status_file)
+        self._emit(msg)
 
     def _write_paths(self) -> None:
         denom = self.total_paths or self._paths_seen
-        write_status(f"downloading {self._paths_done}/{denom} paths", self.status_file)
+        self._emit(f"downloading {self._paths_done}/{denom} paths")
+
+    def _emit(self, msg: str) -> None:
+        if self._writer is not None:
+            self._writer(msg)
+        else:
+            write_status(msg, self.status_file)
+
+
+def _log_tail_line(line: str) -> str | None:
+    """Extract a diagnostic line from nix's internal-json output, or None for
+    high-frequency progress/activity lines that would evict errors from the
+    short log tail."""
+    stripped = line.rstrip()
+    if not stripped.startswith("@nix "):
+        return stripped
+    try:
+        payload = json.loads(stripped[5:])
+    except json.JSONDecodeError:
+        return stripped
+    action = payload.get("action")
+    if action == "msg":
+        msg = payload.get("msg")
+        return msg if isinstance(msg, str) else stripped
+    if action in ("result", "start", "stop", "setPhase"):
+        return None
+    return stripped
 
 
 def run_build(
@@ -459,7 +514,17 @@ def run_build(
     substituter: str | None = None,
     patched_bytes: int = 0,
     patched_paths: int = 0,
+    status_writer: Callable[[str], None] | None = None,
 ) -> int:
+    """Download `store_path` with nix build. Each status line goes to
+    status_writer, or to status_file without one."""
+
+    def emit(msg: str) -> None:
+        if status_writer is not None:
+            status_writer(msg)
+        else:
+            write_status(msg, status_file)
+
     # The patched paths come from the local substituter, not the network.
     total_bytes = (
         max(estimate.total_bytes - patched_bytes, 1) if estimate.total_bytes else 0
@@ -467,11 +532,11 @@ def run_build(
     total_paths = max(estimate.path_count - patched_paths, 0)
     if patched_paths > 0:
         # nix installs the patched paths from the local cache first.
-        write_status(f"installing 0/{patched_paths}", status_file)
+        emit(f"installing 0/{patched_paths}")
     elif total_bytes > 0:
-        write_status(f"downloading 0/{total_bytes}", status_file)
+        emit(f"downloading 0/{total_bytes}")
     else:
-        write_status(f"downloading 0/{total_paths} paths", status_file)
+        emit(f"downloading 0/{total_paths} paths")
 
     # Signatures are checked against the trusted-public-keys in the device's
     # Nix config only. A cache key rotation needs a release that trusts the
@@ -497,8 +562,10 @@ def run_build(
         status_file,
         local_source=substituter,
         local_total=patched_paths,
+        writer=status_writer,
     )
     tail: deque[str] = deque(maxlen=40)
+    raw_tail: deque[str] = deque(maxlen=40)
 
     process = subprocess.Popen(
         build_args,
@@ -508,7 +575,10 @@ def run_build(
     )
     assert process.stdout is not None
     for line in process.stdout:
-        tail.append(line.rstrip())
+        raw_tail.append(line.rstrip())
+        diag_line = _log_tail_line(line)
+        if diag_line is not None:
+            tail.append(diag_line)
         # Progress is a nice-to-have: never let an accounting bug stall the
         # stream (which would deadlock the build) or abort the upgrade.
         try:
@@ -517,15 +587,36 @@ def run_build(
             logger.debug("progress tracking error", exc_info=True)
     return_code = process.wait()
 
+    kept = list(tail or raw_tail)
     # Persist only a short tail for diagnostics — not the ~800k-line stream.
+    # Atomic O_EXCL tempfile + replace avoids following a symlink planted in
+    # the pifinder-owned /run/pifinder directory.
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        log_file.write_text("\n".join(tail) + "\n")
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=log_file.parent,
+                prefix=f".{log_file.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                fh.write("\n".join(kept) + "\n")
+                fh.flush()
+                os.fchmod(fh.fileno(), 0o644)
+            os.replace(tmp_path, log_file)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
     except OSError:
         logger.debug("could not write upgrade log tail", exc_info=True)
 
     if return_code != 0:
-        logger.error("nix build failed rc=%s; tail=%s", return_code, list(tail))
+        logger.error("nix build failed rc=%s; tail=%s", return_code, kept)
     return return_code
 
 
@@ -565,29 +656,59 @@ def remember_build_label(
 
 
 def persist_current_build(store_path: str, selection: dict) -> None:
-    CURRENT_BUILD_FILE.parent.mkdir(parents=True, exist_ok=True)
-    # The build this upgrade leaves is the likely rollback target: keep its
-    # label before current-build.json names the new one.
+    """Record the build that the upgrade activates. Display metadata only:
+    a write failure logs a warning and never aborts an activated upgrade."""
     try:
-        previous = json.loads(CURRENT_BUILD_FILE.read_text())
-        if previous.get("store_path") and previous.get("version"):
-            remember_build_label(previous["store_path"], previous["version"])
-    except (OSError, ValueError, AttributeError):
-        pass
-    data = {
-        "store_path": store_path,
-        "version": selection.get("version") or selection.get("label") or store_path,
-        "label": selection.get("label"),
-        "channel": selection.get("channel"),
-    }
-    CURRENT_BUILD_FILE.write_text(json.dumps(data, sort_keys=True) + "\n")
-    remember_build_label(store_path, str(data["version"]))
+        CURRENT_BUILD_FILE.parent.mkdir(parents=True, exist_ok=True)
+        # The build this upgrade leaves is the likely rollback target: keep its
+        # label before current-build.json names the new one.
+        try:
+            previous = json.loads(CURRENT_BUILD_FILE.read_text())
+            if previous.get("store_path") and previous.get("version"):
+                remember_build_label(previous["store_path"], previous["version"])
+        except (OSError, ValueError, AttributeError):
+            pass
+        data = {
+            "store_path": store_path,
+            "version": selection.get("version") or selection.get("label") or store_path,
+            "label": selection.get("label"),
+            "channel": selection.get("channel"),
+        }
+        tmp = CURRENT_BUILD_FILE.with_name(
+            f".{CURRENT_BUILD_FILE.name}.{os.getpid()}.tmp"
+        )
+        tmp.write_text(json.dumps(data, sort_keys=True) + "\n")
+        os.replace(tmp, CURRENT_BUILD_FILE)
+        remember_build_label(store_path, str(data["version"]))
+    except OSError as exc:
+        logger.warning("Could not persist current build metadata: %s", exc)
+
+
+def fallback_system(
+    boot_target: str | Path, running: Path = Path("/run/current-system")
+) -> Path:
+    """The system that a failed trial of `boot_target` goes back to.
+
+    Normally this is the running system. In recovery mode (ADR 0038) the
+    running system can be the one whose app fails, so the fallback is the
+    newest confirmed generation that cannot boot `boot_target`. Without one
+    it is the running system.
+    """
+    if generations.recovery_mode_active():
+        try:
+            confirmed = generations.newest_confirmed(exclude=str(boot_target))
+        except OSError as exc:
+            logger.warning("cannot read the confirmed generations: %s", exc)
+            confirmed = None
+        if confirmed is not None:
+            return confirmed
+    return running
 
 
 def arm_trial_marker(boot_target: Path) -> None:
     """Arm the boot-health watchdog for the next boot.
 
-    Records the currently-running (known-good) system and the generation the
+    Records the known-good system (fallback_system) and the generation the
     next boot is expected to run, so pifinder-watchdog can roll back if that
     generation fails its first boot. The watchdog deletes the marker once the
     new generation proves healthy (commit); no marker means a committed
@@ -597,7 +718,7 @@ def arm_trial_marker(boot_target: Path) -> None:
     this upgrade proceeds without the automatic safety net.
     """
     try:
-        previous = Path("/run/current-system").resolve()
+        previous = fallback_system(boot_target).resolve()
         new = boot_target.resolve()
         TRIAL_MARKER_FILE.parent.mkdir(parents=True, exist_ok=True)
         TRIAL_MARKER_FILE.write_text(
@@ -608,17 +729,22 @@ def arm_trial_marker(boot_target: Path) -> None:
         logger.warning("could not arm trial marker: %s", exc)
 
 
-def arm_boot_counter(previous: Path = Path("/run/current-system")) -> None:
+def arm_boot_counter(
+    previous: Path = Path("/run/current-system"), boot_target: str | None = None
+) -> None:
     """Arm the U-Boot boot counter for the trial boot (ADR 0038).
 
     If the new generation stops before the watchdog runs (in the initrd, or
     with a kernel panic), U-Boot counts the restarts and, after three, boots
-    the extlinux entry of `previous`, the system that runs now. The watchdog
-    stops the counter when a boot is healthy.
+    the extlinux entry of `previous`, the system that runs now. In recovery
+    mode, with `boot_target` given, it is fallback_system(boot_target). The
+    watchdog stops the counter when a boot is healthy.
 
     Best-effort: without the counter the upgrade still has the watchdog.
     """
     try:
+        if boot_target is not None:
+            previous = fallback_system(boot_target, previous)
         command(
             ["pifinder-bootcount", "arm", str(previous.resolve())],
             check=False,
@@ -744,33 +870,74 @@ def stop_btrfs_tidy() -> None:
         logger.warning("cannot stop %s: %s", BTRFS_TIDY_UNIT, exc)
 
 
+def stop_pack_service() -> None:
+    """Stop any running data-pack download so it does not compete with an OS
+    upgrade for disk space, bandwidth or nix-store locks."""
+    try:
+        command(
+            ["systemctl", "stop", "--no-ask-password", PACK_SERVICE_UNIT],
+            check=False,
+            timeout=120,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("cannot stop %s: %s", PACK_SERVICE_UNIT, exc)
+
+
 def activate_system(store_path: str, default_camera: str) -> None:
     write_status("activating")
-    command(["nix-env", "-p", "/nix/var/nix/profiles/system", "--set", store_path])
+    previous_profile: str | None = None
+    try:
+        profile_path = Path(SYSTEM_PROFILE)
+        if profile_path.exists():
+            previous_profile = str(profile_path.resolve(strict=True))
+    except OSError:
+        previous_profile = None
+
+    command(["nix-env", "-p", SYSTEM_PROFILE, "--set", store_path])
 
     try:
-        camera = CAMERA_TYPE_FILE.read_text().strip()
-    except OSError:
-        camera = default_camera
+        try:
+            camera = CAMERA_TYPE_FILE.read_text().strip()
+        except OSError:
+            camera = default_camera
 
-    # Whether the chosen camera boots via a specialisation entry is a property
-    # of the NEW build, so ask the new store path — never compare against
-    # --default-camera, which is the RUNNING generation's base camera. When the
-    # two builds disagree about the base (e.g. an imx477-base device upgrading
-    # onto an imx462-base build), that comparison concludes "camera is the
-    # base, nothing to do" and reboots into the wrong DTB, killing the camera.
-    specialisation = Path(store_path) / "specialisation" / camera if camera else None
-    if specialisation is not None and specialisation.is_dir():
-        # The specialisation has its own toplevel — arm the watchdog with
-        # what will actually be running after reboot.
-        arm_trial_marker(specialisation)
-        command([str(specialisation / "bin/switch-to-configuration"), "boot"])
-        set_extlinux_default(camera, store_path)
-        return
+        # Whether the chosen camera boots via a specialisation entry is a property
+        # of the NEW build, so ask the new store path — never compare against
+        # --default-camera, which is the RUNNING generation's base camera. When the
+        # two builds disagree about the base (e.g. an imx477-base device upgrading
+        # onto an imx462-base build), that comparison concludes "camera is the
+        # base, nothing to do" and reboots into the wrong DTB, killing the camera.
+        specialisation = (
+            Path(store_path) / "specialisation" / camera if camera else None
+        )
+        if specialisation is not None and specialisation.is_dir():
+            # The specialisation has its own toplevel — arm the watchdog with
+            # what will actually be running after reboot.
+            arm_trial_marker(specialisation)
+            command([str(specialisation / "bin/switch-to-configuration"), "boot"])
+            set_extlinux_default(camera, store_path)
+            return
 
-    arm_trial_marker(Path(store_path))
-    command([str(Path(store_path) / "bin/switch-to-configuration"), "boot"])
-    set_extlinux_default(camera or default_camera, store_path)
+        arm_trial_marker(Path(store_path))
+        command([str(Path(store_path) / "bin/switch-to-configuration"), "boot"])
+        set_extlinux_default(camera or default_camera, store_path)
+    except Exception:
+        # Leave the system profile pointing at the previous generation when
+        # bootloader activation fails so a later reboot does not enter a
+        # half-activated generation.
+        if previous_profile and previous_profile != store_path:
+            try:
+                command(
+                    ["nix-env", "-p", SYSTEM_PROFILE, "--set", previous_profile],
+                    check=False,
+                )
+            except Exception as revert_exc:  # noqa: BLE001
+                logger.warning("cannot revert system profile: %s", revert_exc)
+        try:
+            TRIAL_MARKER_FILE.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def set_extlinux_default(camera: str, store_path: str | None = None) -> None:
@@ -795,9 +962,207 @@ def set_extlinux_default(camera: str, store_path: str | None = None) -> None:
     command([helper, camera], check=False)
 
 
+def free_bytes(path: Path = Path("/nix/store")) -> int:
+    """The free bytes on the file system of `path`, for an unprivileged
+    process. 0 when the file system cannot be read."""
+    try:
+        st = os.statvfs(path)
+    except OSError as exc:
+        logger.warning("cannot read the free space of %s: %s", path, exc)
+        return 0
+    return st.f_bavail * st.f_frsize
+
+
+def collect_garbage() -> None:
+    """Delete the store paths that no generation uses. These are the paths
+    that a failed download left, and the paths of deleted generations."""
+    try:
+        command(["nix-store", "--gc"], check=False, timeout=1800)
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("nix-store --gc failed: %s", exc)
+
+
+def _unconfirmed_generation_numbers(
+    profile_dir: Path | None = None,
+    ledger: Path | None = None,
+) -> list[str]:
+    """Generation numbers that are neither confirmed nor the current boot
+    default, so space cleanup can drop failed trials before touching
+    confirmed rollback targets."""
+    profile_dir = profile_dir or generations.PROFILE_DIR
+    ledger = ledger or generations.CONFIRMED_LEDGER
+    confirmed = generations.read_ledger(ledger)
+    if not confirmed:
+        return []
+    try:
+        current_default = os.path.realpath(profile_dir / "system")
+    except OSError:
+        current_default = ""
+    drop: list[str] = []
+    for number, link in generations.generation_links(profile_dir):
+        try:
+            target = os.path.realpath(link)
+        except OSError:
+            continue
+        if target == current_default:
+            continue
+        if generations.confirmed_system(link, confirmed) is None:
+            drop.append(str(number))
+    return drop
+
+
+def _prune_pack_profiles(*, keep_rollback: bool) -> int:
+    """Unlink old pack profile generations so the next `collect_garbage()`
+    can reclaim their shards. Local import avoids a circular dependency with
+    `pack_service`."""
+    from PiFinder import pack_service
+
+    try:
+        return pack_service.prune_all_profiles(
+            keep_rollback=keep_rollback, delete=False
+        )
+    except Exception as exc:
+        logger.warning("cannot prune pack profiles: %s", exc)
+        return 0
+
+
+def ensure_space(download_bytes: int) -> None:
+    """Make sure that the download and SPACE_RESERVE_BYTES fit on the card.
+
+    When the space is too small, the upgrade prunes orphaned pack profile
+    links and deletes unused store paths. Then, outside recovery mode, it
+    deletes unconfirmed old generations first (preserving confirmed rollback
+    targets), then old generations except the two newest, and finally any
+    non-current pack rollback generations, running garbage collection after
+    each step. Raises NoSpaceError when the space is still too small.
+    """
+    needed = download_bytes + SPACE_RESERVE_BYTES
+    free = free_bytes()
+    if free >= needed:
+        return
+    logger.warning("%d bytes free, %d needed: freeing space", free, needed)
+    write_status("freeing")
+    _prune_pack_profiles(keep_rollback=True)
+    collect_garbage()
+    free = free_bytes()
+    if free >= needed:
+        return
+    # Recovery mode keeps all generations: the newest confirmed one can be
+    # older than the two newest (fallback_system).
+    if not generations.recovery_mode_active():
+        unconfirmed = _unconfirmed_generation_numbers()
+        if unconfirmed:
+            try:
+                command(
+                    [
+                        "nix-env",
+                        "--delete-generations",
+                        *unconfirmed,
+                        "-p",
+                        SYSTEM_PROFILE,
+                    ],
+                    check=False,
+                    timeout=300,
+                )
+            except (subprocess.TimeoutExpired, OSError) as exc:
+                logger.warning("cannot delete unconfirmed generations: %s", exc)
+            _prune_pack_profiles(keep_rollback=True)
+            collect_garbage()
+            free = free_bytes()
+            if free >= needed:
+                return
+        try:
+            command(
+                ["nix-env", "--delete-generations", "+2", "-p", SYSTEM_PROFILE],
+                check=False,
+                timeout=300,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            logger.warning("cannot delete old generations: %s", exc)
+        _prune_pack_profiles(keep_rollback=True)
+        collect_garbage()
+        free = free_bytes()
+        if free >= needed:
+            return
+        if _prune_pack_profiles(keep_rollback=False) > 0:
+            collect_garbage()
+            free = free_bytes()
+            if free >= needed:
+                return
+    raise NoSpaceError(needed, free)
+
+
+def _mentions_no_space(text: str) -> bool:
+    lower = text.lower()
+    return any(phrase in lower for phrase in NO_SPACE_TEXTS)
+
+
+def log_says_no_space(log_file: Path | None = None) -> bool:
+    """True when the tail of the nix log reports a full file system."""
+    log_file = log_file or UPGRADE_LOG_FILE
+    try:
+        return _mentions_no_space(log_file.read_text())
+    except OSError:
+        return False
+
+
+def is_no_space(exc: BaseException) -> bool:
+    """True when `exc` comes from a full file system."""
+    if isinstance(exc, NoSpaceError):
+        return True
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return True
+    return _mentions_no_space(str(exc))
+
+
+def write_diagnostics(
+    event: str,
+    status: str,
+    store_path: str,
+    exc: BaseException,
+    attachment: Path | None = None,
+    log_file: Path | None = None,
+) -> None:
+    """Write the diagnostics record of a failed upgrade (ADR 0038): the
+    status, the store path, the error and the tail of the nix log. The
+    record stays after a restart, and it is on the FAT partition and the
+    Samba share."""
+    attachment = attachment or FAILURE_ATTACHMENT
+    log_file = log_file or UPGRADE_LOG_FILE
+    try:
+        tail = log_file.read_text().splitlines()[-40:]
+    except OSError:
+        tail = []
+    text = "\n".join(
+        [
+            f"Status: {status}",
+            f"Store path: {store_path}",
+            f"Error: {str(exc)[:2000]}",
+            "Nix log, last lines:",
+            *tail,
+            "",
+        ]
+    )
+    try:
+        attachment.parent.mkdir(parents=True, exist_ok=True)
+        attachment.write_text(text)
+        command(
+            [diagnostics.WRITER, event, status, str(attachment)],
+            check=False,
+            timeout=120,
+        )
+    except Exception as exc_write:  # noqa: BLE001 — a failure path calls this
+        logger.warning("cannot write the diagnostics record: %s", exc_write)
+
+
 def cleanup_old_generations() -> None:
     # Keep the 3 newest generations: current + 2 rollback targets (surfaced in
-    # the Software screen's Rollback channel).
+    # the Software screen's Rollback channel). Recovery mode deletes none: the
+    # newest confirmed generation can be older than the 3 newest, and a failed
+    # trial goes back to it (fallback_system).
+    if generations.recovery_mode_active():
+        logger.info("recovery mode: old generations stay")
+        return
     command(
         ["nix-env", "--delete-generations", "+3", "-p", "/nix/var/nix/profiles/system"],
         check=False,
@@ -808,9 +1173,11 @@ def cleanup_old_generations() -> None:
 def run_upgrade(ref_file: Path, default_camera: str) -> int:
     terminal = False
     selected_unavailable = False
+    store_path = ""
     try:
         write_status("starting")
         stop_btrfs_tidy()
+        stop_pack_service()
         store_path = ref_file.read_text().strip()
         if not valid_store_path(store_path):
             raise UpgradeError(f"invalid store path: {store_path!r}")
@@ -832,6 +1199,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 write_status("checking")
         if estimate is None:
             estimate = estimate_download(store_path)
+        ensure_space(estimate.total_bytes)
         staged = delta_updates.prefetch_deltas(
             store_path,
             estimate.paths,
@@ -840,7 +1208,15 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 f"patching {step} {done}/{total}"
             ),
             session=session.token if session is not None else None,
+            work_root=delta_updates.WORK_ROOT / "upgrade",
         )
+        # The staged patches use space on the card. When the build does not
+        # fit next to them, the build downloads the full paths.
+        if staged.url and free_bytes() < estimate.total_bytes + SPACE_RESERVE_BYTES:
+            logger.warning("no space for the build next to the patches")
+            staged.cleanup()
+            staged = delta_updates.StagedCache()
+            ensure_space(estimate.total_bytes)
         try:
             build_rc = run_build(
                 store_path,
@@ -852,6 +1228,10 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         finally:
             staged.cleanup()
         if build_rc != 0:
+            if log_says_no_space():
+                raise NoSpaceError(
+                    estimate.total_bytes + SPACE_RESERVE_BYTES, free_bytes()
+                )
             availability = classify_store_path(store_path)
             if availability == ABSENT:
                 selected_unavailable = True
@@ -872,9 +1252,9 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         check_root_mountable(Path(store_path))
         snapshot_user_data(store_path)
         activate_system(store_path, default_camera)
+        arm_boot_counter(boot_target=store_path)
         persist_current_build(store_path, selection)
         cleanup_old_generations()
-        arm_boot_counter()
         write_status("rebooting")
         command(["systemctl", "reboot"])
         terminal = True
@@ -883,8 +1263,22 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         return 1
     except Exception as exc:
         logger.exception("upgrade failed: %s", exc)
-        if not terminal and not selected_unavailable:
-            write_status("failed")
+        # A build that is gone or a cache that cannot be reached is not a
+        # fault of the device: the status says it, and no record is written.
+        if terminal or selected_unavailable:
+            return 1
+        if is_no_space(exc):
+            # Delete what the failed download left, so that the app and the
+            # next boot have space.
+            collect_garbage()
+            needed = getattr(exc, "needed", 0)
+            free = free_bytes()
+            status = f"nospace {needed} {free}"
+            write_status(status)
+            write_diagnostics("update-nospace", status, store_path, exc)
+            return 1
+        write_status("failed")
+        write_diagnostics("update-failed", "failed", store_path, exc)
         return 1
 
 
