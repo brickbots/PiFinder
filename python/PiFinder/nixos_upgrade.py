@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import subprocess
+import tempfile
 import urllib.error
 import urllib.request
 from collections import deque
@@ -588,9 +589,29 @@ def run_build(
 
     kept = list(tail or raw_tail)
     # Persist only a short tail for diagnostics — not the ~800k-line stream.
+    # Atomic O_EXCL tempfile + replace avoids following a symlink planted in
+    # the pifinder-owned /run/pifinder directory.
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
-        log_file.write_text("\n".join(kept) + "\n")
+        tmp_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8",
+                dir=log_file.parent,
+                prefix=f".{log_file.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                fh.write("\n".join(kept) + "\n")
+                fh.flush()
+                os.fchmod(fh.fileno(), 0o644)
+            os.replace(tmp_path, log_file)
+            tmp_path = None
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
     except OSError:
         logger.debug("could not write upgrade log tail", exc_info=True)
 
@@ -990,14 +1011,30 @@ def _unconfirmed_generation_numbers(
     return drop
 
 
+def _prune_pack_profiles(*, keep_rollback: bool) -> int:
+    """Unlink old pack profile generations so the next `collect_garbage()`
+    can reclaim their shards. Local import avoids a circular dependency with
+    `pack_service`."""
+    from PiFinder import pack_service
+
+    try:
+        return pack_service.prune_all_profiles(
+            keep_rollback=keep_rollback, delete=False
+        )
+    except Exception as exc:
+        logger.warning("cannot prune pack profiles: %s", exc)
+        return 0
+
+
 def ensure_space(download_bytes: int) -> None:
     """Make sure that the download and SPACE_RESERVE_BYTES fit on the card.
 
-    When the space is too small, the upgrade deletes the unused store paths.
-    Then, outside recovery mode, it deletes unconfirmed old generations first
-    (preserving confirmed rollback targets), then old generations except the
-    two newest, and deletes the unused paths again. Raises NoSpaceError when
-    the space is still too small.
+    When the space is too small, the upgrade prunes orphaned pack profile
+    links and deletes unused store paths. Then, outside recovery mode, it
+    deletes unconfirmed old generations first (preserving confirmed rollback
+    targets), then old generations except the two newest, and finally any
+    non-current pack rollback generations, running garbage collection after
+    each step. Raises NoSpaceError when the space is still too small.
     """
     needed = download_bytes + SPACE_RESERVE_BYTES
     free = free_bytes()
@@ -1005,6 +1042,7 @@ def ensure_space(download_bytes: int) -> None:
         return
     logger.warning("%d bytes free, %d needed: freeing space", free, needed)
     write_status("freeing")
+    _prune_pack_profiles(keep_rollback=True)
     collect_garbage()
     free = free_bytes()
     if free >= needed:
@@ -1028,6 +1066,7 @@ def ensure_space(download_bytes: int) -> None:
                 )
             except (subprocess.TimeoutExpired, OSError) as exc:
                 logger.warning("cannot delete unconfirmed generations: %s", exc)
+            _prune_pack_profiles(keep_rollback=True)
             collect_garbage()
             free = free_bytes()
             if free >= needed:
@@ -1040,10 +1079,16 @@ def ensure_space(download_bytes: int) -> None:
             )
         except (subprocess.TimeoutExpired, OSError) as exc:
             logger.warning("cannot delete old generations: %s", exc)
+        _prune_pack_profiles(keep_rollback=True)
         collect_garbage()
         free = free_bytes()
         if free >= needed:
             return
+        if _prune_pack_profiles(keep_rollback=False) > 0:
+            collect_garbage()
+            free = free_bytes()
+            if free >= needed:
+                return
     raise NoSpaceError(needed, free)
 
 

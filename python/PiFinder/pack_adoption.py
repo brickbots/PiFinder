@@ -33,6 +33,7 @@ import fcntl
 import hashlib
 import logging
 import os
+import tempfile
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
@@ -251,8 +252,10 @@ def repair_kept_files(name: str, root: Path) -> int:
     for repair in kept_file_repairs.REPAIRS.get(name, ()):
         path = root / repair.rel_path
         try:
-            data = path.read_bytes()
-            stat = path.stat()
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as fh:
+                stat = os.fstat(fh.fileno())
+                data = fh.read()
         except OSError:
             continue
         if hashlib.sha256(data).hexdigest() != repair.damaged_sha256:
@@ -262,16 +265,28 @@ def repair_kept_files(name: str, root: Path) -> int:
         if hashlib.sha256(fixed).hexdigest() != repair.good_sha256:
             logger.warning("%s: the repair gives other bytes", repair.rel_path)
             continue
-        tmp = path.with_name(f".{path.name}.repair")
+        tmp_path: Optional[Path] = None
         try:
-            tmp.write_bytes(fixed)
-            os.chown(tmp, stat.st_uid, stat.st_gid)
-            os.chmod(tmp, stat.st_mode & 0o7777)
-            os.replace(tmp, path)
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".repair",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                fh.write(fixed)
+                fh.flush()
+                os.fchown(fh.fileno(), stat.st_uid, stat.st_gid)
+                os.fchmod(fh.fileno(), stat.st_mode & 0o7777)
+            os.replace(tmp_path, path)
+            tmp_path = None
         except OSError as exc:
             logger.warning("%s: cannot repair: %s", repair.rel_path, exc)
-            tmp.unlink(missing_ok=True)
             continue
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
         repaired += 1
     return repaired
 

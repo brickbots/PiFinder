@@ -7,17 +7,25 @@ related to the marking menu system
 """
 
 from math import pi
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any, Union
 
 from PIL import Image, ImageDraw, ImageChops
 from PiFinder.ui.fonts import Font
 from dataclasses import dataclass, field
 from PiFinder.displays import DisplayBase
 
+if TYPE_CHECKING:
+
+    def _(a) -> Any:
+        return a
+
 
 @dataclass
 class MarkingMenuOption:
     enabled: bool = True  # Should this item be enabled/clickable
+    # Selecting this option shows the screen's help. The menu manager reads
+    # this flag, not the label, because the label is translated.
+    is_help: bool = False
     label: str = ""
     selected: bool = False  # shade bg?
     callback: Any = None
@@ -31,14 +39,18 @@ class MarkingMenuOption:
         return self.label
 
 
+def help_option() -> MarkingMenuOption:
+    """The HELP option, the default ``up`` of every marking menu."""
+    # TRANSLATORS: Quick Menu option that shows the help of the screen
+    return MarkingMenuOption(label=_("HELP"), is_help=True)
+
+
 @dataclass
 class MarkingMenu:
     down: MarkingMenuOption
     left: MarkingMenuOption
     right: MarkingMenuOption
-    up: MarkingMenuOption = field(
-        default_factory=lambda: MarkingMenuOption(label="HELP")
-    )
+    up: MarkingMenuOption = field(default_factory=help_option)
 
     def select_none(self):
         self.up.selected = False

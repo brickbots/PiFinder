@@ -3,6 +3,7 @@ import logging
 import time
 import uuid
 import os
+import re
 import argparse
 import sys
 import multiprocessing
@@ -10,11 +11,11 @@ import datetime
 from datetime import timezone
 
 import pydeepskylog as pds
-from PIL import Image
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
 from PiFinder import timez
+from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -66,6 +67,10 @@ SESSION_SECRET = str(uuid.uuid4())
 LATITUDE_LIMITS = (-90.0, 90.0)
 LONGITUDE_LIMITS = (-180.0, 180.0)
 ALTITUDE_LIMITS = (-1000.0, 10000.0)
+
+# The log files the download zip takes: the live log and the backups that
+# RotatingFileHandler keeps (pifinder.log.1 to pifinder.log.5).
+LOG_FILE_RE = re.compile(r"^pifinder.*\.log(\.\d+)?$")
 
 
 def parse_coordinate(value, field_name):
@@ -283,8 +288,11 @@ class Server:
         gps_queue=None,
         shared_state=None,
         is_debug=False,
+        display_resolution=(128, 128),
     ):
         self._software_version = utils.get_version()
+        # Size of the blank screen image before the UI shows a screen
+        self.display_resolution = tuple(display_resolution)
         self.keyboard_queue = keyboard_queue or multiprocessing.Queue()
         self.ui_queue = ui_queue or multiprocessing.Queue()
         self.gps_queue = gps_queue or multiprocessing.Queue()
@@ -993,13 +1001,13 @@ class Server:
 
             try:
                 if eyepiece_id >= 0:
-                    cfg.equipment.eyepieces[eyepiece_id] = eyepiece
+                    cfg.equipment.update_eyepiece(eyepiece_id, eyepiece)
                 else:
                     try:
                         index = cfg.equipment.eyepieces.index(eyepiece)
                         cfg.equipment.update_eyepiece(index, eyepiece)
                     except ValueError:
-                        cfg.equipment.eyepieces.append(eyepiece)
+                        cfg.equipment.add_eyepiece(eyepiece)
 
                 cfg.save_equipment()
                 self.ui_queue.put("reload_config")
@@ -1519,9 +1527,7 @@ class Server:
                     # Add all log files
                     log_dir = os.path.expanduser("~/PiFinder_data")
                     for filename in os.listdir(log_dir):
-                        if filename.startswith("pifinder") and filename.endswith(
-                            ".log"
-                        ):
+                        if LOG_FILE_RE.match(filename):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
                     # The diagnostics records (ADR 0038) and the rollback
@@ -1597,8 +1603,8 @@ class Server:
             if not upload:
                 logger.warning("No file provided for log config upload")
                 return jsonify({"status": "error", "message": "No file provided"})
-            filename = upload.filename
-            if not filename.startswith("logconf_") or not filename.endswith(".json"):
+            filename = os.path.basename(upload.filename or "")
+            if not utils.is_logconf_name(filename):
                 logger.warning("Invalid log config file name: %s", filename)
                 return jsonify(
                     {
@@ -1606,7 +1612,7 @@ class Server:
                         "message": "File must be named logconf_<name>.json",
                     }
                 )
-            if os.path.exists(filename):
+            if utils.find_logconf(filename) is not None:
                 logger.warning("Log config file already exists: %s", filename)
                 return jsonify(
                     {
@@ -1615,7 +1621,8 @@ class Server:
                     }
                 )
             try:
-                upload.save(filename)
+                utils.user_logconf_dir.mkdir(parents=True, exist_ok=True)
+                upload.save(str(utils.user_logconf_dir / filename))
                 logger.info("Uploaded log config: %s", filename)
                 return jsonify({"status": "ok", "file": filename})
             except Exception as e:
@@ -1798,22 +1805,9 @@ class Server:
 
         @app.route("/image")
         def serve_pil_image():
-            empty_img = Image.new(
-                "RGB", (60, 30), color=(73, 109, 137)
-            )  # create an image using PIL
-            img = None
-            try:
-                img = self.shared_state.screen()
-            except (BrokenPipeError, EOFError):
-                pass
-
-            if img is None:
-                img = empty_img
-            img_byte_arr = io.BytesIO()
-            img.save(img_byte_arr, format="PNG")  # adjust for your image format
-            img_byte_arr.seek(0)
-
-            return send_file(img_byte_arr, mimetype="image/png")
+            # The same PNG as /api/screen
+            png = screen_png(self.shared_state, self.display_resolution)
+            return send_file(io.BytesIO(png), mimetype="image/png")
 
         # # If you want to see a log of all requests for debugging, you can uncomment this:
         # @app.after_request
@@ -1824,8 +1818,6 @@ class Server:
         #     return response
 
         try:
-            from PiFinder.api_extensions import register_api_routes
-
             register_api_routes(app, self, require_auth=False)
         except Exception:
             logger.exception("Failed to register API extension routes")
@@ -1890,10 +1882,23 @@ class Server:
 
 
 def run_server(
-    keyboard_queue, ui_queue, gps_queue, shared_state, log_queue, verbose=False
+    keyboard_queue,
+    ui_queue,
+    gps_queue,
+    shared_state,
+    log_queue,
+    verbose=False,
+    display_resolution=(128, 128),
 ):
     MultiprocLogging.configurer(log_queue)
-    server = Server(keyboard_queue, ui_queue, gps_queue, shared_state, verbose)
+    server = Server(
+        keyboard_queue,
+        ui_queue,
+        gps_queue,
+        shared_state,
+        verbose,
+        display_resolution=display_resolution,
+    )
     server.run()
 
 

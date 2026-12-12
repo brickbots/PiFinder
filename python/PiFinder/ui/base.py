@@ -11,10 +11,9 @@ from itertools import cycle
 from typing import Union
 
 from PIL import Image, ImageDraw
-from PiFinder import utils
-from PiFinder.image_util import make_red
 from PiFinder.displays import DisplayBase
 from PiFinder.config import Config
+from PiFinder.ui.help import help_screens
 from PiFinder.ui.marking_menus import MarkingMenu
 from PiFinder.catalogs import Catalogs
 from PiFinder.state import initial_snapshot
@@ -233,54 +232,15 @@ class UIModule:
 
     def help(self) -> Union[None, list[Image.Image]]:
         """
-        Called when help is selected from the
-        marking menu.  Should render the
-        help screens as a list of images to be displayed
-        up/down arrow will scroll through images
+        Called when help is selected from the marking menu. Returns the
+        help screens of ``__help_name__`` (a key of ``help.content.HELP``)
+        drawn for this display, or None if the module has no help. UP/DOWN
+        page through them.
         """
         if self.__help_name__ == "":
             return None
-
-        help_image_list = []
-        help_image_path = utils.pifinder_dir / "help" / self.__help_name__
-        for i in range(1, 10):
-            try:
-                help_image = Image.open(help_image_path / f"{i}.png")
-            except FileNotFoundError:
-                break
-
-            # help_image_list.append(
-            #    convert_image_to_mode(help_image, self.colors.mode)
-            # )
-
-            red_help_image = make_red(help_image, self.colors)
-
-            # Help PNGs are authored at 128x128, but luma requires every
-            # displayed image to match the device resolution. Normalise each
-            # frame onto a black resX x resY canvas (centred) so it renders on
-            # any panel; scale down first if a frame is larger than the display
-            # so it always fits. Derived from the display, not special-cased to
-            # 176.
-            res = (self.display_class.resX, self.display_class.resY)
-            if red_help_image.size != res:
-                if red_help_image.width > res[0] or red_help_image.height > res[1]:
-                    red_help_image = red_help_image.copy()
-                    red_help_image.thumbnail(res)
-                frame = Image.new("RGB", res, self.colors.get(0))
-                frame.paste(
-                    red_help_image,
-                    (
-                        (res[0] - red_help_image.width) // 2,
-                        (res[1] - red_help_image.height) // 2,
-                    ),
-                )
-                red_help_image = frame
-
-            help_image_list.append(red_help_image)
-
-        if help_image_list == []:
-            return None
-        return help_image_list
+        lang = self.config_object.get_option("language", "en")
+        return help_screens(self.__help_name__, self.display_class, lang)
 
     def update(self, force=False) -> None:
         """

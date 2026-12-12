@@ -20,6 +20,7 @@ import time
 from PIL import Image, ImageChops
 from itertools import cycle
 
+from PiFinder.i18n import N_
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder.ui.text_menu import UITextMenu
@@ -261,7 +262,7 @@ class UIObjectList(UITextMenu):
     """
 
     __help_name__ = "object_list"
-    __title__ = "OBJECTS"
+    __title__ = N_("OBJECTS")
     checkmark = "󰄵"
     checkmark_no = ""
     sun = "󰖨"

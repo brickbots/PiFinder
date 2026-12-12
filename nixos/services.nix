@@ -87,46 +87,14 @@ let
         ;;
     esac
   '';
-  # Point the extlinux DEFAULT at a specific camera's boot entry. Device-tree
-  # overlays load only at boot and the generic-extlinux builder always writes
-  # DEFAULT=nixos-default (the base camera), so without this a switched camera
-  # never actually boots its matching DTB. Boot-critical and best-effort: on any
-  # doubt it leaves the existing (bootable) DEFAULT untouched.
-  set-extlinux-default = pkgs.writeShellScriptBin "set-extlinux-default" ''
-    set -euo pipefail
-    CAM="''${1:?usage: set-extlinux-default <camera>}"
-    CONF=/boot/extlinux/extlinux.conf
-
-    [ -f "$CONF" ] || { echo "set-extlinux-default: $CONF missing" >&2; exit 0; }
-
-    if [ "$CAM" = "${cfg.cameraType}" ]; then
-      # The base camera is the builder's own default entry.
-      TARGET=nixos-default
-    else
-      # Highest-numbered generation carrying this camera's specialisation entry.
-      TARGET=$(grep -oE "^LABEL nixos-[0-9]+-$CAM" "$CONF" \
-        | sed 's/^LABEL //' | sort -t- -k2,2n | tail -n1 || true)
-    fi
-
-    if [ -z "$TARGET" ] || ! grep -qx "LABEL $TARGET" "$CONF"; then
-      echo "set-extlinux-default: no boot entry for '$CAM'; DEFAULT left unchanged" >&2
-      exit 0
-    fi
-
-    TMP="$CONF.tmp.$$"
-    sed "s/^DEFAULT .*/DEFAULT $TARGET/" "$CONF" > "$TMP"
-    # Refuse to install anything that isn't exactly one DEFAULT pointing at a
-    # real LABEL — a malformed extlinux.conf would brick the next boot.
-    if [ "$(grep -c '^DEFAULT ' "$TMP")" = "1" ] && grep -qx "LABEL $TARGET" "$TMP"; then
-      mv "$TMP" "$CONF"
-      sync
-      echo "set-extlinux-default: DEFAULT -> $TARGET" >&2
-    else
-      rm -f "$TMP"
-      echo "set-extlinux-default: sanity check failed; DEFAULT left unchanged" >&2
-      exit 0
-    fi
-  '';
+  # The camera switch scripts. Each specialisation has its own copy, so the
+  # scripts get the base camera, not cfg.cameraType.
+  cameraSwitch = import ./pkgs/camera-switch.nix {
+    inherit pkgs;
+    baseCamera = cfg.baseCameraType;
+    inherit (config) isSpecialisation;
+  };
+  inherit (cameraSwitch) set-extlinux-default pifinder-switch-camera;
   # Password change for the web UI (via sudo). Takes one line on stdin, the
   # new password, and sets it for the pifinder user only.
   pifinder-set-password = pkgs.writeShellScriptBin "pifinder-set-password" ''
@@ -138,28 +106,24 @@ let
     fi
     printf 'pifinder:%s\n' "$NEW_PASSWORD" | ${pkgs.shadow}/bin/chpasswd
   '';
-  pifinder-switch-camera = pkgs.writeShellScriptBin "pifinder-switch-camera" ''
-    set -euo pipefail
-    CAM="''${1:?usage: pifinder-switch-camera <camera>}"
-    PERSIST="/var/lib/pifinder/camera-type"
-    mkdir -p /var/lib/pifinder
-
-    # Accept only the base camera or a camera with a built specialisation.
-    if [ "$CAM" != "${cfg.cameraType}" ] && [ ! -d "/run/current-system/specialisation/$CAM" ]; then
-      echo "Unknown camera: $CAM" >&2
-      exit 1
+  # gpsd start script. GPSD_OPTIONS, OPTIONS and DEVICES come from
+  # /etc/default/gpsd, as in the packaged gpsd.service. The GPS Baud Rate menu
+  # writes gps_baud_rate to config.json. 115200 sets a fixed speed. All other
+  # values keep GPSD_OPTIONS, which is the autobaud hunt unless gpsBaud is set.
+  # The script writes the speed to /run/pifinder-gpsd/speed for the app.
+  pifinder-gpsd-start = pkgs.writeShellScript "pifinder-gpsd-start" ''
+    BAUD=$(${pkgs.jq}/bin/jq -r '.gps_baud_rate // empty' \
+      /home/pifinder/PiFinder_data/config.json 2>/dev/null || true)
+    if [ "$BAUD" = "115200" ]; then
+      SPEED=115200
+      SPEED_OPTIONS="-s 115200"
+    else
+      SPEED=auto
+      SPEED_OPTIONS="''${GPSD_OPTIONS:-}"
     fi
-
-    # Regenerate the bootloader (installs every specialisation entry; 'boot'
-    # mode touches no running services), make the chosen camera the boot
-    # default, and persist the choice.
-    /run/current-system/bin/switch-to-configuration boot
-    ${set-extlinux-default}/bin/set-extlinux-default "$CAM"
-    echo "$CAM" > "$PERSIST"
-
-    # Device-tree overlays load only at boot, so apply the new camera by
-    # rebooting into its entry.
-    exec ${pkgs.systemd}/bin/systemctl reboot
+    printf '%s\n' "$SPEED" > /run/pifinder-gpsd/speed || true
+    # The option variables contain more than one word, so they are not quoted.
+    exec ${pkgs.gpsd}/sbin/gpsd $SPEED_OPTIONS ''${OPTIONS:-} ''${DEVICES:-}
   '';
 in {
   options.pifinder = {
@@ -411,6 +375,7 @@ in {
       { command = "/run/current-system/sw/bin/systemctl restart pifinder.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl stop pifinder.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl start pifinder.service"; options = [ "NOPASSWD" ]; }
+      { command = "/run/current-system/sw/bin/systemctl restart gpsd.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/systemctl restart avahi-daemon.service"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/avahi-set-host-name *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/shutdown -r now"; options = [ "NOPASSWD" ]; }
@@ -426,6 +391,15 @@ in {
   # ---------------------------------------------------------------------------
   # Cedar Detect star detection gRPC server
   # ---------------------------------------------------------------------------
+  # The solver gives images to cedar-detect through POSIX shared memory in
+  # /dev/shm, owned by pifinder. pifinder is a normal user, so with the
+  # default RemoveIPC=yes, logind deletes that memory when the last pifinder
+  # login session ends (for example an SSH logout). The services hold no
+  # login session. After the deletion, each solve uses the slower gRPC path
+  # that sends the image inline. Raspbian sets the same value in
+  # /etc/systemd/logind.conf.d/pifinder-removeipc.conf.
+  services.logind.settings.Login.RemoveIPC = false;
+
   systemd.services.cedar-detect = {
     description = "Cedar Detect Star Detection Server";
     after = [ "basic.target" "pifinder-recovery-hold.service" ];
@@ -786,8 +760,9 @@ in {
         rm -f "$MARKER"
         # current-build.json was written for the (now failed) generation before
         # its reboot; left in place it makes the rolled-back system misreport
-        # its identity (and the update UI mis-hide entries). Remove it — version
-        # display falls back to the baked build metadata.
+        # its identity (and the update UI mis-hide entries). Remove it. The app
+        # then shows the label that build-labels.json has for the running
+        # build, or the hash prefix of its store path (utils.get_version).
         rm -f /var/lib/pifinder/current-build.json
         nix-env -p /nix/var/nix/profiles/system --set "$1"
         "$1/bin/switch-to-configuration" boot || true
@@ -983,6 +958,16 @@ in {
     GPSD_OPTIONS="${lib.optionalString (cfg.gpsBaud != null) "-s ${toString cfg.gpsBaud}"}"
     USBAUTO="true"
   '';
+
+  # Start gpsd through pifinder-gpsd-start, so that it uses the speed from the
+  # GPS Baud Rate menu. The app restarts gpsd after a change (sudo rule above).
+  systemd.services.gpsd = {
+    unitConfig.RequiresMountsFor = "/home/pifinder/PiFinder_data";
+    serviceConfig = {
+      RuntimeDirectory = "pifinder-gpsd";
+      ExecStart = [ "" "${pifinder-gpsd-start}" ];
+    };
+  };
 
   # Ensure gpsd user/group exist (normally created by services.gpsd module)
   users.users.gpsd = {

@@ -15,11 +15,11 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version (e.g., 2.5.0)'
+        description: 'Version (e.g., 3.1.3, or 3.1.3-beta2 for a second beta of 3.1.3)'
         required: true
       notes:
-        description: 'Release notes'
-        required: true
+        description: 'Release notes, used only when release_notes/<version>.md does not exist'
+        required: false
       type:
         description: 'Release type'
         type: choice
@@ -40,7 +40,7 @@ on:
         type: boolean
         default: false
       full_image:
-        description: 'Also build the full SD image with the data packs (ADR 0040). It is larger than the 2 GiB limit of a release file.'
+        description: 'Also build the full SD image with the data packs (ADR 0040). It goes to the image bucket only, not to the GitHub release.'
         type: boolean
         default: false
 
@@ -55,6 +55,10 @@ jobs:
     needs: build-hosted
     if: always() && needs.build-hosted.result == 'failure'
     runs-on: [self-hosted, aarch64]
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 240
     outputs:
       store_path: ${{ steps.push.outputs.store_path }}
@@ -101,22 +105,14 @@ jobs:
       - name: Push dev shell to the cache
         run: .ci/.github/scripts/push_dev_shell.sh aarch64-linux
 
-      # Data packs go to the pack cache, a public S3 bucket (ADR 0040).
-      - name: Upload data packs to the pack cache
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
-          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: |
-          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            .github/scripts/push_packs.sh
-          else
-            echo "::warning::No pack cache secrets: the data packs are not uploaded"
-          fi
-      # Lean image: the system and an empty PiFinder_data.
+      # Lean image: the system and an empty PiFinder_data. --impure lets the
+      # flake read PIFINDER_IMAGE_VERSION, the version that the image records
+      # in current-build.json. The system store path does not change.
       - name: Build SD image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder -L -o result-sd
+          nix build --impure .#images.pifinder -L -o result-sd
 
       - name: Upload SD image
         uses: actions/upload-artifact@v4
@@ -126,12 +122,15 @@ jobs:
           retention-days: 1
 
       # Full image: the lean image plus the data packs with inFullImage
-      # (ADR 0040). Only on request: see the size check in the release job.
+      # (ADR 0040). Only on request. The release job puts it in the image
+      # bucket only, because it is larger than a release file can be.
       - name: Build full SD image
         id: full
         if: inputs.full_image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder-full -L -o result-full
+          nix build --impure .#images.pifinder-full -L -o result-full
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
@@ -159,11 +158,64 @@ jobs:
           path: result-mig/pifinder-migration.tar.zst
           retention-days: 1
 
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). These
+      # steps come last, because the AWS credentials stay in the environment
+      # of the job after they are set. The upload script comes from this
+      # repository at the commit of this workflow, not from the source
+      # checkout, which can be another repository (source_repository). The
+      # signing key is a secret of the packs environment, and the bucket
+      # accepts only the OIDC token of that environment.
+      - name: Check for the pack signing key
+        id: packkey
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No pack signing key: the data packs are not uploaded"
+          fi
+
+      - name: Check out the trusted upload script
+        if: steps.packkey.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Build missing data packs
+        id: packbuild
+        if: steps.packkey.outputs.set == 'true'
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build . .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
+
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU). Attic
   # substitutes anything already built, so only a kernel/source change compiles
   # from scratch (~1 h here); the result is pushed back so the next build is fast.
   build-hosted:
     runs-on: ubuntu-24.04-arm
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
     timeout-minutes: 150
     outputs:
       store_path: ${{ steps.push.outputs.store_path }}
@@ -206,22 +258,14 @@ jobs:
       - name: Push dev shell to the cache
         run: .ci/.github/scripts/push_dev_shell.sh aarch64-linux
 
-      # Data packs go to the pack cache, a public S3 bucket (ADR 0040).
-      - name: Upload data packs to the pack cache
-        env:
-          AWS_ACCESS_KEY_ID: ${{ secrets.PACKS_AWS_ACCESS_KEY_ID }}
-          AWS_SECRET_ACCESS_KEY: ${{ secrets.PACKS_AWS_SECRET_ACCESS_KEY }}
-          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
-        run: |
-          if [ -n "$PACKS_SIGNING_KEY" ] && [ -n "$AWS_ACCESS_KEY_ID" ]; then
-            .github/scripts/push_packs.sh
-          else
-            echo "::warning::No pack cache secrets: the data packs are not uploaded"
-          fi
-      # Lean image: the system and an empty PiFinder_data.
+      # Lean image: the system and an empty PiFinder_data. --impure lets the
+      # flake read PIFINDER_IMAGE_VERSION, the version that the image records
+      # in current-build.json. The system store path does not change.
       - name: Build SD image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder -L -o result-sd
+          nix build --impure .#images.pifinder -L -o result-sd
 
       - name: Upload SD image
         uses: actions/upload-artifact@v4
@@ -231,12 +275,15 @@ jobs:
           retention-days: 1
 
       # Full image: the lean image plus the data packs with inFullImage
-      # (ADR 0040). Only on request: see the size check in the release job.
+      # (ADR 0040). Only on request. The release job puts it in the image
+      # bucket only, because it is larger than a release file can be.
       - name: Build full SD image
         id: full
         if: inputs.full_image
+        env:
+          PIFINDER_IMAGE_VERSION: ${{ inputs.version }}
         run: |
-          nix build .#images.pifinder-full -L -o result-full
+          nix build --impure .#images.pifinder-full -L -o result-full
           echo "built=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload full SD image
@@ -261,6 +308,55 @@ jobs:
           path: result-mig/pifinder-migration.tar.zst
           retention-days: 1
 
+      # Data packs go to the pack cache, a public S3 bucket (ADR 0040). These
+      # steps come last, because the AWS credentials stay in the environment
+      # of the job after they are set. The upload script comes from this
+      # repository at the commit of this workflow, not from the source
+      # checkout, which can be another repository (source_repository). The
+      # signing key is a secret of the packs environment, and the bucket
+      # accepts only the OIDC token of that environment.
+      - name: Check for the pack signing key
+        id: packkey
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: |
+          if [ -n "$PACKS_SIGNING_KEY" ]; then
+            echo "set=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::No pack signing key: the data packs are not uploaded"
+          fi
+
+      - name: Check out the trusted upload script
+        if: steps.packkey.outputs.set == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Build missing data packs
+        id: packbuild
+        if: steps.packkey.outputs.set == 'true'
+        run: |
+          .trusted-ci/.github/scripts/push_packs.sh --build . .packs-to-upload.txt
+          if [ -s .packs-to-upload.txt ]; then
+            echo "upload=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: AWS credentials for the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 14400
+
+      - name: Upload data packs to the pack cache
+        if: steps.packbuild.outputs.upload == 'true'
+        env:
+          PACKS_SIGNING_KEY: ${{ secrets.PACKS_SIGNING_KEY }}
+        run: .trusted-ci/.github/scripts/push_packs.sh --upload .packs-to-upload.txt
+
   # Arch-independent: package the migration tarball + checksums and publish. Runs
   # on whichever build succeeded (hosted preferred).
   release:
@@ -269,8 +365,12 @@ jobs:
       always() &&
       (needs.build-hosted.result == 'success' || needs.build-native.result == 'success')
     runs-on: ubuntu-latest
+    # The image bucket accepts only the OIDC token of this environment, and
+    # the environment accepts only runs from main.
+    environment: release-images
     permissions:
       contents: write
+      id-token: write
     steps:
       # Base repo (this repo, not the fork source): supplies the TRUSTED manifest
       # scripts and the `origin` the manifest branch is pushed to. Keeps default
@@ -324,15 +424,66 @@ jobs:
           name: migimage-hosted
           path: mig-hosted
 
+      # A beta gets "-beta" after the version, unless the version already
+      # has a suffix (for example 3.1.3-beta2).
       - name: Compute tag
+        env:
+          VERSION: ${{ inputs.version }}
+          TYPE: ${{ inputs.type }}
         run: |
-          TAG="v${{ inputs.version }}"
-          [[ "${{ inputs.type }}" == "beta" ]] && TAG="${TAG}-beta"
+          TAG="v${VERSION}"
+          if [[ "$TYPE" == "beta" && "$VERSION" != *-* ]]; then
+            TAG="${TAG}-beta"
+          fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
+
+      # The release text is release_notes/<version>.md of the source commit.
+      # A beta can also use the file of its base version (3.1.3-beta2 reads
+      # 3.1.3.md). Without a file, the notes input is the text.
+      - name: Read the release text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.source_repository || github.repository }}
+          SOURCE_SHA: ${{ needs.build-hosted.outputs.source_sha || needs.build-native.outputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+          TYPE: ${{ inputs.type }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/notes.md"
+          CANDIDATES=("$VERSION")
+          if [ "$TYPE" = beta ] && [ "${VERSION%%-*}" != "$VERSION" ]; then
+            CANDIDATES+=("${VERSION%%-*}")
+          fi
+          FOUND=""
+          for v in "${CANDIDATES[@]}"; do
+            if gh api -H "Accept: application/vnd.github.raw" \
+                "repos/${REPO}/contents/release_notes/${v}.md?ref=${SOURCE_SHA}" \
+                > "$NOTES_FILE" 2> "$RUNNER_TEMP/notes.err"; then
+              FOUND="release_notes/${v}.md"
+              break
+            fi
+            # Only a missing file goes to the next candidate.
+            if ! grep -q "HTTP 404" "$RUNNER_TEMP/notes.err"; then
+              cat "$RUNNER_TEMP/notes.err" >&2
+              exit 1
+            fi
+          done
+          if [ -n "$FOUND" ]; then
+            echo "The release text is ${FOUND} at ${SOURCE_SHA}."
+          else
+            printf '%s\n' "$NOTES" > "$NOTES_FILE"
+            echo "No release_notes file. The release text is the notes input."
+          fi
+          if [ "$TYPE" = stable ] && ! grep -q '[^[:space:]]' "$NOTES_FILE"; then
+            echo "::error::A stable release needs release_notes/${VERSION}.md or the notes input."
+            exit 1
+          fi
 
       - name: Assemble image + migration tarball + checksums
         env:
           NEW_MIGRATION: ${{ inputs.new_migration_tarball }}
+          FULL_IMAGE: ${{ inputs.full_image }}
         run: |
           set -euo pipefail
           # Only some dirs may exist (downloads are continue-on-error); create
@@ -350,18 +501,17 @@ jobs:
             echo "Missing artifact: migration=[$MIG_SRC]" >&2
             exit 1
           fi
+          if [ "$FULL_IMAGE" = true ] && [ -z "$FULL_SRC" ]; then
+            echo "Missing artifact: full=[$FULL_SRC]" >&2
+            exit 1
+          fi
           mkdir -p release
           cp "$IMAGE_SRC" "release/pifinder-${TAG}.img.zst"
-          # The full image comes only with the full_image input. A release
-          # file can be at most 2 GiB, and the catalog images alone are
-          # 4 GB, so the release stops here with the size.
+          # The full image goes to the image bucket only. A release file can
+          # be at most 2 GiB, and the catalog images alone are 4 GB.
           if [ -n "$FULL_SRC" ]; then
-            FULL_MB=$(( $(stat -c%s "$FULL_SRC") / 1048576 ))
-            if [ "${FULL_MB}" -ge 2048 ]; then
-              echo "::error::full image is ${FULL_MB}MB; a GitHub release file can be at most 2048MB"
-              exit 1
-            fi
-            cp "$FULL_SRC" "release/pifinder-full-${TAG}.img.zst"
+            mkdir -p full
+            mv "$FULL_SRC" "full/pifinder-full-${TAG}.img.zst"
           fi
 
           if [ "$NEW_MIGRATION" = true ]; then
@@ -390,6 +540,54 @@ jobs:
             for f in pifinder-*.img.zst pifinder-migration-*.tar.zst; do
               sha256sum "$f" > "$f.sha256"
             done )
+
+      # The SD images go to the image bucket, before the tag and the
+      # release: a failed upload then publishes nothing, and a new run can
+      # start clean. The lean image is also a release asset. CloudFront
+      # serves the bucket at https://ddbeeedxfpnp0.cloudfront.net/software/.
+      # The names follow the 2.6.x images. S3 removes an image in
+      # software/beta/ 60 days after the upload.
+      - name: AWS credentials for the image bucket
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.RELEASE_IMAGES_ROLE_ARN }}
+          aws-region: us-west-1
+          role-duration-seconds: 7200
+
+      - name: Upload the SD images to the image bucket
+        env:
+          TYPE: ${{ inputs.type }}
+        run: |
+          set -euo pipefail
+          V="${TAG#v}"
+          PREFIX="software/"
+          if [ "$TYPE" = beta ]; then
+            PREFIX="software/beta/"
+          fi
+          mkdir -p s3
+          ln "release/pifinder-${TAG}.img.zst" "s3/PiFinder_${V}.img.zst"
+          if [ -f "full/pifinder-full-${TAG}.img.zst" ]; then
+            mv "full/pifinder-full-${TAG}.img.zst" "s3/PiFinder_${V}_full.img.zst"
+          fi
+          cd s3
+          # The release text is the notes and a link to each SD image.
+          BODY="$RUNNER_TEMP/release-body.md"
+          { cat "$RUNNER_TEMP/notes.md"; printf '\n## SD images\n\n'; } > "$BODY"
+          for f in PiFinder_*.img.zst; do
+            # The checksum file names the file as it is in the bucket.
+            sha256sum "$f" > "$f.sha256"
+            # The image goes first, so a checksum file always has its image.
+            aws s3 cp --no-progress "$f" "s3://pifinder-images/${PREFIX}$f"
+            aws s3 cp --no-progress "$f.sha256" "s3://pifinder-images/${PREFIX}$f.sha256"
+            URL="https://ddbeeedxfpnp0.cloudfront.net/${PREFIX}$f"
+            GB=$(awk -v b="$(stat -c%s "$f")" 'BEGIN { printf "%.1f", b / 1073741824 }')
+            case "$f" in
+              *_full.img.zst) KIND="Full image, with the data packs" ;;
+              *) KIND="Lite image, without the data packs" ;;
+            esac
+            echo "- ${KIND} (${GB} GB): ${URL} ([sha256](${URL}.sha256))" >> "$BODY"
+          done
+          cat "$BODY" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Tag release source commit
         # Only when building this repo. A fork source_repository has a different
@@ -429,7 +627,7 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           name: PiFinder ${{ env.TAG }}
-          body: ${{ inputs.notes }}
+          body_path: ${{ runner.temp }}/release-body.md
           prerelease: ${{ inputs.type == 'beta' }}
           files: |
             release/pifinder-*.zst
@@ -444,7 +642,6 @@ jobs:
         env:
           STORE_PATH: ${{ needs.build-hosted.outputs.store_path || needs.build-native.outputs.store_path }}
           SOURCE_SHA: ${{ needs.build-hosted.outputs.source_sha || needs.build-native.outputs.source_sha }}
-          RELEASE_NOTES: ${{ inputs.notes }}
           NEW_MIGRATION: ${{ inputs.new_migration_tarball }}
         run: |
           set -euo pipefail
@@ -472,4 +669,4 @@ jobs:
               --store-path "$STORE_PATH" \
               "${MIGRATION_ARGS[@]}" \
               --title "PiFinder $TAG" \
-              --notes "$RELEASE_NOTES"
+              --notes "$(cat "$RUNNER_TEMP/notes.md")"

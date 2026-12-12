@@ -495,8 +495,8 @@ class UBXParser:
         hour = data[8]
         minute = data[9]
         seconds = data[10]
-        tAcc = int.from_bytes(data[24:28], "little", signed=False) / 1e9  # nano seconds
-        nano = int.from_bytes(data[24:28], "little", signed=True) / 1e9  # nano seconds
+        tAcc = int.from_bytes(data[12:16], "little", signed=False) / 1e9  # nano seconds
+        nano = int.from_bytes(data[16:20], "little", signed=True) / 1e9  # nano seconds
         gpsFix = data[20]
         numSV = data[23]
         lon = int.from_bytes(data[24:28], "little", signed=True) / 1e7

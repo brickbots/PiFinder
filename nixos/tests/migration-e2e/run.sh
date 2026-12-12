@@ -26,6 +26,10 @@
 #              shard are adopted into the store (ADR 0040) and deleted, and
 #              the download of the rest fails, because QEMU has no network
 #
+# MIGRATION_E2E_TARBALL: a migration tarball (file) to test in place of the
+# one that prepare builds from this flake, for example the tarball of a
+# release. The 2.6.4 migration of a released beta uses that release's tarball.
+#
 # MIGRATION_E2E_SYSTEM: a full system (store path) to test in place of the
 # one that prepare baked. The firstboot stage copies it into the card's store
 # and makes it the first-boot target. With card-init.img, a new build needs
@@ -61,6 +65,7 @@ if [ -z "${MIGRATION_E2E_NS:-}" ]; then
   exec sudo unshare --mount --propagation private -- \
     sudo -u "$(id -un)" MIGRATION_E2E_NS=1 MIGRATION_E2E_DIR="${MIGRATION_E2E_DIR:-}" \
     MIGRATION_E2E_QEMU="${MIGRATION_E2E_QEMU:-}" MIGRATION_E2E_SYSTEM="${MIGRATION_E2E_SYSTEM:-}" \
+    MIGRATION_E2E_TARBALL="${MIGRATION_E2E_TARBALL:+$(readlink -f "$MIGRATION_E2E_TARBALL")}" \
     PATH="$PATH" NIX_PATH="${NIX_PATH:-}" bash "$0" "$@"
 fi
 
@@ -192,7 +197,12 @@ fi
 # --------------------------------------------------------------------------
 if run_stage prepare; then
   log "prepare: build the migration tarball and the full system"
-  TARBALL=$(nixb "$FLAKE#packages.aarch64-linux.migration-tarball")/pifinder-migration.tar.zst
+  if [ -n "${MIGRATION_E2E_TARBALL:-}" ]; then
+    TARBALL=$MIGRATION_E2E_TARBALL
+    log "prepare: tarball $TARBALL"
+  else
+    TARBALL=$(nixb "$FLAKE#packages.aarch64-linux.migration-tarball")/pifinder-migration.tar.zst
+  fi
   SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
 
   mount_part 2 "$MNT/chroot" ext4

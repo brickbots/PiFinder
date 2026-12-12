@@ -79,11 +79,6 @@ in {
   # ---------------------------------------------------------------------------
   boot.loader.generic-extlinux-compatible.configurationLimit = 2;
 
-  nix.gc = {
-    automatic = true;
-    dates = "weekly";
-    options = "--delete-older-than 3d";
-  };
   nix.settings.auto-optimise-store = true;
 
   boot.tmp.useTmpfs = true;
