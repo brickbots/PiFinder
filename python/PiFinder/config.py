@@ -67,12 +67,28 @@ class Config:
         self.config_file_path = Path(utils.data_dir, "config.json")
 
         self.default_file_path = Path(utils.pifinder_dir, "default_config.json")
-        if not os.path.exists(self.config_file_path):
+        had_saved_config = os.path.exists(self.config_file_path)
+        if not had_saved_config:
             self._config_dict = {}
         else:
-            with open(self.config_file_path, "r") as config_file:
-                logger.info("Loading config from %s", self.config_file_path)
-                self._config_dict = json.load(config_file)
+            try:
+                with open(self.config_file_path, "r") as config_file:
+                    logger.info("Loading config from %s", self.config_file_path)
+                    loaded = json.load(config_file)
+                if isinstance(loaded, dict):
+                    self._config_dict = loaded
+                else:
+                    logger.warning(
+                        "Config file %s is not a JSON object; using defaults",
+                        self.config_file_path,
+                    )
+                    self._config_dict = {}
+            except (OSError, ValueError):
+                logger.exception(
+                    "Could not load config from %s; falling back to defaults",
+                    self.config_file_path,
+                )
+                self._config_dict = {}
 
         # Configs written before the rev4 build variants were renamed
         # (v4_* -> rev4_*) still hold the old values; unknown values crash
@@ -86,6 +102,9 @@ class Config:
         # open default default_config
         with open(self.default_file_path, "r") as config_file:
             self._default_config_dict = json.load(config_file)
+
+        self._migrate_asteroid_filters(had_saved_config)
+        self._migrate_satellite_filters(had_saved_config)
 
         # Load the equipment config
         eq_config = self.get_option("equipment")
@@ -155,7 +174,47 @@ class Config:
         if loc_config is None:
             self.locations = locations.Locations(locations=[])
         else:
-            self.locations = locations.Locations.from_dict(loc_config)
+            try:
+                self.locations = locations.Locations.from_dict(loc_config)
+            except (ValueError, TypeError, KeyError):
+                logger.exception(
+                    "Could not load saved locations; falling back to empty list"
+                )
+                self.locations = locations.Locations(locations=[])
+
+    def _migrate_asteroid_filters(self, had_saved_config: bool) -> None:
+        """Enable the new asteroid catalog once in persisted filter lists.
+
+        Defaults already cover fresh installs. The marker prevents a later
+        user choice to disable asteroids from being undone on every startup.
+        """
+        self._add_filter_values_once(
+            had_saved_config,
+            "migration.asteroid_filter_v1",
+            (("filter.selected_catalogs", "MP"), ("filter.object_types", "AS")),
+        )
+
+    def _migrate_satellite_filters(self, had_saved_config: bool) -> None:
+        """Enable the new satellite catalog once in persisted filter lists."""
+        self._add_filter_values_once(
+            had_saved_config,
+            "migration.satellite_filter_v1",
+            (("filter.selected_catalogs", "SA"), ("filter.object_types", "Sat")),
+        )
+
+    def _add_filter_values_once(
+        self, had_saved_config: bool, marker: str, additions: tuple
+    ) -> None:
+        if not had_saved_config or self._config_dict.get(marker):
+            return
+        changes: dict = {marker: True}
+        for option, value in additions:
+            saved_values = self._config_dict.get(option)
+            if isinstance(saved_values, list) and value not in saved_values:
+                saved_values.append(value)
+                changes[option] = saved_values
+        self._config_dict[marker] = True
+        self._persist(changes)
 
     def save_equipment(self):
         """

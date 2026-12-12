@@ -31,6 +31,16 @@ def read_config(config_dir):
     return json.loads((config_dir / "config.json").read_text())
 
 
+def read_settings(config_dir):
+    """config.json without the markers of the one-time filter migrations,
+    which a Config writes when it loads a saved file."""
+    return {
+        key: value
+        for key, value in read_config(config_dir).items()
+        if not key.startswith("migration.")
+    }
+
+
 @pytest.mark.unit
 def test_a_stale_process_saving_one_key_keeps_everything_else(config_dir):
     write_config(config_dir, {"camera_exp": 400000, "target_pixel": [256, 256]})
@@ -67,7 +77,7 @@ def test_resetting_filters_removes_filters_saved_by_other_processes(config_dir):
 
     stale.reset_filters()
 
-    assert read_config(config_dir) == {"language": "de"}
+    assert read_settings(config_dir) == {"language": "de"}
 
 
 @pytest.mark.unit
@@ -85,7 +95,7 @@ def test_an_unreadable_file_is_replaced_by_what_this_process_knows(config_dir):
 
     cfg.set_option("camera_exp", 2)
 
-    assert read_config(config_dir) == {"language": "de", "camera_exp": 2}
+    assert read_settings(config_dir) == {"language": "de", "camera_exp": 2}
 
 
 @pytest.mark.unit

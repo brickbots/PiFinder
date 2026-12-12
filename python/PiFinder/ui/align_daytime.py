@@ -30,6 +30,7 @@ Interaction (the screen starts inactive, like the solve-based Align screen):
 
 from PIL import ImageOps
 
+from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.camera_render import resize_for_display
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
@@ -94,8 +95,8 @@ def display_to_native(selector, resolution, native_res=CAMERA_NATIVE_RES):
 
 
 class UIAlignDaytime(UIModule):
-    __title__ = "ALIGN DAY"
-    __help_name__ = ""
+    __title__ = N_("ALIGN DAY")
+    __help_name__ = "align_daytime"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -167,7 +168,7 @@ class UIAlignDaytime(UIModule):
         if force:
             self.last_update = 0.0
 
-        metadata = self.shared_state.last_image_metadata()
+        metadata = self.snapshot.last_image_metadata()
         last_image_time = metadata["exposure_end"]
 
         if last_image_time > self.last_update or force:
@@ -241,7 +242,7 @@ class UIAlignDaytime(UIModule):
     def _exposure_text(self):
         if self.exposure_mode == "auto":
             return _("AUTO")
-        metadata = self.shared_state.last_image_metadata()
+        metadata = self.snapshot.last_image_metadata()
         exp = metadata.get("exposure_time")
         if exp:
             exp_sec = exp / 1_000_000

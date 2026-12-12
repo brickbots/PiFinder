@@ -1,0 +1,791 @@
+"""USB and WiFi mount connections: the driver properties that PiFinder sets,
+the settings and presets, and the Mount web form."""
+
+import datetime
+import json
+import time
+from pathlib import Path
+from queue import Queue
+from unittest.mock import Mock
+
+import jinja2
+import pytest
+
+from PiFinder import indi_drivers, mount_settings, mountcontrol_indi
+from PiFinder.mount_rate_signs import RateSigns, RateSignStore
+from PiFinder.mount_settings import MountSettings, Preset
+from PiFinder.indi_client import IndiProperty
+from PiFinder.mountcontrol_indi import MountControlIndi, split_address
+from PiFinder.mountcontrol_interface import MAX_MOTION_S, MountControlPhases
+from PiFinder.state import SharedStateObj
+
+pytestmark = pytest.mark.unit
+
+VIEWS = Path(__file__).parent.parent / "views"
+
+
+class FakeClient:
+    """The part of IndiClient that _configure_connection uses."""
+
+    def __init__(self, props: dict[str, dict]):
+        self.props = {
+            name: IndiProperty("Mount", name, "switch", elements=dict(elements))
+            for name, elements in props.items()
+        }
+        self.sent: list[tuple] = []
+
+    def get_property(self, device, name):
+        return self.props.get(name)
+
+    def get_value(self, device, name, element):
+        prop = self.props.get(name)
+        return None if prop is None else prop.elements.get(element)
+
+    def wait_for(self, predicate, timeout):
+        return predicate()
+
+    def set_switch(self, device, name, element, on=True):
+        self.sent.append(("switch", name, element))
+        return True
+
+    def set_text(self, device, name, values):
+        self.sent.append(("text", name, values))
+        return True
+
+
+def _mount(client, connection, address="", port="/dev/ttyACM0", baud=115200):
+    shared_state = Mock(spec=SharedStateObj)
+    # No location and no time yet.
+    shared_state.location.return_value = None
+    shared_state.datetime.return_value = None
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        shared_state,
+        None,
+        MountSettings(True, "SAL-33", connection, port, baud, address),
+    )
+    mount.client = client
+    mount.device = "Mount"
+    return mount
+
+
+TCP_DRIVER = {
+    "CONNECTION_MODE": {"CONNECTION_SERIAL": True, "CONNECTION_TCP": False},
+    "DEVICE_PORT": {"PORT": "/dev/ttyUSB0"},
+    "DEVICE_BAUD_RATE": {"9600": True, "115200": False},
+    "DEVICE_ADDRESS": {"ADDRESS": "", "PORT": ""},
+}
+
+
+def test_usb_sets_serial_mode_port_and_baud():
+    client = FakeClient(TCP_DRIVER)
+    assert _mount(client, "usb")._configure_connection()
+    assert client.sent == [
+        ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
+        ("text", "DEVICE_PORT", {"PORT": "/dev/ttyACM0"}),
+        ("switch", "DEVICE_BAUD_RATE", "115200"),
+    ]
+
+
+def test_wifi_sets_tcp_mode_and_address():
+    client = FakeClient(TCP_DRIVER)
+    assert _mount(client, "wifi", "192.168.0.1:9999")._configure_connection()
+    assert client.sent == [
+        ("switch", "CONNECTION_MODE", "CONNECTION_TCP"),
+        ("text", "DEVICE_ADDRESS", {"ADDRESS": "192.168.0.1", "PORT": "9999"}),
+    ]
+
+
+def test_wifi_empty_address_keeps_driver_default():
+    client = FakeClient(TCP_DRIVER)
+    assert _mount(client, "wifi", "")._configure_connection()
+    assert client.sent == [("switch", "CONNECTION_MODE", "CONNECTION_TCP")]
+
+
+def test_wifi_host_only_keeps_driver_port():
+    client = FakeClient(TCP_DRIVER)
+    assert _mount(client, "wifi", "10.42.0.23")._configure_connection()
+    assert client.sent[-1] == ("text", "DEVICE_ADDRESS", {"ADDRESS": "10.42.0.23"})
+
+
+def test_wifi_fails_for_driver_without_network():
+    client = FakeClient({"DEVICE_PORT": {"PORT": "/dev/ttyUSB0"}})
+    mount = _mount(client, "wifi", "192.168.0.1:9999")
+    assert not mount._configure_connection()
+    assert mount.console_queue.get_nowait()[0] == "WARNING"
+    assert client.sent == []
+
+
+@pytest.mark.parametrize(
+    "address, expected",
+    [
+        ("192.168.0.1:9999", ("192.168.0.1", "9999")),
+        ("onstep.local", ("onstep.local", "")),
+        (":11880", ("", "11880")),
+        ("", ("", "")),
+    ],
+)
+def test_split_address(address, expected):
+    assert split_address(address) == expected
+
+
+# The Mount web form
+
+
+@pytest.fixture
+def drivers(tmp_path, monkeypatch):
+    (tmp_path / "drivers.xml").write_text(
+        '<driversList><devGroup group="Telescopes">'
+        '<device label="SAL-33" manufacturer="MLAstro">'
+        '<driver name="LX200 OnStep">indi_lx200_OnStep</driver></device>'
+        "</devGroup></driversList>"
+    )
+    monkeypatch.setenv("INDI_DATA_DIR", str(tmp_path))
+
+
+def _form(**values):
+    form = {
+        "enabled": "on",
+        "model": "SAL-33",
+        "connection": "wifi",
+        "port": "/dev/ttyUSB0",
+        "baud": "9600",
+        "address": " 192.168.0.1:9999 ",
+    }
+    form.update(values)
+    return {k: v for k, v in form.items() if v is not None}
+
+
+def test_form_to_settings(drivers):
+    assert mount_settings.settings_from_form(_form()) == MountSettings(
+        enabled=True,
+        model="SAL-33",
+        connection="wifi",
+        port="/dev/ttyUSB0",
+        baud=9600,
+        address="192.168.0.1:9999",
+    )
+    off = mount_settings.settings_from_form(_form(enabled=None, model=""))
+    assert off.enabled is False
+    assert off.model == ""
+    by_id = "/dev/serial/by-id/usb-Silicon_Labs_CP2102_0001-if00-port0"
+    assert mount_settings.settings_from_form(_form(port=by_id)).port == by_id
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"connection": "bluetooth"},
+        {"model": "No Such Mount"},
+        {"port": "/etc/passwd"},
+        {"port": "/dev/ttyUSB0; reboot"},
+        {"baud": "1234"},
+        {"baud": "fast"},
+        {"address": "bad host:9999"},
+        {"address": "192.168.0.1:70000"},
+        {"address": "192.168.0.1:port"},
+    ],
+)
+def test_form_errors(drivers, values):
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form(_form(**values))
+
+
+def test_wifi_clients_from_leases(tmp_path):
+    (tmp_path / "dnsmasq-wlan0.leases").write_text(
+        "1794400000 aa:bb:cc:dd:ee:ff 10.42.0.23 OnStep-SWS 01:aa:bb\n"
+        "1794400000 11:22:33:44:55:66 10.42.0.24 * *\n"
+        "garbage\n"
+    )
+    clients = mount_settings.wifi_clients(str(tmp_path / "dnsmasq-*.leases"))
+    assert clients == [
+        mount_settings.WifiClient("OnStep-SWS", "10.42.0.23"),
+        mount_settings.WifiClient("", "10.42.0.24"),
+    ]
+    assert mount_settings.wifi_clients(str(tmp_path / "none-*.leases")) == []
+
+
+def test_mount_template_renders():
+    env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(VIEWS)))
+    env.globals["_"] = lambda s: s
+    html = env.get_template("mount.html").render(
+        title="Mount",
+        values={
+            "enabled": True,
+            "model": "SAL-33",
+            "connection": "wifi",
+            "port": "/dev/ttyACM0",
+            "baud": 115200,
+            "address": "10.42.0.23:9999",
+        },
+        manufacturers={"MLAstro": ["SAL-33"], "OnStep": ["LX200 OnStep"]},
+        usb_ports=mount_settings.USB_PORTS,
+        baud_rates=mount_settings.BAUD_RATES,
+        presets=mount_settings.presets(FakeConfig()),
+        clients=[mount_settings.WifiClient("OnStep-SWS", "10.42.0.23")],
+        error_message=None,
+        status_message="Settings applied",
+    )
+    assert '<option value="SAL-33" selected>' in html
+    assert 'value="wifi" id="connection_wifi" checked' in html
+    assert '<option value="115200" selected>' in html
+    assert "OnStep-SWS (10.42.0.23)" in html
+    assert "/mount/update" in html
+    assert "Settings applied" in html
+    assert "OnStep WiFi" in html and "(built-in)" in html
+
+
+class FakeConfig:
+    """The get_option/set_option part of Config, in memory."""
+
+    def __init__(self, options=None):
+        self.options = dict(options or {})
+
+    def get_option(self, option, default=None):
+        return self.options.get(option, default)
+
+    def set_option(self, option, value):
+        self.options[option] = value
+
+
+def test_settings_round_trip_through_config():
+    cfg = FakeConfig()
+    settings = MountSettings(True, "SAL-33", "wifi", "/dev/ttyACM0", 115200, "x:1")
+    for option, value in settings.options().items():
+        cfg.set_option(option, value)
+    assert MountSettings.from_config(cfg) == settings
+    assert MountSettings.from_config(FakeConfig()) == MountSettings()
+
+
+def test_builtin_presets_use_installed_models():
+    # Each built-in preset names a model label that INDI ships.
+    labels = {
+        "LX200 OnStep",
+        "AZ-GTi Alt-Az WiFi",
+        indi_drivers.SIMULATOR,
+    }
+    assert {p.model for p in mount_settings.BUILTIN_PRESETS} <= labels
+
+
+def test_user_preset_overrides_builtin_and_delete_restores_it():
+    cfg = FakeConfig()
+    builtin = mount_settings.find_preset(cfg, "OnStep WiFi")
+    assert builtin.builtin and builtin.address == "192.168.0.1:9999"
+
+    mine = MountSettings(True, "SAL-33", "wifi", address="10.42.0.23:9998")
+    mount_settings.save_preset(cfg, "onstep wifi", mine)
+    override = mount_settings.find_preset(cfg, "OnStep WiFi")
+    assert not override.builtin
+    assert (override.model, override.address) == ("SAL-33", "10.42.0.23:9998")
+    names = [p.name.lower() for p in mount_settings.presets(cfg)]
+    assert names.count("onstep wifi") == 1
+
+    # Saving again under the same name replaces it.
+    mount_settings.save_preset(cfg, "OnStep WiFi", mine)
+    assert len(cfg.options[mount_settings.PRESETS_OPTION]) == 1
+
+    mount_settings.delete_preset(cfg, "ONSTEP WIFI")
+    assert mount_settings.find_preset(cfg, "OnStep WiFi").builtin
+
+
+def test_preset_apply_keeps_enabled():
+    preset = Preset("Mine", "SAL-33", "wifi", address="10.42.0.23")
+    off = preset.apply(MountSettings(enabled=False))
+    assert off.enabled is False
+    assert (off.model, off.connection, off.address) == ("SAL-33", "wifi", "10.42.0.23")
+
+
+@pytest.mark.parametrize("name", ["", "   ", "x" * 41])
+def test_preset_name_checked(name):
+    with pytest.raises(ValueError):
+        mount_settings.save_preset(FakeConfig(), name, MountSettings())
+
+
+def test_bad_user_preset_in_config_is_skipped():
+    cfg = FakeConfig({mount_settings.PRESETS_OPTION: [{"name": "x", "bogus": 1}]})
+    assert len(mount_settings.presets(cfg)) == len(mount_settings.BUILTIN_PRESETS)
+
+
+def test_reload_config_command_reloads_settings():
+    settings = [MountSettings(enabled=False)]
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        Mock(spec=SharedStateObj),
+        None,
+        settings[0],
+        load_settings=lambda: settings[0],
+    )
+    assert mount.state.name == "MOUNT_UNKNOWN"
+    settings[0] = MountSettings(enabled=True, model="SAL-33")
+    for _step in mount._process_command({"type": "reload_config"}):
+        pass
+    assert mount.settings.model == "SAL-33"
+    assert mount.state.name == "MOUNT_INIT_TELESCOPE"
+    assert mount.console_queue.get_nowait()[0] == "MOUNT"
+
+
+def test_max_wait_setting_from_config():
+    option = mount_settings.MAX_WAIT_OPTION
+    default_config = json.loads(
+        (Path(__file__).parents[2] / "default_config.json").read_text()
+    )
+    assert default_config[option] == mount_settings.MAX_WAIT_DEFAULT_MIN == 30
+    assert mount_settings.max_wait_min(FakeConfig()) == 30.0
+    assert mount_settings.max_wait_min(FakeConfig({option: 120})) == 120.0
+    for bad in (0, -5, "1 h", None, True):
+        assert mount_settings.max_wait_min(FakeConfig({option: bad})) == 30.0
+
+
+def test_reload_config_reads_the_max_wait_without_a_new_connection():
+    settings = MountSettings(enabled=False)
+    waits = [30.0]
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        Mock(spec=SharedStateObj),
+        None,
+        settings,
+        load_settings=lambda: settings,
+        load_max_wait=lambda: waits[0],
+    )
+    assert mount.max_wait_min == 30.0
+    client = mount.client
+    waits[0] = 120.0
+    for _step in mount._process_command({"type": "reload_config"}):
+        pass
+    assert mount.max_wait_min == 120.0
+    assert mount.client is client
+    assert mount.state.name == "MOUNT_UNKNOWN"
+
+
+def _slewing_mount(target):
+    mount = _mount(FakeClient({}), "usb")
+    mount._slewing = True
+    mount._slew_busy_seen = True
+    mount._slew_target = target
+    return mount
+
+
+def test_slew_end_at_target_is_target_reached():
+    mount = _slewing_mount((84.0, 22.0))
+    mount._mount_current_position(84.001, 22.0, "Ok")
+    assert mount.target_reached
+    assert mount.console_queue.empty()
+
+
+def test_slew_end_far_from_target_is_interrupted():
+    """The driver ended the slew elsewhere: no target reached, so REFINE
+    does not sync to a wrong place."""
+    mount = _slewing_mount((84.0, 22.0))
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._mount_current_position(325.8, 22.0, "Ok")
+    assert not mount.target_reached
+    assert mount.state == MountControlPhases.MOUNT_STOPPED
+    assert mount.console_queue.get_nowait() == ["WARNING", "Goto interrupted"]
+
+
+def test_location_waits_while_the_mount_slews():
+    mount = _mount(FakeClient({}), "usb")
+    mount.sync_mount_location_and_time = Mock()
+    mount._slewing = True
+    mount._slew_start = time.monotonic()
+    mount.periodic_mount_task()
+    mount.sync_mount_location_and_time.assert_not_called()
+    mount._slewing = False
+    mount.current_time = 0.0
+    mount.periodic_mount_task()
+    mount.sync_mount_location_and_time.assert_called_once()
+
+
+def test_no_new_site_during_a_follow():
+    """A new location during a follow would move the reported RA under the
+    pointing offset of the follow. It waits until the follow ends."""
+    mount = _mount(FakeClient({}), "usb")
+    mount.sync_mount_location_and_time = Mock()
+    mount._follow = Mock()
+    mount.update_site()
+    mount.last_periodic_update = 0.0
+    mount.periodic_mount_task()
+    mount.sync_mount_location_and_time.assert_not_called()
+    mount._follow = None
+    mount.update_site()
+    mount.sync_mount_location_and_time.assert_called_once()
+
+
+def test_time_is_sent_again_when_the_pifinder_clock_changes():
+    """A GPS fix corrects the clock of PiFinder: the mount gets the new
+    time, and the base class hears of the frame change."""
+    client = FakeClient({"TIME_UTC": {"UTC": "", "OFFSET": ""}})
+    mount = _mount(client, "usb")
+    offset = [0.0]
+    mount.shared_state.datetime.side_effect = lambda: datetime.datetime.now(
+        datetime.timezone.utc
+    ) + datetime.timedelta(seconds=offset[0])
+    mount.mount_site_changed = Mock()
+    assert mount.sync_mount_location_and_time()
+    assert not mount.sync_mount_location_and_time()
+    assert len(client.sent) == 1
+    offset[0] = 60.0
+    assert mount.sync_mount_location_and_time()
+    assert len(client.sent) == 2
+    shift = mount.mount_site_changed.call_args.args[0]
+    assert shift == pytest.approx(60.0 * 360.98564736629 / 86400.0, rel=0.01)
+
+
+MOTION_DRIVER = {
+    "TELESCOPE_MOTION_NS": {"MOTION_NORTH": False, "MOTION_SOUTH": False},
+    "TELESCOPE_MOTION_WE": {"MOTION_WEST": False, "MOTION_EAST": False},
+    "TELESCOPE_SLEW_RATE": {"1x": True, "2x": False, "3x": False, "4x": False},
+}
+
+
+class MotionClient(FakeClient):
+    def set_switch_off(self, device, name):
+        self.sent.append(("off", name))
+        return True
+
+
+def test_continuous_move_uses_the_motion_switches():
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    assert mount.start_motion(1.0, 0.0)
+    assert ("switch", "TELESCOPE_MOTION_NS", "MOTION_NORTH") in client.sent
+    assert ("switch", "TELESCOPE_SLEW_RATE", "3x") in client.sent
+    assert not any(c[1] == "TELESCOPE_MOTION_WE" for c in client.sent)
+    client.sent.clear()
+    # A diagonal moves both axes.
+    assert mount.start_motion(-0.7, -0.7)
+    assert ("switch", "TELESCOPE_MOTION_NS", "MOTION_SOUTH") in client.sent
+    assert ("switch", "TELESCOPE_MOTION_WE", "MOTION_WEST") in client.sent
+    client.sent.clear()
+    assert mount.stop_motion()
+    assert client.sent == [
+        ("off", "TELESCOPE_MOTION_NS"),
+        ("off", "TELESCOPE_MOTION_WE"),
+    ]
+
+
+def _run(mount, command):
+    for _step in mount._process_command(command, 1, 0.0):
+        pass
+
+
+def test_motion_commands_stop_and_time_out():
+    mount = _mount(MotionClient(MOTION_DRIVER), "usb")
+    mount.start_motion = Mock(return_value=True)
+    mount.stop_motion = Mock(return_value=True)
+    _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
+    assert mount.mount_status().text == "Moving"
+    # Another command ends the move first.
+    mount.move_mount_to_target = Mock(return_value=True)
+    _run(mount, {"type": "goto_target", "ra": 1.0, "dec": 2.0})
+    mount.stop_motion.assert_called_once()
+    # A move whose release never comes stops after MAX_MOTION_S.
+    _run(mount, {"type": "motion_start", "north": 0.0, "east": 1.0})
+    mount.check_motion_timeout(time.monotonic() + MAX_MOTION_S + 1)
+    assert mount.stop_motion.call_count == 2
+    assert ["WARNING", "Move stopped"] in list(mount.console_queue.queue)
+
+
+def test_mount_uses_the_rate_signs_of_its_pier_side():
+    """The mount reads TELESCOPE_PIER_SIDE before it uses the rate signs.
+    The drift compensation uses the same signs."""
+    store = RateSignStore()
+    store.save("SAL-33", "PIER_WEST", [-1.0, -1.0])
+    mount = _mount(FakeClient({}), "usb")
+    mount.rate_signs = RateSigns(store)
+    mount.rate_signs.load("SAL-33")
+    assert mount.pier_side() is None
+    mount._check_pier_side()
+    assert (mount.rate_signs.ra.sign, mount.rate_signs.dec.sign) == (-1.0, 1.0)
+    mount.client = FakeClient(
+        {"TELESCOPE_PIER_SIDE": {"PIER_EAST": False, "PIER_WEST": True}}
+    )
+    assert mount.pier_side() == "PIER_WEST"
+    mount._check_pier_side()
+    assert mount.rate_signs.dec.sign == -1.0 and mount.rate_signs.dec.confirmed
+    # East has no stored sign: the same sign, to learn.
+    mount.client.props["TELESCOPE_PIER_SIDE"].elements.update(
+        PIER_EAST=True, PIER_WEST=False
+    )
+    mount._check_pier_side()
+    assert mount.rate_signs.dec.sign == -1.0 and not mount.rate_signs.dec.confirmed
+    # The drift check turns the sign of the current side.
+    mount._last_drift = (0.0, 0.0, 1e-4, 1e-6)
+    mount._check_drift_directions(0.0, 0.0, 2e-4, 1e-6)
+    assert mount.rate_signs.dec.sign == 1.0
+
+
+def test_a_held_arrow_makes_one_step_on_an_alt_az_mount():
+    """INDI moves an alt-az mount with the motion switches in altitude and
+    azimuth, not in sky directions."""
+    mount = _mount(MotionClient(MOTION_DRIVER), "wifi")
+    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "wifi")
+    mount.start_motion = Mock(return_value=True)
+    mount.move_mount_offset = Mock(return_value=True)
+    _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
+    mount.start_motion.assert_not_called()
+    mount.move_mount_offset.assert_called_once_with(1.0, 0.0, mount.step_size)
+    assert mount._motion_started is None
+
+
+def test_the_driver_mount_type_marks_an_alt_az_mount():
+    client = MotionClient(
+        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
+    )
+    mount = _mount(client, "usb")
+    assert not mount.continuous_motion()
+    client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
+    assert mount.continuous_motion()
+
+
+TRACK_DRIVER = {
+    "TELESCOPE_ABORT_MOTION": {"ABORT": False},
+    "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False, "TRACK_CUSTOM": True},
+}
+
+
+def test_stop_and_manual_moves_end_the_custom_rates():
+    client = MotionClient(TRACK_DRIVER)
+    mount = _mount(client, "usb")
+    mount._custom_tracking = True
+    assert mount.stop_mount()
+    assert ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL") in client.sent
+    client.sent.clear()
+    assert mount.stop_mount()
+    # Already sidereal: nothing more.
+    assert ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL") not in client.sent
+
+
+def test_a_settings_change_stops_a_slew_first():
+    mount = _mount(MotionClient(TRACK_DRIVER), "usb")
+    mount._slewing = True
+    mount._slew_start = time.monotonic()
+    mount.stop_mount = Mock(return_value=True)
+    mount.disconnect_mount = Mock(return_value=True)
+    mount._load_settings = lambda: MountSettings(False, "SAL-33", "usb")
+    indi_stop = indi_drivers.stop_driver
+    indi_drivers.stop_driver = Mock()
+    try:
+        mount.reload_settings()
+    finally:
+        indi_drivers.stop_driver = indi_stop
+    mount.stop_mount.assert_called_once()
+    mount.disconnect_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+
+
+def test_a_lost_connection_connects_again():
+    mount = _mount(MotionClient({}), "usb")
+    mount.client = Mock()
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount._slewing = True
+    mount._on_property("disconnected", "", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    assert mount.device is None
+    assert not mount._slewing
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount connection lost"]
+    # Only once.
+    mount.check_connection()
+    assert mount.console_queue.empty()
+
+
+def test_a_deleted_device_is_a_lost_connection():
+    mount = _mount(MotionClient({}), "usb")
+    mount.client = Mock()
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount._on_property("del", "Other", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_STOPPED
+    mount._on_property("del", "Mount", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_an_own_disconnect_is_not_a_lost_connection():
+    mount = _mount(MotionClient({}), "usb")
+    client = Mock()
+    client.is_connected.return_value = False
+    client.disconnect.side_effect = lambda: mount._on_property(
+        "disconnected", "", None, None
+    )
+    mount.client = client
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.disconnect_mount()
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+
+
+def test_a_stop_ends_a_slow_connect():
+    """The connect waits in slices and ends when a STOP waits. The INIT
+    phase then makes no new attempt."""
+    client = MotionClient({})
+    client.wait_for = Mock(return_value=False)
+    mount = _mount(client, "usb")
+    mount.mount_queue.put({"type": "stop_movement"})
+    with pytest.raises(mountcontrol_indi.InitInterrupted):
+        mount._wait(lambda: False, 10.0)
+    assert client.wait_for.call_count == 1
+
+    mount._init_mount = Mock(side_effect=mountcontrol_indi.InitInterrupted)
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    for _step in mount._process_phase(retry_count=3, delay=0.0):
+        pass
+    mount._init_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+    # The STOP still waits for the loop.
+    assert mount._next_command() == {"type": "stop_movement"}
+
+
+def test_the_wait_ends_at_its_timeout():
+    client = MotionClient({})
+    client.wait_for = Mock(return_value=False)
+    mount = _mount(client, "usb")
+    assert not mount._wait(lambda: False, 0.6)
+    assert client.wait_for.call_count >= 2
+
+
+def test_port_choices_have_the_by_id_links(tmp_path):
+    (tmp_path / "usb-Silicon_Labs_CP2102_0001-if00-port0").touch()
+    (tmp_path / "bad name; rm").touch()
+    choices = mount_settings.usb_port_choices(str(tmp_path))
+    assert choices[: len(mount_settings.USB_PORTS)] == list(mount_settings.USB_PORTS)
+    assert choices[len(mount_settings.USB_PORTS) :] == [
+        "/dev/serial/by-id/usb-Silicon_Labs_CP2102_0001-if00-port0"
+    ]
+
+
+def test_connect_waits_past_stale_ok_disconnect(monkeypatch):
+    """After a clean DISCONNECT, CONNECTION is state=Ok with CONNECT=False.
+    _connect_driver must not accept that stale Ok as connected."""
+    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
+    client.props["CONNECTION"].state = "Ok"
+    mount = _mount(client, "usb")
+    monkeypatch.setattr(mountcontrol_indi, "CONNECT_START_S", 0.05)
+    monkeypatch.setattr(mountcontrol_indi, "CONNECT_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.02)
+    monkeypatch.setattr(mountcontrol_indi, "CONNECTION_MODE_WAIT_S", 0.0)
+
+    # Stays disconnected (state=Ok, CONNECT=False): must fail, not pass.
+    assert not mount._connect_driver()
+
+    # Transitions from stale Ok+DISCONNECT -> Busy -> Ok+CONNECT: must pass.
+    transitions = iter(
+        [
+            ("Busy", False, True),
+            ("Ok", True, False),
+        ]
+    )
+
+    def wait_for(predicate, _timeout):
+        if predicate():
+            return True
+        nxt = next(transitions, None)
+        if nxt is not None:
+            state, conn, disc = nxt
+            prop = client.props["CONNECTION"]
+            prop.state = state
+            prop.elements["CONNECT"] = conn
+            prop.elements["DISCONNECT"] = disc
+            return predicate()
+        return False
+
+    client.wait_for = wait_for
+    assert mount._connect_driver()
+
+
+def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):
+    """When reload_settings needs a USB replug, do not follow the warning
+    with a routine MOUNT notice that immediately replaces it on screen."""
+    mount = _mount(MotionClient({}), "usb")
+    mount.device = None
+    mount.client = Mock(is_connected=Mock(return_value=False))
+    mount.settings = MountSettings(False, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount._load_settings = lambda: MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    monkeypatch.setattr(mountcontrol_indi.mount_service, "apply", lambda *_a: True)
+    monkeypatch.setattr(indi_drivers, "stop_driver", Mock())
+
+    mount.reload_settings()
+
+    messages = []
+    while not mount.console_queue.empty():
+        messages.append(mount.console_queue.get_nowait())
+    assert messages == [["WARNING", "Replug USB device"]]
+
+
+def test_interrupted_init_clears_unconnected_device():
+    """Interrupting init_mount before CONNECTION.CONNECT is On must not leave
+    self.device set or mount_connected() returning True."""
+    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
+    client.is_connected = Mock(return_value=True)
+    mount = _mount(client, "usb")
+
+    def interrupt(_ra, _dec):
+        mount.device = "Mount"
+        raise mountcontrol_indi.InitInterrupted
+
+    mount._init_mount = interrupt
+    assert not mount.init_mount()
+    assert mount.init_interrupted
+    assert mount.device is None
+    assert not mount.mount_connected()
+
+
+def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
+    """Automatic reconnect after a lost connection reconnects to the driver
+    without unparking or turning tracking on; manual init still does."""
+    client = MotionClient(
+        {
+            "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
+            "EQUATORIAL_EOD_COORD": {"RA": 0.0, "DEC": 0.0},
+            "GEOGRAPHIC_COORD": {"LAT": 0.0, "LONG": 0.0, "ELEV": 0.0},
+            "TIME_UTC": {"UTC": "", "OFFSET": "0"},
+            "TELESCOPE_PARK": {"PARK": True, "UNPARK": False},
+            "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False},
+            "TELESCOPE_TRACK_STATE": {"TRACK_ON": False, "TRACK_OFF": True},
+        }
+    )
+    client.is_connected = Mock(return_value=True)
+    client.devices = Mock(return_value=["Mount"])
+    client.device_interface = Mock(return_value=1)
+    client.disconnect = Mock()
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(True, "Telescope Simulator", "usb")
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    monkeypatch.setattr(
+        indi_drivers,
+        "find_model",
+        lambda _label: indi_drivers.MountModel(
+            "Sim", "Telescope Simulator", "drv", "Mount"
+        ),
+    )
+    monkeypatch.setattr(indi_drivers, "start_driver", lambda _m: True)
+
+    mount._on_property("disconnected", "", None, None)
+    mount.check_connection()
+    assert mount._auto_reconnect
+    assert mount.init_mount()
+    assert ("switch", "TELESCOPE_PARK", "UNPARK") not in client.sent
+    assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") not in client.sent
+
+    # Explicit manual init still unparks and turns tracking on.
+    client.sent.clear()
+    mount.on_manual_init()
+    assert mount.init_mount()
+    assert ("switch", "TELESCOPE_PARK", "UNPARK") in client.sent
+    assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") in client.sent
+
+
+def test_simulator_and_empty_model_do_not_claim_usb_port():
+    assert (
+        MountSettings(True, "Telescope Simulator", "usb", "/dev/ttyUSB0").usb_port
+        is None
+    )
+    assert MountSettings(True, "", "usb", "/dev/ttyUSB0").usb_port is None
+    assert MountSettings(True, "SAL-33", "wifi", "/dev/ttyUSB0").usb_port is None
+    assert (
+        MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0").usb_port == "/dev/ttyUSB0"
+    )

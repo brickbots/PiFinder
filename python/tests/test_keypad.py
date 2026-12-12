@@ -165,3 +165,125 @@ def test_keyboard_pi_derived_keycodes_survive_the_extraction(keyboard_pi_module)
         keypad.keymap_index(4, 1),  # UP, rev3 bottom row
         keypad.keymap_index(4, 2),  # DOWN, rev3 bottom row
     }
+
+
+# --- HoldTracker -------------------------------------------------------------
+
+
+def _code_of(key):
+    return keypad.KEYMAP.index(key)
+
+
+@pytest.mark.unit
+def test_short_arrow_press_has_no_hold_events():
+    tracker = keypad.HoldTracker(keypad.KEYMAP)
+    up = _code_of(K.UP)
+    tracker.press(up, 10.0)
+    assert tracker.tick(10.2) == []
+    assert tracker.release(up) == []
+
+
+@pytest.mark.unit
+def test_held_arrow_starts_once_and_ends_on_release():
+    tracker = keypad.HoldTracker(keypad.KEYMAP)
+    left = _code_of(K.LEFT)
+    tracker.press(left, 10.0)
+    assert tracker.tick(10.0 + keypad.HOLD_START_S) == [K.HOLD_LEFT]
+    assert tracker.tick(12.0) == []
+    assert tracker.release(left) == [K.HOLD_END]
+    assert tracker.release(left) == []
+
+
+@pytest.mark.unit
+def test_number_keys_and_second_arrows_do_not_hold():
+    tracker = keypad.HoldTracker(keypad.KEYMAP)
+    five = keypad.KEYMAP.index(5)
+    tracker.press(five, 0.0)
+    assert tracker.tick(5.0) == []
+    up, down = _code_of(K.UP), _code_of(K.DOWN)
+    tracker.press(up, 10.0)
+    assert tracker.tick(11.0) == [K.HOLD_UP]
+    tracker.press(down, 11.0)
+    assert tracker.tick(12.0) == []
+    assert tracker.release(down) == []
+    assert tracker.release(up) == [K.HOLD_END]
+
+
+@pytest.mark.unit
+def test_keyboard_pi_has_a_hold_tracker(keyboard_pi_module):
+    kb = keyboard_pi_module.KeyboardPi.__new__(keyboard_pi_module.KeyboardPi)
+    keyboard_pi_module.KeyboardPi.__init__(kb, None)
+    assert isinstance(kb.holds, keypad.HoldTracker)
+
+
+@pytest.mark.unit
+def test_left_release_at_long_press_tick_still_sends_hold_end(
+    keyboard_pi_module, monkeypatch
+):
+    """Releasing LEFT on the exact 1 s long-press scan tick must still emit
+    HOLD_END even though the long-press branch clears pressed."""
+    from queue import Queue
+
+    q: Queue = Queue()
+    kb = keyboard_pi_module.KeyboardPi(q)
+    kb.get_keyboard_key = lambda: 0
+
+    left_idx = _code_of(K.LEFT)
+    left_row, left_col = divmod(left_idx, len(keypad.MATRIX_COLS))
+    active_row = [None]
+    tick = [0]
+
+    class _StopScan(Exception):
+        pass
+
+    gpio = keyboard_pi_module.GPIO
+    gpio.BCM = 11
+    gpio.IN = 1
+    gpio.OUT = 0
+    gpio.PUD_UP = 22
+    gpio.LOW = 0
+    gpio.HIGH = 1
+    gpio.setmode = lambda _m: None
+
+    def setup(pin, mode, **_kwargs):
+        if mode == gpio.OUT and pin in keypad.MATRIX_ROWS:
+            active_row[0] = keypad.MATRIX_ROWS.index(pin)
+        elif mode == gpio.IN and pin in keypad.MATRIX_ROWS:
+            active_row[0] = None
+
+    def read_pin(pin):
+        if pin == keypad.POWER_GPIO:
+            return gpio.HIGH
+        # Hold LEFT through tick 61 (just before the 1 s long-press clears
+        # pressed on tick 62), then release it on tick 62.
+        if (
+            tick[0] < 62
+            and active_row[0] == left_row
+            and pin == keypad.MATRIX_COLS[left_col]
+        ):
+            return gpio.LOW
+        return gpio.HIGH
+
+    def fake_sleep(_s):
+        tick[0] += 1
+        if tick[0] > 63:
+            raise _StopScan
+
+    gpio.setup = setup
+    gpio.input = read_pin
+    monkeypatch.setattr(keyboard_pi_module, "sleep", fake_sleep)
+    monkeypatch.setattr(keyboard_pi_module, "time", lambda: tick[0] / 60.0)
+    monkeypatch.setattr(
+        keyboard_pi_module.MultiprocLogging, "configurer", lambda _q: None
+    )
+
+    with pytest.raises(_StopScan):
+        kb.run_keyboard(None)
+
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    assert K.HOLD_LEFT in events
+    assert K.LNG_LEFT in events
+    assert K.HOLD_END in events
+    assert kb.holds._holding is None

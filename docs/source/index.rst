@@ -81,6 +81,7 @@ Join the `PiFinder Discord server <https://discord.gg/Nk5fHcAtWD>`_ for support 
    catalogs
    connectivity
    skysafari
+   mount_control
    troubleshooting
 
 .. toctree::
@@ -92,6 +93,7 @@ Join the `PiFinder Discord server <https://discord.gg/Nk5fHcAtWD>`_ for support 
    BOM
    software
    sd_card
+   nixos_migration
    v25_upgrade
 
 .. toctree::

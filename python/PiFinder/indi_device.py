@@ -1,0 +1,648 @@
+"""PiFinder as an INDI telescope device.
+
+INDI clients such as SkySafari 7 and KStars connect to the public indiserver
+and see a telescope device named "PiFinder". Its position is the plate solve,
+so it shows where the telescope really points. A target from a client goes to
+PiFinder mount control, or to the PiFinder screen when there is no mount.
+
+This process speaks the driver side of the INDI protocol on a Unix socket.
+indiserver runs a relay driver (socat) that connects to the socket. The relay
+retries the connect, so a PiFinder restart does not stop indiserver. A chained
+remote device ("PiFinder@host:port") is not used: when its connect fails,
+indiserver exits.
+"""
+
+import datetime
+import logging
+import os
+import socket
+import tempfile
+import time
+import xml.etree.ElementTree as ET
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass, field
+from multiprocessing import Queue
+from pathlib import Path
+from typing import Optional, cast
+from xml.sax.saxutils import escape
+
+from PiFinder import calc_utils
+from PiFinder.indi_client import TELESCOPE_INTERFACE, parse_number, quoteattr
+from PiFinder.mountcontrol_interface import angular_distance
+from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.pos_server import push_target
+
+logger = logging.getLogger("IndiDevice")
+
+DEVICE = "PiFinder"
+SOCKET_ENV = "PIFINDER_INDI_SOCKET"
+# The device looks for a new position this often, and sends it when it
+# changed. The IMU moves the position between two plate solves, so a client
+# sees a smooth move. An unchanged position goes out once per heartbeat.
+UPDATE_PERIOD_S = 0.25
+POSITION_HEARTBEAT_S = 1.0
+_RECV_SIZE = 65536
+# A goto shows Busy at least this long, because the mount process needs
+# some time to publish the new phase.
+GOTO_BUSY_MIN_S = 3.0
+# A client Align (a sync) is a PiFinder alignment: the eyepiece is on the
+# object. The object must be near the camera center, else the user aligned
+# on the wrong object. The camera field of view is about 10 degrees.
+ALIGN_MAX_DEG = 5.0
+
+_UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
+_MOVING_PHASES = (
+    "MOUNT_TARGET_ACQUISITION_MOVE",
+    "MOUNT_TARGET_ACQUISITION_REFINE",
+    "MOUNT_SPIRAL_SEARCH",
+)
+
+
+def socket_path() -> Path:
+    default = Path(tempfile.gettempdir()) / "pifinder-indi.sock"
+    return Path(os.environ.get(SOCKET_ENV, default))
+
+
+@dataclass
+class Vector:
+    """One property vector of the device."""
+
+    name: str
+    type: str  # "Number", "Switch" or "Text"
+    label: str
+    group: str
+    perm: str
+    values: dict[str, float | bool | str]
+    labels: dict[str, str]
+    state: str = "Idle"
+    rule: str = ""
+    # Number elements: (format, min, max, step).
+    formats: dict[str, tuple[str, float, float, float]] = field(default_factory=dict)
+
+
+def _number(name, label, group, perm, elements) -> Vector:
+    """elements: (name, label, format, min, max, value)."""
+    return Vector(
+        name=name,
+        type="Number",
+        label=label,
+        group=group,
+        perm=perm,
+        values={e[0]: e[5] for e in elements},
+        labels={e[0]: e[1] for e in elements},
+        formats={e[0]: (e[2], e[3], e[4], 0.0) for e in elements},
+    )
+
+
+def _switch(name, label, group, rule, elements) -> Vector:
+    """elements: (name, label, on)."""
+    return Vector(
+        name=name,
+        type="Switch",
+        label=label,
+        group=group,
+        perm="rw",
+        rule=rule,
+        values={e[0]: e[2] for e in elements},
+        labels={e[0]: e[1] for e in elements},
+    )
+
+
+def _text(name, label, group, perm, elements) -> Vector:
+    """elements: (name, label, value)."""
+    return Vector(
+        name=name,
+        type="Text",
+        label=label,
+        group=group,
+        perm=perm,
+        values={e[0]: e[2] for e in elements},
+        labels={e[0]: e[1] for e in elements},
+    )
+
+
+def _value_text(vector: Vector, value: float | bool | str) -> str:
+    if vector.type == "Switch":
+        return "On" if value else "Off"
+    if vector.type == "Number":
+        return format(float(value), ".10g")
+    return escape(str(value))
+
+
+def _timestamp() -> str:
+    return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
+
+
+class IndiDevice:
+    """The properties of the PiFinder device and the answers to client
+    messages. It does no socket I/O: every method returns the XML to send."""
+
+    def __init__(
+        self,
+        shared_state,
+        mount_queue: Queue,
+        ui_queue: Queue,
+        clock: Callable[[], float] = time.time,
+    ) -> None:
+        self.shared_state = shared_state
+        self.mount_queue = mount_queue
+        self.ui_queue = ui_queue
+        self.clock = clock
+        self._goto_time: Optional[float] = None
+        self._location_key: Optional[tuple[float, float, float]] = None
+        self._tracking_sent: Optional[bool] = None
+        self._position_sent: Optional[tuple] = None
+        self._position_time = 0.0
+        main = "Main Control"
+        site = "Site Management"
+        self.vectors: dict[str, Vector] = {
+            v.name: v
+            for v in (
+                _switch(
+                    "CONNECTION",
+                    "Connection",
+                    main,
+                    "OneOfMany",
+                    [("CONNECT", "Connect", False), ("DISCONNECT", "Disconnect", True)],
+                ),
+                _text(
+                    "DRIVER_INFO",
+                    "Driver Info",
+                    "General Info",
+                    "ro",
+                    [
+                        ("DRIVER_NAME", "Name", "PiFinder"),
+                        ("DRIVER_EXEC", "Exec", "indi_pifinder"),
+                        ("DRIVER_VERSION", "Version", "0.1"),
+                        ("DRIVER_INTERFACE", "Interface", str(TELESCOPE_INTERFACE)),
+                    ],
+                ),
+                _number(
+                    "EQUATORIAL_EOD_COORD",
+                    "Eq. Coordinates",
+                    main,
+                    "rw",
+                    [
+                        ("RA", "RA (hh:mm:ss)", "%010.6m", 0.0, 24.0, 0.0),
+                        ("DEC", "DEC (dd:mm:ss)", "%010.6m", -90.0, 90.0, 0.0),
+                    ],
+                ),
+                _switch(
+                    "ON_COORD_SET",
+                    "On Set",
+                    main,
+                    "OneOfMany",
+                    [
+                        ("TRACK", "Track", True),
+                        ("SLEW", "Slew", False),
+                        ("SYNC", "Sync", False),
+                    ],
+                ),
+                _switch(
+                    "TELESCOPE_ABORT_MOTION",
+                    "Abort Motion",
+                    main,
+                    "AtMostOne",
+                    [("ABORT", "Abort", False)],
+                ),
+                _switch(
+                    "TELESCOPE_MOTION_NS",
+                    "Motion N/S",
+                    "Motion Control",
+                    "AtMostOne",
+                    [
+                        ("MOTION_NORTH", "North", False),
+                        ("MOTION_SOUTH", "South", False),
+                    ],
+                ),
+                _switch(
+                    "TELESCOPE_MOTION_WE",
+                    "Motion W/E",
+                    "Motion Control",
+                    "AtMostOne",
+                    [("MOTION_WEST", "West", False), ("MOTION_EAST", "East", False)],
+                ),
+                _switch(
+                    "TELESCOPE_SLEW_RATE",
+                    "Slew Rate",
+                    "Motion Control",
+                    "OneOfMany",
+                    [
+                        ("1x", "Guide", False),
+                        ("2x", "Centering", False),
+                        ("3x", "Find", True),
+                        ("4x", "Max", False),
+                    ],
+                ),
+                _switch(
+                    "TELESCOPE_TRACK_STATE",
+                    "Tracking",
+                    main,
+                    "OneOfMany",
+                    [("TRACK_ON", "On", False), ("TRACK_OFF", "Off", True)],
+                ),
+                _number(
+                    "GEOGRAPHIC_COORD",
+                    "Location",
+                    site,
+                    "rw",
+                    [
+                        ("LAT", "Lat (dd:mm:ss)", "%010.6m", -90.0, 90.0, 0.0),
+                        ("LONG", "Lon (dd:mm:ss)", "%010.6m", 0.0, 360.0, 0.0),
+                        ("ELEV", "Elevation (m)", "%g", -200.0, 10000.0, 0.0),
+                    ],
+                ),
+                _text(
+                    "TIME_UTC",
+                    "UTC",
+                    site,
+                    "rw",
+                    [("UTC", "UTC Time", ""), ("OFFSET", "UTC Offset", "0")],
+                ),
+            )
+        }
+
+    # XML out
+
+    def def_vector(self, vector: Vector) -> str:
+        tag = f"def{vector.type}Vector"
+        attrs = (
+            f"device={quoteattr(DEVICE)} name={quoteattr(vector.name)} "
+            f"label={quoteattr(vector.label)} group={quoteattr(vector.group)} "
+            f"state={quoteattr(vector.state)} perm={quoteattr(vector.perm)} "
+            f'timeout="60" timestamp={quoteattr(_timestamp())}'
+        )
+        if vector.rule:
+            attrs += f" rule={quoteattr(vector.rule)}"
+        lines = [f"<{tag} {attrs}>"]
+        for element, value in vector.values.items():
+            one = f"def{vector.type}"
+            extra = ""
+            if vector.type == "Number":
+                fmt, low, high, step = vector.formats[element]
+                extra = (
+                    f" format={quoteattr(fmt)} min={quoteattr(str(low))}"
+                    f" max={quoteattr(str(high))} step={quoteattr(str(step))}"
+                )
+            label = quoteattr(vector.labels[element])
+            lines.append(
+                f"  <{one} name={quoteattr(element)} label={label}{extra}>"
+                f"{_value_text(vector, value)}</{one}>"
+            )
+        lines.append(f"</{tag}>\n")
+        return "\n".join(lines)
+
+    def set_vector(self, vector: Vector, message: str = "") -> str:
+        tag = f"set{vector.type}Vector"
+        attrs = (
+            f"device={quoteattr(DEVICE)} name={quoteattr(vector.name)} "
+            f"state={quoteattr(vector.state)} timestamp={quoteattr(_timestamp())}"
+        )
+        if message:
+            attrs += f" message={quoteattr(message)}"
+        lines = [f"<{tag} {attrs}>"]
+        for element, value in vector.values.items():
+            one = f"one{vector.type}"
+            lines.append(
+                f"  <{one} name={quoteattr(element)}>"
+                f"{_value_text(vector, value)}</{one}>"
+            )
+        lines.append(f"</{tag}>\n")
+        return "\n".join(lines)
+
+    def all_defs(self) -> list[str]:
+        self._refresh()
+        return [self.def_vector(v) for v in self.vectors.values()]
+
+    # XML in
+
+    def handle(self, elem: ET.Element) -> list[str]:
+        """The answer to one top-level element from indiserver."""
+        logger.info("INDI in: %s", ET.tostring(elem, encoding="unicode").strip())
+        if elem.tag == "getProperties":
+            device = elem.get("device")
+            if device and device != DEVICE:
+                return []
+            name = elem.get("name")
+            if name:
+                vector = self.vectors.get(name)
+                return [self.def_vector(vector)] if vector else []
+            return self.all_defs()
+        if elem.get("device") != DEVICE:
+            return []
+        vector = self.vectors.get(elem.get("name", ""))
+        if vector is None or elem.tag != f"new{vector.type}Vector":
+            return []
+        values: dict[str, float | bool | str] = {}
+        for child in elem:
+            element = child.get("name", "")
+            if element not in vector.values:
+                continue
+            text = (child.text or "").strip()
+            if vector.type == "Number":
+                try:
+                    values[element] = parse_number(text)
+                except ValueError:
+                    return [self.set_vector(vector, f"Bad number {text!r}")]
+            elif vector.type == "Switch":
+                values[element] = text == "On"
+            else:
+                values[element] = text
+        return self._new_values(vector, values)
+
+    def _new_values(
+        self, vector: Vector, values: dict[str, float | bool | str]
+    ) -> list[str]:
+        name = vector.name
+        if name in ("CONNECTION", "ON_COORD_SET", "TELESCOPE_SLEW_RATE"):
+            self._set_switches(vector, values)
+            vector.state = "Ok"
+            return [self.set_vector(vector)]
+        if name == "EQUATORIAL_EOD_COORD":
+            return self._new_coordinates(values)
+        if name == "TELESCOPE_ABORT_MOTION":
+            self._send_mount({"type": "stop_movement"})
+            self._goto_time = None
+            vector.values["ABORT"] = False
+            vector.state = "Ok"
+            return [self.set_vector(vector)]
+        if name in ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE"):
+            return self._new_motion(vector, values)
+        # GEOGRAPHIC_COORD and TIME_UTC come from PiFinder (GPS or manual
+        # entry), TELESCOPE_TRACK_STATE from mount control. A client value is
+        # logged and answered with PiFinder's.
+        logger.info("Client sets %s to %s, PiFinder keeps its own", name, values)
+        self._refresh()
+        vector.state = "Ok"
+        return [self.set_vector(vector)]
+
+    def _set_switches(self, vector: Vector, values: dict) -> None:
+        if vector.rule == "OneOfMany" and any(values.values()):
+            for element in vector.values:
+                vector.values[element] = bool(values.get(element, False))
+        else:
+            vector.values.update(values)
+
+    def _new_coordinates(self, values: dict) -> list[str]:
+        vector = self.vectors["EQUATORIAL_EOD_COORD"]
+        coord_set = self.vectors["ON_COORD_SET"].values
+        if "RA" not in values or "DEC" not in values:
+            vector.state = "Alert"
+            return [self.set_vector(vector, "RA and DEC are both needed")]
+        ra_deg = float(values["RA"]) * 15.0
+        dec_deg = float(values["DEC"])
+        if coord_set["SYNC"]:
+            return self._align(ra_deg, dec_deg)
+        # The PiFinder shows the target, with or without a mount. The client
+        # sends JNow; the catalogs are J2000.
+        dt = self.shared_state.datetime()
+        if dt is not None:
+            ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(ra_deg, dec_deg, dt)
+            push_target(self.ui_queue, ra_j2000, dec_j2000)
+        if self._mount_connected():
+            # JNow, the coordinates of date that the mount uses.
+            self._send_mount({"type": "goto_target", "ra": ra_deg, "dec": dec_deg})
+            self._goto_time = self.clock()
+            vector.state = "Busy"
+            return [self.set_vector(vector)]
+        if dt is None:
+            vector.state = "Alert"
+            return [self.set_vector(vector, "PiFinder has no time")]
+        vector.state = "Ok"
+        return [self.set_vector(vector, "No mount: target is on the PiFinder")]
+
+    def _align(self, ra_deg: float, dec_deg: float) -> list[str]:
+        """A client Align: the eyepiece is on the object at RA/Dec (JNow).
+        The main process does the PiFinder alignment and shows the result.
+        The mount is not synced: mount control syncs it to the plate solve."""
+        vector = self.vectors["EQUATORIAL_EOD_COORD"]
+        vector.state = "Alert"
+        dt = self.shared_state.datetime()
+        if dt is None:
+            return [self.set_vector(vector, "PiFinder has no time")]
+        solution = self.shared_state.solution()
+        if not (solution and solution.has_pointing()):
+            return [self.set_vector(vector, "No align: PiFinder has no plate solve")]
+        camera = solution.pointing.camera.estimate or solution.pointing.aligned.estimate
+        ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(ra_deg, dec_deg, dt)
+        distance = angular_distance(
+            ra_j2000, dec_j2000, float(camera.RA), float(camera.Dec)
+        )
+        if distance > ALIGN_MAX_DEG:
+            return [
+                self.set_vector(
+                    vector,
+                    f"No align: the object is {distance:.0f} degrees "
+                    "from the PiFinder camera center",
+                )
+            ]
+        logger.info("Align on RA %.4f Dec %.4f (J2000)", ra_j2000, dec_j2000)
+        self.ui_queue.put(("align_on_radec", ra_j2000, dec_j2000))
+        vector.state = "Ok"
+        return [self.set_vector(vector, "PiFinder aligns on the object")]
+
+    def _new_motion(self, vector: Vector, values: dict) -> list[str]:
+        self._set_switches(vector, values)
+        if not self._mount_connected():
+            for element in vector.values:
+                vector.values[element] = False
+            vector.state = "Alert"
+            return [self.set_vector(vector, "No mount")]
+        ns = self.vectors["TELESCOPE_MOTION_NS"].values
+        we = self.vectors["TELESCOPE_MOTION_WE"].values
+        north = float(bool(ns["MOTION_NORTH"])) - float(bool(ns["MOTION_SOUTH"]))
+        east = float(bool(we["MOTION_EAST"])) - float(bool(we["MOTION_WEST"]))
+        if north or east:
+            self._goto_time = None
+            self._send_mount({"type": "motion_start", "north": north, "east": east})
+            vector.state = "Busy"
+        else:
+            self._send_mount({"type": "motion_stop"})
+            vector.state = "Ok"
+        return [self.set_vector(vector)]
+
+    def _send_mount(self, command: dict) -> None:
+        logger.info("Mount command: %s", command)
+        self.mount_queue.put(command)
+
+    # Shared state
+
+    def _mount_status(self):
+        status = self.shared_state.mount_status()
+        if status is None or status.is_stale(self.clock()):
+            return None
+        return status
+
+    def _mount_connected(self) -> bool:
+        status = self._mount_status()
+        return status is not None and status.phase not in _UNCONNECTED_PHASES
+
+    def _position_state(self, has_pointing: bool) -> str:
+        status = self._mount_status()
+        now = self.clock()
+        if self._goto_time is not None:
+            moving = status is not None and status.phase in _MOVING_PHASES
+            if moving or now - self._goto_time < GOTO_BUSY_MIN_S:
+                return "Busy"
+            self._goto_time = None
+            if status is not None and status.error:
+                return "Alert"
+        return "Ok" if has_pointing else "Idle"
+
+    def _refresh(self) -> None:
+        """Copy the plate solve, location and time into the vectors."""
+        position = self.vectors["EQUATORIAL_EOD_COORD"]
+        solution = self.shared_state.solution()
+        dt = self.shared_state.datetime()
+        has_pointing = bool(solution and dt and solution.has_pointing())
+        if has_pointing:
+            estimate = solution.pointing.aligned.estimate
+            ra_deg, dec_deg = calc_utils.j2000_to_jnow(
+                float(estimate.RA), float(estimate.Dec), dt
+            )
+            position.values["RA"] = ra_deg / 15.0
+            position.values["DEC"] = dec_deg
+        position.state = self._position_state(has_pointing)
+
+        tracking = self.vectors["TELESCOPE_TRACK_STATE"]
+        on = self._mount_connected()
+        tracking.values["TRACK_ON"] = on
+        tracking.values["TRACK_OFF"] = not on
+        tracking.state = "Ok" if on else "Idle"
+
+        location = self.shared_state.location()
+        if location is not None and location.lock:
+            site = self.vectors["GEOGRAPHIC_COORD"]
+            site.values["LAT"] = location.lat
+            site.values["LONG"] = location.lon % 360.0
+            site.values["ELEV"] = location.altitude
+            site.state = "Ok"
+        if dt is not None:
+            clock = self.vectors["TIME_UTC"]
+            clock.values["UTC"] = dt.astimezone(datetime.timezone.utc).strftime(
+                "%Y-%m-%dT%H:%M:%S"
+            )
+            clock.state = "Ok"
+
+    def updates(self) -> list[str]:
+        """The periodic updates: the position on a change or a heartbeat,
+        the tracking state and the site on a change."""
+        self._refresh()
+        out = []
+        position = self.vectors["EQUATORIAL_EOD_COORD"]
+        shown = (position.values["RA"], position.values["DEC"], position.state)
+        now = self.clock()
+        if shown != self._position_sent or now - self._position_time >= (
+            POSITION_HEARTBEAT_S
+        ):
+            self._position_sent = shown
+            self._position_time = now
+            out.append(self.set_vector(position))
+        tracking = self.vectors["TELESCOPE_TRACK_STATE"]
+        if tracking.values["TRACK_ON"] != self._tracking_sent:
+            self._tracking_sent = bool(tracking.values["TRACK_ON"])
+            out.append(self.set_vector(tracking))
+        site = self.vectors["GEOGRAPHIC_COORD"]
+        key = (
+            float(site.values["LAT"]),
+            float(site.values["LONG"]),
+            float(site.values["ELEV"]),
+        )
+        if key != self._location_key:
+            self._location_key = key
+            out.append(self.set_vector(site))
+            out.append(self.set_vector(self.vectors["TIME_UTC"]))
+        return out
+
+
+def _elements(sock: socket.socket, on_idle: Callable[[], None]) -> Iterator[ET.Element]:
+    """The top-level XML elements from the socket. on_idle runs when no data
+    came for UPDATE_PERIOD_S. The iterator ends when the peer closes."""
+    parser = ET.XMLPullParser(events=("start", "end"))
+    parser.feed(b"<indi>")
+    root: Optional[ET.Element] = None
+    depth = 0
+    sock.settimeout(UPDATE_PERIOD_S)
+    while True:
+        try:
+            data = sock.recv(_RECV_SIZE)
+        except socket.timeout:
+            on_idle()
+            continue
+        if not data:
+            return
+        try:
+            parser.feed(data)
+            events = cast(Iterator[tuple[str, object]], parser.read_events())
+            for event, elem in events:
+                if not isinstance(elem, ET.Element):
+                    continue
+                if event == "start":
+                    depth += 1
+                    if depth == 1:
+                        root = elem
+                    continue
+                depth -= 1
+                if depth == 1:
+                    yield elem
+                    if root is not None:
+                        root.remove(elem)
+        except ET.ParseError as exc:
+            logger.error("INDI XML parse error, parser reset: %s", exc)
+            parser = ET.XMLPullParser(events=("start", "end"))
+            parser.feed(b"<indi>")
+            root = None
+            depth = 0
+
+
+def serve_connection(conn: socket.socket, device: IndiDevice) -> None:
+    last_update = 0.0
+
+    def send(messages: list[str]) -> None:
+        if messages:
+            conn.sendall("".join(messages).encode("utf-8"))
+
+    def update() -> None:
+        nonlocal last_update
+        if time.monotonic() - last_update >= UPDATE_PERIOD_S:
+            last_update = time.monotonic()
+            send(device.updates())
+
+    try:
+        send(device.all_defs())
+        for elem in _elements(conn, update):
+            send(device.handle(elem))
+            update()
+    except (BrokenPipeError, ConnectionResetError):
+        # The relay closed the socket: indiserver stopped or restarts it.
+        return
+
+
+def run(shared_state, mount_queue: Queue, ui_queue: Queue, log_queue) -> None:
+    """Process target: serve the relay driver of indiserver, one connection
+    at a time."""
+    MultiprocLogging.configurer(log_queue)
+    device = IndiDevice(shared_state, mount_queue, ui_queue)
+    path = socket_path()
+    while True:
+        try:
+            path.unlink(missing_ok=True)
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(str(path))
+                server.listen(1)
+                logger.info("INDI device listens on %s", path)
+                while True:
+                    conn, _address = server.accept()
+                    logger.info("indiserver relay connected")
+                    with conn:
+                        try:
+                            serve_connection(conn, device)
+                        except OSError as exc:
+                            logger.warning("INDI relay connection failed: %s", exc)
+                    logger.info("indiserver relay disconnected")
+        except KeyboardInterrupt:
+            logger.info("INDI device shutting down")
+            break
+        except Exception:
+            logger.exception("INDI device failed, restart in 5 seconds")
+            time.sleep(5)
