@@ -512,6 +512,7 @@ jobs:
       - name: Upload the SD images to the image bucket
         env:
           TYPE: ${{ inputs.type }}
+          NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
           V="${TAG#v}"
@@ -525,15 +526,24 @@ jobs:
             mv "full/pifinder-full-${TAG}.img.zst" "s3/PiFinder_${V}_full.img.zst"
           fi
           cd s3
-          echo "### SD images" >> "$GITHUB_STEP_SUMMARY"
+          # The release text is the notes and a link to each SD image.
+          BODY="$RUNNER_TEMP/release-body.md"
+          printf '%s\n\n## SD images\n\n' "$NOTES" > "$BODY"
           for f in PiFinder_*.img.zst; do
             # The checksum file names the file as it is in the bucket.
             sha256sum "$f" > "$f.sha256"
             # The image goes first, so a checksum file always has its image.
             aws s3 cp --no-progress "$f" "s3://pifinder-images/${PREFIX}$f"
             aws s3 cp --no-progress "$f.sha256" "s3://pifinder-images/${PREFIX}$f.sha256"
-            echo "- https://ddbeeedxfpnp0.cloudfront.net/${PREFIX}$f" >> "$GITHUB_STEP_SUMMARY"
+            URL="https://ddbeeedxfpnp0.cloudfront.net/${PREFIX}$f"
+            GB=$(awk -v b="$(stat -c%s "$f")" 'BEGIN { printf "%.1f", b / 1073741824 }')
+            case "$f" in
+              *_full.img.zst) KIND="Full image, with the data packs" ;;
+              *) KIND="Lite image, without the data packs" ;;
+            esac
+            echo "- ${KIND} (${GB} GB): ${URL} ([sha256](${URL}.sha256))" >> "$BODY"
           done
+          cat "$BODY" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Tag release source commit
         # Only when building this repo. A fork source_repository has a different
@@ -573,7 +583,7 @@ jobs:
         with:
           tag_name: ${{ env.TAG }}
           name: PiFinder ${{ env.TAG }}
-          body: ${{ inputs.notes }}
+          body_path: ${{ runner.temp }}/release-body.md
           prerelease: ${{ inputs.type == 'beta' }}
           files: |
             release/pifinder-*.zst
