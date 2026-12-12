@@ -10,6 +10,7 @@ from typing import Optional
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageOps
 
+from PiFinder.i18n import N_
 from PiFinder import focus
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.marking_menus import MarkingMenu, MarkingMenuOption
@@ -111,7 +112,7 @@ def focus_crop_size(
 
 
 class UIPreview(UIModule):
-    __title__ = "CAMERA"
+    __title__ = N_("CAMERA")
     __help_name__ = "camera"
     _display_mode_list = [DISPLAY_STARS, DISPLAY_SINGLE, DISPLAY_IMAGE, DISPLAY_STATS]
 

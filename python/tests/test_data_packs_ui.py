@@ -212,18 +212,23 @@ def test_no_image_lines_without_a_download(state):
     assert ui_packs.no_image_lines(entry, SQUARE, RIGHT)[0] == "No image"
 
 
-def test_status_is_read_at_most_once_per_second(monkeypatch, tmp_path):
-    status_file = tmp_path / "status.json"
-    data_packs.write_json(status_file, {"catalog-images": {"state": "queued"}})
-    monkeypatch.setattr(data_packs, "STATUS_FILE", status_file)
-    now = [10.0]
-    reader = ui_packs.StatusReader(clock=lambda: now[0])
-    assert reader.status()["catalog-images"]["state"] == "queued"
-    data_packs.write_json(status_file, {"catalog-images": {"state": "installed"}})
-    now[0] += 0.5
-    assert reader.status()["catalog-images"]["state"] == "queued"
-    now[0] += 0.5
-    assert reader.status()["catalog-images"]["state"] == "installed"
+def test_no_image_lines_with_the_pack_installed():
+    entry = {"state": data_packs.INSTALLED, "done": 2, "total": 2}
+    assert ui_packs.no_image_lines(entry, SQUARE, RIGHT) == ["No image"]
+
+
+@pytest.mark.parametrize(
+    "entry", [None, {"state": data_packs.OFF}, {"state": data_packs.FAILED}]
+)
+def test_no_image_lines_with_the_pack_folder_present(entry):
+    lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
+    assert lines == ["No image"]
+
+
+def test_no_image_lines_shows_an_update_of_an_installed_pack():
+    entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
+    lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
+    assert lines == ["Downloading 25%"]
 
 
 # ------------------------------------------------------------ Data packs screen

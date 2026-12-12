@@ -26,6 +26,7 @@ from typing import (
     Tuple,
 )
 
+from PiFinder.i18n import N_
 from PiFinder import data_packs, utils
 from PiFinder.data_packs import Pack
 from PiFinder.ui.base import UIModule
@@ -138,17 +139,28 @@ def stop_question() -> str:
     return _("Stops the download.")
 
 
+def pack_busy(entry: Optional[Mapping[str, Any]]) -> bool:
+    """True when the pack service works on the pack of the status entry."""
+    return entry is not None and entry.get("state") in IN_PROGRESS
+
+
 def no_image_lines(
-    entry: Optional[Mapping[str, Any]], square: str, right: str
+    entry: Optional[Mapping[str, Any]],
+    square: str,
+    right: str,
+    installed: bool = False,
 ) -> List[str]:
     """The text of the image view of an object without an image. `entry` is
     the status of the catalog-images pack. `square` and `right` are the key
-    glyphs."""
-    if entry is not None and entry.get("state") in IN_PROGRESS:
+    glyphs. `installed` is True when the pack folder is present. When the
+    pack is installed, the text does not tell the user to open Data packs."""
+    if entry is not None and pack_busy(entry):
         percent = download_percent(entry)
         if percent is None:
             return [_("Downloading")]
         return [_("Downloading {percent}%").format(percent=percent)]
+    if installed or (entry is not None and entry.get("state") == data_packs.INSTALLED):
+        return [_("No image")]
     return [
         _("No image"),
         # TRANSLATORS: {square} and {right} are the key glyphs; the next
@@ -214,8 +226,10 @@ def pack_view(
         if percent is None:
             text = _("Starting")
         else:
-            text = _("{percent}% of {size}").format(
-                percent=percent, size=format_size(size)
+            # TRANSLATORS: {percent} is a percentage with its sign, for
+            # example "37%"
+            text = _("{percent} of {size}").format(
+                percent=f"{percent}%", size=format_size(size)
             )
         question = delete_question(size) if has_profile else stop_question()
         return PackView(text, (DELETE,), question, MARK_BUSY)
@@ -379,7 +393,7 @@ class UIDataPacks(UIModule):
       confirm - the question before "Delete"
     """
 
-    __title__ = "DATA PACKS"
+    __title__ = N_("DATA PACKS")
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

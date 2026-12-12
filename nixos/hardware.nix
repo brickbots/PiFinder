@@ -119,6 +119,43 @@ let
     &uart1 { status = "disabled"; };
   '';
 
+  # USB host mode on the USB 2 pins of the SoC. These pins go to the USB-C
+  # connector on a Pi 4B, and to the USB 2 pins of the CM4 module. Both
+  # kernel DTBs disable both controllers for these pins. U-Boot boots with
+  # FDTDIR, so the firmware DTB changes from config.txt do not reach the
+  # kernel. The overlays below do the same changes.
+  #
+  # Pi 4B: the dwc2 controller in host mode. This is the Raspberry Pi dwc2
+  # overlay with dr_mode=host, the setting that Raspbian writes to
+  # config.txt ("dtoverlay=dwc2,dr_mode=host"). The new compatible string
+  # selects the dwc2 driver instead of dwc_otg. The kernel has both drivers
+  # built in.
+  dwc2HostDtbo = compileOverlay "dwc2-host" ''
+    /dts-v1/;
+    /plugin/;
+    / { compatible = "brcm,bcm2711"; };
+    &usb {
+      compatible = "brcm,bcm2835-usb";
+      dr_mode = "host";
+      g-np-tx-fifo-size = <32>;
+      g-rx-fifo-size = <558>;
+      g-tx-fifo-size = <512 512 512 512 512 256 256>;
+      status = "okay";
+    };
+  '';
+
+  # CM4: the xhci controller. "otg_mode=1" in the CM4 config.txt section
+  # makes the firmware connect the USB 2 pins to xhci. The firmware also
+  # enables the xhci node in its own DTB, which the kernel does not get.
+  # This overlay enables the node in the DTB that the kernel gets. The
+  # kernel has the generic-xhci platform driver built in.
+  xhciDtbo = compileOverlay "xhci" ''
+    /dts-v1/;
+    /plugin/;
+    / { compatible = "brcm,bcm2711"; };
+    &xhci { status = "okay"; };
+  '';
+
   # Camera overlay from kernel's DTB overlays directory
   cameraDtbo = "${config.boot.kernelPackages.kernel}/dtbs/overlays/${cameraDriver}.dtbo";
 
@@ -148,9 +185,23 @@ in {
       default = "imx462";
       description = "Camera sensor type for PiFinder";
     };
+    baseCameraType = lib.mkOption {
+      type = lib.types.enum [ "imx296" "imx462" "imx477" ];
+      default = "imx462";
+      description = ''
+        Camera of the base system. Each other camera has a specialisation
+        that sets cameraType. A specialisation keeps this value, so the
+        camera switch scripts know the base camera in each system.
+      '';
+    };
   };
 
   config = {
+    assertions = [ {
+      assertion = config.isSpecialisation || cfg.cameraType == cfg.baseCameraType;
+      message = "pifinder.baseCameraType must equal pifinder.cameraType in the base system.";
+    } ];
+
     # Scripted stage 1, as on NixOS 25.11. 26.05 defaults to the systemd
     # initrd; moving to it changes the early boot path and needs its own
     # device test. The netboot config also uses scripted-initrd options.
@@ -210,13 +261,18 @@ in {
         # halt instead of cutting power. One image still serves both boards,
         # and a card moved between units picks the right tree at the next
         # boot. See the gpioPoweroffDtbo comment above and ADR 0034.
+        # Each board also gets its own USB host overlay (see dwc2HostDtbo).
         case "$(basename $dtb)" in
-          bcm2711-rpi-cm4.dtb) poweroffDtbo="${gpioPoweroffDtbo}" ;;
-          *)                   poweroffDtbo="" ;;
+          bcm2711-rpi-cm4.dtb)
+            poweroffDtbo="${gpioPoweroffDtbo}"
+            usbDtbo="${xhciDtbo}" ;;
+          *)
+            poweroffDtbo=""
+            usbDtbo="${dwc2HostDtbo}" ;;
         esac
         fdtoverlay -i "$dtb" \
           -o "$out/broadcom/$(basename $dtb)" \
-          ${i2cGpioDtbo} ${spi0Dtbo} ${uart3Dtbo} ${pwmDtbo} $poweroffDtbo ${cameraDtbo} \
+          ${i2cGpioDtbo} ${spi0Dtbo} ${uart3Dtbo} ${pwmDtbo} $poweroffDtbo $usbDtbo ${cameraDtbo} \
           ${lib.optionalString (cfg.cameraType == "imx462") cameraClockDtbo}
       done
     '');

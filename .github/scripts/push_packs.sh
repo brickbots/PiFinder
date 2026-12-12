@@ -4,7 +4,7 @@
 # The pack cache is a public S3 bucket: a plain binary cache, signed with the
 # key pifinder-packs-1. Devices download the packs from the bucket, so no pack
 # data goes through cache.pifinder.io. The differ reads the bucket to patch a
-# changed shard. The bucket keeps each upload for ever.
+# changed shard. delete_packs.sh deletes a pack that we name.
 #
 # A pack is not in any system closure, so the system push does not carry it.
 # A pack can be gigabytes, so a run checks the narinfo of each pack in the

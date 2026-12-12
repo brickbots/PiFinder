@@ -240,14 +240,18 @@ jobs:
         run: |
           set -euo pipefail
 
-          # A failed query stops the job here. The updater needs at least one
-          # --open, so an empty list cannot remove all PR builds.
+          # A failed query stops the job here. The updater needs --open or
+          # --none-open, so a call without a list cannot remove all PR
+          # builds. With no open PR, --none-open removes the last PR build.
           OPEN="$(gh pr list --repo "$GITHUB_REPOSITORY" --state open \
             --limit 1000 --json number --jq '.[].number')"
           args=()
           for n in $OPEN; do
             args+=( --open "$n" )
           done
+          if [ ${#args[@]} -eq 0 ]; then
+            args=( --none-open )
+          fi
 
           bash .github/scripts/publish_manifest.sh \
             "chore: remove builds of closed PRs [skip ci]" \

@@ -6,6 +6,7 @@ This module contains all the UI code for the object details screen
 
 """
 
+from PiFinder.i18n import N_
 from PiFinder.object_images import get_display_image
 from PiFinder.object_images.image_base import ImageType
 from PiFinder.object_images.image_utils import (
@@ -189,7 +190,7 @@ class UIObjectDetails(UIModule):
     """
 
     __help_name__ = "object_details"
-    __title__ = "OBJECT"
+    __title__ = N_("OBJECT")
     __ACTIVATION_TIMEOUT = 10
 
     def __init__(self, *args, **kwargs):

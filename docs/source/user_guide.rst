@@ -683,9 +683,10 @@ It covers every accepted header spelling, the coordinate forms, and the import n
 Object Images
 ---------------
 
-If you used the prebuilt PiFinder image, or have
-:ref:`downloaded<software:catalog image download>` the set of catalog images, you can see
-what the selected object looks like in sky-survey images.  These appear in the background of
+If you have :ref:`downloaded<software:catalog image download>` the catalog images, you can
+see what the selected object looks like in sky-survey images.  The prebuilt PiFinder image does
+not include the catalog images.  They are a data pack.  To get them, select Data packs from the
+:ref:`user_guide:tools` menu, then select Catalog images and Download.  These appear in the background of
 the :ref:`user_guide:object details` screen.  Press the **SQUARE** key to cycle through the
 pages of information about each object and view the images in full detail.
 

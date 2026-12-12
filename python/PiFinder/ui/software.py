@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     def _(message: str) -> str: ...
 
 
+from PiFinder.i18n import N_
 from PiFinder import diagnostics, utils
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll
@@ -91,7 +92,7 @@ def _entry_from_manifest(item: dict, channel: str) -> Optional[dict]:
     elif not _STORE_PATH_RE.fullmatch(store_path):
         entry["ref"] = None
         entry["unavailable"] = True
-        entry["subtitle"] = f"{title} (invalid build)"
+        entry["subtitle"] = _("{title} (invalid build)").format(title=title)
 
     return entry
 
@@ -305,6 +306,28 @@ def _no_space_reason(needed: int, free: int) -> str:
     return "\n".join(lines)
 
 
+def _channel_label(channel: str) -> str:
+    """The name of an update channel for the user."""
+    labels = {
+        "stable": _("Stable"),
+        "beta": _("Beta"),
+        "unstable": _("Unstable"),
+        "rollback": _("Rollback"),
+    }
+    return labels.get(channel, channel.capitalize())
+
+
+def _option_label(option: str) -> str:
+    """The text of a confirm or failure option for the user."""
+    labels = {
+        "Install": _("Install"),
+        "Notes": _("Notes"),
+        "Cancel": _("Cancel"),
+        "Retry": _("Retry"),
+    }
+    return labels.get(option, option)
+
+
 def _current_store_path() -> Optional[str]:
     """Store path of the running build, or None when unknown.
 
@@ -406,7 +429,7 @@ class UISoftware(UIModule):
     no internet.
     """
 
-    __title__ = "SOFTWARE"
+    __title__ = N_("SOFTWARE")
     # Version rows on screen; _draw_browse sets it from the screen height.
     _visible_rows = 4
     # Recovery mode, from the item definition.
@@ -415,6 +438,8 @@ class UISoftware(UIModule):
     _last_fault: Optional[str] = None
     # Rollback channel only, with no manifest refresh (recovery, no WiFi).
     _local_only = False
+    # The live WiFi mode, read from NetworkManager when the screen opens.
+    _wifi_mode = "Client"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -481,6 +506,11 @@ class UISoftware(UIModule):
                 self._show_rollback_only(rollback)
                 self._phase = "browse"
                 return
+        if self._wifi_mode != "Client":
+            # The screen shows only the WiFi notice. A manifest fetch
+            # cannot work without a WiFi client connection.
+            self._phase = "loading"
+            return
 
         # Render the last cached manifest immediately; a fresh copy is fetched
         # in the background and swapped in when it lands.
@@ -695,7 +725,8 @@ class UISoftware(UIModule):
     # ------------------------------------------------------------------
 
     def _draw_separator(self, y):
-        self.draw.line([(0, y), (127, y)], fill=self.colors.get(64))
+        right = self.display_class.resX - 1
+        self.draw.line([(0, y), (right, y)], fill=self.colors.get(64))
 
     def _draw_loading(self):
         y = self.display_class.titlebar_height + 2
@@ -799,7 +830,7 @@ class UISoftware(UIModule):
 
         # Channel selector
         channel_name = (
-            self._channel_names[self._channel_index].capitalize()
+            _channel_label(self._channel_names[self._channel_index])
             if self._channel_names
             else "---"
         )
@@ -1046,14 +1077,14 @@ class UISoftware(UIModule):
                 )
                 self.draw.text(
                     (10, item_y),
-                    _(opt),
+                    _option_label(opt),
                     font=self.fonts.bold.font,
                     fill=self.colors.get(255),
                 )
             else:
                 self.draw.text(
                     (10, item_y),
-                    _(opt),
+                    _option_label(opt),
                     font=self.fonts.base.font,
                     fill=self.colors.get(192),
                 )
@@ -1080,7 +1111,7 @@ class UISoftware(UIModule):
                 )
             self.draw.text(
                 (10, y),
-                _(label),
+                _option_label(label),
                 font=self.fonts.bold.font,
                 fill=self.colors.get(255),
             )
@@ -1103,7 +1134,7 @@ class UISoftware(UIModule):
             self._draw_failed()
             return self.screen_update()
 
-        if self._wifi_mode != "Client" and not self._local_only:
+        if self._shows_wifi_notice():
             self._draw_wifi_warning()
             return self.screen_update()
 
@@ -1124,12 +1155,21 @@ class UISoftware(UIModule):
 
         return self.screen_update()
 
+    def _shows_wifi_notice(self) -> bool:
+        """True when update() shows only the WiFi notice. The keys then
+        do nothing, because the list and the options are not on screen."""
+        return (
+            self._phase not in ("upgrading", "failed")
+            and self._wifi_mode != "Client"
+            and not self._local_only
+        )
+
     # ------------------------------------------------------------------
     # Key handlers
     # ------------------------------------------------------------------
 
     def key_up(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             self._fail_option = "Cancel" if self._fail_option == "Retry" else "Retry"
@@ -1146,7 +1186,7 @@ class UISoftware(UIModule):
                 self._confirm_index -= 1
 
     def key_down(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             self._fail_option = "Cancel" if self._fail_option == "Retry" else "Retry"
@@ -1167,7 +1207,7 @@ class UISoftware(UIModule):
                 self._confirm_index += 1
 
     def key_right(self):
-        if self._phase == "upgrading":
+        if self._phase == "upgrading" or self._shows_wifi_notice():
             return
         if self._phase == "failed":
             if self._fail_option == "Retry":
@@ -1212,6 +1252,8 @@ class UISoftware(UIModule):
         # Manual refresh: re-fetch the manifest with the same feedback as the
         # automatic check on entry — the bottom status line in browse, the
         # full "Checking for updates" screen when currently offline.
+        if self._shows_wifi_notice():
+            return
         if self._phase == "browse":
             if not self._local_only:
                 self._start_refresh()
@@ -1306,8 +1348,9 @@ class UISoftware(UIModule):
         )
         y += 20
 
-        # Progress bar
-        bar_x, bar_w, bar_h = 4, 120, 12
+        # Progress bar, with a 4 px margin on each side of the screen
+        bar_x, bar_h = 4, 12
+        bar_w = self.display_class.resX - 2 * bar_x
         # Background fill so bar is always visible
         self.draw.rectangle(
             [bar_x, y, bar_x + bar_w, y + bar_h],
@@ -1362,7 +1405,7 @@ class UISoftware(UIModule):
             elif unit == "bytes":
                 amount_text = format_amount(done, total)
             else:
-                amount_text = f"{done}/{total} paths"
+                amount_text = _("{done}/{total} paths").format(done=done, total=total)
             # The amount is the main fact on this screen: large and bright.
             self.draw.text(
                 (4, y),
@@ -1387,7 +1430,7 @@ class UIReleaseNotes(UIModule):
     Accepts markdown text directly via notes_text in item_definition.
     """
 
-    __title__ = "NOTES"
+    __title__ = N_("NOTES")
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

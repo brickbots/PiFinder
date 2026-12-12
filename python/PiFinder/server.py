@@ -998,13 +998,13 @@ class Server:
 
             try:
                 if eyepiece_id >= 0:
-                    cfg.equipment.eyepieces[eyepiece_id] = eyepiece
+                    cfg.equipment.update_eyepiece(eyepiece_id, eyepiece)
                 else:
                     try:
                         index = cfg.equipment.eyepieces.index(eyepiece)
                         cfg.equipment.update_eyepiece(index, eyepiece)
                     except ValueError:
-                        cfg.equipment.eyepieces.append(eyepiece)
+                        cfg.equipment.add_eyepiece(eyepiece)
 
                 cfg.save_equipment()
                 self.ui_queue.put("reload_config")
@@ -1394,8 +1394,8 @@ class Server:
             if not upload:
                 logger.warning("No file provided for log config upload")
                 return jsonify({"status": "error", "message": "No file provided"})
-            filename = upload.filename
-            if not filename.startswith("logconf_") or not filename.endswith(".json"):
+            filename = os.path.basename(upload.filename or "")
+            if not utils.is_logconf_name(filename):
                 logger.warning("Invalid log config file name: %s", filename)
                 return jsonify(
                     {
@@ -1403,7 +1403,7 @@ class Server:
                         "message": "File must be named logconf_<name>.json",
                     }
                 )
-            if os.path.exists(filename):
+            if utils.find_logconf(filename) is not None:
                 logger.warning("Log config file already exists: %s", filename)
                 return jsonify(
                     {
@@ -1412,7 +1412,8 @@ class Server:
                     }
                 )
             try:
-                upload.save(filename)
+                utils.user_logconf_dir.mkdir(parents=True, exist_ok=True)
+                upload.save(str(utils.user_logconf_dir / filename))
                 logger.info("Uploaded log config: %s", filename)
                 return jsonify({"status": "ok", "file": filename})
             except Exception as e:
