@@ -450,17 +450,16 @@ def draw_connect_page(
         y += fonts.base.height + 1
     y += 3
 
-    # What is set up: the mount and the link.
-    label_w = fonts.small.width * 6
+    # What is set up: the mount and the link. The label column fits the
+    # longest translated label, and at most half the screen.
+    labels = (_("Mount"), _("Link"))
+    label_w = min(fonts.small.width * (max(len(t) for t in labels) + 1), width // 2)
     link = setup.link_text()
     if setup.connection == "wifi" and setup.address:
         # An address says WiFi already; drop the word if the line is full.
         if len(link) * fonts.small.width > width - label_w:
             link = setup.address
-    for label, value in (
-        (_("Mount"), setup.model or "-"),
-        (_("Link"), link),
-    ):
+    for label, value in zip(labels, (setup.model or "-", link)):
         draw.text((0, y), label, font=fonts.small.font, fill=dim)
         draw.text(
             (label_w, y),

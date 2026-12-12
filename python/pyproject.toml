@@ -322,4 +322,5 @@ markers = [
     "unit",
     "integration",
     "web",
+    "slow: takes about a minute or more (real-time mount simulator)",
 ]

@@ -1625,8 +1625,7 @@ class UIObjectDetails(UIModule):
 
     def _arrows_move_mount(self) -> bool:
         """On the mount page with a connected mount, the arrows (and the rev 4
-        joystick) move the mount. Leave the page with the square key or a
-        long press of LEFT."""
+        joystick) move the mount. Leave the page with the square key."""
         return (
             self.object_display_mode == DM_MOUNT
             and self.mount_control
@@ -1857,6 +1856,12 @@ class UIObjectDetails(UIModule):
         """Mount control keys."""
         if not self.mount_control:
             return
+        # STOP works on every screen, also while the status is not
+        # "connected": a goto can still run then.
+        if number == 0:
+            self._mount_command({"type": "stop_movement"})
+            self._key_feedback(number, _("Stop mount"))
+            return
         if self.object_display_mode == DM_MOUNT and not is_connected(
             self.snapshot.mount_status()
         ):
@@ -1868,10 +1873,7 @@ class UIObjectDetails(UIModule):
                 self._mount_page_state.press(number)
                 self.jump_to_label("mount_settings")
             return
-        if number == 0:
-            self._mount_command({"type": "stop_movement"})
-            self._key_feedback(number, _("Stop mount"))
-        elif number == 1:
+        if number == 1:
             self._mount_command({"type": "init"})
             self._key_feedback(number, _("Init mount"))
         elif number == 5:
@@ -1950,7 +1952,11 @@ class UIObjectDetails(UIModule):
 
     def mm_reset_step(self, _marking_menu, _menu_item) -> bool:
         self.set_mount_step_from_fov()
-        self.message(_("Step reset") + "\n" + _("20% of field"), 1.5)
+        # No "%" in the msgid: Babel reads "% o" as a placeholder.
+        self.message(
+            _("Step reset") + "\n" + _("{percent} of field").format(percent="20%"),
+            1.5,
+        )
         return True
 
     def mm_reconnect(self, _marking_menu, _menu_item) -> bool:

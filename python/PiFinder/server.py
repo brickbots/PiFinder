@@ -1463,7 +1463,7 @@ class Server:
                 title=_("Mount"),
                 values=values,
                 manufacturers=manufacturers,
-                usb_ports=mount_settings.USB_PORTS,
+                usb_ports=mount_settings.usb_port_choices(),
                 baud_rates=mount_settings.BAUD_RATES,
                 presets=mount_settings.presets(cfg),
                 clients=mount_settings.wifi_clients(),
