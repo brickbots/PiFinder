@@ -11,7 +11,7 @@ from unittest.mock import Mock
 import jinja2
 import pytest
 
-from PiFinder import indi_drivers, mount_settings
+from PiFinder import indi_drivers, mount_settings, mountcontrol_indi
 from PiFinder.mount_rate_signs import RateSigns, RateSignStore
 from PiFinder.mount_settings import MountSettings, Preset
 from PiFinder.indi_client import IndiProperty
@@ -41,8 +41,8 @@ class FakeClient:
         prop = self.props.get(name)
         return None if prop is None else prop.elements.get(element)
 
-    def wait_property(self, device, name, timeout):
-        return self.props.get(name)
+    def wait_for(self, predicate, timeout):
+        return predicate()
 
     def set_switch(self, device, name, element, on=True):
         self.sent.append(("switch", name, element))
@@ -390,7 +390,7 @@ def test_location_waits_while_the_mount_slews():
     mount = _mount(FakeClient({}), "usb")
     mount.sync_mount_location_and_time = Mock()
     mount._slewing = True
-    mount._slew_start = time.time()
+    mount._slew_start = time.monotonic()
     mount.periodic_mount_task()
     mount.sync_mount_location_and_time.assert_not_called()
     mount._slewing = False
@@ -484,7 +484,7 @@ def test_motion_commands_stop_and_time_out():
     mount.stop_motion.assert_called_once()
     # A move whose release never comes stops after MAX_MOTION_S.
     _run(mount, {"type": "motion_start", "north": 0.0, "east": 1.0})
-    mount.check_motion_timeout(time.time() + MAX_MOTION_S + 1)
+    mount.check_motion_timeout(time.monotonic() + MAX_MOTION_S + 1)
     assert mount.stop_motion.call_count == 2
     assert ["WARNING", "Move stopped"] in list(mount.console_queue.queue)
 
@@ -516,3 +516,276 @@ def test_mount_uses_the_rate_signs_of_its_pier_side():
     mount._last_drift = (0.0, 0.0, 1e-4, 1e-6)
     mount._check_drift_directions(0.0, 0.0, 2e-4, 1e-6)
     assert mount.rate_signs.dec.sign == 1.0
+
+
+def test_a_held_arrow_makes_one_step_on_an_alt_az_mount():
+    """INDI moves an alt-az mount with the motion switches in altitude and
+    azimuth, not in sky directions."""
+    mount = _mount(MotionClient(MOTION_DRIVER), "wifi")
+    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "wifi")
+    mount.start_motion = Mock(return_value=True)
+    mount.move_mount_offset = Mock(return_value=True)
+    _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
+    mount.start_motion.assert_not_called()
+    mount.move_mount_offset.assert_called_once_with(1.0, 0.0, mount.step_size)
+    assert mount._motion_started is None
+
+
+def test_the_driver_mount_type_marks_an_alt_az_mount():
+    client = MotionClient(
+        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
+    )
+    mount = _mount(client, "usb")
+    assert not mount.continuous_motion()
+    client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
+    assert mount.continuous_motion()
+
+
+TRACK_DRIVER = {
+    "TELESCOPE_ABORT_MOTION": {"ABORT": False},
+    "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False, "TRACK_CUSTOM": True},
+}
+
+
+def test_stop_and_manual_moves_end_the_custom_rates():
+    client = MotionClient(TRACK_DRIVER)
+    mount = _mount(client, "usb")
+    mount._custom_tracking = True
+    assert mount.stop_mount()
+    assert ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL") in client.sent
+    client.sent.clear()
+    assert mount.stop_mount()
+    # Already sidereal: nothing more.
+    assert ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL") not in client.sent
+
+
+def test_a_settings_change_stops_a_slew_first():
+    mount = _mount(MotionClient(TRACK_DRIVER), "usb")
+    mount._slewing = True
+    mount._slew_start = time.monotonic()
+    mount.stop_mount = Mock(return_value=True)
+    mount.disconnect_mount = Mock(return_value=True)
+    mount._load_settings = lambda: MountSettings(False, "SAL-33", "usb")
+    indi_stop = indi_drivers.stop_driver
+    indi_drivers.stop_driver = Mock()
+    try:
+        mount.reload_settings()
+    finally:
+        indi_drivers.stop_driver = indi_stop
+    mount.stop_mount.assert_called_once()
+    mount.disconnect_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+
+
+def test_a_lost_connection_connects_again():
+    mount = _mount(MotionClient({}), "usb")
+    mount.client = Mock()
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount._slewing = True
+    mount._on_property("disconnected", "", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    assert mount.device is None
+    assert not mount._slewing
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount connection lost"]
+    # Only once.
+    mount.check_connection()
+    assert mount.console_queue.empty()
+
+
+def test_a_deleted_device_is_a_lost_connection():
+    mount = _mount(MotionClient({}), "usb")
+    mount.client = Mock()
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount._on_property("del", "Other", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_STOPPED
+    mount._on_property("del", "Mount", None, None)
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_an_own_disconnect_is_not_a_lost_connection():
+    mount = _mount(MotionClient({}), "usb")
+    client = Mock()
+    client.is_connected.return_value = False
+    client.disconnect.side_effect = lambda: mount._on_property(
+        "disconnected", "", None, None
+    )
+    mount.client = client
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.disconnect_mount()
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+
+
+def test_a_stop_ends_a_slow_connect():
+    """The connect waits in slices and ends when a STOP waits. The INIT
+    phase then makes no new attempt."""
+    client = MotionClient({})
+    client.wait_for = Mock(return_value=False)
+    mount = _mount(client, "usb")
+    mount.mount_queue.put({"type": "stop_movement"})
+    with pytest.raises(mountcontrol_indi.InitInterrupted):
+        mount._wait(lambda: False, 10.0)
+    assert client.wait_for.call_count == 1
+
+    mount._init_mount = Mock(side_effect=mountcontrol_indi.InitInterrupted)
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    for _step in mount._process_phase(retry_count=3, delay=0.0):
+        pass
+    mount._init_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+    # The STOP still waits for the loop.
+    assert mount._next_command() == {"type": "stop_movement"}
+
+
+def test_the_wait_ends_at_its_timeout():
+    client = MotionClient({})
+    client.wait_for = Mock(return_value=False)
+    mount = _mount(client, "usb")
+    assert not mount._wait(lambda: False, 0.6)
+    assert client.wait_for.call_count >= 2
+
+
+def test_port_choices_have_the_by_id_links(tmp_path):
+    (tmp_path / "usb-Silicon_Labs_CP2102_0001-if00-port0").touch()
+    (tmp_path / "bad name; rm").touch()
+    choices = mount_settings.usb_port_choices(str(tmp_path))
+    assert choices[: len(mount_settings.USB_PORTS)] == list(mount_settings.USB_PORTS)
+    assert choices[len(mount_settings.USB_PORTS) :] == [
+        "/dev/serial/by-id/usb-Silicon_Labs_CP2102_0001-if00-port0"
+    ]
+
+
+def test_connect_waits_past_stale_ok_disconnect(monkeypatch):
+    """After a clean DISCONNECT, CONNECTION is state=Ok with CONNECT=False.
+    _connect_driver must not accept that stale Ok as connected."""
+    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
+    client.props["CONNECTION"].state = "Ok"
+    mount = _mount(client, "usb")
+    monkeypatch.setattr(mountcontrol_indi, "CONNECT_START_S", 0.05)
+    monkeypatch.setattr(mountcontrol_indi, "CONNECT_TIMEOUT_S", 0.1)
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.02)
+    monkeypatch.setattr(mountcontrol_indi, "CONNECTION_MODE_WAIT_S", 0.0)
+
+    # Stays disconnected (state=Ok, CONNECT=False): must fail, not pass.
+    assert not mount._connect_driver()
+
+    # Transitions from stale Ok+DISCONNECT -> Busy -> Ok+CONNECT: must pass.
+    transitions = iter(
+        [
+            ("Busy", False, True),
+            ("Ok", True, False),
+        ]
+    )
+
+    def wait_for(predicate, _timeout):
+        if predicate():
+            return True
+        nxt = next(transitions, None)
+        if nxt is not None:
+            state, conn, disc = nxt
+            prop = client.props["CONNECTION"]
+            prop.state = state
+            prop.elements["CONNECT"] = conn
+            prop.elements["DISCONNECT"] = disc
+            return predicate()
+        return False
+
+    client.wait_for = wait_for
+    assert mount._connect_driver()
+
+
+def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):
+    """When reload_settings needs a USB replug, do not follow the warning
+    with a routine MOUNT notice that immediately replaces it on screen."""
+    mount = _mount(MotionClient({}), "usb")
+    mount.device = None
+    mount.client = Mock(is_connected=Mock(return_value=False))
+    mount.settings = MountSettings(False, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount._load_settings = lambda: MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    monkeypatch.setattr(mountcontrol_indi.mount_service, "apply", lambda *_a: True)
+    monkeypatch.setattr(indi_drivers, "stop_driver", Mock())
+
+    mount.reload_settings()
+
+    messages = []
+    while not mount.console_queue.empty():
+        messages.append(mount.console_queue.get_nowait())
+    assert messages == [["WARNING", "Replug USB device"]]
+
+
+def test_interrupted_init_clears_unconnected_device():
+    """Interrupting init_mount before CONNECTION.CONNECT is On must not leave
+    self.device set or mount_connected() returning True."""
+    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
+    client.is_connected = Mock(return_value=True)
+    mount = _mount(client, "usb")
+
+    def interrupt(_ra, _dec):
+        mount.device = "Mount"
+        raise mountcontrol_indi.InitInterrupted
+
+    mount._init_mount = interrupt
+    assert not mount.init_mount()
+    assert mount.init_interrupted
+    assert mount.device is None
+    assert not mount.mount_connected()
+
+
+def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
+    """Automatic reconnect after a lost connection reconnects to the driver
+    without unparking or turning tracking on; manual init still does."""
+    client = MotionClient(
+        {
+            "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
+            "EQUATORIAL_EOD_COORD": {"RA": 0.0, "DEC": 0.0},
+            "GEOGRAPHIC_COORD": {"LAT": 0.0, "LONG": 0.0, "ELEV": 0.0},
+            "TIME_UTC": {"UTC": "", "OFFSET": "0"},
+            "TELESCOPE_PARK": {"PARK": True, "UNPARK": False},
+            "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False},
+            "TELESCOPE_TRACK_STATE": {"TRACK_ON": False, "TRACK_OFF": True},
+        }
+    )
+    client.is_connected = Mock(return_value=True)
+    client.devices = Mock(return_value=["Mount"])
+    client.device_interface = Mock(return_value=1)
+    client.disconnect = Mock()
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(True, "Telescope Simulator", "usb")
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    monkeypatch.setattr(
+        indi_drivers,
+        "find_model",
+        lambda _label: indi_drivers.MountModel(
+            "Sim", "Telescope Simulator", "drv", "Mount"
+        ),
+    )
+    monkeypatch.setattr(indi_drivers, "start_driver", lambda _m: True)
+
+    mount._on_property("disconnected", "", None, None)
+    mount.check_connection()
+    assert mount._auto_reconnect
+    assert mount.init_mount()
+    assert ("switch", "TELESCOPE_PARK", "UNPARK") not in client.sent
+    assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") not in client.sent
+
+    # Explicit manual init still unparks and turns tracking on.
+    client.sent.clear()
+    mount.on_manual_init()
+    assert mount.init_mount()
+    assert ("switch", "TELESCOPE_PARK", "UNPARK") in client.sent
+    assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") in client.sent
+
+
+def test_simulator_and_empty_model_do_not_claim_usb_port():
+    assert (
+        MountSettings(True, "Telescope Simulator", "usb", "/dev/ttyUSB0").usb_port
+        is None
+    )
+    assert MountSettings(True, "", "usb", "/dev/ttyUSB0").usb_port is None
+    assert MountSettings(True, "SAL-33", "wifi", "/dev/ttyUSB0").usb_port is None
+    assert (
+        MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0").usb_port == "/dev/ttyUSB0"
+    )

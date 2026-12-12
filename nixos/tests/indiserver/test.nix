@@ -1,7 +1,9 @@
 # VM test of nixos/indi.nix:
-# - indiserver (the mount server, port 7625) starts with no driver, and a
-#   "start" line in the FIFO, written by the pifinder user as PiFinder does,
-#   loads the telescope simulator.
+# - indiserver (the mount server, port 7625) runs only while
+#   /var/lib/pifinder/mount/enabled exists (mount control on). The pifinder
+#   user starts and stops it with sudo, as PiFinder does (mount_service.py).
+# - indiserver starts with no driver, and a "start" line in the FIFO, written
+#   by the pifinder user as PiFinder does, loads the telescope simulator.
 # - indiserver-public (port 7624) shows only the PiFinder device. A fake
 #   device on the PiFinder socket stands in for PiFinder. The relay connects
 #   again after the device restarts.
@@ -9,11 +11,11 @@
 #   Advanced > Mount Network file, which PiFinder creates as pifinder, the
 #   client reaches port 7625 too, until the file goes.
 # - USB contention: ModemManager is off, and the udev rule keeps gpsd hotplug
-#   off a generic USB-serial bridge unless /var/lib/pifinder/usb/generic-gps
-#   exists (GPS Type "GPSD (generic)"). QEMU emulates only an FTDI bridge,
-#   which gpsd does not claim, so a test rule claims it the way
-#   25-gpsd.rules claims a CP210x, and the FTDI vendor ID joins
-#   pifinder.mountUsbBridges.
+#   off the tty whose name or link is in /var/lib/pifinder/mount/usb (the
+#   mount port). The test sends real udev events: udevadm test does not run
+#   the helper program of the rule. QEMU emulates only an FTDI bridge, which
+#   gpsd does not claim, so a test rule claims it the way 25-gpsd.rules
+#   claims a CP210x.
 #
 #   nix build -L .#checks.x86_64-linux.indiserver
 { pkgs, ... }:
@@ -47,7 +49,6 @@ in
       extraGroups = [ "dialout" ];
     };
 
-    pifinder.mountUsbBridges = [ "10c4" "0557" "067b" "0403" ];
     virtualisation.qemu.options = [
       "-device qemu-xhci,id=xhci"
       "-chardev null,id=usbserial"
@@ -72,10 +73,20 @@ in
 
   testScript = ''
     start_all()
-    machine.wait_for_unit("indiserver.service")
+    machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("indiserver-public.service")
-    machine.wait_for_open_port(7625)
     machine.wait_for_open_port(7624)
+    # Mount control off: the condition keeps the mount server off.
+    machine.succeed("systemctl show -p ConditionResult indiserver | grep -q no")
+    machine.fail("systemctl is-active indiserver")
+    print(machine.succeed("stat -c '%U' /var/lib/pifinder/mount"))
+
+    # Mount control on: PiFinder (as pifinder) creates the file and starts
+    # the service with sudo.
+    machine.succeed("su pifinder -c 'touch /var/lib/pifinder/mount/enabled'")
+    machine.succeed("su pifinder -c 'sudo -n systemctl start indiserver.service'")
+    machine.wait_for_unit("indiserver.service")
+    machine.wait_for_open_port(7625)
     machine.succeed("test -p /run/indi/fifo")
     print(machine.succeed("stat -c '%U %a' /run/indi /run/indi/fifo"))
 
@@ -134,26 +145,48 @@ in
     # The PiFinder service gets the driver XML directory.
     print(machine.succeed("systemctl show -p Environment pifinder"))
 
+    # Mount control off again: the service stops, and the file goes. The
+    # public server keeps running.
+    machine.succeed("su pifinder -c 'rm /var/lib/pifinder/mount/enabled'")
+    machine.succeed("su pifinder -c 'sudo -n systemctl stop indiserver.service'")
+    machine.fail("systemctl is-active indiserver")
+    machine.succeed("systemctl is-active indiserver-public.service")
+    # The pifinder user can start and stop only indiserver.
+    machine.fail("su pifinder -c 'sudo -n systemctl stop sshd.service'")
+
     # USB contention.
     machine.fail("systemctl cat ModemManager.service")
     machine.wait_until_succeeds("test -e /dev/ttyUSB0")
 
+    # A real event: udevadm test does not run IMPORT{program}.
     def wants():
+        machine.succeed("udevadm trigger --action=add --settle /sys/class/tty/ttyUSB0")
         out = machine.succeed(
-            "udevadm test --action=add /sys/class/tty/ttyUSB0 2>&1 "
-            "| grep -E '^[[:space:]]*SYSTEMD_WANTS=' || true"
+            "udevadm info -q property /sys/class/tty/ttyUSB0 "
+            "| grep -E '^(SYSTEMD_WANTS|PIFINDER_MOUNT_PORT)=' || true"
         )
         print("udev:", out.strip())
         return out
 
-    # Default: the bridge is for a mount, gpsd hotplug stays off it.
-    assert "gpsdctl@" not in wants()
-    print(machine.succeed("stat -c '%U' /var/lib/pifinder/usb"))
-    # GPS Type "GPSD (generic)": PiFinder (as pifinder) creates the file,
-    # and gpsd takes the bridge again.
-    machine.succeed("su pifinder -c 'touch /var/lib/pifinder/usb/generic-gps'")
+    def mount_port(port):
+        machine.succeed(f"su pifinder -c 'echo {port} > /var/lib/pifinder/mount/usb'")
+
+    # No USB mount: gpsd takes the bridge, for example for a USB GPS.
     assert "gpsdctl@ttyUSB0" in wants()
-    machine.succeed("rm /var/lib/pifinder/usb/generic-gps")
+    # The mount is on this port: gpsd stays off it.
+    mount_port("/dev/ttyUSB0")
     assert "gpsdctl@" not in wants()
+    # The mount is on another port: gpsd takes this one.
+    mount_port("/dev/ttyUSB1")
+    assert "gpsdctl@ttyUSB0" in wants()
+    # A link of the port works too.
+    links = machine.succeed("udevadm info -q symlink /sys/class/tty/ttyUSB0").split()
+    by_id = [f"/dev/{l}" for l in links if l.startswith("serial/by-id/")]
+    print("by-id:", by_id)
+    assert by_id
+    mount_port(by_id[0])
+    assert "gpsdctl@" not in wants()
+    machine.succeed("rm /var/lib/pifinder/mount/usb")
+    assert "gpsdctl@ttyUSB0" in wants()
   '';
 }

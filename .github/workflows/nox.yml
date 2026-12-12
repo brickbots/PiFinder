@@ -68,3 +68,28 @@ jobs:
         run: |
           .github/scripts/push_dev_shell.sh x86_64-linux
           .github/scripts/push_dev_shell.sh x86_64-linux web
+
+  indi:
+    # The mount tests that need INDI (indiserver and the telescope simulator,
+    # the same INDI as the device) and the indiserver VM test. The nox job
+    # has no INDI and skips these tests.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: ./python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync environment
+        run: uv sync --frozen
+      - name: Mount tests with INDI
+        run: |
+          INDI=$(nix build --no-link --print-out-paths ..#packages.x86_64-linux.indi)
+          PATH="$INDI/bin:$PATH" uv run pytest -m integration \
+            tests/test_mountcontrol_indi.py tests/test_indi_client.py tests/test_indi_drivers.py
+      - name: indiserver VM test
+        run: nix build -L --no-link ..#checks.x86_64-linux.indiserver

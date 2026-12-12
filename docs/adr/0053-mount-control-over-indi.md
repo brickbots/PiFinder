@@ -7,13 +7,14 @@ PiFinder can move a GoTo mount: goto the selected object, sync to the plate solv
 ## Decision
 
 - **INDI from nixpkgs.** The NixOS image includes core INDI and the 3rd-party mount drivers (eqmod, celestronaux, starbook), with no camera drivers. All parts are in the public binary cache, so nothing compiles on the device.
-- **One `indiserver` service with no driver.** It runs as `pifinder` with group `dialout` on port 7624, which the firewall does not open. PiFinder starts the driver of the selected mount by writing `start <driver> -n "<device>"` to `/run/indi/fifo`, and stops it with `stop`. A driver change needs no service restart.
+- **One `indiserver` service with no driver, only while mount control is on.** It runs as `pifinder` with group `dialout` on port 7624, which the firewall does not open. The service runs only while `/var/lib/pifinder/mount/enabled` exists. PiFinder creates or removes that file when the Mount Control setting changes, and starts or stops the service with a sudo rule for exactly these two commands. PiFinder starts the driver of the selected mount by writing `start <driver> -n "<device>"` to `/run/indi/fifo`, and stops it with `stop`. A driver change needs no service restart.
 - **The mount list comes from INDI.** PiFinder reads the "Telescopes" group of the INDI driver XML files. The config stores the model label, for example "SAL-33", which is unique.
 - **A pure-Python INDI client** (`indi_client.py`) speaks the INDI XML protocol over TCP with the standard library. It finds the telescope device by the `DRIVER_INTERFACE` bit, not by its name.
-- **The mount process always runs.** It is idle while mount control is off. A `reload_config` command makes it read the settings again and apply them at once.
+- **The mount process always runs.** While mount control is off it only waits for a `reload_config` command, which makes it read the settings again and apply them at once.
+- **The mount stays safe when PiFinder stops or loses control.** On exit (also on SIGTERM) the mount process stops a continuous move and a slew. The mount keeps tracking. A connect turns off a continuous move that still runs. STOP is sent in every phase, and it runs before the command that runs now. A settings change stops a move first. A lost connection to indiserver or to the driver starts a new connect. A failed stop, goto or sync does not connect again by itself, because a connect unparks the mount and starts tracking.
 - **The mount gets JNow coordinates.** Catalog positions and plate solves are J2000. The mount process converts them in one place (`calc_utils.j2000_to_jnow`).
 - **REFINE uses only a plate solve whose exposure ended after the mount settled.** It compares that solve with the target, syncs and moves again, and stops after 3 rounds.
-- **USB serial contention is solved in the system, not at run time.** ModemManager is off. A udev rule keeps gpsd hotplug off the generic USB-serial bridges (CP210x, ATEN UC-232A, a Prolific variant), unless GPS Type is "GPSD (generic)". In that case PiFinder creates `/var/lib/pifinder/usb/generic-gps`, and the rule lets gpsd have them.
+- **USB serial contention is solved in the system, not at run time.** ModemManager is off. While mount control is on with a USB connection, PiFinder writes the mount port to `/var/lib/pifinder/mount/usb`. A udev rule keeps gpsd hotplug off the tty with that name or link. A GPS on any other port, also on a CP210x or Prolific bridge, still goes to gpsd.
 
 ## Considered options
 
@@ -26,7 +27,8 @@ PiFinder can move a GoTo mount: goto the selected object, sync to the plate solv
 
 ## Consequences
 
-- A USB GPS dongle on one of the generic bridges starts gpsd only with GPS Type "GPSD (generic)". After a change of GPS Type, a device that is already plugged in needs a replug, and PiFinder tells the user.
+- With a USB mount and a USB GPS on two generic bridges, the port numbers (`ttyUSB0`, `ttyUSB1`) can change between plug-ins. The user then selects the `/dev/serial/by-id` link of the mount. After a change of the mount port or of mount control, a device that is already plugged in needs a replug, and PiFinder tells the user.
+- With mount control off, the image has INDI (about 65 MiB) but runs no INDI process.
 - `indiserver` binds a local socket with a fixed default name, so only one runs per machine. The tests start theirs with a private socket (`-u`).
 - The tests run against the device's INDI (`nix shell .#indi`, from `nixos/pkgs/indi.nix`). Other INDI versions differ: in INDI 2.2.4 the telescope simulator syncs through the alignment subsystem.
 - The closed-loop sky simulator (`--sky-sim`, `sky_sim.py`) makes plate solves from the mount position with a pointing error, so goto, refine and sync can be tested with no sky. It replaces the solver output in the integrator, as a telemetry replay does.
@@ -34,5 +36,5 @@ PiFinder can move a GoTo mount: goto the selected object, sync to the plate solv
 - WiFi mounts use the driver's TCP connection. An empty host or port keeps the driver default, for example UDP 11880 on the AZ-GTi driver.
 - INDI applies `TELESCOPE_TRACK_RATE` only in the `TRACK_CUSTOM` track mode. Drift compensation sets that mode first, and a new goto goes back to sidereal. A mount without custom tracking keeps sidereal tracking and skips drift compensation.
 - After a sync, the driver confirms with a position update in state Ok, and that reply can come after the next goto was sent. A slew therefore ends only after the driver reported Busy for it, or after 3 s.
-- The keypad scanner sends hold events for the arrows (`keypad.HoldTracker`): HOLD_<arrow> after 0.4 s and HOLD_END after the release key. The mount page moves the mount with INDI `TELESCOPE_MOTION_NS/WE` while an arrow is held, and stops at HOLD_END, at any other command, when the page closes, or after 30 s. Other screens ignore the hold events. A USB keyboard and the web keypad send releases only, so they make steps, not continuous moves.
+- The keypad scanner sends hold events for the arrows (`keypad.HoldTracker`): HOLD_<arrow> after 0.4 s and HOLD_END after the release key. The mount page moves the mount with INDI `TELESCOPE_MOTION_NS/WE` while an arrow is held, and stops at HOLD_END, at any other command, when the page closes, or after 30 s. INDI drivers move an alt-az mount with these switches in altitude and azimuth, not in sky directions, so on an alt-az mount (`TELESCOPE_MOUNT_TYPE` ALTAZ, or "Alt-Az" in the model label) a held arrow makes one step. Other screens ignore the hold events. A USB keyboard and the web keypad send releases only, so they make steps, not continuous moves.
 - Presets live in the config (`mount_control_presets`). A user preset with the name of a built-in preset overrides it.
