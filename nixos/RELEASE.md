@@ -96,8 +96,7 @@ A stable release:
 gh workflow run release.yml -R brickbots/PiFinder --ref main \
   -f version=3.1.3 -f type=stable \
   -f source_repository=mrosseel/PiFinder -f source_branch=nixos \
-  -f new_migration_tarball=false \
-  -f notes="..."
+  -f new_migration_tarball=false
 ```
 
 A beta: the same command with `-f type=beta`.
@@ -106,10 +105,14 @@ A beta: the same command with `-f type=beta`.
 gh workflow run release.yml -R brickbots/PiFinder --ref main \
   -f version=3.1.4 -f type=beta \
   -f source_repository=mrosseel/PiFinder -f source_branch=nixos \
-  -f new_migration_tarball=false \
-  -f notes="..."
+  -f new_migration_tarball=false
 ```
 
+- Release text: the run reads `release_notes/<version>.md` from the source
+  commit. A beta such as `3.1.3-beta2` also reads `release_notes/3.1.3.md`.
+  Without a file, the run uses `-f notes="..."`. A stable release stops when
+  both are empty. The run adds the SD image links under the text. The
+  manifest entry gets the text without the links.
 - `version`: semver, no `v`. A beta gets the tag `vX.Y.Z-beta`, and GitHub
   marks its release as a pre-release. A second beta of the same version has a
   suffix, for example `3.1.3-beta2`. Its tag is then `v3.1.3-beta2`, without
