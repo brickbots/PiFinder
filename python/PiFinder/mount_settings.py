@@ -4,6 +4,7 @@ check, and the devices on the PiFinder access point."""
 import glob
 import re
 from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import PiFinder.i18n  # noqa: F401
@@ -18,6 +19,9 @@ if TYPE_CHECKING:
 CONNECTIONS = ("usb", "wifi")
 BAUD_RATES = (9600, 19200, 38400, 57600, 115200)
 USB_PORTS = ("/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyACM0", "/dev/ttyACM1")
+# Links with the serial number of each plugged-in USB-serial device. They do
+# not change when two devices get their ttyUSB numbers in another order.
+BY_ID_DIR = "/dev/serial/by-id"
 # Config option of each MountSettings field.
 OPTIONS = {
     "enabled": "mount_control",
@@ -48,6 +52,17 @@ class MountSettings:
                 for field, option in OPTIONS.items()
             }
         )
+
+    @property
+    def usb_port(self) -> Optional[str]:
+        """The serial port with a real USB mount connection, else None."""
+        if (
+            self.connection != "usb"
+            or not self.model
+            or self.model == indi_drivers.SIMULATOR
+        ):
+            return None
+        return self.port
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -179,6 +194,13 @@ def wifi_clients(lease_glob: str = LEASE_GLOB) -> list[WifiClient]:
                 hostname = "" if fields[3] == "*" else fields[3]
                 clients.append(WifiClient(hostname=hostname, ip=fields[2]))
     return clients
+
+
+def usb_port_choices(by_id_dir: str = BY_ID_DIR) -> list[str]:
+    """The usual USB ports, and the by-id link of each plugged-in device."""
+    names = sorted(Path(path).name for path in glob.glob(f"{by_id_dir}/*"))
+    links = [f"{BY_ID_DIR}/{name}" for name in names]
+    return list(USB_PORTS) + [link for link in links if _PORT_RE.match(link)]
 
 
 def check_address(address: str) -> str:

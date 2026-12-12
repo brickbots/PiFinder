@@ -38,7 +38,6 @@ from PiFinder import goto_target
 from PiFinder import utils
 from PiFinder import timez
 from PiFinder import keyboard_interface
-from PiFinder import usb_gps
 from PiFinder import mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
@@ -603,14 +602,6 @@ def main(
     }
     cfg = config.Config()
 
-    # gpsd may take generic USB-serial bridges only with a generic USB GPS;
-    # otherwise they are for a mount (usb_gps.py). A GPS Type change
-    # restarts PiFinder, so this runs after each change.
-    if (
-        usb_gps.set_generic_usb_gps(cfg.get_option("gps_type") == "gpsd")
-        and usb_gps.bridge_plugged_in()
-    ):
-        console_queue.put(["WARNING", _("Replug USB device")])
     # Advanced > Mount Network: the firewall follows the marker file.
     mount_network.set_mount_network(cfg.get_option("mount_network"))
 
@@ -732,6 +723,7 @@ def main(
                 shared_state,
                 server_logqueue,
                 verbose,
+                display_device.resolution,
             ),
         )
         server_process.start()
@@ -1224,10 +1216,13 @@ def main(
 
                 # Keyboard
                 keycode = None
+                hold_ended = False
                 try:
                     while True:
                         keycode = keyboard_queue.get(block=False)
                         display_device.show_key(keycode)
+                        if keycode == keyboard_base.HOLD_END:
+                            hold_ended = True
                 except queue.Empty:
                     pass
 
@@ -1236,6 +1231,12 @@ def main(
                 woke_up = False
                 if keycode is not None:
                     woke_up = power_manager.register_activity()
+
+                # A release always ends a hold (a held arrow moves the
+                # mount), also when it woke the screen or a later key
+                # replaced it in the queue.
+                if hold_ended and (woke_up or keycode != keyboard_base.HOLD_END):
+                    menu_manager.arrow_hold_end()
 
                 if keycode is not None and not woke_up:
                     # Beep on accepted keys, except the wake-up press (handled

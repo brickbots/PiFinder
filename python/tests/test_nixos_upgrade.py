@@ -1161,6 +1161,35 @@ def test_ensure_space_keeps_all_generations_in_recovery_mode(monkeypatch):
 
 
 @pytest.mark.unit
+def test_ensure_space_drops_old_pack_rollback_generations_when_still_tight(
+    monkeypatch,
+):
+    _free_space(monkeypatch, [100 * MIB, 100 * MIB, 100 * MIB, 2000 * MIB])
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    commands = _capture_commands(monkeypatch)
+    _capture_status(monkeypatch)
+    pruned = []
+
+    def fake_prune(*, keep_rollback):
+        pruned.append(keep_rollback)
+        return 0 if keep_rollback else 1
+
+    monkeypatch.setattr(nixos_upgrade, "_prune_pack_profiles", fake_prune)
+
+    nixos_upgrade.ensure_space(1000 * MIB)
+
+    assert pruned == [True, True, False]
+    assert commands == [
+        ["nix-store", "--gc"],
+        ["nix-env", "--delete-generations", "+2", "-p", nixos_upgrade.SYSTEM_PROFILE],
+        ["nix-store", "--gc"],
+        ["nix-store", "--gc"],
+    ]
+
+
+@pytest.mark.unit
 def test_is_no_space():
     assert nixos_upgrade.is_no_space(nixos_upgrade.NoSpaceError(1, 0))
     assert nixos_upgrade.is_no_space(OSError(28, "No space left on device"))

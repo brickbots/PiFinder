@@ -26,6 +26,10 @@
 #              shard are adopted into the store (ADR 0040) and deleted, and
 #              the download of the rest fails, because QEMU has no network
 #
+# MIGRATION_E2E_TARBALL: a migration tarball (file) to test in place of the
+# one that prepare builds from this flake, for example the tarball of a
+# release. The 2.6.4 migration of a released beta uses that release's tarball.
+#
 # MIGRATION_E2E_SYSTEM: a full system (store path) to test in place of the
 # one that prepare baked. The firstboot stage copies it into the card's store
 # and makes it the first-boot target. With card-init.img, a new build needs
@@ -61,6 +65,7 @@ if [ -z "${MIGRATION_E2E_NS:-}" ]; then
   exec sudo unshare --mount --propagation private -- \
     sudo -u "$(id -un)" MIGRATION_E2E_NS=1 MIGRATION_E2E_DIR="${MIGRATION_E2E_DIR:-}" \
     MIGRATION_E2E_QEMU="${MIGRATION_E2E_QEMU:-}" MIGRATION_E2E_SYSTEM="${MIGRATION_E2E_SYSTEM:-}" \
+    MIGRATION_E2E_TARBALL="${MIGRATION_E2E_TARBALL:+$(readlink -f "$MIGRATION_E2E_TARBALL")}" \
     PATH="$PATH" NIX_PATH="${NIX_PATH:-}" bash "$0" "$@"
 fi
 
@@ -149,7 +154,7 @@ qemu_run() { # <log> <timeout-s> <stop-text> <qemu args...>
   pid=$!
   while kill -0 "$pid" 2>/dev/null && [ "$waited" -lt "$limit" ]; do
     if [ -n "$stop" ] && grep -q "$stop" "$logf"; then
-      sleep 20  # let the journal reach the card
+      sleep 60  # btrfs writes its changes to the card every 30 s
       break
     fi
     sleep 10; waited=$((waited + 10))
@@ -192,7 +197,12 @@ fi
 # --------------------------------------------------------------------------
 if run_stage prepare; then
   log "prepare: build the migration tarball and the full system"
-  TARBALL=$(nixb "$FLAKE#packages.aarch64-linux.migration-tarball")/pifinder-migration.tar.zst
+  if [ -n "${MIGRATION_E2E_TARBALL:-}" ]; then
+    TARBALL=$MIGRATION_E2E_TARBALL
+    log "prepare: tarball $TARBALL"
+  else
+    TARBALL=$(nixb "$FLAKE#packages.aarch64-linux.migration-tarball")/pifinder-migration.tar.zst
+  fi
   SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
 
   mount_part 2 "$MNT/chroot" ext4
@@ -328,7 +338,10 @@ if run_stage full; then
   echo "$FULL_SYSTEM" | sudo tee -a "$MNT/root/var/lib/pifinder/confirmed-generations" >/dev/null
   cleanup
   log "full: boot the full system $FULL_SYSTEM"
-  boot_default_entry "$DIR/full.log" 2400 "Finished.*Remove the ext4 rollback image"
+  # The cleanup runs after the watchdog. The app cannot start under QEMU,
+  # so the watchdog of a confirmed system shows the recovery advice for
+  # about 30 minutes before it ends: about 40 minutes after the start.
+  boot_default_entry "$DIR/full.log" 3600 "Finished.*Remove the ext4 rollback image"
   sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g' "$DIR/full.log" > "$DIR/full-serial.txt"
   grep -q "Reached target Login Prompts" "$DIR/full-serial.txt" || die "the full system did not reach the login prompts"
   grep -q "Starting PiFinder" "$DIR/full-serial.txt" || die "the full system did not start pifinder.service"
@@ -363,10 +376,19 @@ if run_stage packs; then
   R=$MNT/root
   KEPT=/home/pifinder/PiFinder_data/catalog_images
   mount_part 2 "$R" btrfs
-  [ -e "$R/etc/pifinder/packs.json" ] || die "the full system has no pack list"
-  BEFORE=$(sudo find "$R$KEPT" -type f | wc -l)
+  # /etc on the card links to /etc/static, which only resolves on the card.
+  # The system is also in the store of this host.
+  SYSTEM=$(sudo readlink -f "$R/nix/var/nix/profiles/$(sudo readlink "$R/nix/var/nix/profiles/system")")
+  SYSTEM=${SYSTEM#"$R"}
+  PACK_LIST=$SYSTEM/etc/pifinder/packs.json
+  [ -e "$PACK_LIST" ] || die "the full system has no pack list"
+  # The pack holds the POSS images only. The adoption deletes the other
+  # kept files (SDSS images, stray files).
+  BEFORE=$(sudo find "$R$KEPT" -mindepth 2 -maxdepth 2 -type f -name '*_POSS.jpg' | wc -l)
+  OTHER=$(sudo find "$R$KEPT" -type f | wc -l)
+  OTHER=$((OTHER - BEFORE))
   cleanup
-  log "packs: $BEFORE kept catalog images; boot until pifinder-packs ends"
+  log "packs: $BEFORE kept POSS images, $OTHER other files; boot until pifinder-packs ends"
   # The journal goes to the serial console, so the log shows the end of
   # the service run.
   boot_default_entry "$DIR/packs.log" 7200 \
@@ -401,14 +423,17 @@ if run_stage packs; then
       [ ! -e "$R$KEPT/$file" ] || die "$KEPT/$file was adopted but not deleted"
     done < <(cd "$R$shard" && sudo find . -type f -printf '%P\n')
   done
-  AFTER=$(sudo find "$R$KEPT" -type f | wc -l)
+  AFTER=$(sudo find "$R$KEPT" -mindepth 2 -maxdepth 2 -type f -name '*_POSS.jpg' | wc -l)
+  LEFT=$(sudo find "$R$KEPT" -type f | wc -l)
+  [ "$LEFT" = "$AFTER" ] || die "$((LEFT - AFTER)) kept files that are not in the pack were not deleted"
+  log "packs: $OTHER kept files that are not in the pack were deleted"
   IN_STORE=$(for root in $(sudo find "$ROOTS" -mindepth 1 -maxdepth 1); do
     sudo find "$R$(sudo readlink "$root")" -type f; done | wc -l)
   log "packs: $IN_STORE images in adopted shards, $AFTER of $BEFORE still kept"
   [ $((BEFORE - AFTER)) = "$IN_STORE" ] || die "the deleted images are not the adopted images"
   # QEMU has no network: the rest of the pack cannot download.
   if [ "$ADOPTED" != "$SHARDS" ] || ! sudo nix path-info --store "$STORE" \
-      "$(sudo jq -r '.packs[0].storePath' "$R/etc/pifinder/packs.json")" >/dev/null 2>&1; then
+      "$(jq -r '.packs[0].storePath' "$PACK_LIST")" >/dev/null 2>&1; then
     grep -aq "catalog-images.*offline\|offline" "$DIR/packs-service.txt" \
       || log "packs: note: no offline message in the console log"
   fi
