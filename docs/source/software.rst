@@ -1,190 +1,153 @@
-
 Software Setup
 ==============
 
-Once you've built or otherwise obtained a PiFinder, set up a fresh SD card to run it.  The recommended way is to download the current prebuilt release image, then use the Raspberry Pi imager to write it to the card and set up your WiFi.  If you prefer, build an image from scratch by following the instructions below.
+This page tells you how to put PiFinder software 3 on a new SD card.  Software 3 runs on
+NixOS, a Linux operating system.  Use this page for a new PiFinder, a new SD card, or a card
+that you want to start again from the beginning.
+
+.. note::
+   A PiFinder with software 2.6.4 can move to software 3 without a new SD card.  See
+   :doc:`nixos_migration`.
 
 Prebuilt Release Image
 ----------------------
 
-The image files on our release pages bundle the correct Raspberry Pi OS version, the installed and configured PiFinder software, and all the deep-sky catalog images.  This is the recommended way to put the PiFinder software on an SD card, whether you built or bought your PiFinder.
+Each software release has an image file.  The image file holds the complete system for the SD
+card.
 
+#. Open the `releases page <https://github.com/brickbots/PiFinder/releases>`_.
+#. Find a release with a version that starts with 3, for example v3.1.3.  A release with a
+   version that starts with 2 has software 2 on Raspberry Pi OS.  This page does not describe
+   software 2.
+#. Under **Assets**, download the file ``pifinder-vX.Y.Z.img.zst``.  ``X.Y.Z`` is the version.
+   A test release has ``-beta`` after the version.
 
-* Download the latest release image from our `releases page <https://github.com/brickbots/PiFinder/releases>`_
+Each image file has a ``.sha256`` file next to it.  The ``.sha256`` file holds the checksum of
+the image.  Use it to check that the download is complete.
 
-* Install the Raspberry Pi imager: https://www.raspberrypi.com/software/
+Do not use the file ``pifinder-migration-vX.Y.Z.tar.zst``.  It is only for the move from
+software 2.
 
-* Run the imager, click 'Choose OS', select 'Use Custom', then select the image you downloaded
+The image does not include the catalog images.  The PiFinder downloads them later.  See
+:ref:`software:catalog image download`.
 
-.. image:: images/software/rpi_imager_001.png
-   :width: 47%
+Write the Image to the SD Card
+------------------------------
 
-.. image:: images/software/rpi_imager_002.png
-   :width: 47%
+Use an image writer program on your computer, for example Raspberry Pi Imager.
 
-
-* To let the PiFinder connect to your network, click the gear icon at the lower left and fill in:
-
-  * SSID: The name of your WiFi network
-  * Password: The password for your WiFi network
-  * Wireless LAN Country: Where you live, so WiFi follows local regulations
-
-* You can also set your locale and keyboard.  These affect only the underlying operating system, and the PiFinder software ignores them.
-
-.. image:: images/software/rpi_imager_003.png
-   :width: 47%
-
-.. image:: images/software/rpi_imager_004.png
-   :width: 47%
+#. The image file is compressed with zstd.  If your image writer cannot read a ``.zst`` file,
+   unpack the file first: ``zstd -d pifinder-vX.Y.Z.img.zst``.  This gives the file
+   ``pifinder-vX.Y.Z.img``.
+#. In the image writer, select the image file.  In Raspberry Pi Imager, click **Choose OS**,
+   then **Use Custom**.
+#. Select your SD card.
+#. Write the image to the card.
 
 .. important::
-   Do not set the hostname or username/password.  This image enables SSH by default.
+   Do not use the OS customisation settings of Raspberry Pi Imager.  If the imager asks to
+   apply OS customisation settings, select **No**.  The PiFinder software does not read these
+   settings.  The PiFinder has its own WiFi network, and you set up WiFi from its web
+   interface.
 
-* Click 'Select Storage' and select the SD card on your computer
-* Click 'Write' to start
+First Boot
+----------
 
-.. note::
-   If the imager reports that the image is **"not a multiple of 512 bytes"** (or otherwise
-   refuses to write it), the download was incomplete or corrupted.  Download the release
-   image again and retry.
+#. Put the SD card in the PiFinder.  :doc:`sd_card` shows where the card goes.
+#. Turn on the PiFinder.
 
-Once the imager finishes writing, insert the SD card into your PiFinder and turn it on.  The first boot takes longer than usual, because the PiFinder expands the filesystem to fill the card.  Be patient.
+The first boot takes longer than a normal boot.  The PiFinder makes its file system larger
+to fill the SD card.
+
+A new card has no saved WiFi networks.  When the PiFinder has no network, it starts its own
+WiFi network, called ``PiFinderAP``.  This is Access Point mode.
+
+Set Up WiFi
+-----------
+
+The PiFinder needs internet access for updates and for the catalog images.  Connect it to
+your WiFi network from the web interface:
+
+#. On your phone, tablet or computer, connect to the WiFi network ``PiFinderAP``.  It has no
+   password.
+#. In a web browser, open ``http://pifinder.local``.  If the page does not open, use
+   ``http://10.10.10.1``.
+#. Click **Network Setup**.  When the web interface asks for the password, enter ``solveit``.
+#. Add your WiFi network and set the WiFi mode to **Client**.
+
+:ref:`connectivity:connecting to a new wifi network` gives each step with pictures.  Change
+the password on the Tools page of the web interface.
 
 Match the Settings to Your PiFinder
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+-----------------------------------
 
-Release images from v2.6.3 onward come set up for a rev4 PiFinder in the right-hand
-position:
+A new SD card starts with these settings:
 
-* **Camera Type** is ``v3 - imx462``
-* **GPS Baud Rate** is ``115200 (UBlox-10)``
-* **PiFinder Type** is ``Rev4 Right``
+* **PiFinder Type** is ``Right``.
+* **Camera Type** is ``v3 - imx462``.
 
-.. note::
-   ``v3 - imx462`` is correct for a rev4 PiFinder.  The rev4 camera uses the same sensor
-   as a v3, so there is no separate rev4 entry.
+Correct these settings after the first boot.  From the main menu, select Settings, scroll down
+to Advanced, then:
 
-If that describes your PiFinder, there is nothing to change.  For any other PiFinder,
-correct these settings after the first boot.  From the main menu, select Settings, scroll
-down to Advanced, then:
+* Select PiFinder Type and select the entry for your PiFinder and its position.  On a rev4
+  PiFinder, select ``Rev4 Left``, ``Rev4 Right`` or ``Rev4 Straight``.  A wrong type reverses
+  the Push-To directions.  See :ref:`quick_start:configuration setup` for what each entry
+  means.
+* Select Camera Type and check it.  A rev4 PiFinder uses ``v3 - imx462``, because the rev4
+  camera has the same sensor as a v3.  A v3 PiFinder has the ``v3 - imx462`` or the
+  ``v3 - imx296`` sensor.  A v2.5 PiFinder with its original camera uses ``v2 - imx477``.
+  When you change the camera type, the PiFinder restarts to use the new camera.
 
-* Select PiFinder Type and select the entry that matches your PiFinder and its position.
-  A wrong type reverses the Push-To directions.  See :ref:`quick_start:configuration setup`
-  for what each entry means.
-* On a v3 or v2.5 PiFinder, select GPS Settings, then GPS Baud Rate, and set it to
-  ``9600 (standard)``.  These PiFinders have an older GPS receiver.  At the wrong baud
-  rate the GPS never locks.
-* On a v3 PiFinder, check the Camera Type.  A v3 ships with either the ``v3 - imx462``
-  or the ``v3 - imx296`` sensor.  If yours has the imx296, select ``v3 - imx296``, then
-  turn the PiFinder fully off and on again.  A software restart alone won't apply a
-  camera change.  If you're not sure which sensor you have, leave the setting alone.  A
-  blank camera view means you have the other sensor, so select it and turn the PiFinder
-  fully off and on again.  See :ref:`troubleshooting:the camera view is blank or black`.
-  A v2.5 PiFinder with its original camera takes ``v2 - imx477``.
+If you are not sure which sensor your v3 has, keep ``v3 - imx462``.  A blank camera view
+means that you have the other sensor.  See :ref:`troubleshooting:the camera view is blank or
+black`.
 
-A rev4 PiFinder rotated to the left or straight-back position needs only the PiFinder
-Type change.  The camera and GPS settings already match.
-
-The software is now installed.  Continue to the :doc:`Quick Start Guide<quick_start>` for a night of observing.
-
-Build From Scratch
-------------------
-
-.. warning::
-
-   You probably do not want to do this.  These instructions are for developers who build
-   a new image file from scratch.  To just use your PiFinder, follow the instructions
-   above to download a prebuilt image and write it to your SD card.
-
-
-You can do all of this headless (no monitor or keyboard).
-
-General Pi Setup
-^^^^^^^^^^^^^^^^^^^^^^^^
-
-.. important::
-
-   You must use the specific Raspberry Pi OS version listed here, or the PiFinder software will not work.  We design and test the software for one specific version with each release.
-
-
-* Create the image with the Raspberry Pi imager.  It's available for most platforms and makes it easy to set up WiFi and SSH.
-
-  * Select the 64-Bit version of Pi OS (**Legacy**) Lite (No Desktop Environment)
-
-    * **Select the Legacy Bullseye option here**
-
-  * Set up SSH, WiFi, and the user and host name with the gear icon.  The screenshot below shows the suggested settings.
-
-    * **The username must be** ``pifinder``
-    * Customize the host name, password, network settings, and locale for your needs.
-
-
-.. image:: ../../images/raspi_imager_settings.png
-   :alt: Raspberry Pi Imager settings
-
-
-
-* Once you've written the image to an SD card, insert it into the PiFinder and turn it on.  The first boot takes a few minutes.
-* SSH into the PiFinder using ``pifinder@pifinder.local`` and the password you set up.
-* Update all packages.  This isn't strictly required, but it's good practice.
-
-  * ``sudo apt update``
-  * ``sudo apt upgrade``
-
-* Enable SPI / I2C, which the screen and IMU use to communicate.
-
-  * Run ``sudo raspi-config``
-  * Select 3 - Interface Options
-  * Select I4 - SPI, then select Enable
-  * Select I5 - I2C, then select Enable
-
-PiFinder Software Install
-^^^^^^^^^^^^^^^^^^^^^^^^^^
-
-You now have a fresh install of Raspberry Pi OS.  The ``pifinder_setup.sh`` script in this repo handles the rest of the setup.  Download and run it in one step:
-
- ``wget -O - https://raw.githubusercontent.com/brickbots/PiFinder/release/pifinder_setup.sh | bash``
-
-The script will:
-
-
-* Clone this repo
-* Install the needed packages/dependencies
-* Download some required astronomy data files
-* Set up WiFi access point capabilities
-* Create a samba share for pulling images and observation logs and adding observing lists
-* Set up the PiFinder service to start on boot
-
-Once the script finishes, restart the PiFinder:
-``sudo shutdown -r now``
-
-Booting takes up to two minutes, but the startup screen appears before long:
-
-.. image:: ../../images/screenshots/WELCOME_001_docs.png
-   :alt: Startup log
-
+You do not need to change the GPS Baud Rate.  With the default, ``9600 (standard)``, the
+PiFinder finds the speed of the GPS receiver by itself.
 
 Catalog Image Download
-^^^^^^^^^^^^^^^^^^^^^^
+----------------------
 
-The PiFinder can display catalog object images when they're on your SD card.  These images use about 5gb of space and can take several hours or more to download.  You can cancel and resume at any time.
+The catalog images show what an object looks like.  They are a data pack of 4.0 GB, and the
+image file does not include them.  The PiFinder downloads the pack when you ask for it.
 
-The :ref:`software:prebuilt release image` already includes these images.  It's much quicker to download as a single file from your main computer.
+#. Put the PiFinder in Client mode on a network with internet access.
+#. Select Data packs from the :ref:`user_guide:tools` menu.
+#. Select Catalog images and press **RIGHT**.
+#. Select Download and press **RIGHT**.
 
-To download the catalog images, put your PiFinder in WiFi client mode so it can reach the internet, then SSH into it using the password you set up initially.
+The screen shows how much of the pack is downloaded.  When the download is complete, the
+screen shows Installed.
 
-Once connected, type:
+Updates
+-------
 
-.. code-block::
+You get new software versions on the PiFinder itself.  You do not need to write a new SD
+card.  Select Software Upd from the :ref:`user_guide:tools` menu.  The PiFinder needs
+internet access, so put it in Client mode first.
 
-   cd PiFinder/python
-   python -m PiFinder.get_images
+The Software Upd screen has these channels:
 
-The PiFinder checks which images are missing and starts downloading.  You can monitor progress on the status bar.
+* **Stable**: tested releases.  Use this channel unless you want to help test.
+* **Beta**: test releases of the next version.
+* **Rollback**: the versions that were installed on this PiFinder before.
+* **Unstable**: development builds.  This channel shows only when Dev Mode is on.
 
+:ref:`user_guide:update software` tells you how to install a version.
 
-.. image:: ../../images/screenshots/Image_download_001.png
-   :alt: Image Download
+Build the Image Yourself
+------------------------
 
+.. warning::
+   You probably do not need to do this.  These instructions are for developers.  To use
+   your PiFinder, download the prebuilt release image.
 
-There are 13,000+ images, so the download takes a while.  You can do it across multiple sessions.  The PiFinder uses whichever images you have each time you observe.
+The repository builds the SD image with Nix.  Set up Nix as the :doc:`dev_guide` tells you,
+then run this command in the repository:
+
+.. code-block:: bash
+
+    nix build .#images.pifinder
+
+The image is in ``result/sd-image/``.  The image is for the Raspberry Pi (aarch64), so the
+build must run on an aarch64 computer or use one as a builder.

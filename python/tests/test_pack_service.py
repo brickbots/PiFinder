@@ -47,8 +47,12 @@ def _paths(monkeypatch, tmp_path):
     monkeypatch.setattr(
         data_packs, "ADOPTED_ROOT_DIR", tmp_path / "gcroots" / "pifinder-packs"
     )
+    monkeypatch.setattr(
+        data_packs, "ADOPTION_SOURCES", {"test-pack": tmp_path / "catalog_images"}
+    )
     monkeypatch.setattr(pack_service, "SYSTEM_PROFILE_DIR", tmp_path / "profiles")
     monkeypatch.setattr(pack_service, "upgrade_running", lambda: False)
+    monkeypatch.setattr(pack_service.delta_updates, "STORE_DIR", tmp_path / "nix-store")
     (tmp_path / "profiles" / "packs").mkdir(parents=True)
 
 
@@ -108,6 +112,52 @@ def test_patch_base_is_the_old_shard_of_the_same_name(monkeypatch):
     assert pack_service.patch_bases(_pack(), None) == {}
 
 
+def test_patch_bases_uses_generations_adopted_roots_and_store(monkeypatch, tmp_path):
+    store = tmp_path / "nix-store"
+    store.mkdir()
+    gen2_a = str(store / ("1" * 32 + "-test-pack-0-0"))
+    adopted_a = store / ("2" * 32 + "-test-pack-0-0")
+    unrooted_a = store / ("3" * 32 + "-test-pack-0-0")
+    other_shard = store / ("4" * 32 + "-test-pack-0-1")
+    for p in (adopted_a, unrooted_a, other_shard):
+        p.mkdir()
+
+    # Gen 2 exists on disk even though V1 is the active profile.
+    _link_generation(1, V1)
+    _link_generation(2, V2)
+    # Adopted root points to adopted_a.
+    data_packs.ADOPTED_ROOT_DIR.mkdir(parents=True)
+    (data_packs.ADOPTED_ROOT_DIR / "test-pack-0-0").symlink_to(adopted_a)
+
+    target_a = str(store / ("9" * 32 + "-test-pack-0-0"))
+    pack = _pack(
+        store_path="/nix/store/" + "f" * 32 + "-pifinder-test-pack",
+        shards=((target_a, "test-pack-0-0"), (SAME_B, "test-pack-0-1")),
+    )
+    monkeypatch.setattr(
+        pack_service,
+        "references",
+        lambda path: [OLD_A, SAME_B]
+        if path == V1
+        else [gen2_a, SAME_B]
+        if path == V2
+        else [],
+    )
+
+    bases = pack_service.patch_bases(pack, V1)
+    # Priority: active profile (OLD_A), newer generation (gen2_a), adopted root
+    # (adopted_a); capped at MAX_CANDIDATES (3) and never mixes 0-1 into 0-0.
+    assert bases[target_a] == [OLD_A, gen2_a, str(adopted_a)]
+    # Exact shard name match picks unrooted other_shard for 0-1 (ignoring SAME_B).
+    assert bases[SAME_B] == [str(other_shard)]
+
+    # Even with no active profile and no generations, adopted + store paths work.
+    for link in list(data_packs.PROFILE_DIR.iterdir()):
+        link.unlink()
+    bases_no_profile = pack_service.patch_bases(pack, None)
+    assert bases_no_profile[target_a] == [str(adopted_a), str(unrooted_a)]
+
+
 def test_pack_caches_put_the_pack_cache_first(monkeypatch):
     monkeypatch.delenv(pack_service.PACK_CACHE_ENV, raising=False)
     assert pack_service.pack_caches() == tuple(nixos_upgrade.CACHES)
@@ -132,11 +182,61 @@ def test_prune_keeps_generations_that_a_kept_system_lists(monkeypatch):
     _link_generation(1, old)
     _link_generation(2, V1)
     _link_generation(3, V2)
+    deleted = []
     monkeypatch.setattr(pack_service, "profile_target", lambda name: V2)
+    monkeypatch.setattr(
+        pack_service,
+        "references",
+        lambda path: [OLD_A, SAME_B] if path == old else [],
+    )
+    monkeypatch.setattr(
+        pack_service, "delete_paths", lambda paths: deleted.append(list(paths))
+    )
 
-    pack_service.prune_generations("test-pack", {"test-pack": {V1}})
+    removed = pack_service.prune_generations("test-pack", {"test-pack": {V1}})
 
+    assert removed == 1
     assert pack_service.profile_generations("test-pack") == {2: V1, 3: V2}
+    assert deleted == [[old], [OLD_A, SAME_B]]
+
+
+def test_install_frees_old_pack_generations_when_space_is_tight(monkeypatch):
+    """When disk space is tight, install drops non-current rollback pack
+    generations (keeping the active pack) before giving up with NEEDS_SPACE."""
+    old = "/nix/store/" + "f" * 32 + "-pifinder-test-pack"
+    _link_generation(1, old)
+    _link_generation(2, V1)
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: V1)
+    monkeypatch.setattr(pack_service, "kept_pack_paths", lambda: {"test-pack": {old}})
+    monkeypatch.setattr(
+        pack_service,
+        "references",
+        lambda path: [OLD_A] if path == old else [],
+    )
+    deleted = []
+    monkeypatch.setattr(
+        pack_service, "delete_paths", lambda paths: deleted.append(list(paths))
+    )
+    monkeypatch.setattr(
+        pack_service,
+        "missing_estimate",
+        lambda pack: nixos_upgrade.DownloadEstimate((V2, NEW_A), 1000),
+    )
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    # Tight at first, still tight after keep_rollback=True (since `old` is
+    # listed in kept_pack_paths), enough space once keep_rollback=False drops it.
+    free_values = iter([10, 10, 10**12])
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: next(free_values))
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *a, **k: 0)
+    monkeypatch.setattr(pack_service, "set_profile", lambda name, path: None)
+    status = pack_service.Status()
+
+    assert pack_service.install(_pack(), status)
+    assert pack_service.profile_generations("test-pack") == {2: V1}
+    assert deleted == [[old], [OLD_A]]
+    assert status.packs["test-pack"]["state"] == data_packs.INSTALLED
 
 
 def test_kept_pack_paths_reads_each_system_generation(tmp_path):
@@ -243,6 +343,96 @@ def test_install_reports_needed_space(monkeypatch):
     assert built == []
 
 
+def test_install_fast_paths_already_valid_store_path(monkeypatch):
+    """Rollback to a pack already in /nix/store skips free-space checks,
+    delta prefetching, and nix build."""
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: V2)
+    monkeypatch.setattr(pack_service, "path_valid", lambda path: path == V1)
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 0)
+
+    def fail(*_a, **_k):
+        raise AssertionError("should not download or build an already-valid pack")
+
+    monkeypatch.setattr(pack_service, "missing_estimate", fail)
+    monkeypatch.setattr(pack_service.delta_updates, "prefetch_deltas", fail)
+    monkeypatch.setattr(nixos_upgrade, "run_build", fail)
+    profiles = []
+    monkeypatch.setattr(
+        pack_service, "set_profile", lambda name, path: profiles.append((name, path))
+    )
+    status = pack_service.Status()
+
+    assert pack_service.install(_pack(store_path=V1), status)
+
+    assert profiles == [("test-pack", V1)]
+    assert status.packs["test-pack"]["state"] == data_packs.INSTALLED
+
+
+def test_import_staged_shard_uses_local_substituter_with_sig_check(
+    monkeypatch, tmp_path
+):
+    calls = []
+
+    def fake_cmd(args, **_kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    monkeypatch.setattr(nixos_upgrade, "command", fake_cmd)
+
+    assert pack_service.import_staged_shard(NEW_A, tmp_path)
+    assert calls == [
+        [
+            "nix",
+            "build",
+            NEW_A,
+            "--max-jobs",
+            "0",
+            "--no-link",
+            "--option",
+            "substituters",
+            f"file://{tmp_path}",
+        ]
+    ]
+
+
+def test_install_imports_patched_shards_and_refreshes_estimate(monkeypatch):
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: V1)
+    monkeypatch.setattr(
+        pack_service, "references", lambda path: [OLD_A, SAME_B] if path == V1 else []
+    )
+    estimates = iter(
+        [
+            nixos_upgrade.DownloadEstimate((V2, NEW_A), 1000),
+            nixos_upgrade.DownloadEstimate((V2,), 0),
+        ]
+    )
+    monkeypatch.setattr(pack_service, "missing_estimate", lambda pack: next(estimates))
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
+    prefetch_kwargs = {}
+
+    def fake_prefetch(*_a, **kwargs):
+        prefetch_kwargs.update(kwargs)
+        return pack_service.delta_updates.StagedCache(imported=1, imported_bytes=1000)
+
+    monkeypatch.setattr(pack_service.delta_updates, "prefetch_deltas", fake_prefetch)
+    seen_build = []
+
+    def fake_build(store_path, estimate, **kwargs):
+        seen_build.append((store_path, estimate, kwargs))
+        return 0
+
+    monkeypatch.setattr(nixos_upgrade, "run_build", fake_build)
+    monkeypatch.setattr(pack_service, "set_profile", lambda name, path: None)
+    status = pack_service.Status()
+
+    assert pack_service.install(_pack(), status)
+    assert prefetch_kwargs["on_staged"] is pack_service.import_staged_shard
+    assert prefetch_kwargs["max_workers"] == 1
+    assert len(seen_build) == 1
+    assert seen_build[0][1] == nixos_upgrade.DownloadEstimate((V2,), 0)
+    assert seen_build[0][2]["substituter"] is None
+
+
 def test_install_sets_the_profile_after_the_build(monkeypatch):
     monkeypatch.setattr(pack_service, "profile_target", lambda name: None)
     monkeypatch.setattr(
@@ -262,6 +452,49 @@ def test_install_sets_the_profile_after_the_build(monkeypatch):
 
     assert profiles == [("test-pack", V2)]
     assert status.packs["test-pack"]["state"] == "installed"
+
+
+def test_install_deletes_the_kept_folder(monkeypatch, tmp_path):
+    kept = tmp_path / "catalog_images" / "3"
+    kept.mkdir(parents=True)
+    (kept / "M33_POSS.jpg").write_bytes(b"old")
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: None)
+    monkeypatch.setattr(
+        pack_service,
+        "missing_estimate",
+        lambda pack: nixos_upgrade.DownloadEstimate((V2,), 30),
+    )
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *a, **k: 0)
+    monkeypatch.setattr(pack_service, "set_profile", lambda name, path: None)
+
+    assert pack_service.install(_pack(), pack_service.Status())
+
+    assert not (tmp_path / "catalog_images").exists()
+
+
+def test_failed_install_keeps_the_kept_folder(monkeypatch, tmp_path):
+    kept = tmp_path / "catalog_images" / "3"
+    kept.mkdir(parents=True)
+    (kept / "M33_POSS.jpg").write_bytes(b"old")
+    monkeypatch.setattr(pack_service, "profile_target", lambda name: None)
+    monkeypatch.setattr(
+        pack_service,
+        "missing_estimate",
+        lambda pack: nixos_upgrade.DownloadEstimate((V2,), 30),
+    )
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *a, **k: 1)
+    monkeypatch.setattr(nixos_upgrade, "log_says_no_space", lambda *_a: False)
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "classify_store_path",
+        lambda *_a, **_k: nixos_upgrade.UNREACHABLE,
+    )
+
+    assert not pack_service.install(_pack(), pack_service.Status())
+
+    assert (kept / "M33_POSS.jpg").exists()
 
 
 def test_failed_download_names_the_cause(monkeypatch):

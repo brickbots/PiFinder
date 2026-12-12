@@ -10,10 +10,9 @@ PiFinder™ User Manual
    :ref:`Which PiFinder do I have? <quick_start:which pifinder do i have?>` in the Quick
    Start.
 
-   For docs covering a previous version, see
-   `1.x.x <https://pifinder.readthedocs.io/en/v1.11.2/index.html>`_,
-   `2.0.x <https://pifinder.readthedocs.io/en/v2.0.4/index.html>`_ or
-   `2.1.x <https://pifinder.readthedocs.io/en/v2.1.1/index.html>`_.
+   This manual follows the current release. Manuals for three earlier releases are kept:
+   `2.0.x <https://pifinder.readthedocs.io/en/v2.0.4/index.html>`_, `2.1.x <https://pifinder.readthedocs.io/en/v2.1.1/index.html>`_ and
+   `2.6.3 <https://pifinder.readthedocs.io/en/v2.6.3/index.html>`_.
 
 Thanks for your interest in the PiFinder!  This guide describes how to use one.  To build
 one, see the :doc:`Build Guide <build_guide>` and the :doc:`Bill of Materials <BOM>`.
@@ -684,9 +683,10 @@ It covers every accepted header spelling, the coordinate forms, and the import n
 Object Images
 ---------------
 
-If you used the prebuilt PiFinder image, or have
-:ref:`downloaded<software:catalog image download>` the set of catalog images, you can see
-what the selected object looks like in sky-survey images.  These appear in the background of
+If you have :ref:`downloaded<software:catalog image download>` the catalog images, you can
+see what the selected object looks like in sky-survey images.  The prebuilt PiFinder image does
+not include the catalog images.  They are a data pack.  To get them, select Data packs from the
+:ref:`user_guide:tools` menu, then select Catalog images and Download.  These appear in the background of
 the :ref:`user_guide:object details` screen.  Press the **SQUARE** key to cycle through the
 pages of information about each object and view the images in full detail.
 
