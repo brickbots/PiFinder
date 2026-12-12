@@ -18,8 +18,8 @@ on:
         description: 'Version (e.g., 3.1.3, or 3.1.3-beta2 for a second beta of 3.1.3)'
         required: true
       notes:
-        description: 'Release notes'
-        required: true
+        description: 'Release notes, used only when release_notes/<version>.md does not exist'
+        required: false
       type:
         description: 'Release type'
         type: choice
@@ -435,6 +435,49 @@ jobs:
           fi
           echo "TAG=$TAG" >> "$GITHUB_ENV"
 
+      # The release text is release_notes/<version>.md of the source commit.
+      # A beta can also use the file of its base version (3.1.3-beta2 reads
+      # 3.1.3.md). Without a file, the notes input is the text.
+      - name: Read the release text
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ inputs.source_repository || github.repository }}
+          SOURCE_SHA: ${{ needs.build-hosted.outputs.source_sha || needs.build-native.outputs.source_sha }}
+          VERSION: ${{ inputs.version }}
+          TYPE: ${{ inputs.type }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$RUNNER_TEMP/notes.md"
+          CANDIDATES=("$VERSION")
+          if [ "$TYPE" = beta ] && [ "${VERSION%%-*}" != "$VERSION" ]; then
+            CANDIDATES+=("${VERSION%%-*}")
+          fi
+          FOUND=""
+          for v in "${CANDIDATES[@]}"; do
+            if gh api -H "Accept: application/vnd.github.raw" \
+                "repos/${REPO}/contents/release_notes/${v}.md?ref=${SOURCE_SHA}" \
+                > "$NOTES_FILE" 2> "$RUNNER_TEMP/notes.err"; then
+              FOUND="release_notes/${v}.md"
+              break
+            fi
+            # Only a missing file goes to the next candidate.
+            if ! grep -q "HTTP 404" "$RUNNER_TEMP/notes.err"; then
+              cat "$RUNNER_TEMP/notes.err" >&2
+              exit 1
+            fi
+          done
+          if [ -n "$FOUND" ]; then
+            echo "The release text is ${FOUND} at ${SOURCE_SHA}."
+          else
+            printf '%s\n' "$NOTES" > "$NOTES_FILE"
+            echo "No release_notes file. The release text is the notes input."
+          fi
+          if [ "$TYPE" = stable ] && ! grep -q '[^[:space:]]' "$NOTES_FILE"; then
+            echo "::error::A stable release needs release_notes/${VERSION}.md or the notes input."
+            exit 1
+          fi
+
       - name: Assemble image + migration tarball + checksums
         env:
           NEW_MIGRATION: ${{ inputs.new_migration_tarball }}
@@ -512,7 +555,6 @@ jobs:
       - name: Upload the SD images to the image bucket
         env:
           TYPE: ${{ inputs.type }}
-          NOTES: ${{ inputs.notes }}
         run: |
           set -euo pipefail
           V="${TAG#v}"
@@ -528,7 +570,7 @@ jobs:
           cd s3
           # The release text is the notes and a link to each SD image.
           BODY="$RUNNER_TEMP/release-body.md"
-          printf '%s\n\n## SD images\n\n' "$NOTES" > "$BODY"
+          { cat "$RUNNER_TEMP/notes.md"; printf '\n## SD images\n\n'; } > "$BODY"
           for f in PiFinder_*.img.zst; do
             # The checksum file names the file as it is in the bucket.
             sha256sum "$f" > "$f.sha256"
@@ -598,7 +640,6 @@ jobs:
         env:
           STORE_PATH: ${{ needs.build-hosted.outputs.store_path || needs.build-native.outputs.store_path }}
           SOURCE_SHA: ${{ needs.build-hosted.outputs.source_sha || needs.build-native.outputs.source_sha }}
-          RELEASE_NOTES: ${{ inputs.notes }}
           NEW_MIGRATION: ${{ inputs.new_migration_tarball }}
         run: |
           set -euo pipefail
@@ -626,4 +667,4 @@ jobs:
               --store-path "$STORE_PATH" \
               "${MIGRATION_ARGS[@]}" \
               --title "PiFinder $TAG" \
-              --notes "$RELEASE_NOTES"
+              --notes "$(cat "$RUNNER_TEMP/notes.md")"
