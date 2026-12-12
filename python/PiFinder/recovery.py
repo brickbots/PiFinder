@@ -39,11 +39,22 @@ from PiFinder.types.hardware import BatteryState, HardwareCapabilities
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.software import UISoftware
 
-try:
-    from rpi_hardware_pwm import HardwarePWM
-except ImportError:
-    # Only on the Pi (aarch64).
-    HardwarePWM = None
+
+def _hardware_pwm_class() -> Any:
+    """The HardwarePWM class, or None where the package is missing.
+
+    The package is only on the Pi (aarch64). A function keeps mypy quiet in
+    both cases: an assignment of None to the imported class fails where the
+    package is installed, and a "type: ignore" is unused where it is not.
+    """
+    try:
+        from rpi_hardware_pwm import HardwarePWM
+    except ImportError:
+        return None
+    return HardwarePWM
+
+
+HardwarePWM = _hardware_pwm_class()
 
 if TYPE_CHECKING:
 

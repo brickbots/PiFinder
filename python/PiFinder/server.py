@@ -13,8 +13,8 @@ from datetime import timezone
 import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
-from PiFinder import indi_drivers, mount_settings
 from PiFinder import diagnostics
+from PiFinder import indi_drivers, mount_settings
 from PiFinder.types.mount import status_lines
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png

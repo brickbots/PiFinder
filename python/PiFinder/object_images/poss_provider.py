@@ -28,7 +28,6 @@ BASE_IMAGE_PATH = f"{utils.data_dir}/catalog_images"
 # installed then shows without an app restart.
 PACK_ROOT_CHECK_SECONDS = data_packs.PACK_ROOT_CHECK_SECONDS
 
-
 catalog_pack_root = data_packs.PackRootCache(
     data_packs.CATALOG_IMAGES.name,
     interval=PACK_ROOT_CHECK_SECONDS,

@@ -5,13 +5,38 @@ Gaia chart provider - generates star charts from Gaia catalog
 """
 
 from pathlib import Path
-from typing import Generator
+from typing import Generator, Optional
 from PIL import ImageChops
-from PiFinder import utils
+from PiFinder import data_packs, utils
 from .image_base import ImageProvider, ImageType
 import logging
 
 logger = logging.getLogger("PiFinder.ChartProvider")
+
+# Seconds between two checks of the gaia-stars pack. A pack that becomes
+# installed then works without an app restart.
+PACK_ROOT_CHECK_SECONDS = data_packs.PACK_ROOT_CHECK_SECONDS
+
+gaia_pack_root = data_packs.PackRootCache(
+    data_packs.GAIA_STARS.name,
+    interval=PACK_ROOT_CHECK_SECONDS,
+)
+
+
+def gaia_catalog_dir() -> Optional[Path]:
+    """Return the Gaia star catalog directory, or None if not installed.
+
+    The gaia-stars data pack comes first. The local folder
+    PiFinder_data/gaia_stars comes second (for desktop development or manual
+    installs).
+    """
+    pack_root = gaia_pack_root.get()
+    if pack_root is not None and (pack_root / "metadata.json").exists():
+        return pack_root
+    local = Path(utils.data_dir, "gaia_stars")
+    if (local / "metadata.json").exists():
+        return local
+    return None
 
 
 class ChartImageProvider(ImageProvider):
@@ -41,8 +66,7 @@ class ChartImageProvider(ImageProvider):
 
         Returns True if Gaia star catalog exists
         """
-        gaia_catalog_path = Path(utils.data_dir, "gaia_stars", "metadata.json")
-        return gaia_catalog_path.exists()
+        return gaia_catalog_dir() is not None
 
     def get_image(
         self,
@@ -77,10 +101,10 @@ class ChartImageProvider(ImageProvider):
                 self.config_object, self.shared_state
             )
 
-        gaia_catalog_path = Path(utils.data_dir, "gaia_stars", "metadata.json")
+        catalog_dir = gaia_catalog_dir()
 
-        if not gaia_catalog_path.exists():
-            logger.warning(f"Gaia star catalog not found at {gaia_catalog_path}")
+        if catalog_dir is None:
+            logger.warning("Gaia star catalog not found (pack not installed)")
             placeholder = create_no_image_placeholder(display_class, burn_in=burn_in)
             yield placeholder
             return

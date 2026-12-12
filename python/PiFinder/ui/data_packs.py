@@ -73,7 +73,10 @@ _BUSY_GLYPH = "\uf252"
 
 def pack_title(name: str) -> str:
     """The name of a pack for the user."""
-    titles = {data_packs.CATALOG_IMAGES.name: _("Catalog images")}
+    titles = {
+        data_packs.CATALOG_IMAGES.name: _("Catalog images"),
+        data_packs.GAIA_STARS.name: _("Gaia stars"),
+    }
     return titles.get(name, name)
 
 

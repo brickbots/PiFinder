@@ -32,12 +32,12 @@ def read_config(config_dir):
 
 
 def read_settings(config_dir):
-    """config.json without the markers of the one-time filter migrations,
-    which a Config writes when it loads a saved file."""
+    """config.json without the markers that the filter migrations write at
+    the first load of a saved config."""
     return {
-        key: value
-        for key, value in read_config(config_dir).items()
-        if not key.startswith("migration.")
+        k: v
+        for k, v in read_config(config_dir).items()
+        if not k.startswith("migration.")
     }
 
 
