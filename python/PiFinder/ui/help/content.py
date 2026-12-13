@@ -386,6 +386,30 @@ def wifi_connect() -> List[Page]:
     ]
 
 
+def web_password() -> List[Page]:
+    return [
+        KeyPage(
+            _("WEB PASSWORD"),
+            (
+                Key("left", _("Back")),
+                Key("square", _("Quick Menu")),
+            ),
+        ),
+        TextPage(
+            _paragraphs(
+                _(
+                    "Open this address in a web browser, and log in with the "
+                    "password. Your device must be on the same WiFi."
+                ),
+                _(
+                    "You can change the password on the Tools page of the web "
+                    "interface. It is also the password for SSH."
+                ),
+            )
+        ),
+    ]
+
+
 HELP: Dict[str, Callable[[], List[Page]]] = {
     "align": align,
     "align_daytime": align_daytime,
@@ -401,5 +425,6 @@ HELP: Dict[str, Callable[[], List[Page]]] = {
     "search": search,
     "sqm": sqm,
     "sqm_calibration": sqm_calibration,
+    "web_password": web_password,
     "wifi_connect": wifi_connect,
 }

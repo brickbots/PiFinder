@@ -303,6 +303,7 @@ in {
       # initialPassword applies only at account creation, so that change
       # persists; hashedPassword would re-enforce "solveit" on every activation
       # and silently revert the user's password on the next upgrade.
+      # A new SD image replaces it at the first boot (first-password.nix).
       initialPassword = "solveit";
       extraGroups = [ "wheel" "spi" "i2c" "gpio" "dialout" "video" "networkmanager" "systemd-journal" "input" ];
     };

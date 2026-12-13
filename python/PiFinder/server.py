@@ -30,6 +30,7 @@ from PiFinder.equipment import (
     format_measurement,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder.login_throttle import LoginThrottle
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.sys_utils_base import is_valid_ap_name, is_valid_ap_passphrase
 
@@ -446,6 +447,16 @@ class Server:
                 dec_text=dec_text,
             )
 
+        login_throttle = LoginThrottle()
+
+        def render_login(origin_url, **values):
+            return app.jinja_env.get_template("login.html").render(
+                title=gettext("Login"),
+                origin_url=origin_url,
+                default_password_hint=sys_utils.has_default_password_hint(),
+                **values,
+            )
+
         @app.route("/login", methods=["GET", "POST"])
         def login():
             if request.method == "POST":
@@ -454,22 +465,30 @@ class Server:
                 origin_url = request.form.get("origin_url") or session.get(
                     "origin_url", "/"
                 )
+                address = request.remote_addr or ""
+                wait = login_throttle.start_attempt(address)
+                if wait:
+                    page = render_login(
+                        origin_url,
+                        error_message=gettext(
+                            "Too many incorrect passwords. Try again in "
+                            "{seconds} seconds."
+                        ).format(seconds=wait),
+                    )
+                    return page, 429, {"Retry-After": str(wait)}
                 if sys_utils.verify_password("pifinder", password):
+                    login_throttle.success(address)
                     session["authenticated"] = True
                     session.pop("origin_url", None)
                     return redirect(origin_url)
                 else:
-                    return app.jinja_env.get_template("login.html").render(
-                        title=gettext("Login"),
-                        origin_url=origin_url,
-                        error_message=gettext("Invalid Password"),
+                    return render_login(
+                        origin_url, error_message=gettext("Invalid Password")
                     )
             else:
                 # Prefer ?next= URL param (set by auth_required); fall back to session
                 origin_url = request.args.get("next", session.get("origin_url", "/"))
-                return app.jinja_env.get_template("login.html").render(
-                    title=gettext("Login"), origin_url=origin_url
-                )
+                return render_login(origin_url)
 
         @app.route("/remote")
         @auth_required

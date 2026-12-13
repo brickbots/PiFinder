@@ -127,6 +127,7 @@ class MenuManager:
         # stack switch anim stuff
         self._stack_anim_counter: float = 0
         self._stack_anim_direction: int = 0
+        self._stack_top_private: bool = False
 
         self.stack: list[UIModule] = []
         self.add_to_stack(menu_structure.pifinder_menu)
@@ -163,6 +164,7 @@ class MenuManager:
     def remove_from_stack(self) -> None:
         if len(self.stack) > 1:
             self._stack_top_image = self.stack[-1].screen.copy()
+            self._stack_top_private = self.stack[-1].private_screen
             self.stack[-1].inactive()
             self.stack.pop()
             self.stack[-1].active()
@@ -354,7 +356,27 @@ class MenuManager:
         UIModule.frame_rate.tick()
 
         if self.shared_state:
+            if self.is_private():
+                screen_to_display = self.stack[-1].private_notice()
             UIModule.publish_screen(self.shared_state, screen_to_display)
+
+    def is_private(self) -> bool:
+        """
+        True if the display shows a private screen (UIModule.private_screen).
+        An animation also shows a part of the screen below, or of the screen
+        that the user left.
+        """
+        if self.stack[-1].private_screen:
+            return True
+        if self._stack_anim_counter <= time.time():
+            return False
+        return self._stack_top_private or any(ui.private_screen for ui in self.stack)
+
+    def screen_to_save(self) -> Image.Image:
+        """The screen of the current module, for a file in PiFinder_data."""
+        if self.is_private():
+            return self.stack[-1].private_notice()
+        return self.stack[-1].screen.copy()
 
     def key_number(self, number):
         if self.help_images is not None:

@@ -170,6 +170,14 @@ def verify_password(username, password):
     return True
 
 
+def has_default_password_hint():
+    return True
+
+
+def get_known_password():
+    return "solveit"
+
+
 def change_password(username, current_password, new_password):
     return False
 

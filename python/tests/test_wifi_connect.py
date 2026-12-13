@@ -14,9 +14,9 @@ from PiFinder.displays import (
     DisplayHeadless320,
 )
 from PiFinder.ui.menu_manager import find_menu_by_label
+from PiFinder.ui.value_screen import break_text
 from PiFinder.ui.wifi_connect import (
     UIWiFiConnect,
-    break_text,
     qr_image,
     wifi_qr_text,
 )

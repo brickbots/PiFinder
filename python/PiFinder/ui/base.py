@@ -126,6 +126,10 @@ class RotatingInfoDisplay:
 class UIModule:
     __title__ = "BASE"
     __help_name__ = ""
+    # True for a screen with a password. The web interface shows the screen
+    # without a login, and screenshots go to a guest share, so both get
+    # private_notice() instead.
+    private_screen = False
     __uuid__ = str(uuid.uuid1()).split("-")[0]
     _config_options: dict
     _CAM_ICON = ""
@@ -296,6 +300,21 @@ class UIModule:
             fill=self.colors.get(255),
         )
 
+    def private_notice(self) -> Image.Image:
+        """The image that replaces a private screen outside the PiFinder."""
+        image = Image.new("RGB", self.display_class.resolution)
+        draw = ImageDraw.Draw(image)
+        font = self.fonts.bold
+        # TRANSLATORS: replaces a screen with a password in the web interface.
+        # Keep each line short.
+        lines = _("Private screen\nLook at the\nPiFinder").split("\n")
+        y = (image.height - len(lines) * (font.height + 2)) // 2
+        for line in lines:
+            x = max(0, (image.width - font.font.getbbox(line)[2]) // 2)
+            draw.text((x, y), line, font=font.font, fill=self.colors.get(255))
+            y += font.height + 2
+        return image.convert(self.display_class.device.mode)
+
     def message(self, message, timeout: float = 2, size=None):
         """
         Creates a box with text in the center of the screen.
@@ -332,6 +351,8 @@ class UIModule:
 
         # Update shared state so web interface shows the popup message
         if self.shared_state:
+            if self.private_screen:
+                screen_to_display = self.private_notice()
             self.publish_screen(self.shared_state, screen_to_display)
 
         UIModule.message_until = timeout + time.time()

@@ -44,6 +44,10 @@ from PiFinder.sys_utils_base import (  # noqa: E402
 AP_CONNECTION_NAME = "PiFinder-AP"
 # Not in PiFinder_data: that folder is a guest Samba share.
 AP_PASSPHRASE_FILE = Path("/var/lib/pifinder/ap/passphrase")
+# The password of this device (nixos/first-password.nix). No file: the device
+# has the old default password. An empty file: the user set a password.
+PASSWORD_FILE = Path("/var/lib/pifinder/login/password")
+DEFAULT_PASSWORD = "solveit"
 WIFI_COUNTRY_FILE = Path("/var/lib/pifinder/wifi-country")
 
 # Upper limit of main-context iterations for one cache refresh.
@@ -919,6 +923,28 @@ def verify_password(username: str, password: str) -> bool:
     return p.authenticate(username, password, service="pifinder")
 
 
+def has_default_password_hint() -> bool:
+    """True if the password can be the old default of all devices."""
+    return not PASSWORD_FILE.exists()
+
+
+def get_known_password() -> Optional[str]:
+    """
+    The password that the PiFinder can show, or None if the user set their
+    own. A change over SSH does not change the file, so this checks it.
+    """
+    try:
+        password = PASSWORD_FILE.read_text().strip()
+    except FileNotFoundError:
+        password = DEFAULT_PASSWORD
+    except OSError as e:
+        logger.error("Failed to read the password file: %s", e)
+        return None
+    if password and verify_password("pifinder", password):
+        return password
+    return None
+
+
 def change_password(username: str, current_password: str, new_password: str) -> bool:
     """Change the pifinder user password via the pifinder-set-password wrapper."""
     if username != "pifinder" or "\n" in new_password:
@@ -931,7 +957,14 @@ def change_password(username: str, current_password: str, new_password: str) -> 
         capture_output=True,
         text=True,
     )
-    return result.returncode == 0
+    if result.returncode != 0:
+        return False
+    try:
+        _write_secret(PASSWORD_FILE, "")
+    except OSError as e:
+        # The new password is set. get_known_password() refuses the old text.
+        logger.error("Failed to clear the password file: %s", e)
+    return True
 
 
 # ---------------------------------------------------------------------------

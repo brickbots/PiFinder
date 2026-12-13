@@ -380,3 +380,52 @@ class TestAccessPoint:
         assert net.set_access_point("Dob", "password123") is False
         assert not passphrase_file.exists()
         assert not (tmp_path / "ap_name").exists()
+
+
+@pytest.fixture
+def password_file(sys_utils, monkeypatch, tmp_path):
+    """A device where only the password "current" is correct."""
+    monkeypatch.setattr(sys_utils, "PASSWORD_FILE", tmp_path / "password")
+    monkeypatch.setattr(
+        sys_utils, "verify_password", lambda _user, password: password == "current"
+    )
+    run = MagicMock(return_value=MagicMock(returncode=0))
+    monkeypatch.setattr(sys_utils.subprocess, "run", run)
+    return tmp_path / "password"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "text,expected", [("current\n", "current"), ("old\n", None), ("", None)]
+)
+def test_the_known_password_must_work(sys_utils, password_file, text, expected):
+    password_file.write_text(text)
+    assert sys_utils.get_known_password() == expected
+    assert sys_utils.has_default_password_hint() is False
+
+
+@pytest.mark.unit
+def test_without_a_password_file_the_default_is_checked(
+    sys_utils, password_file, monkeypatch
+):
+    assert sys_utils.has_default_password_hint() is True
+    assert sys_utils.get_known_password() is None
+    monkeypatch.setattr(sys_utils, "DEFAULT_PASSWORD", "current")
+    assert sys_utils.get_known_password() == "current"
+
+
+@pytest.mark.unit
+def test_a_password_change_clears_the_file(sys_utils, password_file):
+    password_file.write_text("current\n")
+    assert sys_utils.change_password("pifinder", "wrong", "new") is False
+    assert password_file.read_text() == "current\n"
+    assert sys_utils.change_password("pifinder", "current", "new") is True
+    assert password_file.read_text() == ""
+
+
+@pytest.mark.unit
+def test_a_failed_password_change_keeps_the_file(sys_utils, password_file):
+    password_file.write_text("current\n")
+    sys_utils.subprocess.run.return_value.returncode = 1
+    assert sys_utils.change_password("pifinder", "current", "new") is False
+    assert password_file.read_text() == "current\n"

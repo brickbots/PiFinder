@@ -171,6 +171,9 @@ sudo nix path-info --store "$STORE" "$SYSTEM" >/dev/null || die "the system $SYS
 [ ! -e "$R/var/lib/pifinder/ap-provision" ] || die "the access point has no random name and passphrase"
 sudo grep -Eqx '([a-z2-9]{4}-){3}[a-z2-9]{4}' "$R/var/lib/pifinder/ap/passphrase" || die "the access point passphrase is wrong"
 sudo grep -Eqx 'PiFinder-[A-Z2-9]{5}' "$R/home/pifinder/PiFinder_data/ap_name" || die "the access point name is wrong"
+# And a password for the pifinder user.
+[ ! -e "$R/var/lib/pifinder/password-provision" ] || die "the pifinder user has no random password"
+sudo grep -Eqx '([a-z2-9]{4}-){2}[a-z2-9]{4}' "$R/var/lib/pifinder/login/password" || die "the pifinder password is wrong"
 
 if [ "$FULL" = full ]; then
   PACK_LIST=$SYSTEM/etc/pifinder/packs.json

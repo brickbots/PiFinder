@@ -1212,7 +1212,7 @@ def main(
                             if keycode == keyboard_base.ALT_RIGHT:
                                 # Additional debug information only for ALT_RIGHT
                                 # current screen
-                                ss = menu_manager.stack[-1].screen.copy()
+                                ss = menu_manager.screen_to_save()
                                 debug_solution = shared_state.solution()
                                 debug_location = shared_state.location()
                                 debug_dt = shared_state.datetime()

@@ -112,8 +112,14 @@ sit under a 'hamburger' menu in the upper-left.
 
 The home screen needs no password, but most other functions do.  The web interface password
 is the same as the ``pifinder`` user's password.  If you change one, you change the other.
-The default for new images and PiFinders is ``solveit``.  You can change it from the Tools
-page of the web interface.
+A new SD card gets a random password at its first start.  **Start > Web Password** shows it,
+with the address of the web interface.  You can change the password from the Tools page of the
+web interface.  After that, the PiFinder does not show it.
+
+A PiFinder that you updated, or moved from Pi OS, keeps its password.  The default there was
+``solveit``.  Change it if you use the PiFinder on a WiFi network with other people.
+
+After five incorrect passwords, the web interface makes you wait before you can try again.
 
 The web interface is available in English, German, French, Spanish, and Chinese.  It follows your
 browser's preferred language.  Set the language on your phone or computer, and the web
@@ -131,7 +137,7 @@ Internet access, follow these steps:
 3) Open http://pifinder.local in your web browser
 4) Click the 'Network Setup' link in the top bar.  On a smaller screen, click the three stacked horizontal lines in the upper-left corner and select 'Network Setup'.
     .. image:: images/user_guide/pf_web_net0.png
-5) When prompted, enter the password for your PiFinder.  The default is ``solveit``.
+5) When prompted, enter the password for your PiFinder.  **Start > Web Password** shows it.
 6) Scroll down to the 'Wifi Networks' section and click the + button to add a network
     .. image:: images/user_guide/pf_web_net1.jpg
 7) Enter the name (SSID) and password of your network.  If your network has no password, leave the Password field blank.

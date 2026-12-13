@@ -342,9 +342,11 @@ Frequently Asked Questions
    can't reach the internet to check.  That is a connectivity issue, not a reason to re-image.
    Full details are in :ref:`user_guide:update software`.
 
-**What's the default password for the web interface?**
-   ``solveit``, all lowercase, one word.  You can view the home screen without it.  The other
-   pages require it.  You can change it on the web interface's Tools page.
+**What's the password for the web interface?**
+   Select **Start > Web Password** on the PiFinder.  A new SD card has a random password.  A
+   PiFinder that you updated keeps its password.  The default there was ``solveit``, all
+   lowercase, one word.  You can view the home screen without the password.  The other pages
+   require it.  You can change it on the web interface's Tools page.
 
 **How long does the battery last?**
    About ten hours, and that is a floor.  It was measured with the camera solving

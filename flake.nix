@@ -65,6 +65,7 @@
       nixos-hardware.nixosModules.raspberry-pi-4
       ./nixos/hardware.nix
       ./nixos/networking.nix
+      ./nixos/first-password.nix
       ./nixos/services.nix
       ./nixos/python-env.nix
       ./nixos/migration.nix
@@ -162,6 +163,8 @@
             # The migration image does not have it: it has no Connect WiFi
             # screen that shows the passphrase.
             touch ./files/var/lib/pifinder/ap-provision
+            # The same for the login password (nixos/first-password.nix).
+            touch ./files/var/lib/pifinder/password-provision
           '' + lib.optionalString fullImage (fullImagePacks config);
           sdImage.storePaths = lib.optionals fullImage
             (map (pack: pack.package) (lib.attrValues (fullPacks config)));
@@ -573,6 +576,9 @@
     # image, and the change of both through sys_utils.
     checks.x86_64-linux.ap-security =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/ap-security/test.nix;
+    # VM test of the random login password on a new SD image.
+    checks.x86_64-linux.first-password =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/first-password/test.nix;
     # The WiFi repair with 1000 random networks through the 2.6.4 converter.
     checks.x86_64-linux.migration-wifi-random =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;
