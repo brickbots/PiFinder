@@ -222,9 +222,9 @@ and a rev 4 (CM4) before the manifest names it.
   kernel device trees and overlays are not on FAT: each generation has them
   on btrfs (extlinux `FDTDIR`), so an update and a rollback change them. ADR
   0054 has the plan to put FAT under the generations.
-- **The FAT partition has two sizes.** A migrated card keeps the Pi OS boot
-  partition: 256 MB, about 24 MB used. A new SD image has the nixpkgs
-  default: 30 MB, about 24 MB used.
+- **The FAT partition is 256 MB.** A new SD image has 256 MB, the size of
+  the Pi OS boot partition. A migrated card keeps its Pi OS boot partition
+  (256 MB on the PiFinder images). The files use about 24 MB.
 - **Rev 4 (CM4): GPIO14 is the power-off line** (ADR 0034). A byte on the UART
   TX pin cuts the power. Do not turn on a serial console on the CM4.
   `config.txt` sets `gpio=14=ip,pu` in `[cm4]`, and the CM4 device tree has

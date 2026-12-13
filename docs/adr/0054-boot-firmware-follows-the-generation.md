@@ -18,7 +18,7 @@ This is the normal NixOS state on a Raspberry Pi. The nixpkgs SD image writes th
 
 - Tryboot needs a bootloader EEPROM that supports it (2021 or later). Find the EEPROM version of the field devices, and keep the one-slot update for a device without tryboot.
 - The reboot with the tryboot flag goes through the Raspberry Pi kernel to the firmware. Check that it works when U-Boot started the kernel.
-- A new SD image has a 30 MB FAT partition, and the payload uses about 24 MB, mostly firmware for the Pi 2 and 3 and `start*.elf` variants that PiFinder does not use. Two slots need a payload for the Pi 4 and CM4 only (about 3 MB per slot), or a larger FAT partition in the SD image. A migrated card has 256 MB.
+- The FAT partition is 256 MB on a new SD image (`sdImage.firmwareSize`) and on a migrated card. The payload uses about 24 MB, mostly firmware for the Pi 2 and 3 and `start*.elf` variants that PiFinder does not use, so two slots fit. SD images from before 3.1.3 have a 30 MB FAT partition: two full slots do not fit there, but two slots for the Pi 4 and CM4 only (about 3 MB each) do.
 
 ## Considered options
 
