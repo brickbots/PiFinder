@@ -383,11 +383,29 @@ def test_direction_button_starts_and_stops_a_move(device):
             {"MOTION_WEST": "Off", "MOTION_EAST": "Off"},
         )
     )
+    # The default Slew Rate is Find, the third of four.
+    find = 2 / 3
     assert drain(device.mount_queue) == [
-        {"type": "motion_start", "north": 1.0, "east": 0.0},
-        {"type": "motion_start", "north": 1.0, "east": -1.0},
-        {"type": "motion_start", "north": 0.0, "east": -1.0},
+        {"type": "motion_start", "north": 1.0, "east": 0.0, "rate": find},
+        {"type": "motion_start", "north": 1.0, "east": -1.0, "rate": find},
+        {"type": "motion_start", "north": 0.0, "east": -1.0, "rate": find},
         {"type": "motion_stop"},
+    ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("element, rate", [("1x", 0.0), ("2x", 1 / 3), ("4x", 1.0)])
+def test_direction_button_sends_the_slew_rate(device, element, rate):
+    device.handle(
+        new_vector(
+            "Switch",
+            "TELESCOPE_SLEW_RATE",
+            {e: "On" if e == element else "Off" for e in ("1x", "2x", "3x", "4x")},
+        )
+    )
+    device.handle(new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_NORTH": "On"}))
+    assert drain(device.mount_queue) == [
+        {"type": "motion_start", "north": 1.0, "east": 0.0, "rate": rate}
     ]
 
 

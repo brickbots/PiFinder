@@ -163,6 +163,11 @@ STATUS_POSITION_PERIOD_S = 0.5
 # A continuous move (a held arrow) stops after this time, if the release
 # never comes.
 MAX_MOTION_S = 30.0
+
+# The step of an alt-az mount for the slew rate of a client (0 slowest to 1
+# fastest): from 1 arcminute to 5 degrees, the same factor for each level.
+RATE_STEP_MIN_DEG = 1.0 / 60.0
+RATE_STEP_MAX_DEG = 5.0
 # Commands that end a slow mount connect, and that a STOP or exit runs
 # before the command that runs now.
 INTERRUPTING_COMMANDS = ("stop_movement", "exit", "reload_config")
@@ -378,6 +383,12 @@ class RaRotation:
     # The RA at the last change, and its time, for the wait until still.
     still_ra: float = 0.0
     still_since: float = 0.0
+
+
+def rate_step_deg(rate: float) -> float:
+    """The step of an alt-az mount for a slew rate from 0 to 1."""
+    rate = max(0.0, min(1.0, rate))
+    return RATE_STEP_MIN_DEG * (RATE_STEP_MAX_DEG / RATE_STEP_MIN_DEG) ** rate
 
 
 class MountControlBase:
@@ -710,9 +721,15 @@ class MountControlBase:
         Override in subclasses."""
         return False
 
-    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
+    def start_motion(
+        self,
+        north: float,
+        east: float,
+        rate: Optional[float] = None,
+    ) -> bool:
         """Start moving in the sky direction (north, east) until
-        stop_motion. Override in subclasses."""
+        stop_motion. rate is the slew rate from 0 (slowest) to 1 (fastest),
+        or None for the middle rate. Override in subclasses."""
         return False
 
     def stop_motion(self) -> bool:
@@ -1726,7 +1743,7 @@ class MountControlBase:
             self.warn(fault)
             return
         assert self.current_ra is not None
-        if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, fastest=True):
+        if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, rate=1.0):
             self._rotation_result = ROTATION_FAILED
             self.warn(_("Mount did not move!"))
             return
@@ -1913,14 +1930,15 @@ class MountControlBase:
         # Process the command based on its type
         if command["type"] == "motion_start":
             self._stop_motion()
+            rate = command.get("rate")
             if not self.continuous_motion():
                 # One step in the sky direction instead (see
-                # continuous_motion).
-                if not self._move_mount_offset(
-                    command["north"], command["east"], self.step_size
-                ):
+                # continuous_motion). The slew rate of a client sets the
+                # step.
+                step = self.step_size if rate is None else rate_step_deg(rate)
+                if not self._move_mount_offset(command["north"], command["east"], step):
                     self.warn(_("Mount did not move!"))
-            elif self.start_motion(command["north"], command["east"]):
+            elif self.start_motion(command["north"], command["east"], rate):
                 self._motion_started = time.monotonic()
                 self._manual_move_done()
             else:

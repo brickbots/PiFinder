@@ -464,12 +464,26 @@ class IndiDevice:
         east = float(bool(we["MOTION_EAST"])) - float(bool(we["MOTION_WEST"]))
         if north or east:
             self._goto_time = None
-            self._send_mount({"type": "motion_start", "north": north, "east": east})
+            self._send_mount(
+                {
+                    "type": "motion_start",
+                    "north": north,
+                    "east": east,
+                    "rate": self._slew_rate(),
+                }
+            )
             vector.state = "Busy"
         else:
             self._send_mount({"type": "motion_stop"})
             vector.state = "Ok"
         return [self.set_vector(vector)]
+
+    def _slew_rate(self) -> float:
+        """The Slew Rate that the client selected, from 0 (Guide) to 1
+        (Max)."""
+        values = list(self.vectors["TELESCOPE_SLEW_RATE"].values.values())
+        selected = next((i for i, on in enumerate(values) if on), len(values) // 2)
+        return selected / (len(values) - 1)
 
     def _send_mount(self, command: dict) -> None:
         logger.info("Mount command: %s", command)

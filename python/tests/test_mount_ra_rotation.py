@@ -92,7 +92,7 @@ def test_rotation_turns_in_the_direction_of_the_sign(hour_angle, angle_deg, east
     started = rotate(mount, angle_deg)
     assert mount.state == MountControlPhases.MOUNT_RA_ROTATION
     assert mount.start_motion.call_args.args == (0.0, east)
-    assert mount.start_motion.call_args.kwargs == {"fastest": True}
+    assert mount.start_motion.call_args.kwargs == {"rate": 1.0}
     assert mount.status_text() == "Turning RA"
     assert mount.mount_status().rotation == ROTATION_TURNING
     assert mount.mount_status().rotation_id == 7

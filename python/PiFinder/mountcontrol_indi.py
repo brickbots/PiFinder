@@ -1139,19 +1139,26 @@ class MountControlIndi(MountControlBase):
         self._reset_tracking_rate()
         return self._goto(ra, dec)
 
-    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
+    def start_motion(
+        self,
+        north: float,
+        east: float,
+        rate: Optional[float] = None,
+    ) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. The slew rate is the middle of the driver's rates,
-        or the fastest rate."""
+        moves both axes. rate (0 to 1) selects from the driver's slew rates,
+        slowest to fastest; None selects the middle one."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
         rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
         if rates is not None and rates.elements:
             names = list(rates.elements)
-            self._set_switch(
-                "TELESCOPE_SLEW_RATE", names[-1] if fastest else names[len(names) // 2]
-            )
+            if rate is None:
+                index = len(names) // 2
+            else:
+                index = round(max(0.0, min(1.0, rate)) * (len(names) - 1))
+            self._set_switch("TELESCOPE_SLEW_RATE", names[index])
         moved = False
         if abs(north) > MOTION_AXIS_THRESHOLD:
             element = "MOTION_NORTH" if north > 0 else "MOTION_SOUTH"
