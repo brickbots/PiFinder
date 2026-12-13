@@ -38,7 +38,7 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 | Manifest entry | `nixos-manifest`, first in the `stable` or `beta` list | The Software screen, and 2.6.4 for the migration target. |
 | `pifinder-vX.Y.Z[-beta].img.zst` | Release asset | People who flash a new card (lean image, no data packs). |
 | `PiFinder_X.Y.Z[-beta].img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | The same lean image, for the link in the release notes. |
-| `PiFinder_X.Y.Z[-beta]_full.img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | Only when the run sets `full_image`. The image has the data packs, so it is larger than the 2 GiB limit of a release file. |
+| `PiFinder_X.Y.Z[-beta]_full.img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | Every stable and beta release (`full_image`, on by default). The image has the data packs, so it is larger than the 2 GiB limit of a release file. |
 | `pifinder-migration-vX.Y.Z[-beta].tar.zst` | Release asset | Pi OS 2.6.4, once. Only when `new_migration_tarball` is on. |
 | Git tag `vX.Y.Z[-beta]` | `brickbots/PiFinder`, on the built source commit | The workflow makes it, also for a source in `mrosseel/PiFinder`. Tag by hand only after a `Could not tag` warning. |
 
