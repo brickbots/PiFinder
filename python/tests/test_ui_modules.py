@@ -130,6 +130,10 @@ _COVERAGE_SKIP: dict[str, str] = {
         "notes-payload item_definition; not reachable from the menu tree "
         "and needs live update-channel state to construct."
     ),
+    "UIValueScreen": (
+        "Base class without an update(). Its subclasses UIWiFiConnect and "
+        "UIWebPassword are in the menu tree."
+    ),
 }
 
 # Bound on the auto-sweep so a handler that keeps pushing modules
