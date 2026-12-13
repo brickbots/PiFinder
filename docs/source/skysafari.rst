@@ -120,7 +120,10 @@ What you can do from SkySafari:
   PiFinder's observing list, and you use Push-To guidance.  In both cases the PiFinder
   shows the object, by name when it is in the PiFinder catalogs.
 * **Stop.**  The Stop button stops the mount.
-* **Direction buttons.**  The buttons move the mount while you hold them.
+* **Direction buttons.**  The buttons move the mount while you hold them.  The Slew Rate
+  that you select in SkySafari sets the speed: **Guide** is the slowest rate of the mount
+  and **Max** the fastest.  On an alt-az mount one press moves one step: from 1
+  arcminute (Guide) to 5 degrees (Max).
 * **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The
   PiFinder does its alignment on that object, the same as the Align screen on the PiFinder.
   The PiFinder shows "Aligned!" or "Alignment failed".  The object must be less than 5
