@@ -136,7 +136,7 @@
     };
   };
 
-  # The name and the passphrase of the access point. NixOS writes the AP
+  # The name and the passphrase of the access point (ADR 0055). NixOS writes the AP
   # profile above again at each activation, so both live in files, and this
   # service puts them into the profile before NetworkManager reads it.
   #

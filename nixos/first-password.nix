@@ -1,4 +1,5 @@
-# The password of the pifinder user, for the web interface, SSH and sudo.
+# The password of the pifinder user, for the web interface, SSH and sudo
+# (ADR 0055).
 #
 # A new SD image has the file password-provision (flake.nix). The first boot
 # then makes a random password for this device, before SSH and the app start.
