@@ -17,19 +17,34 @@ Meade, ZWO AM5 and more.
 
 You do not need a star alignment.  The plate solve tells the mount where it points.
 
+OnStep (version 4) and OnStepX use the same INDI driver, **LX200 OnStep**.  We tested
+OnStepX.  The PiFinder sends only standard INDI commands, so OnStep 4 should also
+work.  If it does not, send the logs (see :doc:`troubleshooting`).
+
 
 Connect the mount
 -----------------
 
+Use USB if your mount has it.  Then your phone stays on the PiFinder's own WiFi
+network, and the PiFinder can stay on your home WiFi for updates.
+
 USB
    Connect a USB cable from the mount controller to the PiFinder.  The port is
    usually ``/dev/ttyUSB0`` (most USB-serial cables and ESP32 boards) or
-   ``/dev/ttyACM0`` (boards with native USB, such as a Teensy).
+   ``/dev/ttyACM0`` (boards with native USB, such as a Teensy).  OnStep uses 9600
+   baud.
 
 WiFi, mount as access point
-   The mount makes its own WiFi network.  OnStepX uses ``192.168.0.1``, port
-   ``9999``.  The SkyWatcher AZ-GTi uses ``192.168.4.1``, port ``11880``.  Join the
-   mount's network from the PiFinder: see :doc:`connectivity` for client mode.
+   The mount makes its own WiFi network.  OnStep and OnStepX use ``192.168.0.1``,
+   port ``9999``.  The SkyWatcher AZ-GTi uses ``192.168.4.1``, port ``11880``.  For
+   another address, type ``host:port`` on the **Mount** page of the web interface.
+   Join the mount's network from the PiFinder: see :doc:`connectivity` for client
+   mode.
+
+   In client mode the PiFinderAP network stops.  To use the web interface or
+   SkySafari, join your phone to the mount's network too, and use the PiFinder's IP
+   address from the Status screen.  The mount's network has no internet, so do
+   software updates at home first.
 
 WiFi, mount in station mode
    The mount joins the PiFinder access point.  The **Mount** page of the web
@@ -80,6 +95,27 @@ Use the mount
 When mount control is on and the mount is connected, the PiFinder shows **Mount
 ready**.  It has sent the GPS location and the time to the mount, unparked it, and
 started sidereal tracking.
+
+Before the first night
+   - Set the limits in the mount controller: horizon, overhead and meridian.  The
+     PiFinder has no limits for a goto.  It relies on the mount to stop at its
+     limits.
+   - The goto speed is the setting of the mount controller.  The PiFinder does not
+     change it.
+   - Set up the mount controller with its own app first if you want, for example
+     OnStep Controller 2.  The controller keeps the settings.  Then close the app
+     fully, so that it is not connected any more.  An app that stays connected to
+     the mount can stop the PiFinder from connecting.
+
+At the start of a night
+   1. Put the mount at its home position, as the mount controller expects.  The
+      PiFinder does not set the home position, and it does not change the pointing
+      model of the mount.
+   2. Turn mount control on.  The PiFinder connects, sends the location and the
+      time, unparks the mount and starts tracking.
+   3. Wait for the first plate solve, then press **7** to sync the mount.  A plate
+      solve does not sync the mount by itself.  After each goto, the PiFinder syncs
+      the mount again while it centers the object.
 
 On an object's detail screen, the number keys control the mount:
 
@@ -168,7 +204,12 @@ SkySafari
 
 SkySafari 7 and later can control the mount through the PiFinder over INDI.  A GoTo in
 SkySafari moves the mount, and the PiFinder centers the object with its plate solve.
+The SkySafari Slew Rate sets the speed of the direction buttons.
 See :ref:`skysafari:skysafari with a goto mount (indi)`.
+
+SkySafari connects to the PiFinder, not to the mount.  The PiFinder holds the
+connection to the mount.  Do not connect SkySafari or another app to the mount
+directly at the same time.
 
 The mount itself is not on the network.  An advanced user who wants to control the mount
 directly, for example with KStars/Ekos, can turn on **Settings > Advanced > Mount
@@ -181,7 +222,13 @@ Troubleshooting
 
 **Mount not found**
    Check the cable or the WiFi network, the port and the baud rate.  For WiFi, check
-   that the PiFinder is on the mount's network.
+   that the PiFinder is on the mount's network, and that no other app (for example
+   OnStep Controller 2) is still connected to the mount.
+
+SkySafari connects, but the mount does not move
+   Look at the **Mount** page of the web interface.  If the mount is not connected,
+   the PiFinder has no mount to move.  Close other apps that connect to the mount,
+   then press **1** on the PiFinder to connect again.
 
 **No WiFi in driver**
    The driver of the selected mount has no network connection.  Use USB, or select
