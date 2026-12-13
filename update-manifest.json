@@ -170,18 +170,6 @@
     "unstable": [
       {
         "available": true,
-        "kind": "trunk",
-        "label": "nixos-d1657e6",
-        "notes": null,
-        "source_ref": "nixos",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "d1657e66b6ca4e14ee2a13f6a6ccc24da250b509",
-        "store_path": "/nix/store/46pi7ajdkzgrlhyp3mpy9cyn9vqxpik3-nixos-system-pifinder-25.11.20260209.2db38e0",
-        "title": "nixos branch",
-        "version": "nixos-d1657e6"
-      },
-      {
-        "available": true,
         "built_at": "2026-12-09T13:55:52+00:00",
         "kind": "pr",
         "label": "PR#721-8cd483c",
