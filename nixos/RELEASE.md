@@ -214,10 +214,17 @@ and a rev 4 (CM4) before the manifest names it.
 
 ## Known faults
 
-- **The FAT partition does not change after the migration.** NixOS updates
-  only U-Boot there (`pifinder-uboot-update`). A fix in `config.txt` or a
-  device tree on FAT reaches new migrations and new cards, not cards that
-  are already migrated.
+- **The FAT partition does not change after the image or the migration
+  wrote it.** FAT holds the boot firmware (`start4.elf`, `fixup4.dat`),
+  `config.txt`, the armstub, U-Boot and the device trees that the firmware
+  gives to U-Boot. NixOS updates only U-Boot there (`pifinder-uboot-update`).
+  A fix in another FAT file reaches new cards and new migrations only. The
+  kernel device trees and overlays are not on FAT: each generation has them
+  on btrfs (extlinux `FDTDIR`), so an update and a rollback change them. ADR
+  0054 has the plan to put FAT under the generations.
+- **The FAT partition has two sizes.** A migrated card keeps the Pi OS boot
+  partition: 256 MB, about 24 MB used. A new SD image has the nixpkgs
+  default: 30 MB, about 24 MB used.
 - **Rev 4 (CM4): GPIO14 is the power-off line** (ADR 0034). A byte on the UART
   TX pin cuts the power. Do not turn on a serial console on the CM4.
   `config.txt` sets `gpio=14=ip,pu` in `[cm4]`, and the CM4 device tree has
