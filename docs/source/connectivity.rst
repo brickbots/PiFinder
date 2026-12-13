@@ -18,11 +18,47 @@ Access Point (AP) mode it creates its own wireless network for your phone, table
 computer.  Use the :ref:`connectivity:web interface` or the :ref:`user_guide:status screen`
 to switch modes and to see which mode is active.
 
-The access point is called PiFinderAP and has no password, so you can connect quickly in the
-field.
+The name and the password of the access point depend on how the PiFinder got its software:
+
+* **A new SD card.**  The first start makes a random name, such as ``PiFinder-7KQ4M``, and a
+  random password.  Each PiFinder has its own.
+* **An update, or the move from software 2.x.**  The access point does not change.  Usually it
+  is called ``PiFinderAP`` and has no password.  You can
+  :ref:`set a password<connectivity:access point password>`.
+
+To connect a phone or a tablet, select **Start > Connect WiFi** on the PiFinder.  The screen
+shows a QR code.  Point the camera of your phone at the code, and join the network that the
+phone shows.  Press **SQUARE** to see the name and the password as text.  In Client mode this
+screen shows the network that the PiFinder uses.
 
 To use Client mode, add the WiFi network you want the PiFinder to join.  Add it from the web
 interface, as described in :ref:`connectivity:connecting to a new wifi network`.
+
+Access Point Password
+---------------------
+
+You can set a password for an open access point, or change the password:
+
+1) Open the :ref:`connectivity:web interface` and click 'Network Setup'.
+2) Enter the password in the 'New AP Password' field.  Use 8 to 63 characters: letters without
+   accents, digits, spaces and symbols.  If the field is empty, the password does not change.
+3) Click the 'UPDATE' button.
+
+The access point restarts with the new password.  Connect your phone, tablet, or computer
+again.
+
+The PiFinder does not put this password in the shared data folder or in a backup.
+
+.. note::
+   If the screen of the PiFinder does not work and you do not know the password, connect the
+   Raspberry Pi to your router with an ethernet cable.  Then open ``http://pifinder.local`` and
+   set a new password.
+
+WiFi Country
+------------
+
+The WiFi Country on the 'Network Setup' page sets the WiFi channels that the PiFinder can use.
+Select your country if the PiFinder does not find your WiFi network.
 
 PiFinder address
 -----------------
@@ -53,13 +89,13 @@ The PiFinder's web interface lets you:
 
 To reach the web interface for the first time, make sure the PiFinder is in Access Point
 mode (see :ref:`user_guide:settings menu`).  New PiFinders start in this mode to make first
-setup easy.  From a phone, tablet, or computer, connect to the PiFinder's open wireless
-network, PiFinderAP (no password).  Then open your browser and visit:
+setup easy.  Connect your phone, tablet, or computer to the WiFi network of the PiFinder.
+**Start > Connect WiFi** shows its QR code, name and password.  Then open your browser and visit:
 ``http://pifinder.local``
 
 
 .. note::
-   If you're connected to the PiFinderAP network and can't load the web interface at
+   If you're connected to the PiFinder's own network and can't load the web interface at
    http://pifinder.local, try http://10.10.10.1 instead.  Some systems don't support the
    network features needed to resolve local computer names.
 
@@ -86,12 +122,12 @@ interface matches it.
 Connecting to a new WiFi network
 ---------------------------------
 
-By default the PiFinder creates its own WiFi network, ``PiFinderAP``.  Connect to it to
-configure additional networks.  To connect the PiFinder to an existing WiFi network with
+By default the PiFinder creates its own WiFi network.  Connect to it to configure additional
+networks.  To connect the PiFinder to an existing WiFi network with
 Internet access, follow these steps:
 
 1) Make sure the PiFinder is in Access Point mode
-2) Connect your phone, tablet, or computer to the PiFinder's WiFi network called PiFinderAP
+2) Connect your phone, tablet, or computer to the PiFinder's WiFi network.  **Start > Connect WiFi** shows its QR code, name and password.
 3) Open http://pifinder.local in your web browser
 4) Click the 'Network Setup' link in the top bar.  On a smaller screen, click the three stacked horizontal lines in the upper-left corner and select 'Network Setup'.
     .. image:: images/user_guide/pf_web_net0.png
@@ -104,7 +140,7 @@ Internet access, follow these steps:
 10) Scroll up and change the Wifi mode from 'Access Point' to 'Client'
 11) Click the 'UPDATE' button.  The PiFinder changes to Client mode at once.  It does not restart.
 
-In Client mode the PiFinderAP network stops.  Connect your phone, tablet, or computer to your
+In Client mode the PiFinder's own network stops.  Connect your phone, tablet, or computer to your
 own network, then open http://pifinder.local again.
 
 To add more WiFi networks, open the Network Setup page of the

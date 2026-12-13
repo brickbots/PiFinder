@@ -4,6 +4,9 @@
 <div class="row valign-wrapper" style="margin: 0px;">
   <div class="col s12">
         <h5 class="grey-text">{{ _('Network Settings') }}</h5>
+        {% if error_message %}
+        <p class="red-text" id="network_error">{{ error_message }}</p>
+        {% endif %}
         {% if status_message %}
         <p class="green-text">{{ status_message }}</p>
         {% endif %}
@@ -25,6 +28,32 @@
             <div class="input-field col s12">
                 <input value="{{ net.get_ap_name() }}" id="ap_name" type="text" name="ap_name">
                 <label for="ap_name">{{ _('AP Network Name') }}</label>
+            </div>
+        </div>
+        <div class="row">
+            <div class="input-field col s12">
+                <input id="ap_password" type="text" name="ap_password" autocomplete="off" maxlength="63" class="validate" pattern=".{8,63}">
+                <label for="ap_password">{{ _('New AP Password') }}</label>
+                <span class="helper-text" data-error="{{ _('Too Short') }}">
+                {% if net.get_ap_passphrase() is none %}
+                    {{ _('The access point has no password. Enter one to protect it.') }}
+                {% else %}
+                    {{ _('Leave this empty to keep the password. Start > Connect WiFi on the PiFinder shows it.') }}
+                {% endif %}
+                </span>
+            </div>
+        </div>
+        <div class="row">
+            <div class="input-field col s12">
+                <select name="wifi_country" id="wifi_country">
+                    {% if not net.get_wifi_country() %}
+                    <option value="" selected>{{ _('Not set') }}</option>
+                    {% endif %}
+                    {% for code, country in countries %}
+                    <option value="{{ code }}" {% if net.get_wifi_country() == code %}selected{% endif %}>{{ country }}</option>
+                    {% endfor %}
+                </select>
+                <label>{{ _('WiFi Country') }}</label>
             </div>
         </div>
         <div class="row">

@@ -11,6 +11,7 @@ import multiprocessing
 from datetime import timezone
 
 import pydeepskylog as pds
+import pytz
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
@@ -30,6 +31,7 @@ from PiFinder.equipment import (
 )
 from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.sys_utils_base import is_valid_ap_name, is_valid_ap_passphrase
 
 from flask import Flask, request, jsonify, send_file, redirect, session, make_response
 from urllib.parse import quote
@@ -481,15 +483,19 @@ class Server:
                 title=_("Advanced")
             )
 
-        @app.route("/network")
-        @auth_required
-        def network_page():
-            show_new_form = request.args.get("add_new", 0)
-
+        def render_network_page(**values):
             return app.jinja_env.get_template("network.html").render(
                 title=_("Network"),
                 net=self.network,
-                show_new_form=show_new_form,
+                countries=sorted(pytz.country_names.items(), key=lambda item: item[1]),
+                **values,
+            )
+
+        @app.route("/network")
+        @auth_required
+        def network_page():
+            return render_network_page(
+                show_new_form=request.args.get("add_new", 0),
             )
 
         @app.route("/gps")
@@ -732,18 +738,41 @@ class Server:
         @auth_required
         def network_update():
             wifi_mode = request.form.get("wifi_mode")
-            ap_name = request.form.get("ap_name")
+            ap_name = request.form.get("ap_name", "")
+            # An empty field keeps the password of the access point.
+            ap_password = request.form.get("ap_password") or None
+            wifi_country = request.form.get("wifi_country", "")
             host_name = request.form.get("host_name")
 
+            # Check all values first, so that an error changes nothing.
+            error = None
+            if not is_valid_ap_name(ap_name):
+                error = _("The AP network name must have 1 to 32 characters.")
+            elif ap_password and not is_valid_ap_passphrase(ap_password):
+                error = _(
+                    "The AP password must have 8 to 63 characters: letters "
+                    "without accents, digits, spaces and symbols."
+                )
+            elif wifi_country and wifi_country not in pytz.country_names:
+                error = _("Select a WiFi country from the list.")
+            if error:
+                return render_network_page(error_message=error)
+
+            # The country and the access point come before the mode, so that an
+            # access point that starts now has its password.
+            country_ok = not wifi_country or self.network.set_wifi_country(wifi_country)
+            if not self.network.set_access_point(ap_name, ap_password):
+                return render_network_page(
+                    error_message=_("The access point settings were not saved.")
+                )
             self.network.set_wifi_mode(wifi_mode)
-            self.network.set_ap_name(ap_name)
             self.network.set_host_name(host_name)
 
             applied_host = self.network.get_host_name()
-            return app.jinja_env.get_template("network.html").render(
-                title=_("Network"),
-                net=self.network,
-                show_new_form=0,
+            return render_network_page(
+                error_message=None
+                if country_ok
+                else _("The WiFi country was not saved."),
                 status_message=_(
                     "Network settings updated — no restart needed. This device is "
                     "now reachable at http://{host}.local. If you changed the host "

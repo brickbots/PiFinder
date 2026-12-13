@@ -11,6 +11,7 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 
 | Folder | Check | What it tests |
 | --- | --- | --- |
+| [ap-security](ap-security/) | `ap-security` | The access point: a random name and passphrase on a new SD image, and the change of both. |
 | [camera-switch](camera-switch/) | `camera-switch` | The camera switch selects the correct boot entry for each camera. |
 | [diagnostics](diagnostics/) | `diagnostics` | Diagnostics records go to the device, the FAT partition and the data folder. |
 | [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |

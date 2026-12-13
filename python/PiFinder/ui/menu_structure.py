@@ -22,6 +22,7 @@ from PiFinder.ui.obs_list import UIObsList
 from PiFinder.ui.locationentry import UILocationEntry
 from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
+from PiFinder.ui.wifi_connect import UIWiFiConnect
 import PiFinder.ui.callbacks as callbacks
 
 
@@ -68,6 +69,10 @@ pifinder_menu = {
                 {
                     "name": _("GPS Status"),
                     "class": UIGPSStatus,
+                },
+                {
+                    "name": _("Connect WiFi"),
+                    "class": UIWiFiConnect,
                 },
             ],
         },
@@ -715,6 +720,7 @@ pifinder_menu = {
                 {
                     "name": _("WiFi Mode"),
                     "class": UITextMenu,
+                    "label": "wifi_mode",
                     "select": "single",
                     "value_callback": callbacks.get_wifi_mode,
                     "items": [

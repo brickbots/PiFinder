@@ -106,6 +106,7 @@ let
     fi
     printf 'pifinder:%s\n' "$NEW_PASSWORD" | ${pkgs.shadow}/bin/chpasswd
   '';
+  pifinder-set-wifi-country = import ./pkgs/set-wifi-country.nix { inherit pkgs; };
   # gpsd start script. GPSD_OPTIONS, OPTIONS and DEVICES come from
   # /etc/default/gpsd, as in the packaged gpsd.service. The GPS Baud Rate menu
   # writes gps_baud_rate to config.json. 115200 sets a fixed speed. All other
@@ -181,6 +182,7 @@ in {
   environment.systemPackages = with pkgs; [
     pifinder-switch-camera
     pifinder-set-password
+    pifinder-set-wifi-country
     set-extlinux-default
 
     # Diagnostic tools for SSH troubleshooting
@@ -381,6 +383,7 @@ in {
       { command = "/run/current-system/sw/bin/shutdown -r now"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/shutdown now"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/pifinder-set-password"; options = [ "NOPASSWD" ]; }
+      { command = "/run/current-system/sw/bin/pifinder-set-wifi-country *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/hostname *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/pifinder-switch-camera imx296"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/pifinder-switch-camera imx462"; options = [ "NOPASSWD" ]; }

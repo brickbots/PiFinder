@@ -268,3 +268,115 @@ class TestAddWifiNetwork:
         monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
         net.add_wifi_network("Home", "WPA-PSK", "password123")
         assert names == ["add_connection_async"]
+
+
+class FakeBytes:
+    def __init__(self, data):
+        self._data = data
+
+    def get_data(self):
+        return self._data
+
+
+class FakeApConnection(FakeConnection):
+    """The PiFinder-AP profile, with or without a passphrase."""
+
+    def __init__(self, protected):
+        super().__init__(AP)
+        self.wifi = MagicMock(name="SettingWireless")
+        self.wifi.get_ssid.return_value = FakeBytes(b"PiFinderAP")
+        self.security = object() if protected else None
+        self.added = []
+
+    def get_setting_wireless(self):
+        return self.wifi
+
+    def get_setting_wireless_security(self):
+        return self.security
+
+    def add_setting(self, setting):
+        self.added.append(setting)
+
+    def get_secrets_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
+
+    def commit_changes_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
+
+
+@pytest.mark.unit
+class TestAccessPoint:
+    """The VM test nixos/tests/ap-security covers the real NetworkManager."""
+
+    @pytest.fixture(autouse=True)
+    def passphrase_file(self, sys_utils, monkeypatch, tmp_path):
+        path = tmp_path / "passphrase"
+        monkeypatch.setattr(sys_utils, "AP_PASSPHRASE_FILE", path)
+        return path
+
+    def _use(self, client, protected):
+        conn = FakeApConnection(protected)
+        client.connections = [conn]
+        return conn
+
+    def test_an_open_ap_has_no_passphrase(self, net, client, calls):
+        self._use(client, protected=False)
+        assert net.get_ap_passphrase() is None
+        assert calls == []
+
+    def test_a_failed_read_is_not_an_open_ap(self, sys_utils, net, client, monkeypatch):
+        self._use(client, protected=True)
+
+        def failing_run(async_fn, *args):
+            raise RuntimeError("no secrets")
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
+        assert net.get_ap_passphrase() == ""
+
+    def test_no_change_does_not_commit(self, net, client, calls):
+        self._use(client, protected=True)
+        assert net.set_access_point("PiFinderAP") is True
+        assert calls == []
+
+    def test_a_new_name_keeps_the_passphrase(
+        self, net, client, calls, tmp_path, passphrase_file
+    ):
+        conn = self._use(client, protected=True)
+        assert net.set_access_point("Dob") is True
+        assert _names(calls) == ["commit_changes_async"]
+        assert conn.added == []
+        assert (tmp_path / "ap_name").read_text() == "Dob\n"
+        assert not passphrase_file.exists()
+
+    def test_name_and_passphrase_restart_a_live_ap_once(
+        self, net, client, calls, passphrase_file
+    ):
+        conn = self._use(client, protected=False)
+        client.active.append(FakeActiveConnection(AP))
+        assert net.set_access_point("Dob", "pass word#1") is True
+        assert _names(calls) == ["commit_changes_async", "activate_connection_async"]
+        assert len(conn.added) == 1
+        assert passphrase_file.read_text() == "pass word#1\n"
+        assert passphrase_file.stat().st_mode & 0o777 == 0o600
+
+    @pytest.mark.parametrize("passphrase", ["", "short", "x" * 64, "pass\nword1"])
+    def test_a_wrong_passphrase_changes_nothing(
+        self, net, client, calls, passphrase, passphrase_file
+    ):
+        self._use(client, protected=True)
+        assert net.set_access_point("Dob", passphrase) is False
+        assert calls == []
+        assert not passphrase_file.exists()
+
+    def test_a_failed_commit_saves_nothing(
+        self, sys_utils, net, client, monkeypatch, tmp_path, passphrase_file
+    ):
+        self._use(client, protected=True)
+
+        def failing_run(async_fn, *args):
+            raise RuntimeError("no NetworkManager")
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
+        assert net.set_access_point("Dob", "password123") is False
+        assert not passphrase_file.exists()
+        assert not (tmp_path / "ap_name").exists()

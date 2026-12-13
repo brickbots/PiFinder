@@ -361,6 +361,31 @@ def sqm_calibration() -> List[Page]:
     ]
 
 
+def wifi_connect() -> List[Page]:
+    return [
+        KeyPage(
+            _("CONNECT WIFI"),
+            (
+                Key("square", _("QR / Text")),
+                Key("left", _("Back")),
+            ),
+        ),
+        TextPage(
+            _paragraphs(
+                _(
+                    "Point the camera of your phone at the QR code to join the "
+                    "WiFi of the PiFinder. Or use the name and the password."
+                ),
+                # TRANSLATORS: keep {square}. It shows a key icon.
+                _(
+                    "Hold {square} for the Quick Menu. Mode changes between "
+                    "Access Point and Client."
+                ),
+            )
+        ),
+    ]
+
+
 HELP: Dict[str, Callable[[], List[Page]]] = {
     "align": align,
     "align_daytime": align_daytime,
@@ -376,4 +401,5 @@ HELP: Dict[str, Callable[[], List[Page]]] = {
     "search": search,
     "sqm": sqm,
     "sqm_calibration": sqm_calibration,
+    "wifi_connect": wifi_connect,
 }

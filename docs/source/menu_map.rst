@@ -45,6 +45,7 @@ Start
        Start --> Align
        Start --> AlignDay["Align (Day)"]
        Start --> GPS["GPS Status"]
+       Start --> CW["Connect WiFi"]
 
 Focus
    Magnified views of the four brightest stars the camera sees, with an **HFD**
@@ -67,6 +68,10 @@ GPS Status
    The current GPS fix: satellites in view, lock state, and the location and
    time the PiFinder acquired.  You can also reach this screen from Tools,
    under Place & Time.
+Connect WiFi
+   A QR code that connects your phone to the WiFi of the PiFinder.  Press
+   **SQUARE** to see the name and the password as text.  In Client mode, it
+   shows the network that the PiFinder uses.  See :doc:`connectivity`.
 
 
 Chart

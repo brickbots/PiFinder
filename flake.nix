@@ -157,6 +157,11 @@
             mkdir -p ./files/var/lib/pifinder
             printf '%s\n' ${lib.escapeShellArg (builtins.toJSON currentBuild)} \
               > ./files/var/lib/pifinder/current-build.json
+            # The first boot makes a random access point name and passphrase,
+            # and deletes this file (pifinder-ap-profile in networking.nix).
+            # The migration image does not have it: it has no Connect WiFi
+            # screen that shows the passphrase.
+            touch ./files/var/lib/pifinder/ap-provision
           '' + lib.optionalString fullImage (fullImagePacks config);
           sdImage.storePaths = lib.optionals fullImage
             (map (pack: pack.package) (lib.attrValues (fullPacks config)));
@@ -564,6 +569,10 @@
     # the networks converted from Pi OS, with virtual radios.
     checks.x86_64-linux.migration-wifi =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/test.nix;
+    # VM test of the access point: its random name and passphrase on a new SD
+    # image, and the change of both through sys_utils.
+    checks.x86_64-linux.ap-security =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/ap-security/test.nix;
     # The WiFi repair with 1000 random networks through the 2.6.4 converter.
     checks.x86_64-linux.migration-wifi-random =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;

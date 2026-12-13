@@ -1,0 +1,113 @@
+"""The Network page of the web interface: access point and WiFi country."""
+
+import pytest
+
+from PiFinder import server as server_module
+from PiFinder import sys_utils_fake
+
+
+class RecordingNetwork(sys_utils_fake.Network):
+    def __init__(self):
+        super().__init__()
+        self.calls = []
+        self.passphrase = "secret-pass-word"
+        self.ap_ok = True
+
+    def get_ap_passphrase(self):
+        return self.passphrase
+
+    def set_access_point(self, ap_name, passphrase=None):
+        self.calls.append(("ap", ap_name, passphrase))
+        return self.ap_ok
+
+    def set_wifi_country(self, country):
+        self.calls.append(("country", country))
+        return True
+
+    def set_wifi_mode(self, mode):
+        self.calls.append(("mode", mode))
+
+    def set_host_name(self, hostname):
+        self.calls.append(("host", hostname))
+
+
+@pytest.fixture
+def web():
+    server = server_module.Server()
+    server.network = RecordingNetwork()
+    server.app.testing = True
+    client = server.app.test_client()
+    with client.session_transaction() as session:
+        session["authenticated"] = True
+    return client, server.network
+
+
+def form(**overrides):
+    values = {
+        "wifi_mode": "AP",
+        "ap_name": "Dob",
+        "ap_password": "",
+        "wifi_country": "",
+        "host_name": "pifinder",
+    }
+    values.update(overrides)
+    return values
+
+
+@pytest.mark.unit
+def test_the_page_does_not_contain_the_passphrase(web):
+    client, network = web
+    page = client.get("/network").get_data(as_text=True)
+    assert network.passphrase not in page
+    assert 'name="ap_password"' in page
+
+
+@pytest.mark.unit
+def test_an_empty_password_keeps_the_old_one(web):
+    client, network = web
+    client.post("/network/update", data=form())
+    assert ("ap", "Dob", None) in network.calls
+
+
+@pytest.mark.unit
+def test_the_access_point_is_set_before_the_mode(web):
+    client, network = web
+    client.post(
+        "/network/update", data=form(ap_password="new pass#;", wifi_country="BE")
+    )
+    assert network.calls == [
+        ("country", "BE"),
+        ("ap", "Dob", "new pass#;"),
+        ("mode", "AP"),
+        ("host", "pifinder"),
+    ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "values",
+    [
+        {"ap_password": "short"},
+        {"ap_password": "x" * 64},
+        {"ap_password": "pässword1"},
+        {"ap_password": "password\nssid=evil"},
+        {"ap_name": ""},
+        {"ap_name": "x" * 33},
+        {"ap_name": "a\nb"},
+        {"wifi_country": "XX"},
+    ],
+)
+def test_a_wrong_value_changes_nothing(web, values):
+    client, network = web
+    response = client.post("/network/update", data=form(**values))
+    assert network.calls == []
+    assert 'id="network_error"' in response.get_data(as_text=True)
+
+
+@pytest.mark.unit
+def test_a_failed_access_point_change_shows_an_error(web):
+    client, network = web
+    network.ap_ok = False
+    response = client.post("/network/update", data=form())
+    assert ("mode", "AP") not in network.calls
+    assert 'id="network_error"' in response.get_data(as_text=True)

@@ -11,6 +11,7 @@ import subprocess
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
+from typing import Optional
 
 from PiFinder import utils
 
@@ -22,6 +23,16 @@ logger = logging.getLogger("SysUtils")
 # ---------------------------------------------------------------------------
 # Network ABC — shared + abstract methods
 # ---------------------------------------------------------------------------
+
+
+def is_valid_ap_passphrase(passphrase: str) -> bool:
+    """WPA2 accepts a passphrase of 8 to 63 printable ASCII characters."""
+    return 8 <= len(passphrase) <= 63 and all(" " <= c <= "~" for c in passphrase)
+
+
+def is_valid_ap_name(ap_name: str) -> bool:
+    """An SSID has 1 to 32 bytes. Control characters are not accepted."""
+    return 1 <= len(ap_name.encode("utf-8")) <= 32 and ap_name.isprintable()
 
 
 class NetworkBase(ABC):
@@ -101,7 +112,22 @@ class NetworkBase(ABC):
     def get_ap_name(self) -> str: ...
 
     @abstractmethod
-    def set_ap_name(self, ap_name: str) -> None: ...
+    def get_ap_passphrase(self) -> Optional[str]:
+        """The passphrase of the access point, or None when it is open."""
+
+    @abstractmethod
+    def set_access_point(self, ap_name: str, passphrase: Optional[str] = None) -> bool:
+        """Set the name of the access point, and its passphrase if given.
+
+        Without a passphrase, the access point keeps the one it has. Returns
+        False if a value is not valid or the change failed."""
+
+    @abstractmethod
+    def get_wifi_country(self) -> str:
+        """The two-letter WiFi country, or "" when no country is set."""
+
+    @abstractmethod
+    def set_wifi_country(self, country: str) -> bool: ...
 
     @abstractmethod
     def get_connected_ssid(self) -> str: ...

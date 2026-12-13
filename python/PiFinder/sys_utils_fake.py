@@ -3,6 +3,7 @@ import logging
 import tempfile
 import zipfile
 from pathlib import Path
+from typing import Optional
 
 from PiFinder import utils
 from PiFinder.sys_utils_base import (
@@ -38,8 +39,17 @@ class Network(NetworkBase):
     def get_ap_name(self) -> str:
         return "UNKN"
 
-    def set_ap_name(self, ap_name: str) -> None:
-        pass
+    def get_ap_passphrase(self) -> Optional[str]:
+        return "fake-pass-word-2345"
+
+    def set_access_point(self, ap_name: str, passphrase: Optional[str] = None) -> bool:
+        return True
+
+    def get_wifi_country(self) -> str:
+        return ""
+
+    def set_wifi_country(self, country: str) -> bool:
+        return True
 
     def get_connected_ssid(self) -> str:
         return "UNKN"

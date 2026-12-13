@@ -25,6 +25,8 @@ dependencies = [
     "flask",
     "flask-babel",
     "waitress",
+    # The QR code of the Connect WiFi screen
+    "qrcode",
     "requests",
     "pyjwt",
     "aiofiles",
@@ -88,6 +90,7 @@ dev = [
     "types-tqdm",
     "pandas-stubs",
     "types-waitress",
+    "types-qrcode",
 ]
 
 [build-system]
