@@ -210,76 +210,6 @@
       },
       {
         "available": true,
-        "built_at": "2026-11-14T11:12:31+00:00",
-        "kind": "pr",
-        "label": "PR#699-33d2f6f",
-        "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:feature/satellites-indi` from the unstable channel. The review of the work happens in four PRs on mrosseel/PiFinder, in this merge order:\n\n1. https://github.com/mrosseel/PiFinder/pull/125 INDI mount control\n2. https://github.com/mrosseel/PiFinder/pull/127 Satellite catalog\n3. https://github.com/mrosseel/PiFinder/pull/128 Polar alignment with the mount\n4. https://github.com/mrosseel/PiFinder/pull/129 Follow of moving targets (this branch)\n\nThe branch holds #125, #127 and #129. It is based on the asteroids branch (https://github.com/brickbots/PiFinder/pull/534), so the diff against `main` also holds the asteroid, Gaia chart and NixOS work.\n\n## What to test on a device\n\n- Objects > By Catalog > Satellites... > Sat groups: select CelesTrak groups. A group without a file downloads at once.\n- The Satellites list: the PASS sort lists the satellites above the horizon first.\n- The `/satellites` web page: groups, custom element sets, the \"In the sky now\" table, the pass table.\n- With an INDI mount: key 5 on a satellite follows it. The arrow keys correct the path. A corrected element set is stored when the follow ends.\n\nNot tested on a real mount yet.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
-        "number": 699,
-        "source_ref": "feature/satellites-indi",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "33d2f6f12424f584d054383883cf302e9bb55fab",
-        "store_path": "/nix/store/h2i1zcmvpcm8jzxl2jg8kv4s1660f48z-nixos-system-pifinder-26.05.20261105.c56a87d",
-        "title": "[Test build] Satellites and moving target follow with INDI mount control",
-        "version": "PR#699-33d2f6f"
-      },
-      {
-        "available": true,
-        "built_at": "2026-09-30T18:21:03+00:00",
-        "kind": "pr",
-        "label": "PR#664-1bb2a5a",
-        "notes": "Test build of the UI performance work on the NixOS branch. Not for merge: the review and merge happen in mrosseel/PiFinder#113 (https://github.com/mrosseel/PiFinder/pull/113).\n\n- The UI reads shared state from a shared-memory snapshot, one lock per slot (ADR 0042).\n- The DB catalogs are numpy columns built in CI, and objects are made only for the rows on screen (ADR 0043).\n\nDesign and measurements: `ui-performance-plan.md` and the PR above.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
-        "number": 664,
-        "source_ref": "perf/ui-state-snapshot-catalog-arrays",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "1bb2a5a2844fe431fcc52c81e0ae094445564400",
-        "store_path": "/nix/store/y6qins6r2rj2mir533xyb05h61h5ip06-nixos-system-pifinder-26.05.20260924.c508844",
-        "title": "UI performance",
-        "version": "PR#664-1bb2a5a"
-      },
-      {
-        "available": true,
-        "built_at": "2026-08-15T12:25:33+00:00",
-        "kind": "pr",
-        "label": "PR#617-57c5cc9",
-        "notes": "Adds catalog code **PK**: the 1510 galactic planetary nebulae of Kohoutek's 2001 revision of Perek-Kohoutek 1967.\n\nDecisions and evidence are in [`docs/adr/0024-perek-kohoutek-catalog.md`](docs/adr/0024-perek-kohoutek-catalog.md); data provenance is in [`astro_data/perek_kohoutek/PROVENANCE.md`](astro_data/perek_kohoutek/PROVENANCE.md).\n\n## Source\n\nVizieR **IV/24** (Kohoutek 2001), the direct successor to CGPN 1967. `table2` supplies the 1510 rows, `table4` arcsecond positions; **V/84** (Acker+ 1992) supplies sizes and cross-identifications; SIMBAD supplies positions and cross-IDs. All vendored under `astro_data/perek_kohoutek/` with a `fetch_sources.sh` that regenerates the snapshot.\n\nTwo secondary transcriptions circulate among amateurs \u2014 an astronomy.com PDF and a spreadsheet linked from a Google Sites page. Both are reprints of the same Kohoutek 2001 data with the PN G designation, flags and notes stripped and en-dashes substituted for hyphens, so neither is imported. They were used as an independent check instead: **all 1510 PK designations and all 1510 other-designations match `table2.dat` exactly.** The check also found the spreadsheet drops a declination sign at row 551, putting that object 88 degrees out.\n\n## Epoch\n\nNo precession runs in the loader. Every position used is already J2000, and each refined position must agree with the catalogue's own coarse position within 5 arcmin. That guard rejected a four-degree typo in `table4` (the equinox-2000 row for Vy 1-4 reads `-02 26` where its five sibling rows and SIMBAD read `-06 26`). Final split: 1399 SIMBAD, 111 `table4`. Median SIMBAD-to-`table4` agreement is 0.04 arcmin, so no B1950 leaked in.\n\n## Sequence and magnitude\n\nThe **Sequence** is the printed catalogue's 1-1510 running number, not the PK designation, which is not an integer. So `PK 743` is a position in the list; the real designation is stored as a name in both spellings (`PK 036+17.1` and `PK 036+17 1`) and is searchable. Encoding the designation as an integer was rejected: it yields 8-digit sequences, unreadable on a 128px display and impractical by keypad.\n\nNo PK source carries a magnitude, so entries are built with an empty one. The 211 entries that resolve to an existing NGC, IC, Messier, Abell or Sharpless object inherit its magnitude and size; the rest fall out of any magnitude filter via `UNKNOWN_MAG`. 197 entries end up with a real magnitude, 1037 with a size.\n\n## Alias matching had to be fixed first\n\n`ObjectFinder` resolved aliases through `ui_utils.normalize()`, which strips spaces **and hyphens**, so any compound numeric part collapsed into a plausible but wrong sequence number. Checked against the shipped database, feeding it this catalogue's name column produced **147 matches, 145 of them false**:\n\n| Alias | `normalize()` | Bound to |\n| --- | --- | --- |\n| `M 1-1`, `M 2-9`, `M 3-1` (Minkowski) | `m11`, `m29`, `m31` | Messier 11, 29, 31 |\n| `H 1-1`, `H 3-29` (Haro) | `h11`, `h329` | Herschel 400 #11, #329 |\n| `NGC 650-1` (M76) | `ngc6501` | NGC 6501 |\n| `Sh 2-176` | `sh2176` | Sharpless 176 \u2014 correct |\n\n188 of the 1510 names begin `M `, and every one is **Minkowski**, not Messier. Left alone, 145 planetary nebulae would have silently displayed Messier and Herschel objects' positions and magnitudes.\n\n`catalog_import_utils` now carries `CATALOG_CODE_ALIASES` and `parse_designation()`, which require an explicitly allowlisted prefix and a bare integer sequence, so a compound designation never reaches hyphen-stripping. This is in the shared util rather than the loader because the defect affects every catalog.\n\nTwo knock-on effects, both improvements:\n\n- `post_processing` has always listed `\"Cr 42\"` among M45's aka names so the Pleiades resolve to one object, but `Cr` was never mapped to `Col` \u2014 **the database shipped two separate Pleiades objects.** Now one, listed as both `M 45` and `Col 42`.\n- Two false links in SAC Multistars disappear (2160 -> 2162 distinct objects).\n\n## Three data errors this exposed\n\nPK carries independent positions, so every cross-link also checks the catalog it links to. Of 211 links, 6 disagreed by more than 5 arcmin, each tracing to a real defect. All are fixed here, in separate commits so they can be split out:\n\n1. **`load_sharpless` never precessed declination** \u2014 it computed `j_dec_deg` then passed the unconverted `dec_deg`. All 313 Sharpless objects sat 0.26 to 0.37 degrees off, exactly the 1950-to-2000 shift.\n2. **`abell.tsv` row 47 lost its declination sign.** Abell 47 is at `-00 13 51`. Serpens spans the equator, so nothing else caught it.\n3. **`abell.tsv` had the `ngc6742` alias on row 51.** NGC 6742 matches row **50** to 0.1 arcmin and is 66 degrees from row 51; V/84 independently gives A 50 as NGC 6742.\n\nAfter the fixes, 2 of 211 links still disagree \u2014 Sh2 176 by 6 arcmin and Sh2 216 by 17. Both are large diffuse nebulae (Sh2 216 spans ~1.6 degrees) where catalogues place the centre differently. Not errors.\n\nThe remaining `abell.tsv` aliases were audited positionally: IC 972, NGC 6742, NGC 7076 and IC 1454 all agree within 0.12 arcmin.\n\n## Verification\n\n- `ruff check`, `ruff format --check`, `mypy` all clean.\n- **1167 unit tests and 5 smoke tests pass.** New `tests/test_designation_parsing.py` covers the alias regression; `test_catalog_data.py` gains PK counts, PK/NGC/Abell/Sharpless linkage assertions, Minkowski-is-not-Messier assertions, and a Pleiades-is-one-object assertion.\n- Runtime check through `CatalogBuilder`: PK loads 1510 objects, `PK 2` shares its sky object with `NGC 40`, `PK 18` (`M 1-1`) is correctly not Messier 11, and text search finds both `NGC 7009` and `036+17`.\n\n**Not verified on device.** This branch has no `cedar-detect-server` binary in `bin/`, so the app could not be launched here; verification was done at the `Catalogs` layer. Worth an on-device pass of Objects > DSO... and Filters > Catalogs.\n\n## Note on the menu label\n\nThe entry is labelled **\"PK Planetary\"**. \"Perek-Kohoutek\" is 14 characters against an established 12-character maximum on the 128px display. Easy to change if you prefer something else.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
-        "number": 617,
-        "source_ref": "pk-catalog",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "57c5cc96e80ebb7a969f033a9bac1d82ed2896bc",
-        "store_path": "/nix/store/b818b3dmnd8gdbcb08v5akdadvq4f7ia-nixos-system-pifinder-25.11.20260209.2db38e0",
-        "title": "feat(catalogs): add the Perek-Kohoutek planetary nebula catalog",
-        "version": "PR#617-57c5cc9"
-      },
-      {
-        "available": true,
-        "built_at": "2026-07-31T01:27:59+00:00",
-        "kind": "pr",
-        "label": "PR#557-5376c53",
-        "notes": "**Device-test build only \u2014 not for merge.** The reviewable change is #554; this branch is that work merged onto the NixOS deployment branch so it can actually be built and installed.\n\n## What it changes\n\n**Full-sensor solving.** The camera cropped every exposure to a centred square before solving \u2014 on the imx462, 1920\u00d71080 down to 980\u00d7980, discarding roughly half the sensor. It now publishes two frames per exposure: the 512\u00d7512 display frame (unchanged \u2014 UI, focus, preview, align, SQM) and a full-sensor solve frame at native scale used only by the plate solver. Bayer sensors bin 2\u00d72 for it.\n\n**Cached optical calibration.** The solver passed a fixed `fov_estimate=12.0, fov_max_error=4.0` and never passed a distortion estimate at all. The first successful solve of a run now captures the measured FOV and lens distortion; later solves get a \u00b10.5\u00b0 window and that distortion as a starting point.\n\n## What to check on the device\n\n| Check | Expected |\n|---|---|\n| **SQM value** | **unchanged** \u2014 the main regression risk, since solve centroids now route through a projection before reaching photometry |\n| Solved FOV | ~11.2\u00b0 on imx462 (was ~10.2\u00b0) \u2014 confirms full frame actually engaged |\n| `Matches` at the same exposure | should go **up** |\n| Alignment | put a star on the reticle; confirm it still lands correctly |\n| Preview overlay | centroids still sit on stars |\n| Startup log | `Full-frame solving enabled: solve frame 540x960`, then `Optical calibration: FOV \u2026 distortion \u2026` |\n\n**Escape hatch:** `solver_full_frame: false` in config reverts to the old crop path without reflashing, so it can be A/B'd in place.\n\nNote the horizontal FOV grows only modestly: after the camera's quarter turn the solve frame's horizontal axis is the sensor's *short* side, which the square crop already spanned. Total area still roughly doubles; the extra sky arrives vertically.\n\n## Status\n\n**Never run on real camera hardware** \u2014 `capture_pair`, the 2\u00d72 Bayer bin and the geometry mapping all get their first real exercise here. That is the point of this build.\n\nruff, mypy and 1202 unit+smoke tests pass. Benchmarked over 220 archived sweep frames (imx462 + HQ): doubling the solve frame's pixel count costs **\u22120.02 ms** in cedar-detect \u2014 nothing measurable; total extract+solve stays 0.6\u20138% of one exposure cycle.\n\nTarget device: **imx462**, which gets the largest area gain and exercises the new Bayer bin path.",
-        "number": 557,
-        "source_ref": "test/fullframe-solve",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "5376c53f12a10c7e7a5cd3d526941a97d3a4667f",
-        "store_path": "/nix/store/5ph6jhgxkbh6rdihjj2ar220wkq0bl3h-nixos-system-pifinder-25.11.20260209.2db38e0",
-        "title": "[testable] Full-sensor plate solving + cached optical calibration",
-        "version": "PR#557-5376c53"
-      },
-      {
-        "available": true,
-        "built_at": "2026-07-17T21:28:37+00:00",
-        "kind": "pr",
-        "label": "PR#540-7487cee",
-        "notes": "Adds boot and display support for the CM4-based PiFinder v4 prototype on top of the NixOS branch (#379).\n\n## What's in here (the v4-specific delta)\n\n- **CM4 boot**: both `bcm2711-rpi-4-b.dtb` and `bcm2711-rpi-cm4.dtb` are now processed with the PiFinder overlays, and the forced 4B `hardware.deviceTree.name` is replaced by extlinux `FDTDIR` + u-boot's board-detected `${fdtfile}` (64-bit u-boot prefixes it with `broadcom/`), so one image boots the matching DTB on both boards.\n- **Boot splash**: `boot-splash.c` gains an SSD1333 176x176 mode (init sequence ported from `ssd1333_device.py`, welcome image centered, flush rotated 270\u00b0 to match the app's luma `rotate=3`). Panel selection reads the device-tree model string (CM4 = v4), which is available in early boot/initrd where the I2C charger probe isn't. Splash service, watchdog failure screens and migration progress bar all get this for free.\n- **gpsd**: new `pifinder.gpsBaud` option emitting `GPSD_OPTIONS=\"-s <baud>\"`. Default stays autobaud, which serves both the rev-3 GPS and the v4 u-blox Gen10 (UBX at 115200).\n- **hardware_detect**: documents that the BQ25895 ACK is a valid whole-board rev-4 marker \u2014 a battery is mandatory on v4, so the charger always ACKs on working hardware. (Runtime SSD1333/battery-monitor/buzzer selection off that probe already exists on the NixOS branch.)\n\n## Verified so far\n\n- All overlays (spi0, uart3, i2c-gpio, pwm, gpio-poweroff, imx290 + 74.25 MHz xclk) apply cleanly to the CM4 DTB via `fdtoverlay`; `uart3`/`spi0` end up `okay` in the merged tree.\n- Flake evaluates; boot-splash compiles clean under `-Wall -Wextra`; ruff + `test_hardware_detect` pass.\n\n## Needs on-device validation\n\n- CM4 selects its own DTB at boot (and 4B regression: FDT \u2192 FDTDIR switch affects existing devices; the confirmed-generation watchdog covers a failed boot).\n- SSD1333 splash orientation on the physical panel.\n- Controls matrix, charger/buzzer with battery installed, GPIO14 power-off behaviour, full acceptance pass.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01QzvW78i2LxKpgQnXAvzSe3",
-        "number": 540,
-        "source_ref": "nixos-cm4",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "7487cee1614afe6bff0e816a08bd2ff543137170",
-        "store_path": "/nix/store/rl2lpvdd31mmhzyjvddjfqia5q9da3ab-nixos-system-pifinder-25.11.20260209.2db38e0",
-        "title": "NixOS: CM4-based PiFinder v4 boot and display support",
-        "version": "PR#540-7487cee"
-      },
-      {
-        "available": true,
         "built_at": "2026-12-12T11:14:26+00:00",
         "kind": "pr",
         "label": "PR#534-b172a99",
@@ -291,32 +221,6 @@
         "store_path": "/nix/store/xp5pyndyqbjv48f9ly7mbr444v6613rk-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "Asteroids and satellites",
         "version": "PR#534-b172a99"
-      },
-      {
-        "available": true,
-        "kind": "pr",
-        "label": "PR#482-6a851af",
-        "notes": "Re-implements the salvageable part of #378 (boot-speed), cleanly on top of the `nixos` branch.\n\n#378's perf work was lost during that branch's own internal merges \u2014 its HEAD no longer contains the lazy-import changes, and they were never merged upstream either. This brings back the part that still matters for startup time.\n\n## What this defers\n\n- **timezonefinder** (`state.py`): `SharedState.__init__` eagerly imported `timezonefinder` and constructed `TimezoneFinder()` (which loads its dataset) at startup. It's now constructed lazily on the first `set_location()`, i.e. after boot.\n- **pandas** (`plot.py`): imported at module level. `plot.py` sits on the startup path (`menu_structure` \u2192 `UIChart` \u2192 `plot`), so this loaded pandas during boot. Deferred into the four functions that actually use it.\n\n`comets.py` is intentionally left unchanged: its module-level `from skyfield.data import mpc` imports pandas regardless, so deferring pandas there is a no-op without also deferring skyfield (out of scope here).\n\n## Verification\n\n- Importing `state.py` no longer loads `timezonefinder` (confirmed at runtime).\n- `plot.py`'s only module-level pandas reference is removed; `skyfield.data.hipparcos` already imports pandas lazily, and nothing else in `plot.py`'s import chain pulls pandas.\n- `py_compile` clean on all touched files.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
-        "number": 482,
-        "source_ref": "lazy-imports",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "6a851afc3f8a76b2dd43045286b4eb2629d31219",
-        "store_path": "/nix/store/0ib5978g3izqza3mrzxn072w5rvpiv7d-nixos-system-pifinder-25.11.20260209.2db38e0",
-        "title": "perf: defer timezonefinder & pandas imports to cut startup time",
-        "version": "PR#482-6a851af"
-      },
-      {
-        "available": true,
-        "kind": "pr",
-        "label": "PR#385-1c6cbfc",
-        "notes": "## Summary\n- Press square 7 times anywhere to toggle dev mode (shows popup feedback)\n- Dev mode unlocks \"Screen Off\" option in Status menu and unstable software channel\n- Screen off blanks display and LEDs after configurable timeout (burn-in protection)\n- Hourly LED heartbeat pulse while screen is off\n- Test mode now shows popup \"Test Mode ON/OFF\" and uses hollow camera icon\n\n## Test plan\n- [ ] Press square 7x \u2192 see \"DEV MODE ON\" popup\n- [ ] Go to Status \u2192 \"Screen Off\" option visible\n- [ ] Set sleep_timeout=\"10s\", screen_off_timeout=\"30s\"\n- [ ] Wait 10s \u2192 screen dims (sleep)\n- [ ] Wait 30s more \u2192 screen blanks, LEDs off\n- [ ] Press any key \u2192 full wake\n- [ ] Press square 7x \u2192 \"DEV MODE OFF\", Screen Off hidden\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.ai/claude-code)",
-        "number": 385,
-        "source_ref": "screensaver",
-        "source_repo": "mrosseel/PiFinder",
-        "source_sha": "1c6cbfc55edb9bc55d9c959793a79b85974b38e2",
-        "store_path": "/nix/store/407zli3isfnhxbplss1dij06qic5p1pd-nixos-system-pifinder-25.11.20260209.2db38e0",
-        "title": "feat: add dev mode toggle and screen off burn-in protection",
-        "version": "PR#385-1c6cbfc"
       },
       {
         "available": true,
@@ -348,6 +252,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-13T13:02:25+00:00",
+  "generated_at": "2026-12-13T16:20:51+00:00",
   "schema": 1
 }
