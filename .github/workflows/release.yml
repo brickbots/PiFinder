@@ -40,9 +40,9 @@ on:
         type: boolean
         default: false
       full_image:
-        description: 'Also build the full SD image with the data packs (ADR 0040). It goes to the image bucket only, not to the GitHub release.'
+        description: 'Also build the full SD image with the data packs (ADR 0040). It goes to the image bucket only, not to the GitHub release. On for every stable and beta release.'
         type: boolean
-        default: false
+        default: true
 
 # Read-only by default. The release job asks for contents: write itself.
 permissions:
@@ -122,7 +122,7 @@ jobs:
           retention-days: 1
 
       # Full image: the lean image plus the data packs with inFullImage
-      # (ADR 0040). Only on request. The release job puts it in the image
+      # (ADR 0040). On by default. The release job puts it in the image
       # bucket only, because it is larger than a release file can be.
       - name: Build full SD image
         id: full
@@ -275,7 +275,7 @@ jobs:
           retention-days: 1
 
       # Full image: the lean image plus the data packs with inFullImage
-      # (ADR 0040). Only on request. The release job puts it in the image
+      # (ADR 0040). On by default. The release job puts it in the image
       # bucket only, because it is larger than a release file can be.
       - name: Build full SD image
         id: full
