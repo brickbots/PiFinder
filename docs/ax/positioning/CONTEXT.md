@@ -179,7 +179,7 @@ The process that fuses fresh plate-solves with IMU samples and publishes the res
 _Avoid_: fuser, merger.
 
 **Sky simulator**:
-`sky_sim.SkySimulator`, started with `--sky-sim FILE|NAME|default`. A solve source in the integrator: it replaces the solver output with solves made from a **pointing source** (`mount`, `fixed_radec`, `fixed_altaz`, `path`) plus a **pointing error**, noise, failures and scenario events in time. For tests and demos with no sky (see [ADR 0047](../../adr/0047-sky-simulator-is-a-solve-source.md)).
+`sky_sim.SkySimulator`, started with `--sky-sim FILE|NAME|default`. A solve source in the integrator: it replaces the solver output with solves made from a **pointing source** (`mount`, `fixed_radec`, `fixed_altaz`, `path`) plus a **pointing error**, noise, failures and scenario events in time. For tests and demos with no sky (see [ADR 0056](../../adr/0056-sky-simulator-is-a-solve-source.md)).
 _Avoid_: camera simulator (it makes no frames), replay (that is a telemetry recording).
 
 **Pointing source**:

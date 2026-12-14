@@ -734,7 +734,7 @@ class TestMountControlPhases:
         assert self.console_queue.empty()
 
     def test_phase_state_change_during_processing(self):
-        """Test behavior when state changes during phase processing."""
+        """A state change during sync stops REFINE before any move."""
         self.mount_control.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
 
         # Set up for refine phase that would normally succeed
@@ -743,28 +743,88 @@ class TestMountControlPhases:
         self.mock_solution["RA_target"] = 15.52
         self.mock_solution["Dec_target"] = 45.22
 
-        # Change state during processing to simulate external state change
         def sync_side_effect(*args):
-            # Change state during sync operation to test state change handling
             self.mount_control.state = MountControlPhases.MOUNT_STOPPED
             return True
 
         self.mount_control.sync_mount.side_effect = sync_side_effect
 
-        # Execute the phase
         self._execute_phase_generator()
 
-        # Verify sync was called
-        assert self.mount_control.sync_mount.call_count >= 1
-        assert self.mount_control.move_mount_to_target.call_count >= 1
+        self.mount_control.sync_mount.assert_called_once()
+        self.mount_control.move_mount_to_target.assert_not_called()
+        assert self.mount_control.state == MountControlPhases.MOUNT_STOPPED
 
-        # The state machine should respect the state change and exit appropriately
-        # The actual final state may vary depending on timing and state machine logic
-        # The key point is that the phase processing should handle state changes gracefully
-        assert self.mount_control.state in [
-            MountControlPhases.MOUNT_STOPPED,
-            MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
-        ]
+    def test_stop_during_refine_sync_retry_does_not_slew(self):
+        """Stopping while REFINE waits to retry a failed sync must not retry
+        sync or start a goto."""
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc.target_ra = 15.5
+        mc.target_dec = 45.2
+        self.mock_solution["RA_target"] = 15.52
+        self.mock_solution["Dec_target"] = 45.22
+        mc.sync_mount.return_value = False
+
+        gen = mc._process_phase(retry_count=3, delay=1.0)
+        next(gen)  # First sync attempt fails and yields inside retry wait.
+        assert mc.sync_mount.call_count == 1
+
+        mc.state = MountControlPhases.MOUNT_STOPPED
+        for _step in gen:
+            pass
+
+        assert mc.sync_mount.call_count == 1
+        mc.move_mount_to_target.assert_not_called()
+        assert mc.state == MountControlPhases.MOUNT_STOPPED
+
+    def test_stop_during_refine_move_retry_does_not_slew(self):
+        """Stopping while REFINE waits to retry a failed move must not retry
+        or re-enter MOVE."""
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc.target_ra = 15.5
+        mc.target_dec = 45.2
+        self.mock_solution["RA_target"] = 15.52
+        self.mock_solution["Dec_target"] = 45.22
+        mc.move_mount_to_target.return_value = False
+
+        gen = mc._process_phase(retry_count=3, delay=1.0)
+        next(gen)  # Sync succeeds, first move attempt fails and yields.
+        assert mc.move_mount_to_target.call_count == 1
+
+        mc.state = MountControlPhases.MOUNT_STOPPED
+        for _step in gen:
+            pass
+
+        assert mc.move_mount_to_target.call_count == 1
+        assert mc.state == MountControlPhases.MOUNT_STOPPED
+
+    def test_urgent_stop_in_run_closes_refine_phase(self):
+        """In run(), STOP closes an active REFINE generator and stays
+        stopped."""
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc.target_ra = 15.5
+        mc.target_dec = 45.2
+        self.mock_solution["RA_target"] = 15.52
+        self.mock_solution["Dec_target"] = 45.22
+        mc.loop_period = Mock(return_value=0.0)
+
+        def fail_first_sync(*_args):
+            mc.mount_queue.put({"type": "stop_movement"})
+            mc.mount_queue.put({"type": "exit"})
+            return False
+
+        mc.sync_mount.side_effect = fail_first_sync
+        mc.stop_mount.side_effect = lambda: (mc.mount_stopped(), True)[1]
+
+        mc.run()
+
+        assert mc.sync_mount.call_count == 1
+        mc.move_mount_to_target.assert_not_called()
+        mc.stop_mount.assert_called_once()
+        assert mc.state == MountControlPhases.MOUNT_STOPPED
 
 
 if __name__ == "__main__":

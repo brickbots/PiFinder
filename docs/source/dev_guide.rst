@@ -312,7 +312,7 @@ Add the settings to the system-wide Nix configuration file:
     sudo mkdir -p /etc/nix
     sudo tee -a /etc/nix/nix.conf <<'EOF'
     experimental-features = nix-command flakes
-    extra-substituters = https://cache.pifinder.eu/pifinder
+    extra-substituters = https://cache.pifinder.io/pifinder
     extra-trusted-public-keys = pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=
     EOF
 
@@ -328,7 +328,7 @@ On NixOS, add the settings to your system configuration instead, then rebuild:
 
     nix.settings = {
       experimental-features = [ "nix-command" "flakes" ];
-      extra-substituters = [ "https://cache.pifinder.eu/pifinder" ];
+      extra-substituters = [ "https://cache.pifinder.io/pifinder" ];
       extra-trusted-public-keys = [ "pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=" ];
     };
 
@@ -847,7 +847,7 @@ The simulator is not a telemetry replay. A replay plays the solves and IMU
 samples of a recorded night. The simulator makes new solves from a model, and
 it reacts to the mount. It makes no camera frames, so it does not test the
 solver, the SQM or the auto exposure. See
-``docs/adr/0047-sky-simulator-is-a-solve-source.md``.
+``docs/adr/0056-sky-simulator-is-a-solve-source.md``.
 
 
 Developing on the PiFinder itself

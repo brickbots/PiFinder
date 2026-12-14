@@ -6,14 +6,20 @@ This module contains all the UI code for the object details screen
 
 """
 
+from PiFinder.i18n import N_
 from PiFinder import cat_images
 from PiFinder.object_sequence import ObjectSequence, listing_keys
 from PiFinder.composite_object import MagnitudeObject
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
+from PiFinder.catalog_names import designation_prefix
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
 from PiFinder.ui.base import UIModule
-from PiFinder.ui.data_packs import catalog_images_status, no_image_lines
+from PiFinder.ui.data_packs import (
+    catalog_images_status,
+    no_image_lines,
+    pack_busy,
+)
 from PiFinder.ui.log import UILog
 from PiFinder.ui.ui_utils import (
     TextLayouterScroll,
@@ -136,7 +142,7 @@ class UIObjectDetails(UIModule):
     """
 
     __help_name__ = "object_details"
-    __title__ = "OBJECT"
+    __title__ = N_("OBJECT")
     __ACTIVATION_TIMEOUT = 10
 
     def __init__(self, *args, **kwargs):
@@ -159,6 +165,8 @@ class UIObjectDetails(UIModule):
         self._image_missing = False
         self._no_image_lines: list = []
         self._image_checked = 0.0
+        # The installed pack has no image of the object: no check again.
+        self._image_absent_from_pack = False
 
         self._object_marking_menu = MarkingMenu(
             left=MarkingMenuOption(),
@@ -284,7 +292,9 @@ class UIObjectDetails(UIModule):
                 continue  # the home listing is shown first, unlabeled
             desc = (row["description"] or "").strip()
             if desc:
-                out[f"{row['catalog_code']} {row['sequence']}"] = desc
+                out[f"{designation_prefix(row['catalog_code'])} {row['sequence']}"] = (
+                    desc
+                )
         return out
 
     def update_object_info(self):
@@ -471,11 +481,15 @@ class UIObjectDetails(UIModule):
     def _load_image(self):
         """Loads the image of the object, or the text of the No image screen."""
         self._image_missing = not cat_images.resolve_image_name(self.object, "POSS")
-        self._no_image_lines = (
-            no_image_lines(catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW)
-            if self._image_missing
-            else []
-        )
+        self._no_image_lines = []
+        self._image_absent_from_pack = False
+        if self._image_missing:
+            entry = catalog_images_status()
+            installed = cat_images.catalog_pack_root.get() is not None
+            self._no_image_lines = no_image_lines(
+                entry, self._SQUARE_, self._RIGHT_ARROW, installed=installed
+            )
+            self._image_absent_from_pack = installed and not pack_busy(entry)
         self._image_checked = time.monotonic()
 
         solution = self.snapshot.solution()
@@ -505,15 +519,19 @@ class UIObjectDetails(UIModule):
     def _refresh_missing_image(self):
         """Once per second, while the image view shows no image: load the
         image when the catalog-images pack has it, and show the download
-        progress of the pack."""
-        if not self._image_missing:
+        progress of the pack. No check when the installed pack has no image
+        of the object."""
+        if not self._image_missing or self._image_absent_from_pack:
             return
         now = time.monotonic()
         if now - self._image_checked < 1.0:
             return
         self._image_checked = now
         lines = no_image_lines(
-            catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW
+            catalog_images_status(),
+            self._SQUARE_,
+            self._RIGHT_ARROW,
+            installed=cat_images.catalog_pack_root.get() is not None,
         )
         if lines != self._no_image_lines or cat_images.resolve_image_name(
             self.object, "POSS"
@@ -849,8 +867,7 @@ class UIObjectDetails(UIModule):
 
     def _arrows_move_mount(self) -> bool:
         """On the mount page with a connected mount, the arrows (and the rev 4
-        joystick) move the mount. Leave the page with the square key or a
-        long press of LEFT."""
+        joystick) move the mount. Leave the page with the square key."""
         return (
             self.object_display_mode == DM_MOUNT
             and self.mount_control
@@ -1011,6 +1028,12 @@ class UIObjectDetails(UIModule):
         """Mount control keys, in every display mode."""
         if not self.mount_control:
             return
+        # STOP works on every screen, also while the status is not
+        # "connected": a goto can still run then.
+        if number == 0:
+            self._mount_command({"type": "stop_movement"})
+            self._key_feedback(number, _("Stop mount"))
+            return
         if self.object_display_mode == DM_MOUNT and not is_connected(
             self.snapshot.mount_status()
         ):
@@ -1022,10 +1045,7 @@ class UIObjectDetails(UIModule):
                 self._mount_page_state.press(number)
                 self.jump_to_label("mount_settings")
             return
-        if number == 0:
-            self._mount_command({"type": "stop_movement"})
-            self._key_feedback(number, _("Stop mount"))
-        elif number == 1:
+        if number == 1:
             self._mount_command({"type": "init"})
             self._key_feedback(number, _("Init mount"))
         elif number == 5:
@@ -1091,7 +1111,11 @@ class UIObjectDetails(UIModule):
 
     def mm_reset_step(self, _marking_menu, _menu_item) -> bool:
         self.set_mount_step_from_fov()
-        self.message(_("Step reset") + "\n" + _("20% of field"), 1.5)
+        # No "%" in the msgid: Babel reads "% o" as a placeholder.
+        self.message(
+            _("Step reset") + "\n" + _("{percent} of field").format(percent="20%"),
+            1.5,
+        )
         return True
 
     def mm_reconnect(self, _marking_menu, _menu_item) -> bool:

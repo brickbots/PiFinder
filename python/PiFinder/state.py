@@ -23,6 +23,7 @@ import json
 from PiFinder.lazy_import import lazy_module
 
 if TYPE_CHECKING:
+    import numpy as np
     from timezonefinder import TimezoneFinder
 
 # The import alone takes 30 ms on a desktop and several times that on a Pi,
@@ -354,6 +355,12 @@ class SharedStateObj:
         # to the stored raw frame (PIL CCW). None until the camera reports.
         self.__solve_image_rotation = None
         self.__cam_raw = None
+        # Full-sensor frame handshake, see request_cam_raw_full(). The frame
+        # is about 4 MB, so the camera stores one only when a request waits.
+        self.__cam_raw_full_lock = threading.Lock()
+        self.__cam_raw_full_request = 0  # Newest request id
+        self.__cam_raw_full_answer = 0  # Newest request id with an answer
+        self.__cam_raw_full: Optional["np.ndarray"] = None
         self.__sqm_radiometer_sample = None
         # Are we prepared to do alt/az math
         # We need gps lock and datetime
@@ -759,6 +766,49 @@ class SharedStateObj:
 
     def set_cam_raw(self, v):
         self.__cam_raw = v
+
+    def request_cam_raw_full(self) -> int:
+        """Ask the camera for one uncropped sensor frame. Returns the request id.
+
+        The camera answers a pending request after its next capture, with the
+        id it saw. A frame stored before this call has an older id, so the
+        caller never gets it.
+        """
+        with self.__cam_raw_full_lock:
+            self.__cam_raw_full_request += 1
+            return self.__cam_raw_full_request
+
+    def cam_raw_full_pending(self) -> int:
+        """The newest request id without an answer, or 0 when none waits."""
+        with self.__cam_raw_full_lock:
+            if self.__cam_raw_full_request > self.__cam_raw_full_answer:
+                return self.__cam_raw_full_request
+            return 0
+
+    def set_cam_raw_full(self, request_id: int, frame: Optional["np.ndarray"]):
+        """The camera's answer to request_id. None means the camera has no
+        full-sensor frame (debug camera, no camera, Test Mode)."""
+        with self.__cam_raw_full_lock:
+            if request_id <= self.__cam_raw_full_answer:
+                return  # Answered or cancelled already
+            self.__cam_raw_full_answer = request_id
+            self.__cam_raw_full = frame
+
+    def take_cam_raw_full(self, request_id: int) -> Tuple[bool, Optional["np.ndarray"]]:
+        """(answered, frame) for request_id. A taken frame is cleared, so it
+        does not stay in the manager."""
+        with self.__cam_raw_full_lock:
+            if self.__cam_raw_full_answer < request_id:
+                return False, None
+            frame = self.__cam_raw_full
+            self.__cam_raw_full = None
+            return True, frame
+
+    def cancel_cam_raw_full(self, request_id: int) -> None:
+        """Withdraw request_id, so a late answer is not stored."""
+        with self.__cam_raw_full_lock:
+            self.__cam_raw_full_answer = max(self.__cam_raw_full_answer, request_id)
+            self.__cam_raw_full = None
 
     def sqm_radiometer_sample(self):
         return self.__sqm_radiometer_sample

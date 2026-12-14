@@ -16,6 +16,7 @@ lazy as the module grows.
 
 import inspect
 import re
+import struct
 import subprocess
 import sys
 from pathlib import Path
@@ -24,6 +25,7 @@ import pytest
 from PIL import Image
 
 from PiFinder import bringup, displays, keypad
+from PiFinder.i2c_adapters import find_gpio_bus
 from PiFinder.bringup import (
     CheckResult,
     GridState,
@@ -92,7 +94,7 @@ def test_parse_pwm_overlay_later_line_wins():
 @pytest.mark.unit
 def test_preflight_routing_properties():
     routed = bringup.Preflight(
-        i2c_bus_present=True, config_path="/boot/config.txt", pwm_routing={0: 12, 1: 13}
+        i2c_bus_present=True, pwm_source="/boot/config.txt", pwm_routing={0: 12, 1: 13}
     )
     assert routed.buzzer_routed is True
     assert routed.backlight_routed is True
@@ -100,18 +102,187 @@ def test_preflight_routing_properties():
     # What this repo provisions today: the backlight is routed, the buzzer is
     # exported to no pin at all.
     partial = bringup.Preflight(
-        i2c_bus_present=True, config_path="/boot/config.txt", pwm_routing={1: 13}
+        i2c_bus_present=True, pwm_source="/boot/config.txt", pwm_routing={1: 13}
     )
     assert partial.backlight_routed is True
     assert partial.buzzer_routed is False
     assert "NOT ROUTED" in bringup.format_preflight(partial)
 
     # No config.txt to read (a dev box): unknown, not "not routed".
-    unknown = bringup.Preflight(i2c_bus_present=False, config_path=None)
+    unknown = bringup.Preflight(i2c_bus_present=False, pwm_source=None)
     assert unknown.buzzer_routed is None
     assert unknown.backlight_routed is None
     summary = bringup.format_preflight(unknown)
     assert "UNKNOWN" in summary and "MISSING" in summary
+
+
+# --- Pre-flight: the live device tree and sysfs ---------------------------
+
+
+def _cells(*values):
+    return struct.pack(f">{len(values)}I", *values)
+
+
+def _pin_group(parent, name, phandle, pins, functions):
+    group = parent / name
+    group.mkdir(parents=True)
+    (group / "phandle").write_bytes(_cells(phandle))
+    (group / "brcm,pins").write_bytes(_cells(*pins))
+    (group / "brcm,function").write_bytes(_cells(*functions))
+
+
+def _fake_device_tree(tmp_path, pins=(12, 13), functions=(4, 4), chip=True):
+    """A device tree with a PWM pin group, and pwmchip0 linked to its node."""
+    device_tree = tmp_path / "device-tree"
+    gpio = device_tree / "soc" / "gpio@7e200000"
+    _pin_group(gpio, "pwm_pins", 0x55, pins, functions)
+    # Another pin group, which the PWM node does not name.
+    _pin_group(gpio, "i2c0", 0x10, (12, 13), (4, 4))
+    pwm_node = device_tree / "soc" / "pwm@7e20c000"
+    pwm_node.mkdir()
+    (pwm_node / "pinctrl-0").write_bytes(_cells(0x55))
+    pwm_chip = tmp_path / "class-pwm" / "pwmchip0"
+    if chip:
+        (pwm_chip / "device").mkdir(parents=True)
+        (pwm_chip / "device" / "of_node").symlink_to(pwm_node)
+    return str(device_tree), str(pwm_chip)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "pins, functions, routing",
+    [
+        ((12, 13), (4, 4), {0: 12, 1: 13}),  # NixOS: both channels, ALT0
+        ((13,), (4,), {1: 13}),  # Raspberry Pi OS: dtoverlay=pwm,pin=13,func=4
+        ((12, 13), (4,), {0: 12, 1: 13}),  # one function cell for all pins
+        ((12, 13), (1, 4), {1: 13}),  # gpio12 is a plain output
+        ((18, 19), (2, 2), {0: 18, 1: 19}),  # ALT5 pins
+    ],
+)
+def test_dt_pwm_routing(tmp_path, pins, functions, routing):
+    device_tree, pwm_chip = _fake_device_tree(tmp_path, pins, functions)
+    assert bringup.read_dt_pwm_routing(device_tree, pwm_chip) == routing
+
+
+@pytest.mark.unit
+def test_dt_pwm_routing_without_a_pwm_chip_routes_nothing(tmp_path):
+    device_tree, pwm_chip = _fake_device_tree(tmp_path, chip=False)
+    assert bringup.read_dt_pwm_routing(device_tree, pwm_chip) == {}
+
+
+@pytest.mark.unit
+def test_dt_pwm_routing_of_another_pin_format_is_unknown(tmp_path):
+    """A pin group without brcm,pins: the caller reads config.txt instead."""
+    device_tree, pwm_chip = _fake_device_tree(tmp_path)
+    (
+        tmp_path / "device-tree" / "soc" / "gpio@7e200000" / "pwm_pins" / "brcm,pins"
+    ).unlink()
+    assert bringup.read_dt_pwm_routing(device_tree, pwm_chip) is None
+
+
+@pytest.mark.unit
+def test_dt_pwm_routing_without_a_device_tree_is_unknown(tmp_path):
+    missing = str(tmp_path / "missing")
+    assert bringup.read_dt_pwm_routing(missing, missing) is None
+
+
+def _fake_i2c_sysfs(tmp_path, adapters):
+    """sysfs i2c adapters: {bus: (name, compatible)}, each adapter a symlink
+    to a dir below its platform device, as in /sys/bus/i2c/devices."""
+    devices = tmp_path / "bus-i2c-devices"
+    devices.mkdir()
+    for bus, (name, compatible) in adapters.items():
+        platform = tmp_path / "platform" / f"adapter{bus}"
+        (platform / "of_node").mkdir(parents=True)
+        (platform / "of_node" / "compatible").write_bytes(compatible)
+        adapter = platform / f"i2c-{bus}"
+        adapter.mkdir()
+        (adapter / "name").write_text(name + "\n")
+        (devices / f"i2c-{bus}").symlink_to(adapter)
+    return str(devices)
+
+
+@pytest.mark.unit
+def test_i2c_gpio_adapter_found_by_name(tmp_path):
+    sysfs = _fake_i2c_sysfs(
+        tmp_path,
+        {
+            20: ("fef04500.i2c", b"brcm,bcm2711-i2c\0"),
+            22: ("i2c-gpio-0", b"i2c-gpio\0"),
+        },
+    )
+    assert find_gpio_bus(sysfs) == 22
+    assert bringup.find_i2c_bus_path(sysfs, "/dev") == "/dev/i2c-22"
+
+
+@pytest.mark.unit
+def test_i2c_gpio_adapter_found_by_compatible(tmp_path):
+    sysfs = _fake_i2c_sysfs(tmp_path, {3: ("i2c@0", b"i2c-gpio\0")})
+    assert find_gpio_bus(sysfs) == 3
+
+
+@pytest.mark.unit
+def test_hardware_i2c_bus_without_an_i2c_gpio_adapter(tmp_path):
+    sysfs = _fake_i2c_sysfs(tmp_path, {1: ("bcm2835 (i2c@7e804000)", b"brcm\0")})
+    assert find_gpio_bus(sysfs) is None
+    assert bringup.find_i2c_bus_path(sysfs, "/dev") == "/dev/i2c-1"
+
+
+@pytest.mark.unit
+def test_read_preflight_on_nixos(tmp_path):
+    """i2c1 is off, the bus is i2c-gpio, the PWM overlay is in the DTB and
+    config.txt has no pwm line."""
+    device_tree, pwm_chip = _fake_device_tree(tmp_path)
+    sysfs = _fake_i2c_sysfs(tmp_path, {22: ("i2c-gpio-0", b"i2c-gpio\0")})
+    dev = tmp_path / "dev"
+    dev.mkdir()
+    (dev / "i2c-22").touch()
+    config = tmp_path / "config.txt"
+    config.write_text("[all]\nenable_uart=1\n")
+
+    preflight = bringup.read_preflight(
+        device_tree, pwm_chip, sysfs, str(dev), (str(config),)
+    )
+
+    assert preflight.i2c_bus_present is True
+    assert preflight.backlight_routed is True
+    assert preflight.buzzer_routed is True
+    assert preflight.pwm_source == device_tree
+    summary = bringup.format_preflight(preflight)
+    assert "i2c-22 ok" in summary
+    assert "NOT ROUTED" not in summary
+
+
+@pytest.mark.unit
+def test_read_preflight_without_a_device_tree_reads_config_txt(tmp_path):
+    missing = str(tmp_path / "missing")
+    sysfs = _fake_i2c_sysfs(tmp_path, {})
+    config = tmp_path / "config.txt"
+    config.write_text("dtoverlay=pwm,pin=13,func=4\n")
+
+    preflight = bringup.read_preflight(
+        missing, missing, sysfs, str(tmp_path), (missing, str(config))
+    )
+
+    assert preflight.pwm_source == str(config)
+    assert preflight.backlight_routed is True
+    assert preflight.buzzer_routed is False
+    assert preflight.i2c_bus_present is False
+    assert "i2c-1 MISSING" in bringup.format_preflight(preflight)
+
+
+@pytest.mark.unit
+def test_missing_i2c_bus_skips_with_the_bus_name():
+    preflight = bringup.Preflight(
+        i2c_bus_present=False,
+        pwm_source="/proc/device-tree",
+        pwm_routing={},
+        i2c_bus_path="/dev/i2c-22",
+    )
+    hardware = bringup.Hardware()
+    hardware._open = lambda name, build: None  # open no real seam
+    hardware.open(preflight)
+    assert hardware.skips[bringup.IMU] == "no /dev/i2c-22 (see pre-flight)"
 
 
 # --- The verdict -----------------------------------------------------------
@@ -491,7 +662,7 @@ def test_format_summary_is_ascii_only():
     results = _all_passing() + [_witnessed("SCREEN")]
     format_summary(results, verdict=True).encode("ascii")
     bringup.format_preflight(
-        bringup.Preflight(i2c_bus_present=True, config_path="/boot/config.txt")
+        bringup.Preflight(i2c_bus_present=True, pwm_source="/boot/config.txt")
     ).encode("ascii")
 
 

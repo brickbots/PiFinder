@@ -292,6 +292,21 @@ def _sandbox_data_dir(tmp_path_factory):
         yield sandbox
 
 
+@pytest.fixture(autouse=True)
+def _keep_ui_language():
+    """Put back the ``_()`` builtin after each test.
+
+    The Language menu installs a translation. Without this, the tests that
+    come after it see translated text.
+    """
+    saved = builtins.__dict__.get("_")
+    yield
+    if saved is None:
+        builtins.__dict__.pop("_", None)
+    else:
+        builtins.__dict__["_"] = saved
+
+
 class _StubTimezoneFinder:
     """Instant stand-in for timezonefinder.TimezoneFinder."""
 
@@ -733,10 +748,17 @@ def test_object_details_scrolls_past_a_sibling_listing(display, camera_image, ca
 
 
 @pytest.mark.integration
-def test_object_details_mount_keys(display, camera_image, catalogs, sample_object):
+def test_object_details_mount_keys(
+    display, camera_image, catalogs, sample_object, monkeypatch
+):
     """With mount control on, the number keys send mount commands, and the
     square key reaches the mount key page."""
     from PiFinder.ui import object_details
+
+    # The test sets the class snapshot: restore it after the test.
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    # English labels, whatever language an earlier test installed.
+    monkeypatch.setattr(builtins, "_", lambda text: text)
 
     cfg = Config()
     shared_state = _make_shared_state("warm")
@@ -818,10 +840,13 @@ def test_object_details_mount_keys(display, camera_image, catalogs, sample_objec
     module.update()
 
     # Without a connected mount the page is the connection screen: 5 does
-    # nothing, 1 connects, 2 opens the mount settings.
+    # nothing, 1 connects, 2 opens the mount settings, and 0 still stops
+    # (a goto can run while the status is not "connected").
     command_queues["mountcontrol"].queue.clear()
     module.key_number(5)
     assert command_queues["mountcontrol"].empty()
+    module.key_number(0)
+    assert command_queues["mountcontrol"].get_nowait() == {"type": "stop_movement"}
     module.key_number(1)
     assert command_queues["mountcontrol"].get_nowait() == {"type": "init"}
     module.jump_to_label = Mock()
@@ -873,6 +898,7 @@ def test_object_details_mount_keys(display, camera_image, catalogs, sample_objec
     before = cfg.get_option("mount_control_arrows", "eyepiece")
     left.callback(module.marking_menu, left)
     assert cfg.get_option("mount_control_arrows") != before
+    cfg.set_option("mount_control_arrows", before)
 
     # Mount control turned off while the page is open: back to LOCATE.
     cfg.set_option("mount_control", False)

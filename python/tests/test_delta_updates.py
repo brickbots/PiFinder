@@ -515,6 +515,50 @@ def test_prefetch_stages_hits_and_reports_progress(tmp_path, monkeypatch):
     assert not staged.root.exists()
 
 
+def test_prefetch_on_staged_imports_and_deletes_nar_immediately(tmp_path, monkeypatch):
+    monkeypatch.setenv("PIFINDER_DELTA_URL", "http://differ")
+    monkeypatch.setattr(delta_updates, "start_session", lambda t, b=None: "s")
+    monkeypatch.setattr(delta_updates, "local_store_index", lambda: {"testpkg": [BASE]})
+    monkeypatch.setattr(delta_updates, "_work_root", lambda *_a: str(tmp_path))
+    monkeypatch.setattr(
+        delta_updates,
+        "request_delta",
+        lambda t, b, s: ("hit", {"basis": [BASE], "nar_size": 4096}),
+    )
+    target_hash = delta_updates.split_store_path(TARGET)[0]
+
+    def _stage(target, info, jobdir, cache, session, caches):
+        (cache / "nar" / f"{target_hash}.nar").write_bytes(b"nar")
+        (cache / f"{target_hash}.narinfo").write_text("StorePath: ...")
+
+    monkeypatch.setattr(delta_updates, "stage_delta", _stage)
+    imported = []
+
+    def _on_staged(target, cache):
+        assert (cache / "nar" / f"{target_hash}.nar").exists()
+        assert (cache / f"{target_hash}.narinfo").exists()
+        imported.append((target, cache))
+        return True
+
+    staged = delta_updates.prefetch_deltas(
+        TARGET,
+        (TARGET,),
+        ("https://c",),
+        on_staged=_on_staged,
+        max_workers=1,
+    )
+    try:
+        assert imported == [(TARGET, staged.root / "cache")]
+        assert staged.imported == 1
+        assert staged.imported_bytes == 4096
+        assert staged.count == 0
+        assert staged.url is None
+        assert not (staged.root / "cache" / "nar" / f"{target_hash}.nar").exists()
+        assert not (staged.root / "cache" / f"{target_hash}.narinfo").exists()
+    finally:
+        staged.cleanup()
+
+
 def test_prefetch_retries_wait_then_gives_up(tmp_path, monkeypatch):
     monkeypatch.setenv("PIFINDER_DELTA_URL", "http://differ")
     monkeypatch.setattr(delta_updates, "start_session", lambda t, b=None: "s")
@@ -837,3 +881,20 @@ def test_open_session_returns_the_closure(monkeypatch):
     monkeypatch.setattr(delta_updates, "update_start", _update_start)
     assert delta_updates.open_session(TARGET).closure == ((TARGET, 5),)
     assert sent["base"] == BASE
+
+
+def test_work_root_sweeps_stale_and_legacy_delta_dirs(tmp_path, monkeypatch):
+    monkeypatch.setattr(delta_updates, "WORK_ROOT", tmp_path)
+    legacy = tmp_path / "pifinder-delta.old"
+    legacy.mkdir()
+    (legacy / "partial.nar").write_bytes(b"stale")
+    sub = tmp_path / "upgrade"
+    sub_stale = sub / "pifinder-delta.interrupted"
+    sub_stale.mkdir(parents=True)
+    sibling = tmp_path / "packs" / "pifinder-delta.live"
+    sibling.mkdir(parents=True)
+
+    assert delta_updates._work_root(sub) == str(sub)
+    assert not legacy.exists()
+    assert not sub_stale.exists()
+    assert sibling.exists()

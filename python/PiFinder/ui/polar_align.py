@@ -17,6 +17,7 @@ from datetime import timedelta
 from enum import Enum
 from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
+from PiFinder.i18n import N_
 from PiFinder import calc_utils
 from PiFinder.polar_alignment import (
     correction_target,
@@ -68,8 +69,8 @@ class UIPolarAlign(UIModule):
        pointing controls during this phase.
     """
 
-    __title__ = "POLAR ALIGN"
-    __help_name__ = ""
+    __title__ = N_("POLAR ALIGN")
+    __help_name__ = "polar_align"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

@@ -27,6 +27,7 @@ import argparse
 import logging
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -173,6 +174,8 @@ def kept_pack_paths() -> Dict[str, set]:
 
 
 def path_valid(store_path: str) -> bool:
+    if not Path(store_path).exists():
+        return False
     try:
         result = nixos_upgrade.command(
             ["nix-store", "--check-validity", store_path], check=False, timeout=60
@@ -231,6 +234,16 @@ def release_adopted(pack: Pack) -> None:
         (data_packs.ADOPTED_ROOT_DIR / shard.name).unlink(missing_ok=True)
 
 
+def delete_kept_folder(name: str) -> None:
+    """Delete the folder of the old files of a migrated card. The installed
+    pack holds all the files that the app reads from it."""
+    root = data_packs.ADOPTION_SOURCES.get(name)
+    if root is None or not root.is_dir():
+        return
+    shutil.rmtree(root, ignore_errors=True)
+    logger.info("%s: deleted the old folder %s", name, root)
+
+
 def run_adoption() -> None:
     """Adopt the kept files of a migrated card, once. The adoption writes to
     /nix/store, so it runs in a private mount namespace in which the store
@@ -282,14 +295,72 @@ def remove_profile(name: str) -> List[str]:
 def prune_generations(
     name: str,
     kept: Dict[str, set],
-) -> None:
+    *,
+    delete: bool = True,
+) -> int:
     """Remove the old generations of a pack profile that no kept system
-    generation lists. The next garbage collection deletes their paths."""
+    generation lists. When `delete` is true, immediately delete the
+    unreferenced pack paths and shards from the store. Returns the number
+    of unlinked generation links."""
     current = profile_target(name)
+    keep_targets = kept.get(name, set())
+    removed_targets: List[str] = []
+    removed_count = 0
     for number, target in profile_generations(name).items():
-        if target == current or target in kept.get(name, set()):
+        if target == current or target in keep_targets:
             continue
-        (data_packs.PROFILE_DIR / f"{name}-{number}-link").unlink(missing_ok=True)
+        link = data_packs.PROFILE_DIR / f"{name}-{number}-link"
+        try:
+            link.unlink()
+            removed_count += 1
+        except FileNotFoundError:
+            continue
+        removed_targets.append(target)
+    if delete and removed_targets:
+        unique_targets = list(dict.fromkeys(removed_targets))
+        shards: List[str] = []
+        for target in unique_targets:
+            shards += references(target)
+        # Packs first: a pack refers to its shards. delete_paths skips any
+        # path still held by the active pack or another kept generation.
+        delete_paths(unique_targets)
+        delete_paths(shards)
+    return removed_count
+
+
+def prune_all_profiles(*, keep_rollback: bool = True, delete: bool = True) -> int:
+    """Prune old generations across every pack profile.
+
+    When `keep_rollback` is true, keep every pack version listed by any kept
+    system generation. When false, drop every non-current pack generation so
+    its unreferenced shards can be reclaimed.
+    """
+    kept = kept_pack_paths() if keep_rollback else {}
+    removed = 0
+    for name in profile_names():
+        removed += prune_generations(name, kept, delete=delete)
+    return removed
+
+
+def free_pack_space(needed: int) -> int:
+    """Reclaim space from old pack generations when free space is below
+    `needed`. First prunes generations no kept system generation lists; if
+    space is still short (outside recovery mode), drops non-current pack
+    rollback generations while keeping each pack's active version."""
+    free = nixos_upgrade.free_bytes()
+    if free >= needed:
+        return free
+    logger.warning(
+        "%d bytes free, %d needed: pruning old pack generations", free, needed
+    )
+    prune_all_profiles(keep_rollback=True, delete=True)
+    free = nixos_upgrade.free_bytes()
+    if free >= needed:
+        return free
+    if not nixos_upgrade.generations.recovery_mode_active():
+        prune_all_profiles(keep_rollback=False, delete=True)
+        free = nixos_upgrade.free_bytes()
+    return free
 
 
 # ---------------------------------------------------------------- actions
@@ -311,30 +382,149 @@ def pack_caches() -> tuple[str, ...]:
     return ((url,) if url else ()) + tuple(nixos_upgrade.CACHES)
 
 
-def patch_bases(pack: Pack, old_pack: Optional[str]) -> Dict[str, List[str]]:
-    """New shard to the old shard of the same name: the patch base."""
-    if not old_pack:
+def _store_shards_by_name(
+    names: set[str], store_dir: Optional[Path] = None
+) -> Dict[str, List[str]]:
+    """Exact shard name -> matching store paths in `store_dir`, newest first."""
+    if not names:
         return {}
-    old_by_name = {}
-    for path in references(old_pack):
-        parts = delta_updates.split_store_path(path)
-        if parts is not None:
-            old_by_name[parts[1]] = path
-    bases = {}
+    root = delta_updates.STORE_DIR if store_dir is None else store_dir
+    found: Dict[str, List[tuple[float, str]]] = {}
+    try:
+        with os.scandir(root) as entries:
+            for entry in entries:
+                if entry.name.endswith((".drv", ".lock")):
+                    continue
+                parts = delta_updates.split_store_path(entry.path)
+                if parts is None or parts[1] not in names:
+                    continue
+                try:
+                    mtime = entry.stat(follow_symlinks=False).st_mtime
+                except OSError:
+                    mtime = 0.0
+                found.setdefault(parts[1], []).append((mtime, entry.path))
+    except OSError:
+        return {}
+    return {
+        name: [path for _mtime, path in sorted(items, reverse=True)]
+        for name, items in found.items()
+    }
+
+
+def patch_bases(pack: Pack, old_pack: Optional[str]) -> Dict[str, List[str]]:
+    """Map each shard of `pack` to up to MAX_CANDIDATES local shards with
+    the exact same shard name, best guess first:
+      1. Active pack profile (`old_pack`)
+      2. Other kept generations of this pack profile (newest first)
+      3. Adopted shard roots (`/nix/var/nix/gcroots/pifinder-packs/<shard>`)
+      4. Any other matching shard in `/nix/store` (newest mtime first)
+    """
+    shard_names = {shard.name for shard in pack.shards}
+    by_name: Dict[str, List[str]] = {}
+
+    def add(name: str, path: str) -> None:
+        if name not in shard_names:
+            return
+        bucket = by_name.setdefault(name, [])
+        if path not in bucket:
+            bucket.append(path)
+
+    pack_targets: List[str] = []
+    if old_pack:
+        pack_targets.append(old_pack)
+    for _num, target in sorted(profile_generations(pack.name).items(), reverse=True):
+        if target not in pack_targets:
+            pack_targets.append(target)
+    for target in pack_targets:
+        for path in references(target):
+            parts = delta_updates.split_store_path(path)
+            if parts is not None:
+                add(parts[1], path)
+
     for shard in pack.shards:
-        old = old_by_name.get(shard.name)
-        if old and old != shard.store_path:
-            bases[shard.store_path] = [old]
+        link = data_packs.ADOPTED_ROOT_DIR / shard.name
+        try:
+            if link.is_symlink():
+                resolved = str(link.resolve(strict=True))
+                parts = delta_updates.split_store_path(resolved)
+                if parts is not None and parts[1] == shard.name:
+                    add(shard.name, resolved)
+        except OSError:
+            continue
+
+    for name, paths in _store_shards_by_name(shard_names).items():
+        for path in paths:
+            add(name, path)
+
+    bases: Dict[str, List[str]] = {}
+    for shard in pack.shards:
+        candidates = [p for p in by_name.get(shard.name, []) if p != shard.store_path]
+        if candidates:
+            bases[shard.store_path] = candidates[: delta_updates.MAX_CANDIDATES]
     return bases
+
+
+def import_staged_shard(target: str, cache: Path) -> bool:
+    """Import one delta-reconstructed shard from `cache` into `/nix/store`.
+
+    Uses `--option substituters file://...` so Nix verifies the signed
+    narinfo against trusted-public-keys without falling back to the network.
+    """
+    url = f"file://{cache}"
+    try:
+        result = nixos_upgrade.command(
+            [
+                "nix",
+                "build",
+                target,
+                "--max-jobs",
+                "0",
+                "--no-link",
+                "--option",
+                "substituters",
+                url,
+            ],
+            check=False,
+            timeout=600,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("cannot import staged shard %s: %s", target, exc)
+        return False
+    if result.returncode != 0:
+        logger.warning(
+            "staged shard %s failed import (rc=%d): %s",
+            target,
+            result.returncode,
+            (result.stderr or "").strip()[:200],
+        )
+        return False
+    return True
+
+
+def _activate_pack(pack: Pack, status: Status) -> bool:
+    name = pack.name
+    try:
+        set_profile(name, pack.store_path)
+    except (nixos_upgrade.UpgradeError, subprocess.TimeoutExpired, OSError) as exc:
+        logger.error("%s: cannot set the profile: %s", name, exc)
+        status.set(name, data_packs.FAILED, error="cannot set the profile")
+        return False
+    release_adopted(pack)
+    delete_kept_folder(name)
+    status.set(name, data_packs.INSTALLED, pack.nar_size, pack.nar_size)
+    logger.info("%s: installed %s", name, pack.store_path)
+    return True
 
 
 def install(pack: Pack, status: Status) -> bool:
     """Download the listed version of `pack` and set its profile."""
     name = pack.name
     current = profile_target(name)
-    if current == pack.store_path and path_valid(pack.store_path):
-        status.set(name, data_packs.INSTALLED, pack.nar_size, pack.nar_size)
-        return True
+    if path_valid(pack.store_path):
+        if current == pack.store_path:
+            status.set(name, data_packs.INSTALLED, pack.nar_size, pack.nar_size)
+            return True
+        return _activate_pack(pack, status)
 
     status.set(name, data_packs.CHECKING)
     estimate = missing_estimate(pack)
@@ -342,7 +532,7 @@ def install(pack: Pack, status: Status) -> bool:
         status.set(name, data_packs.FAILED, error="cannot check the store")
         return False
     needed = estimate.total_bytes + nixos_upgrade.SPACE_RESERVE_BYTES
-    free = nixos_upgrade.free_bytes()
+    free = free_pack_space(needed)
     if free < needed:
         status.set(name, data_packs.NEEDS_SPACE, free, needed)
         return False
@@ -355,16 +545,22 @@ def install(pack: Pack, status: Status) -> bool:
             estimate.paths,
             pack_caches(),
             progress=lambda step, done, total: status.set(
-                name, data_packs.CHECKING, done, total, unit="paths"
+                name,
+                data_packs.INSTALLING if step == "applying" else data_packs.CHECKING,
+                done,
+                total,
+                unit="paths",
             ),
             bases=bases,
             work_root=delta_updates.WORK_ROOT / "packs",
+            on_staged=import_staged_shard,
+            max_workers=1,
         )
-        if staged.url and nixos_upgrade.free_bytes() < needed:
-            logger.warning("%s: no space for the build next to the patches", name)
-            staged.cleanup()
-            staged = delta_updates.StagedCache()
     try:
+        if staged.imported > 0:
+            refreshed = missing_estimate(pack)
+            if refreshed is not None:
+                estimate = refreshed
         rc = nixos_upgrade.run_build(
             pack.store_path,
             estimate,
@@ -393,16 +589,7 @@ def install(pack: Pack, status: Status) -> bool:
             error = "download failed"
         status.set(name, data_packs.FAILED, error=error)
         return False
-    try:
-        set_profile(name, pack.store_path)
-    except (nixos_upgrade.UpgradeError, subprocess.TimeoutExpired, OSError) as exc:
-        logger.error("%s: cannot set the profile: %s", name, exc)
-        status.set(name, data_packs.FAILED, error="cannot set the profile")
-        return False
-    release_adopted(pack)
-    status.set(name, data_packs.INSTALLED, pack.nar_size, pack.nar_size)
-    logger.info("%s: installed %s", name, pack.store_path)
-    return True
+    return _activate_pack(pack, status)
 
 
 def remove(name: str, pack: Optional[Pack], status: Optional[Status]) -> None:

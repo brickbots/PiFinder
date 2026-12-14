@@ -1,4 +1,4 @@
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 # Pi OS migration (ADR 0039): what NixOS does with what the migration left
 # on the card. Only devices that came from Pi OS need this; a device flashed
 # with a NixOS image finds nothing to do, and every service here checks for
@@ -51,7 +51,11 @@
     path = with pkgs; [ util-linux findutils coreutils ];
     script = ''
       set -u
+      # The top of the store, and the NetworkManager plugins themselves: a
+      # store path owned by root can still hold files of another owner.
+      nm_plugins=${config.networking.networkmanager.package}/lib/NetworkManager
       if [ -z "$(find /nix/store -mindepth 1 -maxdepth 1 ! -uid 0 -print -quit)" ] \
+         && [ -z "$(find "$nm_plugins" ! -uid 0 -print -quit 2>/dev/null)" ] \
          && [ "$(stat -c %u /nix/var/nix/db)" = 0 ]; then
         exit 0
       fi
@@ -69,7 +73,9 @@
           exit 0
         fi
       fi
-      find /nix/store -mindepth 1 -maxdepth 1 ! -uid 0 -exec chown -R 0:0 {} + || true
+      # Every entry, not only the top of each store path. -h changes a link
+      # itself, not its target.
+      find /nix/store ! -uid 0 -exec chown -h 0:0 {} + || true
       chown 0:0 /nix/var/nix/db || true
       if [ "$remounted" = 1 ]; then
         mount -o remount,bind,ro /nix/store || true
@@ -151,6 +157,41 @@
       esac
       echo "pifinder password hash cannot be checked; setting the default password"
       printf 'pifinder:solveit\n' | chpasswd
+    '';
+  };
+
+  # ---------------------------------------------------------------------------
+  # Complete the migrated WiFi networks (ADR 0039)
+  # ---------------------------------------------------------------------------
+  # The migration converts each Pi OS network to a keyfile with its SSID and
+  # password only. This service adds the rest from the Pi OS files in
+  # /ext2_saved/image: the WiFi country, hidden networks, WPA3-only networks,
+  # no protected management frames and the priority (pkgs/wifi-repair.nix).
+  # It runs once, before the cleanup can delete /ext2_saved, and before the
+  # migration system needs the network for its download.
+  systemd.services.pifinder-wifi-repair = {
+    description = "Complete the WiFi networks migrated from Pi OS";
+    after = [ "NetworkManager.service" ];
+    wants = [ "NetworkManager.service" ];
+    before = [
+      "pifinder-wifi-fallback.service"
+      "pifinder-net-policy.service"
+      "pifinder-first-boot.service"
+      "pifinder-migration-cleanup.service"
+    ];
+    wantedBy = [ "multi-user.target" ];
+    unitConfig.ConditionPathExists = [
+      "/ext2_saved/image"
+      "!/var/lib/pifinder/wifi-repaired"
+    ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      ${import ./pkgs/wifi-repair.nix { inherit pkgs; }}/bin/pifinder-wifi-repair
+      mkdir -p /var/lib/pifinder
+      touch /var/lib/pifinder/wifi-repaired
     '';
   };
 

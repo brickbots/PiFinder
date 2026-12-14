@@ -136,22 +136,23 @@ class KeyboardPi(KeyboardInterface):
                         # initial press
                         pressed.add(keycode)
                         self.holds.press(keycode, time())
-                    elif not newval and keycode in pressed:
-                        # release
-                        pressed.discard(keycode)
-                        if pressed & self.square_keycodes:
-                            # Released while SQUARE is pressed
-                            alt_sent = True
-                            self.q.put(self.alt_keymap[keycode])
-                        else:
-                            if keycode in self.square_keycodes and alt_sent:
-                                alt_sent = False
-                            elif hold_sent:
-                                hold_sent = False
+                    elif not newval:
+                        if keycode in pressed:
+                            # release
+                            pressed.discard(keycode)
+                            if pressed & self.square_keycodes:
+                                # Released while SQUARE is pressed
+                                alt_sent = True
+                                self.q.put(self.alt_keymap[keycode])
                             else:
-                                self.q.put(self.keymap[keycode])
-                        # After the release key, so a screen that holds
-                        # sees the end last.
+                                if keycode in self.square_keycodes and alt_sent:
+                                    alt_sent = False
+                                elif hold_sent:
+                                    hold_sent = False
+                                else:
+                                    self.q.put(self.keymap[keycode])
+                        # After the release key (and even if long-press
+                        # cleared pressed), so a held arrow always ends.
                         for code in self.holds.release(keycode):
                             self.q.put(code)
                 GPIO.setup(self.rows[i], GPIO.IN)

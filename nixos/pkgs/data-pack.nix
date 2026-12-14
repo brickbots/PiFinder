@@ -31,25 +31,19 @@ let
     };
 
   shards = pkgs.lib.mapAttrs shard manifest.shards;
+  # Per shard the NAR hash and the NAR size. The adoption on a migrated
+  # card compares its own files with these values.
+  shardInfo = pkgs.lib.mapAttrs (name: info: {
+    narHash = info.hash;
+    narSize = info.nar_size;
+  }) manifest.shards;
+  bytes = pkgs.lib.foldl' (sum: info: sum + info.bytes) 0 (
+    builtins.attrValues manifest.shards
+  );
 in
-pkgs.symlinkJoin {
-  name = "pifinder-${manifest.pack}";
+import ./mk-data-pack.nix {
+  inherit pkgs shards shardInfo bytes;
+  packName = manifest.pack;
+  formatVersion = manifest.format_version;
   paths = builtins.attrValues shards;
-  passthru = {
-    inherit shards;
-    # Per shard the NAR hash and the NAR size. The adoption on a migrated
-    # card compares its own files with these values.
-    shardInfo = pkgs.lib.mapAttrs (name: info: {
-      narHash = info.hash;
-      narSize = info.nar_size;
-    }) manifest.shards;
-    packName = manifest.pack;
-    formatVersion = manifest.format_version;
-    bytes = pkgs.lib.foldl' (sum: info: sum + info.bytes) 0 (
-      builtins.attrValues manifest.shards
-    );
-    narSize = pkgs.lib.foldl' (sum: info: sum + info.nar_size) 0 (
-      builtins.attrValues manifest.shards
-    );
-  };
 }

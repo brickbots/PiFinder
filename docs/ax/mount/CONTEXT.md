@@ -1,6 +1,6 @@
 # Mount
 
-The Mount context moves a GoTo telescope mount through INDI: it starts the driver of the selected **mount model** in the local `indiserver`, connects the mount, and runs the **mount phases** (goto, refine, tracking). It runs as the **mount process**, which holds `shared_state` and reads the plate solve from it. See [ADR 0046](../../adr/0046-mount-control-over-indi.md).
+The Mount context moves a GoTo telescope mount through INDI: it starts the driver of the selected **mount model** in the local `indiserver`, connects the mount, and runs the **mount phases** (goto, refine, tracking). It runs as the **mount process**, which holds `shared_state` and reads the plate solve from it. See [ADR 0053](../../adr/0053-mount-control-over-indi.md).
 
 ## Language
 
@@ -45,4 +45,7 @@ A `["MOUNT", text]` item on `console_queue`: short progress text ("Slewing", "On
 See the Positioning context. The `mount` source of the sky simulator follows the INDI mount, so goto, sync and refine can be tested with no sky.
 
 **Generic USB bridge**:
-A USB-serial chip that both GPS dongles and mount controllers use (CP210x `10c4`, ATEN `0557`, Prolific `067b`). gpsd hotplug gets it only with GPS Type "GPSD (generic)" (`usb_gps.py`, `/var/lib/pifinder/usb/generic-gps`).
+A USB-serial chip that both GPS dongles and mount controllers use (CP210x, ATEN, Prolific). gpsd hotplug takes it, except the **mount port**.
+
+**Mount port**:
+The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_service.py`, `nixos/indi.nix`).

@@ -3,7 +3,7 @@
 import pytest
 from queue import Queue
 import time
-from unittest.mock import Mock, patch
+from unittest.mock import Mock
 
 # Import the classes we want to test
 from PiFinder.mountcontrol_interface import (
@@ -37,19 +37,9 @@ class TestMountControl:
         # Create mock shared state
         self.shared_state = Mock(spec=SharedStateObj)
 
-        # Create the mount control instance with mocked INDI client
-        with patch(
-            "PiFinder.mountcontrol_interface.MountControlBase"
-        ) as mock_client_class:
-            mock_client = Mock()
-            mock_client.setServer.return_value = None
-            mock_client.connectServer.return_value = True
-            mock_client_class.return_value = mock_client
-
-            self.mount_control = MountControlBase(
-                self.target_queue, self.console_queue, self.shared_state
-            )
-            self.mock_client = mock_client
+        self.mount_control = MountControlBase(
+            self.target_queue, self.console_queue, self.shared_state
+        )
 
         # Override abstract methods to track calls
         self.mount_control.init_mount = Mock(return_value=True)
@@ -83,8 +73,8 @@ class TestMountControl:
                 pass
 
     def test_exit_command(self):
-        """Test the 'exit' command type."""
-        # Setup initial state - use TRACKING so stop_mount gets called
+        """The exit command ends the loop. It sends no stop while the mount
+        only tracks: run() stops a slew on the way out (shutdown)."""
         self.mount_control.state = MountControlPhases.MOUNT_TRACKING
 
         # Create exit command
@@ -99,8 +89,7 @@ class TestMountControl:
 
         assert system_exit_thrown, "SystemExit was not raised on exit command"
 
-        # Verify that stop_mount was called (since we started from TRACKING state)
-        self.mount_control.stop_mount.assert_called_once()
+        self.mount_control.stop_mount.assert_not_called()
 
         # Verify no messages were sent to console queue for successful exit
         assert self.console_queue.empty()
@@ -190,8 +179,22 @@ class TestMountControl:
         warning_msg = self.console_queue.get()
         assert warning_msg[0] == "WARNING"
 
-        # Verify state was set to MOUNT_INIT_TELESCOPE on total failure
-        assert self.mount_control.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+        # No new connect, which would unpark the mount and start tracking.
+        assert self.mount_control.state == MountControlPhases.MOUNT_UNKNOWN
+
+    def test_stop_in_the_stopped_phase_still_sends(self):
+        """The phase can show STOPPED while the mount still moves."""
+        self.mount_control.state = MountControlPhases.MOUNT_STOPPED
+        self._execute_command_generator({"type": "stop_movement"})
+        self.mount_control.stop_mount.assert_called_once()
+
+    def test_stop_without_a_connection_warns(self):
+        self.mount_control.mount_connected = Mock(return_value=False)
+        self.mount_control.state = MountControlPhases.MOUNT_UNKNOWN
+        self._execute_command_generator({"type": "stop_movement"})
+        self.mount_control.stop_mount.assert_not_called()
+        assert self.console_queue.get()[0] == "WARNING"
+        assert self.mount_control.state == MountControlPhases.MOUNT_UNKNOWN
 
     def test_sync_success(self):
         """Test successful 'sync' command."""
@@ -345,12 +348,8 @@ class TestMountControl:
 
         # Verify that move_mount_to_target was called 3 times (initial + 2 retries)
         assert self.mount_control.move_mount_to_target.call_count == 3
-        # Stop mount should be called once after failure (unless already stopped)
-        if initial_state == MountControlPhases.MOUNT_STOPPED:
-            # _stop_mount returns True without calling stop_mount if already stopped
-            assert self.mount_control.stop_mount.call_count == 0
-        else:
-            assert self.mount_control.stop_mount.call_count == 1
+        # The stop is sent in every phase.
+        assert self.mount_control.stop_mount.call_count == 1
         # State should remain as initial state
         assert self.mount_control.state == initial_state
 
@@ -397,15 +396,9 @@ class TestMountControl:
 
         # Verify that move_mount_to_target was called 2 times (initial + 1 retry)
         assert self.mount_control.move_mount_to_target.call_count == 2
-        # Stop mount should be called after failure (unless already stopped)
-        if initial_state == MountControlPhases.MOUNT_STOPPED:
-            # _stop_mount returns True without calling stop_mount if already stopped
-            assert self.mount_control.stop_mount.call_count == 0
-            assert self.mount_control.state == initial_state
-        else:
-            # The stop runs with all its retries, then the mount re-inits.
-            assert self.mount_control.stop_mount.call_count == 2
-            assert self.mount_control.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+        # The stop runs with all its retries. Then the user connects again.
+        assert self.mount_control.stop_mount.call_count == 2
+        assert self.mount_control.state == MountControlPhases.MOUNT_UNKNOWN
 
         # Verify warning message was sent to console
         assert not self.console_queue.empty()
@@ -770,3 +763,80 @@ def test_failed_goto_retries_the_stop():
     assert mount.stop_mount.call_count == 2
     # Two goto waits and two stop waits.
     assert time.time() - start >= 0.15
+
+
+class TestUrgentCommandsAndShutdown:
+    def setup_method(self):
+        self.mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
+        self.mount.stop_mount = Mock(return_value=True)
+        self.mount.stop_motion = Mock(return_value=True)
+        self.mount.close = Mock()
+
+    def test_stop_runs_first_and_drops_the_moves_before_it(self):
+        for command in (
+            {"type": "goto_target", "ra": 1.0, "dec": 2.0},
+            {"type": "set_step_size", "step_size": 1.0},
+            {"type": "stop_movement"},
+            {"type": "manual_movement", "direction": "north"},
+        ):
+            self.mount.mount_queue.put(command)
+        assert self.mount._take_urgent() == {"type": "stop_movement"}
+        assert self.mount._next_command()["type"] == "set_step_size"
+        # A move after the STOP is a new press: it stays.
+        assert self.mount._next_command()["type"] == "manual_movement"
+        assert self.mount._take_urgent() is None
+
+    def test_shutdown_stops_a_slew_and_a_move(self):
+        self.mount.slew_active = Mock(return_value=True)
+        self.mount._motion_started = time.monotonic()
+        self.mount.shutdown()
+        self.mount.stop_motion.assert_called_once()
+        self.mount.stop_mount.assert_called_once()
+        self.mount.close.assert_called_once()
+
+    def test_shutdown_leaves_a_tracking_mount_alone(self):
+        self.mount.shutdown()
+        self.mount.stop_motion.assert_not_called()
+        self.mount.stop_mount.assert_not_called()
+        self.mount.close.assert_called_once()
+
+    def test_run_shuts_down_on_exit(self):
+        self.mount.state = MountControlPhases.MOUNT_UNKNOWN
+        self.mount.slew_active = Mock(return_value=True)
+        self.mount.mount_queue.put({"type": "exit"})
+        self.mount.run()
+        self.mount.stop_mount.assert_called_once()
+        self.mount.close.assert_called_once()
+
+    def test_run_shuts_down_on_an_error(self):
+        self.mount.state = MountControlPhases.MOUNT_UNKNOWN
+        self.mount.publish_status = Mock(side_effect=RuntimeError("boom"))
+        with pytest.raises(RuntimeError):
+            self.mount.run()
+        self.mount.close.assert_called_once()
+
+
+class TestStopDuringConnect:
+    def test_stop_between_connect_attempts_ends_the_connect(self):
+        """STOP during the wait between two connect attempts ends the
+        connect: the INIT phase does not start again."""
+        mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
+        mount.init_mount = Mock(return_value=False)
+        mount.disconnect_mount = Mock(return_value=True)
+        mount.mount_connected = Mock(return_value=False)
+        mount.stop_mount = Mock(return_value=True)
+        mount.close = Mock()
+        mount.loop_period = Mock(return_value=0.0)
+        mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+        def first_attempt_fails(**_kwargs):
+            # The STOP and an exit arrive while INIT waits to retry.
+            mount.mount_queue.put({"type": "stop_movement"})
+            mount.mount_queue.put({"type": "exit"})
+            return False
+
+        mount.init_mount.side_effect = first_attempt_fails
+        mount.run()
+        mount.init_mount.assert_called_once()
+        assert mount.state == MountControlPhases.MOUNT_UNKNOWN
+        assert ["WARNING", "Mount not connected"] in list(mount.console_queue.queue)
