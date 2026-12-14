@@ -240,7 +240,7 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-14T06:14:06+00:00",
+        "built_at": "2026-12-14T08:12:07+00:00",
         "kind": "pr",
         "label": "PR#362-1561f59",
         "notes": "Add a gaia achart view to all objects, down to mag 17 but with an auto limiting magnitude taking into account SQM and equipment. This auto limit is overridable.\r\n\r\nTODO:\r\n\r\n- [x] further performance optimisations\r\n- [x] fix missing tile bug\r\n- [x] get the data < 1Gb\r\n- [ ] choose how to get this data to the users\r\n- [x] 90 degree rotation bug?",
@@ -254,6 +254,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-14T08:12:00+00:00",
+  "generated_at": "2026-12-14T08:12:07+00:00",
   "schema": 1
 }
