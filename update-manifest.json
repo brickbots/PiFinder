@@ -170,6 +170,20 @@
     "unstable": [
       {
         "available": true,
+        "built_at": "2026-12-14T01:51:30+00:00",
+        "kind": "pr",
+        "label": "PR#744-cc1aeb5",
+        "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:feat/chrony-gps-time` from the unstable channel. The review happens in https://github.com/mrosseel/PiFinder/pull/124, which targets the `nixos` branch.\n\nThe branch is based on `nixos`, so the diff against `main` also holds the NixOS work.\n\n## What changes\n\nThe system clock comes from the GPS and from internet NTP servers, with chrony. Before, only NTP set the clock, so in the field without internet the system clock of a Pi 4 stayed wrong. Logs, file times, certificate checks and the INDI mount drivers use the system clock.\n\n## What to test on a device\n\n- With no internet (AP mode), wait for a GPS fix. Then `timedatectl` must show the correct time and `System clock synchronized: yes`.\n- `chronyc sources` must show the GPS source (`GPS`) as selected when there is no internet.\n- With internet, the NTP servers must stay preferred.\n- A UART GPS and a USB GPS.\n- The PiFinder app must keep working when the clock steps forward at the first GPS fix.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+        "number": 744,
+        "source_ref": "feat/chrony-gps-time",
+        "source_repo": "mrosseel/PiFinder",
+        "source_sha": "cc1aeb5adb84b223c1e91be1cb4f6630f3b1fa50",
+        "store_path": "/nix/store/fac4f6flyxl86xyw88f7f92ynr3mzp32-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "title": "GPS clock with chrony",
+        "version": "PR#744-cc1aeb5"
+      },
+      {
+        "available": true,
         "built_at": "2026-12-14T01:45:31+00:00",
         "kind": "pr",
         "label": "PR#721-3b8f2aa",
@@ -240,6 +254,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-14T01:45:32+00:00",
+  "generated_at": "2026-12-14T01:51:31+00:00",
   "schema": 1
 }
