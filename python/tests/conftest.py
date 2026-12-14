@@ -1,6 +1,8 @@
 """Fixtures of the satellite tests. The data and the helpers are in
 satellite_helpers.py."""
 
+import builtins
+
 import pytest
 
 # Installs the ``_()`` gettext builtin the UI modules rely on. MUST precede any
@@ -10,6 +12,21 @@ import PiFinder.i18n  # noqa: F401
 from PiFinder import utils
 from PiFinder.ui import sat_groups
 from PiFinder.ui.base import UIModule
+
+
+@pytest.fixture(autouse=True)
+def keep_ui_language():
+    """Put back the ``_()`` builtin after each test.
+
+    The Language menu installs a translation. Without this, the tests that
+    come after it see translated text.
+    """
+    saved = builtins.__dict__.get("_")
+    yield
+    if saved is None:
+        builtins.__dict__.pop("_", None)
+    else:
+        builtins.__dict__["_"] = saved
 
 
 @pytest.fixture
