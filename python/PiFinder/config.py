@@ -169,6 +169,16 @@ class Config:
                 )
                 self.equipment = equipment.Equipment.from_dict(default_eq)
 
+            # An older release added each typed focal length to the saved
+            # eyepiece list.  Remove those eyepieces.
+            if self.equipment.remove_typed_eyepieces():
+                if not self.equipment.eyepieces:
+                    self.equipment.eyepieces = equipment.Equipment.from_dict(
+                        default_eq
+                    ).eyepieces
+                    self.equipment.active_eyepiece_index = 0
+                self.save_equipment()
+
         # Load the locations config
         loc_config = self.get_option("locations")
         if loc_config is None:

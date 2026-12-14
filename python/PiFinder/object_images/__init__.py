@@ -9,7 +9,7 @@ Provides POSS survey images and generated Gaia star charts
 from typing import Union, Generator
 from PIL import Image
 from .poss_provider import POSSImageProvider
-from .chart_provider import ChartImageProvider
+from .chart_provider import ChartImageProvider, gaia_catalog_dir
 from .image_base import ImageProvider
 
 
@@ -68,4 +68,17 @@ def get_display_image(
     )
 
 
-__all__ = ["get_display_image", "POSSImageProvider", "ChartImageProvider"]
+def has_display_image(catalog_object, force_chart=False) -> bool:
+    """True when get_display_image shows a POSS image or a Gaia chart of the
+    object. False when it can only show the No image placeholder."""
+    if gaia_catalog_dir() is not None:
+        return True
+    return not force_chart and POSSImageProvider().can_provide(catalog_object)
+
+
+__all__ = [
+    "get_display_image",
+    "has_display_image",
+    "POSSImageProvider",
+    "ChartImageProvider",
+]
