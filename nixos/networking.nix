@@ -161,6 +161,32 @@
     '';
   };
 
+  # WiFi country. The WiFi chip offers only the channels of its region, so a
+  # network on a channel outside the default region is not visible. The
+  # migration writes the country of Pi OS to this file (pkgs/wifi-repair.nix).
+  hardware.wirelessRegulatoryDatabase = true;
+  systemd.services.pifinder-wifi-country = {
+    description = "Apply the PiFinder WiFi country";
+    before = [ "NetworkManager.service" ];
+    wantedBy = [ "multi-user.target" ];
+    unitConfig.ConditionPathExists = "/var/lib/pifinder/wifi-country";
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = with pkgs; [ coreutils iw ];
+    script = ''
+      country=$(head -n 1 /var/lib/pifinder/wifi-country | tr -d '[:space:]')
+      [ -n "$country" ] || exit 0
+      # cfg80211 loads with the WiFi driver, which can come after this unit.
+      for _ in $(seq 1 30); do
+        [ -e /sys/module/cfg80211 ] && break
+        sleep 1
+      done
+      iw reg set "$country" || echo "iw reg set $country failed"
+    '';
+  };
+
   # Avahi watches interface/address changes itself, so it must remain running
   # while NetworkManager brings links up and down. Restarting it from a
   # dispatcher briefly withdraws the .local record and also resets a custom
