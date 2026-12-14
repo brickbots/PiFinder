@@ -25,6 +25,7 @@ import numpy as np
 from enum import Enum
 from typing import Optional, List
 
+from PiFinder.i18n import N_
 from PiFinder.solver import (
     _derotate_centroids,
     _extract_raw_photometry_image,
@@ -60,8 +61,8 @@ class UISQMCalibration(UIModule):
     A multi-step wizard that guides the user through SQM calibration.
     """
 
-    __title__ = "SQM CAL"
-    __help_name__ = ""
+    __title__ = N_("SQM CAL")
+    __help_name__ = "sqm_calibration"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -211,7 +212,7 @@ class UISQMCalibration(UIModule):
         tb = self.display_class.titlebar_height
         self.draw.text(
             (10, tb + 3),
-            "SQM CAL",
+            _("SQM CAL"),
             font=self.fonts.bold.font,
             fill=self.colors.get(255),
         )

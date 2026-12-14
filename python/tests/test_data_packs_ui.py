@@ -12,6 +12,7 @@ import PiFinder.i18n  # noqa: F401
 from PiFinder import cat_images, data_packs
 from PiFinder.data_packs import Pack
 from PiFinder.ui import data_packs as ui_packs
+from PiFinder.ui import object_details
 from PiFinder.ui.ui_utils import wrap_to_width
 
 pytestmark = pytest.mark.unit
@@ -34,8 +35,25 @@ def _pack(nar_size=SIZE):
     )
 
 
-def _view(entry=None, selected=False, requested=None, installed=False, free=SIZE):
-    return ui_packs.pack_view(_pack(), entry, selected, requested, installed, free)
+def _view(
+    entry=None,
+    selected=False,
+    requested=None,
+    installed=False,
+    free=SIZE,
+    update_pending=False,
+    incompatible=False,
+):
+    return ui_packs.pack_view(
+        _pack(),
+        entry,
+        selected,
+        requested,
+        installed,
+        free,
+        update_pending=update_pending,
+        incompatible=incompatible,
+    )
 
 
 # ------------------------------------------------------------ image paths
@@ -133,12 +151,20 @@ def test_pack_root_is_read_again_after_the_time_limit(monkeypatch):
 
     now = [100.0]
     monkeypatch.setattr(data_packs, "pack_root", pack_root)
-    monkeypatch.setattr(cat_images.time, "monotonic", lambda: now[0])
-    cache = cat_images._PackRootCache()
+    monkeypatch.setattr(
+        data_packs,
+        "load_pack_list",
+        lambda *_a, **_k: (_ for _ in ()).throw(
+            AssertionError("must not reparse packs.json")
+        ),
+    )
+    cache = data_packs.PackRootCache(
+        data_packs.CATALOG_IMAGES.name, clock=lambda: now[0]
+    )
     cache.get()
     cache.get()
     assert len(calls) == 1
-    now[0] += cat_images.PACK_ROOT_CHECK_SECONDS
+    now[0] += data_packs.PACK_ROOT_CHECK_SECONDS
     cache.get()
     assert len(calls) == 2
 
@@ -180,6 +206,85 @@ def test_no_image_lines_without_a_total():
 def test_no_image_lines_without_a_download(state):
     entry = {"state": state, "done": 1, "total": 2, "error": "offline"}
     assert ui_packs.no_image_lines(entry, SQUARE, RIGHT)[0] == "No image"
+
+
+def test_no_image_lines_with_the_pack_installed():
+    entry = {"state": data_packs.INSTALLED, "done": 2, "total": 2}
+    assert ui_packs.no_image_lines(entry, SQUARE, RIGHT) == ["No image"]
+
+
+@pytest.mark.parametrize(
+    "entry", [None, {"state": data_packs.OFF}, {"state": data_packs.FAILED}]
+)
+def test_no_image_lines_with_the_pack_folder_present(entry):
+    lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
+    assert lines == ["No image"]
+
+
+def test_no_image_lines_shows_an_update_of_an_installed_pack():
+    entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
+    lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
+    assert lines == ["Downloading 25%"]
+
+
+# ------------------------------------------------------------ object details
+
+
+def _details(monkeypatch, entry, pack_root):
+    """A UIObjectDetails reduced to the state of the image view."""
+    monkeypatch.setattr(object_details, "catalog_images_status", lambda: entry)
+    monkeypatch.setattr(cat_images, "resolve_image_name", lambda obj, source: "")
+    monkeypatch.setattr(
+        cat_images, "catalog_pack_root", SimpleNamespace(get=lambda: pack_root)
+    )
+    monkeypatch.setattr(cat_images, "get_display_image", lambda *a, **kw: None)
+    equipment = SimpleNamespace(
+        calc_magnification=lambda: 1.0,
+        active_telescope_image_orientation=lambda: (False, False),
+        active_eyepiece="eyepiece",
+        calc_tfov=lambda: 1.0,
+    )
+    details = object_details.UIObjectDetails.__new__(object_details.UIObjectDetails)
+    details.object = SimpleNamespace()
+    details.snapshot = SimpleNamespace(solution=lambda: None)
+    details.config_object = SimpleNamespace(
+        equipment=equipment, get_option=lambda key, default=None: default
+    )
+    details.display_class = None
+    details.object_display_mode = object_details.DM_POSS
+    details._load_image()
+    return details
+
+
+def _poll(monkeypatch, details):
+    """Run one poll a second after the last check. True if it read the status."""
+    reads = []
+    monkeypatch.setattr(
+        object_details, "catalog_images_status", lambda: reads.append(1)
+    )
+    details._image_checked -= 2.0
+    details._refresh_missing_image()
+    return bool(reads)
+
+
+def test_object_details_stops_polling_when_the_pack_has_no_image(monkeypatch, tmp_path):
+    details = _details(monkeypatch, {"state": data_packs.INSTALLED}, tmp_path)
+    assert details._no_image_lines == ["No image"]
+    assert not _poll(monkeypatch, details)
+
+
+def test_object_details_polls_without_the_pack(monkeypatch):
+    details = _details(monkeypatch, None, None)
+    assert details._no_image_lines[0] == "No image"
+    assert len(details._no_image_lines) == 3
+    assert _poll(monkeypatch, details)
+
+
+def test_object_details_polls_during_an_update_of_the_pack(monkeypatch, tmp_path):
+    entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
+    details = _details(monkeypatch, entry, tmp_path)
+    assert details._no_image_lines == ["Downloading 25%"]
+    assert _poll(monkeypatch, details)
 
 
 def test_status_is_read_at_most_once_per_second(monkeypatch, tmp_path):
@@ -239,6 +344,94 @@ def test_installed():
 
 def test_installed_without_a_status():
     assert _view(installed=True, free=0).state == "Installed"
+
+
+def test_update_pending_shows_update_action_and_keeps_installed_mark():
+    view = _view(installed=True, update_pending=True, free=0)
+    assert view.state == "Update pending"
+    assert view.actions == (ui_packs.UPDATE, ui_packs.DELETE)
+    assert view.mark == ui_packs.MARK_INSTALLED
+    assert view.question == ui_packs.delete_question(SIZE)
+
+
+def test_incompatible_pack_shows_update_needed_without_installed_mark():
+    view = _view(installed=False, incompatible=True, free=0)
+    assert view.state == "Update needed"
+    assert view.actions == (ui_packs.UPDATE, ui_packs.DELETE)
+    assert view.mark == ui_packs.MARK_NONE
+    assert view.question == ui_packs.delete_question(SIZE)
+
+
+def test_requested_update_on_installed_pack_shows_starting():
+    view = _view(
+        {"state": data_packs.INSTALLED},
+        selected=True,
+        requested=True,
+        installed=True,
+        update_pending=True,
+    )
+    assert view.state == "Starting"
+    assert view.actions == (ui_packs.DELETE,)
+    assert view.question == ui_packs.delete_question(SIZE)
+    assert view.mark == ui_packs.MARK_BUSY
+
+
+def test_read_pack_state_detects_update_pending_and_incompatible(monkeypatch, tmp_path):
+    store_old = tmp_path / "store" / "old"
+    store_new = tmp_path / "store" / "new"
+    store_old.mkdir(parents=True)
+    store_new.mkdir(parents=True)
+    profiles = tmp_path / "profiles"
+    profiles.mkdir()
+    (profiles / "catalog-images").symlink_to(store_old)
+
+    pack_list_file = tmp_path / "packs.json"
+    data_packs.write_json(
+        pack_list_file,
+        {
+            "packs": [
+                {
+                    "name": "catalog-images",
+                    "formatVersion": data_packs.CATALOG_IMAGES.format_version,
+                    "storePath": str(store_new),
+                    "bytes": SIZE,
+                    "narSize": SIZE,
+                    "inFullImage": False,
+                    "shards": [],
+                }
+            ]
+        },
+    )
+    monkeypatch.setattr(data_packs, "PACK_LIST_FILE", pack_list_file)
+    monkeypatch.setattr(data_packs, "PROFILE_DIR", profiles)
+    for name in ("STATUS_FILE", "SELECTION_FILE", "SELECTION_REQUEST_FILE"):
+        monkeypatch.setattr(data_packs, name, tmp_path / f"{name}.json")
+
+    # Compatible old version -> usable, update_pending=True, incompatible=False.
+    data_packs.write_json(
+        store_old / data_packs.PACK_META_FILE,
+        {
+            "name": "catalog-images",
+            "formatVersion": data_packs.CATALOG_IMAGES.format_version,
+        },
+    )
+    state = ui_packs.read_pack_state()
+    assert state.installed == {"catalog-images": True}
+    assert state.update_pending == {"catalog-images": True}
+    assert state.incompatible == {"catalog-images": False}
+
+    # Incompatible old version -> not usable, incompatible=True.
+    data_packs.write_json(
+        store_old / data_packs.PACK_META_FILE,
+        {
+            "name": "catalog-images",
+            "formatVersion": data_packs.CATALOG_IMAGES.format_version + 1,
+        },
+    )
+    state = ui_packs.read_pack_state()
+    assert state.installed == {"catalog-images": False}
+    assert state.update_pending == {"catalog-images": False}
+    assert state.incompatible == {"catalog-images": True}
 
 
 def test_needs_space_from_the_service():
@@ -394,6 +587,17 @@ def test_delete_asks_and_the_focus_starts_on_cancel():
     screen.key_up()
     screen.key_right()
     assert screen.requests == [("catalog-images", False)]
+
+
+def test_right_triggers_update_when_update_pending():
+    screen = _screen(
+        installed={"catalog-images": True},
+        update_pending={"catalog-images": True},
+    )
+    screen.key_right()
+    assert screen._phase == "pack"
+    screen.key_right()
+    assert screen.requests == [("catalog-images", True)]
 
 
 def test_left_goes_back_one_screen():

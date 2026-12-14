@@ -76,6 +76,8 @@ class MultiprocLogging:
         self._formatter = formatter
         self._console_only = console_only
         self._proc: Optional[Process] = None
+        # The queue that this (main) process logs to after start().
+        self._main_queue: Optional[Queue] = None
 
         self.apply_config()
         if console_only:
@@ -95,6 +97,7 @@ class MultiprocLogging:
         # Create the main-process queue BEFORE starting the sink so the sink
         # receives it in its queue list and monitors it.
         queue = initial_queue if initial_queue is not None else self.get_queue()
+        self._main_queue = queue
 
         self._proc = Process(
             target=self._run_sink,
@@ -110,8 +113,11 @@ class MultiprocLogging:
 
     def join(self):
         assert self._proc is not None, "You didn't start first!"
-        # Signal to _run_sink, that it should stop.
-        self._queues[0].put(None)
+        assert self._main_queue is not None
+        # Signal to _run_sink, that it should stop. The end marker goes to the
+        # queue that this process logs to, so it comes after the last record
+        # of this process.
+        self._main_queue.put(None)
         self._proc.join()
 
     def _run_sink(self, output: Optional[Path], queues: List[Queue]):
@@ -157,6 +163,7 @@ class MultiprocLogging:
                 try:
                     rec = q.get(block=False)
                     if rec is None:  # Received End Marker
+                        self._drain(queues)
                         return
                     logger = logging.getLogger(rec.name)
                     logger.handle(rec)
@@ -164,6 +171,23 @@ class MultiprocLogging:
                     empties += 1
             if empties == nqueues:
                 sleep(0.1)  # No log messages in any queue, so sleep 100 ms.
+
+    @staticmethod
+    def _drain(queues: List[Queue]):
+        """
+        Write out the records that are still in the queues.
+
+        The other processes have stopped before join(), so their records are
+        already in the queues.
+        """
+        for q in queues:
+            while True:
+                try:
+                    rec = q.get(block=False)
+                except Empty:
+                    break
+                if rec is not None:
+                    logging.getLogger(rec.name).handle(rec)
 
     def get_queue(self):
         """

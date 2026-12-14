@@ -12,7 +12,8 @@ the Pi restarts.
 
 The app sends READY=1 after its first frame, so the boot watchdog checks its
 health like the health of the normal app. On rev4 a thread reads the battery
-charger, so the screen offers Install only on USB-C power.
+charger, so on battery the screen offers Install only with 20% charge or
+more.
 """
 
 import argparse

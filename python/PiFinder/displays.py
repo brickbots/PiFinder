@@ -53,6 +53,8 @@ class DisplayBase:
     small_font_size = 8
     large_font_size = 15
     huge_font_size = 35
+    # The key labels on a help screen (ui/help/render.py).
+    help_key_font_size = 20
     # Number of carousel rows a UITextMenu shows at once. Must be ODD so the
     # selected item sits on the symmetric center (focus) line.
     menu_visible_items = 7
@@ -132,6 +134,7 @@ class Layout320:
     small_font_size = 13
     large_font_size = 24
     huge_font_size = 70
+    help_key_font_size = 32
 
 
 class DisplayPygame_320(Layout320, DisplayBase):
@@ -209,6 +212,7 @@ class Layout176:
     small_font_size = 10
     large_font_size = 18
     huge_font_size = 42
+    help_key_font_size = 24
     menu_visible_items = 9
 
 

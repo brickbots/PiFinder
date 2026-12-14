@@ -16,9 +16,10 @@ On any failure the copy is deleted, the originals stay, and the shard
 downloads later. The app reads an adopted shard through its root until the
 pack is installed. When a shard is adopted, the pack is selected.
 
-Kept files that are not in the pack (the SDSS images) are deleted. When the
-pack is installed, pack_service deletes the folder with the files that are
-left.
+Before step 1, kept files with a known damage get their good bytes back
+(kept_file_repairs). Kept files that are not in the pack (the SDSS images)
+are deleted. When the pack is installed, pack_service deletes the folder
+with the files that are left.
 
 pack_service starts this module once, in a private mount namespace in which
 /nix/store is writable. Runs as root. Standard library only.
@@ -29,14 +30,16 @@ from __future__ import annotations
 import base64
 import contextlib
 import fcntl
+import hashlib
 import logging
 import os
+import tempfile
 import shutil
 import subprocess
 from pathlib import Path, PurePosixPath
 from typing import Dict, Iterator, List, Optional
 
-from PiFinder import data_packs, nixos_upgrade
+from PiFinder import data_packs, kept_file_repairs, nixos_upgrade
 from PiFinder.data_packs import Pack, PackSpec, Shard
 from PiFinder.pack_service import Status
 
@@ -241,6 +244,53 @@ def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
     return adopted
 
 
+def repair_kept_files(name: str, root: Path) -> int:
+    """Write the good block into each kept file of the pack `name` that has
+    a known damage (kept_file_repairs). A file with other bytes stays as it
+    is. Returns the number of repaired files."""
+    repaired = 0
+    for repair in kept_file_repairs.REPAIRS.get(name, ()):
+        path = root / repair.rel_path
+        try:
+            fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+            with os.fdopen(fd, "rb") as fh:
+                stat = os.fstat(fh.fileno())
+                data = fh.read()
+        except OSError:
+            continue
+        if hashlib.sha256(data).hexdigest() != repair.damaged_sha256:
+            continue
+        block = base64.b64decode(repair.block_base64)
+        fixed = data[: repair.offset] + block + data[repair.offset + len(block) :]
+        if hashlib.sha256(fixed).hexdigest() != repair.good_sha256:
+            logger.warning("%s: the repair gives other bytes", repair.rel_path)
+            continue
+        tmp_path: Optional[Path] = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="wb",
+                dir=path.parent,
+                prefix=f".{path.name}.",
+                suffix=".repair",
+                delete=False,
+            ) as fh:
+                tmp_path = Path(fh.name)
+                fh.write(fixed)
+                fh.flush()
+                os.fchown(fh.fileno(), stat.st_uid, stat.st_gid)
+                os.fchmod(fh.fileno(), stat.st_mode & 0o7777)
+            os.replace(tmp_path, path)
+            tmp_path = None
+        except OSError as exc:
+            logger.warning("%s: cannot repair: %s", repair.rel_path, exc)
+            continue
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
+        repaired += 1
+    return repaired
+
+
 def delete_unused(spec: PackSpec, root: Path) -> int:
     """Delete the kept files under `root` that are not in the pack: the
     SDSS images and stray files. The app does not read them. Returns the
@@ -273,6 +323,9 @@ def run() -> int:
             continue
         if not data_packs.known_format(name, pack.format_version):
             continue
+        repaired = repair_kept_files(name, root)
+        if repaired:
+            logger.info("%s: repaired %d damaged kept files", name, repaired)
         adopted = adopt(pack, spec, root, status)
         logger.info("%s: deleted %d unused files", name, delete_unused(spec, root))
         result[name] = {"adopted": adopted, "shards": len(pack.shards)}

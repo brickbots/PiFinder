@@ -1,0 +1,69 @@
+name: Delete data packs
+
+# Manual run: delete data packs from the pack cache (ADR 0040). Only a user
+# with write access can start it.
+#
+# Use it only for test packs: the versions of a pack that you upload while
+# you develop it, before a release uses it. Never delete a pack of a released
+# system. A device that runs that release, or rolls back to it, downloads
+# the pack from the bucket, and a deleted pack cannot be downloaded again.
+#
+# - Give the packs to delete, as store paths or hashes. The run deletes each
+#   pack and each shard of it that no other pack in the bucket uses.
+# - With no pack, the run only lists the packs in the bucket. "List data
+#   packs" (list-packs.yml) shows their sizes, shards and versions.
+# - The run summary lists the packs and the deleted objects.
+# - The run reads only the public bucket and evaluates no flake code. It gets
+#   delete access through the OIDC token of the packs environment, and runs
+#   the script from the commit of this workflow (.trusted-ci).
+on:
+  workflow_dispatch:
+    inputs:
+      packs:
+        description: 'Test packs to delete, as store paths or hashes separated by spaces (blank = only list the packs). Never a pack of a release.'
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+# The same group as packs.yml, so that no upload runs during a delete.
+concurrency:
+  group: packs-upload
+  cancel-in-progress: false
+
+jobs:
+  delete:
+    runs-on: ubuntu-24.04
+    environment: packs
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out the trusted script
+        uses: actions/checkout@v4
+        with:
+          path: .trusted-ci
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: List the objects to delete
+        id: plan
+        env:
+          PACKS: ${{ inputs.packs }}
+        run: |
+          set -euo pipefail
+          # shellcheck disable=SC2086 # one argument for each pack
+          .trusted-ci/.github/scripts/delete_packs.sh --plan delete-list.txt $PACKS
+          echo "count=$(wc -l < delete-list.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: AWS credentials for the pack cache
+        if: steps.plan.outputs.count != '0'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.PACKS_AWS_ROLE_ARN }}
+          aws-region: us-west-1
+
+      - name: Delete the objects
+        if: steps.plan.outputs.count != '0'
+        run: .trusted-ci/.github/scripts/delete_packs.sh --delete delete-list.txt

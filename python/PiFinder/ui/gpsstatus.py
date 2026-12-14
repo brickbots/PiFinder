@@ -26,6 +26,7 @@ class UIGPSStatus(UIModule):
     """
 
     __title__ = "GPS"
+    __help_name__ = "gpsstatus"
     _lock_type_dict = {
         0: _(
             "Limited"
@@ -49,7 +50,6 @@ class UIGPSStatus(UIModule):
                 callback=self.mm_lock_location,
                 enabled=True,  # TRANSLATORS GPS Context menu: lock position
             ),
-            up=MarkingMenuOption(),  # Empty option
             down=MarkingMenuOption(),  # Empty option
         )
 

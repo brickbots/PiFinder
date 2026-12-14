@@ -21,6 +21,15 @@ def do_nothing():
     pass
 
 
+def read_wifi_mode() -> str:
+    """The live WiFi mode from NetworkManager, or "?" when it does not
+    answer."""
+    try:
+        return utils.get_sys_utils().get_wifi_mode()
+    except Exception:  # noqa: BLE001 - the splash must show
+        return "?"
+
+
 def show_splash():
     # Drive whichever panel the main app will: rev4 boards use the 176x176
     # SSD1333, everything else the 128x128 SSD1351. This mirrors main.py's
@@ -48,8 +57,7 @@ def show_splash():
     # Display version and Wifi mode in a top banner spanning the panel width
     version = utils.get_version()
 
-    with open(os.path.join(root_dir, "wifi_status.txt"), "r") as wifi_f:
-        wifi_mode = wifi_f.read()
+    wifi_mode = read_wifi_mode()
     banner_height = round(display.resY * 16 / 128)
     screen_draw.rectangle([0, 0, display.resX, banner_height], fill=(0, 0, 0))
     screen_draw.text(

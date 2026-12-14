@@ -11,6 +11,7 @@ import time
 import numpy as np
 from PIL import ImageChops
 
+from PiFinder.i18n import N_
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder import plot
 from PiFinder.optics import OpticalTrainResolver
@@ -70,7 +71,7 @@ def align_on_radec(ra, dec, command_queues, config_object, shared_state) -> bool
 
 class UIAlign(UIModule):
     # NOTE: This is very similar to UIChart.update. Can we encapsulate the common parts?
-    __title__ = "ALIGN"
+    __title__ = N_("ALIGN")
     __help_name__ = "align"
 
     def __init__(self, *args, **kwargs):

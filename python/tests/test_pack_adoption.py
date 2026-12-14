@@ -6,15 +6,17 @@ The store is a folder under tmp_path and the Nix commands are fakes.
 nixos/tests/packs runs the adoption against a real store.
 """
 
+import base64
 import errno
 import fcntl
+import hashlib
 import os
 import subprocess
 from pathlib import Path, PurePosixPath
 
 import pytest
 
-from PiFinder import data_packs, nixos_upgrade, pack_adoption
+from PiFinder import data_packs, kept_file_repairs, nixos_upgrade, pack_adoption
 from PiFinder.data_packs import CATALOG_IMAGES, Shard
 
 pytestmark = pytest.mark.unit
@@ -271,3 +273,73 @@ def test_delete_unused_keeps_only_the_pack_files(tmp_path):
         "3",
         "3/M33_POSS.jpg",
     ]
+
+
+def _repair_for(rel, damaged, good, offset):
+    return kept_file_repairs.Repair(
+        rel_path=rel,
+        damaged_sha256=hashlib.sha256(damaged).hexdigest(),
+        offset=offset,
+        block_base64=base64.b64encode(good[offset : offset + 4]).decode(),
+        good_sha256=hashlib.sha256(good).hexdigest(),
+    )
+
+
+def test_repair_writes_the_good_block(monkeypatch, tmp_path):
+    good = b"aaaabbbbcccc"
+    damaged = b"aaaabXbbcccc"
+    _write(tmp_path / "kept", {"3/M3_POSS.jpg": damaged})
+    repair = _repair_for("3/M3_POSS.jpg", damaged, good, 4)
+    monkeypatch.setattr(kept_file_repairs, "REPAIRS", {"catalog-images": (repair,)})
+
+    assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 1
+
+    assert (tmp_path / "kept" / "3" / "M3_POSS.jpg").read_bytes() == good
+    assert sorted(p.name for p in (tmp_path / "kept" / "3").iterdir()) == [
+        "M3_POSS.jpg"
+    ]
+
+
+def test_repair_keeps_a_file_with_other_bytes(monkeypatch, tmp_path):
+    good = b"aaaabbbbcccc"
+    damaged = b"aaaabXbbcccc"
+    _write(tmp_path / "kept", {"3/M3_POSS.jpg": b"aaaabYbbcccc"})
+    repair = _repair_for("3/M3_POSS.jpg", damaged, good, 4)
+    monkeypatch.setattr(kept_file_repairs, "REPAIRS", {"catalog-images": (repair,)})
+
+    assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 0
+    assert (tmp_path / "kept" / "3" / "M3_POSS.jpg").read_bytes() == b"aaaabYbbcccc"
+
+
+def test_repair_ignores_symlink_target_and_preplanted_repair_symlink(
+    monkeypatch, tmp_path
+):
+    good = b"aaaabbbbcccc"
+    damaged = b"aaaabXbbcccc"
+    victim = tmp_path / "victim.bin"
+    victim.write_bytes(damaged)
+    (tmp_path / "kept" / "3").mkdir(parents=True)
+    # Symlink at the kept file itself must not be followed.
+    (tmp_path / "kept" / "3" / "M3_POSS.jpg").symlink_to(victim)
+    repair = _repair_for("3/M3_POSS.jpg", damaged, good, 4)
+    monkeypatch.setattr(kept_file_repairs, "REPAIRS", {"catalog-images": (repair,)})
+
+    assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 0
+    assert victim.read_bytes() == damaged
+
+    # Pre-planted symlink at the old fixed temp name must not be followed either.
+    (tmp_path / "kept" / "3" / "M3_POSS.jpg").unlink()
+    (tmp_path / "kept" / "3" / "M3_POSS.jpg").write_bytes(damaged)
+    (tmp_path / "kept" / "3" / ".M3_POSS.jpg.repair").symlink_to(victim)
+
+    assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 1
+    assert victim.read_bytes() == damaged
+    assert (tmp_path / "kept" / "3" / "M3_POSS.jpg").read_bytes() == good
+
+
+def test_the_repairs_are_whole_blocks_of_pack_files():
+    for repair in kept_file_repairs.REPAIRS["catalog-images"]:
+        assert CATALOG_IMAGES.include(PurePosixPath(repair.rel_path))
+        assert repair.offset % 4096 == 0
+        assert len(base64.b64decode(repair.block_base64)) == 4096
+        assert repair.damaged_sha256 != repair.good_sha256
