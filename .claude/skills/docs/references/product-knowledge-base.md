@@ -204,7 +204,7 @@ Known Left/Right mappings for specific Dobsonian models. "Left" or "Right" refer
 - Access at **http://pifinder.local** from any device on the same network.
 - **When troubleshooting connection failures, first verify the device is on the right WiFi network** — the PiFinder should be in AP mode and the device should be connected to the **PiFinderAP** network. It's the foundational prerequisite and easy to overlook.
 - In AP mode, if `pifinder.local` doesn't resolve, try **http://10.10.10.1** as a fallback. Some browsers also need the trailing slash variant: `http://10.10.10.1` ( `http://10.10.10.1/` ).
-- Password: **Start > Web Password** on the PiFinder shows it. A new SD image has a random password. An updated or migrated device keeps its password; the old default is **solveit** (all lowercase, one word). This is also the system `pifinder` user password — changing one changes the other.
+- Password: **Start > Web Login** on the PiFinder shows it. A new SD image has a random password. An updated or migrated device keeps its password; the old default is **solveit** (all lowercase, one word). This is also the system `pifinder` user password — changing one changes the other.
 - The home screen is accessible **without a password**; other functions (Network, Tools, etc.) require authentication.
 - Functions include: Remote control (virtual screen + keypad), configuration, software updates, network settings, backup/restore of logs/settings/data, viewing and downloading logged observations.
 - Password can be changed via Web Interface → Tools.
@@ -350,7 +350,7 @@ From Object Details, press RIGHT to open the logging interface:
 - Update requires Client Mode with internet connection. PiFinder checks internet access and compares installed version against latest release. Updates take several minutes with automatic restart.
 - **Release cadence**: PiFinder releases software updates every couple of months, adding new catalogs and features developed by the team and the community. Shipped units are often a version or two behind the latest release, so an in-the-field update is part of the normal first-week experience.
 - The software 3 image, `pifinder-vX.Y.Z.img.zst`, can be downloaded from the PiFinder GitHub releases page for SD card re-imaging. Use a release whose version starts with 3. A release that starts with 2 is Raspberry Pi OS. Each image has a `.sha256` file to check the download. Do not use `pifinder-migration-*.tar.zst`: it is only for the move from 2.6.4.
-- **Re-imaging note (software 3)**: Write the image with any image writer. In Raspberry Pi Imager, select "Choose OS", then "Use Custom". If the writer cannot read `.zst`, unpack it first with `zstd -d`. Do **NOT** use Imager's OS customisation settings (answer No): the PiFinder does not read them. After the first boot (which grows the file system to fill the card), join the network that **Start > Connect WiFi** shows, open http://pifinder.local (or http://10.10.10.1), log in with the password from **Start > Web Password**, add the home WiFi on Network Setup and set the WiFi mode to Client. The image has **no catalog images**: they are the catalog-images data pack (4.0 GB), which the user downloads from **Tools → Data packs → Catalog images → Download** in Client mode. A new card starts with PiFinder Type `Right` and Camera Type `v3 - imx462`, so a rev4 user selects a Rev4 type. Source page: `docs/source/software.rst`.
+- **Re-imaging note (software 3)**: Write the image with any image writer. In Raspberry Pi Imager, select "Choose OS", then "Use Custom". If the writer cannot read `.zst`, unpack it first with `zstd -d`. Do **NOT** use Imager's OS customisation settings (answer No): the PiFinder does not read them. After the first boot (which grows the file system to fill the card), join the network that **Start > Connect WiFi** shows, open http://pifinder.local (or http://10.10.10.1), log in with the password from **Start > Web Login**, add the home WiFi on Network Setup and set the WiFi mode to Client. The image has **no catalog images**: they are the catalog-images data pack (4.0 GB), which the user downloads from **Tools → Data packs → Catalog images → Download** in Client mode. A new card starts with PiFinder Type `Right` and Camera Type `v3 - imx462`, so a rev4 user selects a Rev4 type. Source page: `docs/source/software.rst`.
 - **"Unknown" release version**: Means the PiFinder cannot reach the internet to check for the latest release. This happens when the PiFinder is in AP mode (no internet connection) OR when in Client mode but WiFi is not configured or misconfigured. The fix is to get the PiFinder connected to a WiFi network with internet access via Client mode — do NOT suggest re-imaging the SD card for this issue.
 - **WiFi setup for updates**: Step-by-step: (1) Put PiFinder in AP mode, (2) connect device to the "PiFinderAP" WiFi network, (3) open http://pifinder.local, (4) use the **Network** menu to configure home WiFi credentials, (5) switch to Client mode and click **Update**. The PiFinder changes to Client mode at once, without a restart, and the PiFinderAP network stops. Detailed docs: https://pifinder.readthedocs.io/en/release/user_guide.html#connecting-to-a-new-wifi-network
 - **If WiFi is configured but version still shows "unknown"**: Try moving closer to the WiFi router, or delete and re-enter the network info to rule out password typos.
@@ -640,7 +640,7 @@ A: From the PiFinder menu: **Tools → Software Upd**. Also accessible via the w
 **Downloadable PDF manual:** The ReadTheDocs documentation is also available as a downloadable PDF (though not as polished as the web version). It can be accessed via the **Releases menu** in the lower-right corner of the ReadTheDocs site. For printing or a hardcopy manual, the PDF download is the best option; browser print scaling is a secondary option.
 
 **Q: What's the web password?**
-A: Start > Web Password on the PiFinder shows it. An updated device can have the old default, `solveit` (all lowercase, one word). If it doesn't work, re-imaging the SD card makes a new random password.
+A: Start > Web Login on the PiFinder shows it. An updated device can have the old default, `solveit` (all lowercase, one word). If it doesn't work, re-imaging the SD card makes a new random password.
 
 **Q: Can it work in an observatory dome?**
 A: Yes, but GPS lock may be difficult indoors. Experimental manual location/time entry features exist. The 10° FOV needs only a small slit opening.
@@ -751,7 +751,7 @@ Issue: Can't connect to web interface
 ├─ FIRST: confirm device is connected to the PiFinderAP WiFi network (PiFinder in AP mode)
 ├─ Try http://pifinder.local (must be http://, NOT https://)
 ├─ In AP mode, try http://10.10.10.1 (or http://10.10.10.1/) as fallback
-├─ Password: Start > Web Password on the PiFinder (updated devices: solveit)
+├─ Password: Start > Web Login on the PiFinder (updated devices: solveit)
 ├─ Try different browser (Chrome on Windows can fail; try Edge)
 ├─ Check phone hasn't auto-disconnected from PiFinderAP (no internet)
 └─ Re-image SD card to reset password

@@ -22,7 +22,7 @@ from PiFinder.ui.obs_list import UIObsList
 from PiFinder.ui.locationentry import UILocationEntry
 from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
-from PiFinder.ui.web_password import UIWebPassword
+from PiFinder.ui.web_login import UIWebLogin
 from PiFinder.ui.wifi_connect import UIWiFiConnect
 import PiFinder.ui.callbacks as callbacks
 
@@ -76,8 +76,9 @@ pifinder_menu = {
                     "class": UIWiFiConnect,
                 },
                 {
-                    "name": _("Web Password"),
-                    "class": UIWebPassword,
+                    "name": _("Web Login"),
+                    "class": UIWebLogin,
+                    "label": "web_login",
                 },
             ],
         },

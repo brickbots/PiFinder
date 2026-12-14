@@ -30,6 +30,7 @@ from PiFinder.equipment import (
     format_measurement,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder import login_code
 from PiFinder.login_throttle import LoginThrottle
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.sys_utils_base import is_valid_ap_name, is_valid_ap_passphrase
@@ -260,6 +261,7 @@ class MockSharedState:
         self._screen_img = None
         self._solve_state = False
         self._solution = None
+        self._login_code = None
 
     def location(self):
         return self._location
@@ -272,6 +274,12 @@ class MockSharedState:
 
     def solution(self):
         return self._solution
+
+    def login_code(self):
+        return self._login_code
+
+    def set_login_code(self, v):
+        self._login_code = v
 
 
 def server_locale():
@@ -468,14 +476,7 @@ class Server:
                 address = request.remote_addr or ""
                 wait = login_throttle.start_attempt(address)
                 if wait:
-                    page = render_login(
-                        origin_url,
-                        error_message=gettext(
-                            "Too many incorrect passwords. Try again in "
-                            "{seconds} seconds."
-                        ).format(seconds=wait),
-                    )
-                    return page, 429, {"Retry-After": str(wait)}
+                    return must_wait(origin_url, wait)
                 if sys_utils.verify_password("pifinder", password):
                     login_throttle.success(address)
                     session["authenticated"] = True
@@ -485,10 +486,40 @@ class Server:
                     return render_login(
                         origin_url, error_message=gettext("Invalid Password")
                     )
+            elif "code" in request.args:
+                return login_with_code(request.args["code"])
             else:
                 # Prefer ?next= URL param (set by auth_required); fall back to session
                 origin_url = request.args.get("next", session.get("origin_url", "/"))
                 return render_login(origin_url)
+
+        def must_wait(origin_url, wait):
+            page = render_login(
+                origin_url,
+                error_message=gettext(
+                    "Too many incorrect passwords. Try again in {seconds} seconds."
+                ).format(seconds=wait),
+            )
+            return page, 429, {"Retry-After": str(wait)}
+
+        def login_with_code(code):
+            """The link in the QR code of the Web Login screen."""
+            address = request.remote_addr or ""
+            wait = login_throttle.start_attempt(address)
+            if wait:
+                return must_wait("/", wait)
+            if login_code.is_valid(self.shared_state.login_code(), code, time.time()):
+                login_throttle.success(address)
+                session["authenticated"] = True
+                session.pop("origin_url", None)
+                return redirect("/")
+            return render_login(
+                "/",
+                error_message=gettext(
+                    "This login code is too old. Scan the QR code on the "
+                    "PiFinder again."
+                ),
+            )
 
         @app.route("/remote")
         @auth_required

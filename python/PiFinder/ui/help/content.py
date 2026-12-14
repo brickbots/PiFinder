@@ -367,6 +367,7 @@ def wifi_connect() -> List[Page]:
             _("CONNECT WIFI"),
             (
                 Key("square", _("QR / Text")),
+                Key("right", _("Web Login")),
                 Key("left", _("Back")),
             ),
         ),
@@ -376,6 +377,8 @@ def wifi_connect() -> List[Page]:
                     "Point the camera of your phone at the QR code to join the "
                     "WiFi of the PiFinder. Or use the name and the password."
                 ),
+                # TRANSLATORS: keep {right}. It shows a key icon.
+                _("Then press {right} to open the web interface on your phone."),
                 # TRANSLATORS: keep {square}. It shows a key icon.
                 _(
                     "Hold {square} for the Quick Menu. Mode changes between "
@@ -386,24 +389,31 @@ def wifi_connect() -> List[Page]:
     ]
 
 
-def web_password() -> List[Page]:
+def web_login() -> List[Page]:
     return [
         KeyPage(
-            _("WEB PASSWORD"),
+            _("WEB LOGIN"),
             (
+                Key("square", _("QR / Text")),
                 Key("left", _("Back")),
-                Key("square", _("Quick Menu")),
             ),
         ),
         TextPage(
             _paragraphs(
                 _(
-                    "Open this address in a web browser, and log in with the "
-                    "password. Your device must be on the same WiFi."
+                    "Point the camera of your phone at the QR code. It opens the "
+                    "web interface, and logs you in. Your phone must be on the "
+                    "same WiFi."
                 ),
                 _(
-                    "You can change the password on the Tools page of the web "
-                    "interface. It is also the password for SSH."
+                    "The code in the QR code works for a few minutes only. It is "
+                    "not your password."
+                ),
+                # TRANSLATORS: keep {square}. It shows a key icon.
+                _(
+                    "Press {square} for the address and the password. You can "
+                    "change the password on the Tools page of the web interface. "
+                    "It is also the password for SSH."
                 ),
             )
         ),
@@ -425,6 +435,6 @@ HELP: Dict[str, Callable[[], List[Page]]] = {
     "search": search,
     "sqm": sqm,
     "sqm_calibration": sqm_calibration,
-    "web_password": web_password,
+    "web_login": web_login,
     "wifi_connect": wifi_connect,
 }

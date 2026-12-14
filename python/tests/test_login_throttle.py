@@ -118,4 +118,4 @@ def test_the_login_page_names_the_default_only_on_old_devices(
     )
     page = client.get("/login").get_data(as_text=True)
     assert ("solveit" in page) is old_default
-    assert ("Web Password" in page) is not old_default
+    assert ("Web Login" in page) is not old_default

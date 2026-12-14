@@ -343,7 +343,8 @@ Frequently Asked Questions
    Full details are in :ref:`user_guide:update software`.
 
 **What's the password for the web interface?**
-   Select **Start > Web Password** on the PiFinder.  A new SD card has a random password.  A
+   Select **Start > Web Login** on the PiFinder, and press **SQUARE**.  Or scan its QR code
+   to log in without the password.  A new SD card has a random password.  A
    PiFinder that you updated keeps its password.  The default there was ``solveit``, all
    lowercase, one word.  You can view the home screen without the password.  The other pages
    require it.  You can change it on the web interface's Tools page.

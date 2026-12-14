@@ -23,7 +23,8 @@ This is our reading of the standard, not a legal assessment. The person who sell
 5. **Only the display shows the values.** The web interface shows the PiFinder screen without a login, and screenshots go to the guest share. A module with `private_screen = True` is replaced there by a notice. Each new screen that shows a secret must set it.
 6. **The web interface cannot remove the WiFi password.** It can only change it, and it does not show the current one.
 7. **The login page limits guessing for each client address.** After 5 incorrect passwords, the wait starts at 15 seconds and doubles up to 5 minutes.
-8. **An ethernet cable is the recovery for a lost WiFi password.** The Network page then sets a new one. It needs the login password. If both are lost and the display does not work, write the SD card again.
+8. **A QR code on the display logs a phone in to the web interface.** Web Login shows `http://<address>/login?code=<code>`. The code has 96 random bits, and it is valid for 3 minutes. The screen makes a new code while it is open. The code is not the password, so the browser history keeps nothing of use. A code works more than once until it expires, because some phones open a link to make a preview. The QR code also works after the user sets their own password: a person at the display is trusted (decision 5). A web session gives no SSH or sudo access.
+9. **An ethernet cable is the recovery for a lost WiFi password.** The Network page then sets a new one. It needs the login password. If both are lost and the display does not work, write the SD card again.
 
 ## Considered options
 
@@ -32,6 +33,9 @@ This is our reading of the standard, not a legal assessment. The person who sell
 - **One password for WiFi and login (rejected).** Everybody who gets the WiFi password, for example to use SkySafari, would also get sudo.
 - **Set new passwords on devices in use (rejected).** It breaks the saved WiFi connection and the login of each user without a warning.
 - **One limit for all clients together (rejected).** An attacker could then lock out the owner.
+- **The password in the Web Login QR code (rejected).** It would go into the browser history, and it is also the SSH and sudo password.
+- **A code that works only once (rejected).** A link preview on the phone can use it before the browser opens it.
+- **The PiFinder camera reads a WiFi QR code from the phone, as a GoPro does (rejected).** The lens is 16 mm f/2, focused at infinity. The blur of a near object is f / (N × module size) = 16 / (2 × 1.67 mm) = 4.8 modules at all distances. A decoder needs less than about 0.5 module.
 
 ## Open gaps
 
@@ -49,4 +53,5 @@ These are known, and this decision does not close them:
 
 - VM tests `ap-security` and `first-password`: a boot with and without the marker, a later boot, a power loss (login password only), and a client that connects with the correct and with a wrong passphrase.
 - `sd-image-e2e` checks the values on a complete image.
-- `test_web_password.py` checks that a private screen does not go to the web interface or to a file.
+- `test_web_login.py` checks that a private screen does not go to the web interface or to a file, and that the screen keeps a valid code.
+- `test_login_code.py` checks the code and the login with it.

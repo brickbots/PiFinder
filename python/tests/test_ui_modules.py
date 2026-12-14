@@ -132,7 +132,7 @@ _COVERAGE_SKIP: dict[str, str] = {
     ),
     "UIValueScreen": (
         "Base class without an update(). Its subclasses UIWiFiConnect and "
-        "UIWebPassword are in the menu tree."
+        "UIWebLogin are in the menu tree."
     ),
 }
 

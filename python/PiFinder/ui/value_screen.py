@@ -2,13 +2,28 @@
 # -*- coding:utf-8 -*-
 """
 Base for screens that show a few values to copy by hand, such as a network
-name or a password.
+name or a password, or the same values in a QR code.
 """
 
-from typing import List, Sequence, Tuple
+import textwrap
+from typing import List, Optional, Sequence, Tuple
+
+import qrcode
+from PIL import Image
 
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.fonts import Font
+
+# Empty modules around a QR code. The standard asks for 4. Phones also read a
+# code with 2, and bigger modules help more on a small screen.
+QR_QUIET_ZONES = (4, 3, 2)
+
+# With this much free width next to the QR code, the code moves to the left
+# and a legend goes on its right. Smaller screens get only an arrow.
+LEGEND_MIN_WIDTH = 90
+
+# A legend line: a key ("right", "square" or None) and its text.
+LegendLine = Tuple[Optional[str], str]
 
 
 def break_text(text: str, per_line: int) -> List[str]:
@@ -22,8 +37,112 @@ def break_text(text: str, per_line: int) -> List[str]:
     return [text[i : i + per_line] for i in range(0, len(text), per_line)]
 
 
+def qr_image(text: str, width: int, height: int) -> Image.Image:
+    """
+    The largest QR code that fits, as a mask: 255 is a light module. The
+    quiet zone is part of the image. Each module is a whole number of pixels.
+    """
+    code = qrcode.QRCode(error_correction=qrcode.constants.ERROR_CORRECT_L, border=0)
+    code.add_data(text)
+    code.make(fit=True)
+    modules = code.get_matrix()
+    side = min(width, height)
+
+    def scale_for(quiet: int) -> int:
+        return side // (len(modules) + 2 * quiet)
+
+    quiet = max(QR_QUIET_ZONES, key=lambda q: (scale_for(q), q))
+    size = len(modules) + 2 * quiet
+    image = Image.new("L", (size, size), 255)
+    for y, row in enumerate(modules):
+        for x, dark in enumerate(row):
+            if dark:
+                image.putpixel((x + quiet, y + quiet), 0)
+    scale = max(1, scale_for(quiet))
+    return image.resize((size * scale, size * scale), Image.Resampling.NEAREST)
+
+
 class UIValueScreen(UIModule):
-    """Draws (label, value) pairs as large as the screen permits."""
+    """
+    Draws (label, value) pairs as large as the screen permits, or a QR code.
+    """
+
+    _qr_text = ""
+    _qr: Optional[Image.Image] = None
+
+    def _draw_qr(
+        self,
+        text: str,
+        legend: Sequence[LegendLine] = (),
+        next_arrow: bool = False,
+    ) -> None:
+        """
+        Draws a QR code of ``text`` under the title bar, with the legend on
+        its right if the screen is wide enough. Else the code is in the
+        middle, and ``next_arrow`` draws a RIGHT arrow at the edge.
+        """
+        top = self.display_class.titlebar_height
+        width, height = self.display_class.resX, self.display_class.resY - top
+        if self._qr is None or text != self._qr_text:
+            self._qr_text = text
+            self._qr = qr_image(text, width, height)
+        side = width - self._qr.width
+        with_legend = bool(legend) and side >= LEGEND_MIN_WIDTH
+        x = 0 if with_legend else side // 2
+        y = top + (height - self._qr.height) // 2
+        # Light modules are lit, so phones see a normal dark-on-light code.
+        self.screen.paste(
+            self.colors.get(255),
+            (x, y, x + self._qr.width, y + self._qr.height),
+            self._qr,
+        )
+        if with_legend:
+            self._draw_legend(self._qr.width + 6, top, side - 8, height, legend)
+        elif next_arrow:
+            margin = side - side // 2
+            half = min(margin // 2 - 1, 5)
+            if half >= 2:
+                self._draw_key(
+                    "right", width - margin // 2 - half // 2, top + height // 2, half
+                )
+
+    def _draw_key(self, key: str, x: int, middle: int, half: int) -> None:
+        """A key icon, ``2 * half`` pixels high, from ``x`` to the right."""
+        fill = self.colors.get(255)
+        if key == "right":
+            self.draw.polygon(
+                [(x, middle - half), (x, middle + half), (x + half, middle)],
+                fill=fill,
+            )
+        elif key == "square":
+            self.draw.rectangle(
+                [x, middle - half + 1, x + 2 * half - 2, middle + half - 1],
+                outline=fill,
+            )
+
+    def _draw_legend(
+        self, x: int, top: int, width: int, height: int, legend: Sequence[LegendLine]
+    ) -> None:
+        """Draws the legend lines in the middle of the given area."""
+        font = self.fonts.base
+        line_height = int(font.height) + 1
+        icon_width = int(font.height)
+        blocks = []
+        for key, text in legend:
+            indent = icon_width if key else 0
+            per_line = max(1, (width - indent) // font.width)
+            blocks.append((key, indent, textwrap.wrap(text, per_line)))
+        total = sum(len(lines) * line_height + 4 for _k, _i, lines in blocks) - 4
+        y = top + max(0, (height - total) // 2)
+        for key, indent, lines in blocks:
+            if key:
+                self._draw_key(key, x, y + line_height // 2, line_height // 2 - 2)
+            for line in lines:
+                self.draw.text(
+                    (x + indent, y), line, font=font.font, fill=self.colors.get(192)
+                )
+                y += line_height
+            y += 4
 
     def _draw_lines(self, y: int, lines: List[str], font: Font, level: int) -> int:
         """Draws lines from ``y`` down. Returns the position after them."""

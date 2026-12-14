@@ -46,7 +46,7 @@ Start
        Start --> AlignDay["Align (Day)"]
        Start --> GPS["GPS Status"]
        Start --> CW["Connect WiFi"]
-       Start --> WP["Web Password"]
+       Start --> WL["Web Login"]
 
 Focus
    Magnified views of the four brightest stars the camera sees, with an **HFD**
@@ -72,11 +72,14 @@ GPS Status
 Connect WiFi
    A QR code that connects your phone to the WiFi of the PiFinder.  Press
    **SQUARE** to see the name and the password as text.  In Client mode, it
-   shows the network that the PiFinder uses.  See :doc:`connectivity`.
-Web Password
-   The address and the password of the web interface.  After you change the
-   password, the screen does not show it.  The web interface and screenshots
-   do not show this screen or Connect WiFi.
+   shows the network that the PiFinder uses.  **RIGHT** opens Web Login.  See
+   :doc:`connectivity`.
+Web Login
+   A QR code that opens the web interface on your phone and logs you in.  The
+   code in it works for a few minutes only.  Press **SQUARE** to see the
+   address and the password.  After you change the password, the screen does
+   not show it.  The web interface and screenshots do not show this screen or
+   Connect WiFi.
 
 
 Chart

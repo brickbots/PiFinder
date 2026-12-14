@@ -14,12 +14,8 @@ from PiFinder.displays import (
     DisplayHeadless320,
 )
 from PiFinder.ui.menu_manager import find_menu_by_label
-from PiFinder.ui.value_screen import break_text
-from PiFinder.ui.wifi_connect import (
-    UIWiFiConnect,
-    qr_image,
-    wifi_qr_text,
-)
+from PiFinder.ui.value_screen import break_text, qr_image
+from PiFinder.ui.wifi_connect import UIWiFiConnect, wifi_qr_text
 
 pytestmark = pytest.mark.unit
 
@@ -42,8 +38,6 @@ def make_screen(display_cls, mode="AP", passphrase=PASSPHRASE, label="Home"):
         get_active_label=lambda: label,
     )
     screen._read_time = 0.0
-    screen._qr_text = ""
-    screen._qr = None
     screen.display_mode = "qr"
     screen.screen_update = lambda: None
     return screen
@@ -127,3 +121,12 @@ def test_update_draws_in_every_state(display_cls):
 
 def test_the_quick_menu_target_exists():
     assert find_menu_by_label("wifi_mode") is not None
+
+
+def test_right_opens_web_login():
+    screen = make_screen(DisplayHeadless)
+    jumps = []
+    screen.jump_to_label = jumps.append
+    screen.key_right()
+    assert jumps == ["web_login"]
+    assert find_menu_by_label("web_login") is not None

@@ -1,4 +1,4 @@
-"""The Web Password screen, and the privacy of screens with a password."""
+"""The Web Login screen, and the privacy of screens with a password."""
 
 import time
 from types import SimpleNamespace
@@ -17,7 +17,8 @@ from PiFinder.displays import (
 )
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager
-from PiFinder.ui.web_password import UIWebPassword
+from PiFinder import login_code
+from PiFinder.ui.web_login import UIWebLogin
 from PiFinder.ui.wifi_connect import UIWiFiConnect
 
 pytestmark = pytest.mark.unit
@@ -37,25 +38,77 @@ def make_module(cls, display, level=0):
     return module
 
 
+def make_login(display_cls, address="10.10.10.1"):
+    screen = make_module(UIWebLogin, display_cls())
+    screen.net = SimpleNamespace(local_ip=lambda: address)
+    screen.shared_state = MagicMock()
+    screen._read_time = 0.0
+    screen._address = ""
+    screen._code = None
+    screen._password_ready = False
+    screen._password = None
+    screen.display_mode = "qr"
+    return screen
+
+
 @pytest.mark.parametrize("password", ["abcd-efgh-jkmn", None])
 @pytest.mark.parametrize("display_cls", DISPLAYS)
 def test_the_values_fit_on_the_screen(display_cls, password):
-    display = display_cls()
-    screen = make_module(UIWebPassword, display)
-    screen._address = "pifinder.local"
+    screen = make_login(display_cls, "192.168.100.200")
+    screen.display_mode = "text"
     screen._password = password
-    screen._ready = True
+    screen._password_ready = True
     screen.update()
+    display = screen.display_class
     _left, _top, right, bottom = screen.screen.getbbox()
     assert right < display.resX and bottom < display.resY
 
 
-def test_the_system_check_fills_the_values(monkeypatch):
-    screen = make_module(UIWebPassword, DisplayHeadless())
-    screen.net = SimpleNamespace(get_host_name=lambda: "dob")
-    screen._read()
-    assert (screen._address, screen._password) == ("dob.local", "solveit")
-    assert screen._ready
+@pytest.mark.parametrize("display_cls", DISPLAYS)
+def test_the_qr_code_has_the_login_link(display_cls):
+    screen = make_login(display_cls)
+    screen.update()
+    code = screen.shared_state.set_login_code.call_args[0][0]
+    assert screen._qr_text == login_code.login_url("10.10.10.1", code)
+    assert screen._qr_text.startswith("http://10.10.10.1/login?code=")
+    assert screen.screen.getbbox() is not None
+
+
+def test_the_screen_keeps_a_valid_code(monkeypatch):
+    screen = make_login(DisplayHeadless)
+    now = [1000.0]
+    monkeypatch.setattr("PiFinder.ui.web_login.time.time", lambda: now[0])
+    screen.update()
+    first = screen._code
+    now[0] += login_code.CODE_SECONDS - login_code.RENEW_SECONDS - 1
+    screen.update()
+    assert screen._code == first
+    now[0] += 2
+    screen.update()
+    assert screen._code != first
+    assert login_code.is_valid(screen._code, screen._code[0], now[0])
+    assert screen.shared_state.set_login_code.call_count == 2
+
+
+def test_text_mode_makes_no_code():
+    screen = make_login(DisplayHeadless)
+    screen.display_mode = "text"
+    screen.update()
+    screen.shared_state.set_login_code.assert_not_called()
+
+
+def test_no_network():
+    screen = make_login(DisplayHeadless, "NONE")
+    screen.update()
+    screen.shared_state.set_login_code.assert_not_called()
+    assert screen.screen.getbbox() is not None
+
+
+def test_the_system_check_fills_the_password():
+    screen = make_login(DisplayHeadless)
+    screen._read_password()
+    assert screen._password == "solveit"
+    assert screen._password_ready
 
 
 @pytest.fixture
@@ -94,7 +147,7 @@ def published_after(manager):
     return published(manager) == shown
 
 
-@pytest.mark.parametrize("cls", [UIWebPassword, UIWiFiConnect])
+@pytest.mark.parametrize("cls", [UIWebLogin, UIWiFiConnect])
 def test_a_password_screen_is_not_published_or_saved(manager, cls):
     private = make_module(cls, manager.display_class, 100)
     manager.stack.append(private)
@@ -111,7 +164,7 @@ def test_an_animation_does_not_show_the_password_screen(manager):
     assert published_after(manager) is False
     # Forward to another screen: the private screen is below.
     manager._stack_top_private = False
-    private = make_module(UIWebPassword, manager.display_class, 100)
+    private = make_module(UIWebLogin, manager.display_class, 100)
     manager.stack.insert(0, private)
     assert published_after(manager) is False
     manager._stack_anim_counter = 0
@@ -119,7 +172,7 @@ def test_an_animation_does_not_show_the_password_screen(manager):
 
 
 def test_a_message_does_not_show_the_password_screen(manager):
-    private = make_module(UIWebPassword, manager.display_class, 100)
+    private = make_module(UIWebLogin, manager.display_class, 100)
     private.shared_state = manager.shared_state
     private.ui_state = MagicMock()
     private.message("Saving", 1)

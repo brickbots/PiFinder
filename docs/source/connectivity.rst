@@ -31,6 +31,10 @@ shows a QR code.  Point the camera of your phone at the code, and join the netwo
 phone shows.  Press **SQUARE** to see the name and the password as text.  In Client mode this
 screen shows the network that the PiFinder uses.
 
+Then press **RIGHT** to go to **Start > Web Login**.  Its QR code opens the web interface on
+your phone and logs you in.  The code in this QR code is not your password, and it works for
+a few minutes only.  Press **SQUARE** to see the address and the password as text.
+
 To use Client mode, add the WiFi network you want the PiFinder to join.  Add it from the web
 interface, as described in :ref:`connectivity:connecting to a new wifi network`.
 
@@ -112,9 +116,10 @@ sit under a 'hamburger' menu in the upper-left.
 
 The home screen needs no password, but most other functions do.  The web interface password
 is the same as the ``pifinder`` user's password.  If you change one, you change the other.
-A new SD card gets a random password at its first start.  **Start > Web Password** shows it,
-with the address of the web interface.  You can change the password from the Tools page of the
-web interface.  After that, the PiFinder does not show it.
+A new SD card gets a random password at its first start.  **Start > Web Login** shows a QR
+code that logs your phone in.  Press **SQUARE** to see the address and the password.  You can
+change the password from the Tools page of the web interface.  After that, the PiFinder does
+not show it, but the QR code still logs you in.
 
 A PiFinder that you updated, or moved from Pi OS, keeps its password.  The default there was
 ``solveit``.  Change it if you use the PiFinder on a WiFi network with other people.
@@ -137,7 +142,7 @@ Internet access, follow these steps:
 3) Open http://pifinder.local in your web browser
 4) Click the 'Network Setup' link in the top bar.  On a smaller screen, click the three stacked horizontal lines in the upper-left corner and select 'Network Setup'.
     .. image:: images/user_guide/pf_web_net0.png
-5) When prompted, enter the password for your PiFinder.  **Start > Web Password** shows it.
+5) When prompted, enter the password for your PiFinder.  **Start > Web Login** shows it when you press **SQUARE**.
 6) Scroll down to the 'Wifi Networks' section and click the + button to add a network
     .. image:: images/user_guide/pf_web_net1.jpg
 7) Enter the name (SSID) and password of your network.  If your network has no password, leave the Password field blank.
