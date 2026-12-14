@@ -97,12 +97,17 @@ for how the lists work.
        Objects --> Custom
        Objects --> NS["Name Search"]
        Objects --> SF["Set Filters"]
-       BC --> Planets
-       BC --> Comets
-       BC --> NGC
        BC --> Messier
+       BC --> NGC
+       BC --> Planets
        BC --> DSO["DSO... (14 catalogs)"]
        BC --> Stars["Stars... (7 catalogs)"]
+       BC --> SB["Small bodies..."]
+       BC --> SAT["Satellites..."]
+       SB --> Comets
+       SB --> Asteroids
+       SAT --> Satellites
+       SAT --> SG["Sat groups"]
        SF --> RA["Reset All"]
        SF --> Cat["Catalogs"]
        SF --> Type
@@ -116,17 +121,16 @@ All Filtered
    you've set strict filters.
 By Catalog
    View one catalog at a time, still narrowed by your filters.  Common catalogs
-   sit at the top.  The rest are grouped under DSO... and Stars....  See
-   :doc:`catalogs` for what each catalog contains.
+   sit at the top.  The rest are grouped under DSO..., Stars..., Small
+   bodies... and Satellites....  See :doc:`catalogs` for what each catalog
+   contains.
 
-   Planets
-      The major solar-system planets.
-   Comets
-      The comets the PiFinder currently tracks.
-   NGC
-      The New General Catalogue.
    Messier
       The 110 Messier objects.
+   NGC
+      The New General Catalogue.
+   Planets
+      The major solar-system planets.
    DSO...
       Less-common deep-sky catalogs: Abell planetary nebulae, Arp peculiar
       galaxies, Barnard dark nebulae, Caldwell, Collinder open clusters,
@@ -136,6 +140,18 @@ By Catalog
       Star catalogs: bright named stars, every IAU-named star, the SAC double,
       asterism and red-star lists, RASC and WDS doubles, and TLK's hand-picked
       variable stars.
+   Small bodies...
+      Comets and Asteroids: the comets and minor planets that the PiFinder
+      currently tracks.
+   Satellites...
+      Satellites is the list of artificial satellites from the selected
+      groups.  Sat groups selects the CelesTrak groups, as the satellites web
+      page does.  A group with a "*" is large, and its passes are slow to
+      calculate.  When you select a group that has no file, the PiFinder
+      downloads it.  "Update now", the first item of Sat groups, downloads
+      the selected groups again.  A group can download once in 2 hours.  In
+      the satellite list, hold SQUARE and choose ID to show the name, the
+      NORAD number or the COSPAR id in the left column.
 Recent
    The objects you've viewed this session, most recent first.  It starts empty
    each session.
@@ -213,6 +229,8 @@ The Settings menu holds every user-configurable item.  See
        ADV --> GPS["GPS Settings"]
        GPS --> GT["GPS Type"]
        GPS --> GB["GPS Baud Rate"]
+       ADV --> GN["GoTo Names"]
+       ADV --> MN["Mount Network"]
 
 User Pref...
    Day-to-day interface preferences.
@@ -305,6 +323,16 @@ Advanced
          Serial speed for the receiver.  rev4 PiFinders carry a 10th-generation
          UBlox receiver and run at 115200.  The older receiver in v3 and v2.5
          PiFinders runs at 9600.
+   GoTo Names
+      A GoTo from SkySafari or Stellarium sends only a position.  With this on,
+      the PiFinder shows the catalog object at that position, for example
+      **M 52**.  With this off, it shows a **PUSH** object with only the
+      position.  Values: Off, On.  The default is On.
+   Mount Network
+      Lets an INDI client such as KStars/Ekos use the mount directly, on port
+      7625.  With this off, only the PiFinder uses the mount, and INDI clients
+      connect to the PiFinder on port 7624.  Values: Off, On.  The default is
+      Off.  See :ref:`mount_control:skysafari`.
 IMU Sensit.
    How readily telescope motion switches pointing from a camera solve to the
    motion-sensor estimate.  Values: Off (ignore the sensor), Very Low, Low,
@@ -336,8 +364,10 @@ information or perform actions.  See :ref:`user_guide:tools`.
        SL --> EC["Enter Coords"]
        SL --> LL["Load Location"]
        SL --> SV["Save Location"]
+       Exp --> MC["Mount Control"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
+       DT --> DM["Dev Mode"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -380,6 +410,25 @@ Test Mode
 Experimental
    Features still under development.
 
+   Mount Control
+      Move a GoTo mount through INDI.  See :doc:`mount_control`.
+
+      Mount Control
+         Values: Off, On.
+      Mount
+         The mount model, by manufacturer, from the installed INDI drivers.
+      Arrows
+         Values: Eyepiece view (default), Compass.  What the direction keys and
+         the arrows move to on the mount page.
+      Connection
+         Values: USB, WiFi.
+      WiFi Address
+         Values: Driver default, OnStep 192.168.0.1, SkyWatcher 192.168.4.1.
+         Other addresses: the Mount page of the web interface.
+      Port
+         Values: /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyACM0, /dev/ttyACM1.
+      Baud Rate
+         Values: 9600, 19200, 38400, 57600, 115200.
    Polar Align
       For equatorial platforms: capture two or three solves while rotating the
       platform, then use the platform's altitude and azimuth adjusters until the
@@ -387,6 +436,11 @@ Experimental
       :ref:`user_guide:polar alignment`.
    Dev Tools
       Developer instrumentation.
+
+      Dev Mode
+         Off or On.  On adds the Unstable channel to Software Upd, with
+         development builds and builds of open pull requests.  See
+         :ref:`user_guide:update software`.
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally

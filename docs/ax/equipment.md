@@ -227,9 +227,20 @@ through `Equipment.set_active_telescope()` (storing the index via
 once at startup, telescopes/eyepieces added later in the same session are
 not reflected until the next boot.
 
-`cycle_eyepieces(direction)` (`equipment.py:100`) provides wrap-around
-stepping through eyepieces (e.g. from a marking-menu/shortcut), advancing or
-retreating the active index and clamping by wrapping to the other end.
+`cycle_eyepieces(direction)` provides wrap-around stepping through
+eyepieces (the **+**/**-** keys on the object page), advancing or retreating
+the active index and clamping by wrapping to the other end.
+
+**Typed eyepiece.** On the object page the user can type a focal length
+(1 to 99 mm). `use_typed_eyepiece()` selects a configured eyepiece that
+rounds to that value, so the view uses its AFOV and field stop. With no
+match, `Equipment.typed_eyepiece` holds a temporary "Custom" eyepiece with a
+50° AFOV, and `active_eyepiece` returns it. It is not a dataclass field and
+not in `eyepieces`, so it is never saved and **+**/**-** never shows it. The
+next **+**/**-** goes to the nearest configured eyepiece in that direction,
+and `set_active_eyepiece()` ends it. At load, `Config` removes typed
+eyepieces that an older release saved in the list
+(`remove_typed_eyepieces()`).
 
 ### 4.2 Web UI
 
