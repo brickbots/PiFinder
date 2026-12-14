@@ -106,17 +106,27 @@ The solver process owns one tight loop:
    memory when possible). On any gRPC failure it raises
    `CedarConnectionError` and falls back to
    `tetra3.get_centroids_from_image`.
-5. **Solve with tetra3.** `t3.solve_from_centroids(...)` is called with:
-   - the image dims `(512, 512)`,
+5. **Solve with tetra3.** The frame's metadata (`solve_full_frame`) says
+   whether the camera published a **solve frame** (the whole sensor) or only
+   the 512×512 **display frame**. `SolveFrames` picks the frame, its
+   `SolveGeometry` and its calibration. See
+   [ADR 0052](../adr/0052-solve-on-the-full-sensor-frame.md).
+   `t3.solve_from_centroids(...)` is called with:
+   - the dims of that frame (`(512, 512)` for the display frame),
    - the **FOV gate** — `fov_estimate` / `fov_max_error` from
      `OpticalTrain.solver_fov_params()`, i.e. the derived field of view and
      ±15% of it. The train is resolved per frame (memoized on
      `(camera_type, camera_lens)`) so a lens change from the menu takes
      effect on the next frame rather than the next boot. See
      [ADR 0027](../adr/0027-fov-gate-derived-from-optical-train.md).
-   - `target_pixel=shared_state.target_pixel()` so tetra3 also reports the
-     RA/Dec at the user's chosen pixel (as `RA_target`/`Dec_target`),
+   - `target_pixel=shared_state.target_pixel()`, mapped onto the solve frame,
+     so tetra3 also reports the RA/Dec at the user's chosen pixel (as
+     `RA_target`/`Dec_target`),
    - optional `target_sky_coord` when alignment is active.
+
+   After a solve on the solve frame, `project_solution_to_display()` maps the
+   matched centroids, the alignment pixel and the FOV onto the display frame.
+   Everything after the solver works in display-frame pixels.
 6. **On success**, `_build_successful_solve()` folds the tetra3 `solution`
    dict into a `SuccessfulSolve` message carrying flat per-axis
    solve-truth:

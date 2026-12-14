@@ -62,9 +62,37 @@ def test_prune_leaves_file_alone_when_nothing_is_closed(tmp_path):
 
 
 @pytest.mark.unit
-def test_prune_needs_an_open_pr(tmp_path):
+def test_prune_needs_open_or_none_open(tmp_path):
     path = tmp_path / "update-manifest.json"
     write_manifest(path, [{"kind": "pr", "number": 700, "label": "PR#700-615cd32"}])
 
     with pytest.raises(SystemExit):
         run("prune", "--manifest", str(path))
+
+
+@pytest.mark.unit
+def test_prune_refuses_open_with_none_open(tmp_path):
+    path = tmp_path / "update-manifest.json"
+    write_manifest(path, [{"kind": "pr", "number": 700, "label": "PR#700-615cd32"}])
+
+    with pytest.raises(SystemExit):
+        run("prune", "--manifest", str(path), "--open", "700", "--none-open")
+
+
+@pytest.mark.unit
+def test_prune_with_no_open_pr_removes_all_pr_builds(tmp_path):
+    path = tmp_path / "update-manifest.json"
+    write_manifest(
+        path,
+        [
+            {"kind": "trunk", "label": "nixos-d1657e6"},
+            {"kind": "pr", "number": 700, "label": "PR#700-615cd32"},
+        ],
+    )
+
+    run("prune", "--manifest", str(path), "--none-open")
+
+    data = json.loads(path.read_text())
+    labels = [item["label"] for item in data["channels"]["unstable"]]
+    assert labels == ["nixos-d1657e6"]
+    assert data["channels"]["beta"] == [{"kind": "release", "label": "v3.1.3-beta"}]

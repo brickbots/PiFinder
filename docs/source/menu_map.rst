@@ -338,6 +338,8 @@ information or perform actions.  See :ref:`user_guide:tools`.
        SL --> SV["Save Location"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
+       DT --> DM["Dev Mode"]
+       DT --> FF["Full Frame"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -387,6 +389,17 @@ Experimental
       :ref:`user_guide:polar alignment`.
    Dev Tools
       Developer instrumentation.
+
+      Dev Mode
+         Off or On.  On adds the Unstable channel to Software Upd, with
+         development builds and builds of open pull requests.  See
+         :ref:`user_guide:update software`.
+
+      Full Frame
+         On or Off.  On (the default) plate solves on the whole camera sensor.
+         Off solves on the square in the middle of the sensor, which is the
+         area the camera preview shows.  The whole sensor finds about twice as
+         much sky, so it solves more often.  Use Off only to compare the two.
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally
