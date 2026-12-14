@@ -121,8 +121,15 @@ in {
       Type = "oneshot";
       RemainAfterExit = true;
       TimeoutStartSec = "90min";
+      # A failed download starts again after a minute, for as long as it
+      # takes: a cable or a WiFi network can come later. Paths that are
+      # already downloaded stay in the store.
+      Restart = "on-failure";
+      RestartSec = "60s";
     };
-    path = with pkgs; [ nix coreutils systemd curl jq gnugrep ];
+    # No start limit for the restarts above.
+    unitConfig.StartLimitIntervalSec = 0;
+    path = with pkgs; [ nix coreutils systemd curl jq gnugrep networkmanager util-linux iw ];
     script = ''
       set -euo pipefail
 
@@ -151,6 +158,49 @@ in {
         sleep 1
       done
       echo "Clock: $(date -u)"
+
+      # The state of the network, in the log on the card.
+      network_state() {
+        echo "--- network state"
+        nmcli general status || true
+        nmcli device || true
+        nmcli -t -f NAME,TYPE,DEVICE connection show || true
+        rfkill list || true
+        iw reg get || true
+        echo "---"
+      }
+      network_state
+
+      # Without a network there is nothing to download. Wait for one, and
+      # say so on the screen: a cable or a WiFi network can come later.
+      online() {
+        curl -sf --max-time 10 -o /dev/null https://cache.pifinder.io/pifinder-release/nix-cache-info \
+          || curl -sf --max-time 10 -o /dev/null https://cache.nixos.org/nix-cache-info
+      }
+      # A baked-in target that is already complete in the store needs no
+      # download (the migration-e2e test copies it there; QEMU has no network).
+      baked_ready() {
+        local t
+        t=$(cat /var/lib/pifinder/first-boot-target 2>/dev/null) || return 1
+        [ -n "$t" ] && nix-store --check-validity "$t" 2>/dev/null
+      }
+      waited=0
+      until online || baked_ready; do
+        if [ "$waited" -eq 0 ]; then
+          echo "No network: waiting for a cable or a WiFi network"
+          echo "0 NO NETWORK" > "$PROGRESS_FILE"
+        fi
+        waited=$((waited + 1))
+        # Every 10 minutes, the state again.
+        if [ $((waited % 30)) -eq 0 ]; then
+          network_state
+        fi
+        sleep 20
+      done
+      if [ "$waited" -gt 0 ]; then
+        echo "Network up after about $((waited * 20)) s"
+        network_state
+      fi
 
       # Resolve the full system from the update manifest — the same file the
       # on-device updater reads (ADR 0039). Migration rides the newest entry
@@ -200,7 +250,7 @@ in {
       # percentage on the splash. set +e keeps it advisory — never aborts.
       echo "Computing download size..."
       set +e
-      TOTAL_PATHS=$(timeout 120 nix-store --realise --dry-run "$STORE_PATH" 2>&1 | grep -c '^  /nix/store/')
+      TOTAL_PATHS=$(timeout 300 nix-store --realise --dry-run "$STORE_PATH" 2>&1 | grep -c '^  /nix/store/')
       [ "$TOTAL_PATHS" -gt 0 ] 2>/dev/null || TOTAL_PATHS=0
       set -e
       echo "Downloading full PiFinder system: $STORE_PATH ($TOTAL_PATHS paths)"
@@ -224,10 +274,11 @@ in {
       }
       # Paths that are already downloaded stay in the store, so each try
       # continues where the last one stopped. If all tries fail, the service
-      # fails and runs again at the next boot; nothing is deleted.
+      # fails and starts again after a minute (Restart=); nothing is deleted.
       for attempt in 1 2 3; do
         download && break
         echo "Download failed (attempt $attempt/3)"
+        network_state
         if [ "$attempt" -eq 3 ]; then
           exit 1
         fi

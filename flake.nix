@@ -569,6 +569,13 @@
     # VM test of the diagnostics record that each failure path writes.
     checks.x86_64-linux.diagnostics =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/diagnostics/test.nix;
+    # VM test of the migration system WiFi: AP fallback and the repair of
+    # the networks converted from Pi OS, with virtual radios.
+    checks.x86_64-linux.migration-wifi =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/test.nix;
+    # The WiFi repair with 1000 random networks through the 2.6.4 converter.
+    checks.x86_64-linux.migration-wifi-random =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;
 
     devShells = {
       x86_64-linux.default = mkDevShell "x86_64-linux";
