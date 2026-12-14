@@ -1,5 +1,6 @@
 import builtins
 from datetime import datetime, timedelta, timezone
+from typing import Optional
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,7 +15,7 @@ from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui.software import (
     format_amount,
-    on_battery,
+    battery_too_low,
     UISoftware,
     UPDATE_MANIFEST_URL,
     _annotate_trunk_entries,
@@ -345,12 +346,12 @@ def test_unavailable_version_has_no_install_option():
     assert ui._confirm_options == ["Cancel"]
 
 
-def _battery(external: bool) -> BatteryState:
+def _battery(external: bool, charge: Optional[int] = 10) -> BatteryState:
     return BatteryState(
         battery_voltage=3.9,
         charge_status=ChargeStatus.NOT_CHARGING,
         on_external_power=external,
-        state_of_charge_pct=70,
+        state_of_charge_pct=charge,
         charge_current_ma=None,
         vbus_voltage=None,
         sys_voltage=None,
@@ -372,7 +373,20 @@ def _confirm_ui(battery) -> UISoftware:
 @pytest.mark.unit
 class TestUpgradePower:
     def test_no_charger_counts_as_usb_power(self):
-        assert on_battery(MagicMock(battery=MagicMock(return_value=None))) is False
+        assert battery_too_low(MagicMock(battery=MagicMock(return_value=None))) is False
+
+    @pytest.mark.parametrize(
+        "charge, too_low",
+        [(None, True), (0, True), (19, True), (20, False), (90, False)],
+    )
+    def test_battery_charge_limit(self, charge, too_low):
+        state = MagicMock(battery=MagicMock(return_value=_battery(False, charge)))
+        assert battery_too_low(state) is too_low
+
+    def test_install_offered_on_charged_battery(self):
+        ui = _confirm_ui(_battery(external=False, charge=70))
+        ui.key_right()
+        assert ui._confirm_options == ["Install", "Cancel"]
 
     def test_install_offered_on_usb_power(self):
         ui = _confirm_ui(_battery(external=True))

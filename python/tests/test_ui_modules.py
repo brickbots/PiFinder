@@ -301,6 +301,21 @@ def _sandbox_data_dir(tmp_path_factory):
         yield sandbox
 
 
+@pytest.fixture(autouse=True)
+def _keep_ui_language():
+    """Put back the ``_()`` builtin after each test.
+
+    The Language menu installs a translation. Without this, the tests that
+    come after it see translated text.
+    """
+    saved = builtins.__dict__.get("_")
+    yield
+    if saved is None:
+        builtins.__dict__.pop("_", None)
+    else:
+        builtins.__dict__["_"] = saved
+
+
 class _StubTimezoneFinder:
     """Instant stand-in for timezonefinder.TimezoneFinder."""
 
