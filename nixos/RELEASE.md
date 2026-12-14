@@ -22,7 +22,8 @@ Decisions: [ADR 0037](../docs/adr/0037-nixos-builds-cache-and-update-channels.md
 | Release workflow | `brickbots/PiFinder`, branches `main` and `release` | Their CI files must be the same as the files on `nixos`. See release rule 4. |
 | Update manifest | `brickbots/PiFinder`, branch `nixos-manifest`, `update-manifest.json` | Devices read only this file. A build that is only in the `mrosseel` manifest does not show on a device. |
 | Migration gate | `brickbots/PiFinder`, branch `release`, `migration_gate.json` | Flag `nixos_migration`. |
-| Release assets | GitHub releases on `brickbots/PiFinder` | SD images, migration tarball, `.sha256` files. |
+| Release assets | GitHub releases on `brickbots/PiFinder` | Lean SD image, migration tarball, `.sha256` files. |
+| Image bucket | S3 `pifinder-images`, served at `https://ddbeeedxfpnp0.cloudfront.net/software/` | All SD images, so every image has a link in the same place. Betas go to `software/beta/`, and S3 deletes them after 60 days. Stable images are kept for ever. |
 | Dev cache | `cache.pifinder.io/pifinder` | Beta, PR and trunk builds. Retention 90 days. |
 | Release cache | `cache.pifinder.io/pifinder-release` | Stable builds. Kept for ever. |
 | Delta server | `deltas.pifinder.io` | Patches between store paths for upgrades. |
@@ -36,7 +37,8 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 | System closure | Attic: `pifinder-release` (stable) or `pifinder` (beta) | Every NixOS device that installs the release. |
 | Manifest entry | `nixos-manifest`, first in the `stable` or `beta` list | The Software screen, and 2.6.4 for the migration target. |
 | `pifinder-vX.Y.Z[-beta].img.zst` | Release asset | People who flash a new card (lean image, no data packs). |
-| `pifinder-full-vX.Y.Z[-beta].img.zst` | Release asset | Only when the run sets `full_image`. A release file can be at most 2 GiB. The catalog images are 4 GB, so the run stops with an error. |
+| `PiFinder_X.Y.Z[-beta].img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | The same lean image, for the link in the release notes. |
+| `PiFinder_X.Y.Z[-beta]_full.img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | Every stable and beta release (`full_image`, on by default). The image has the data packs, so it is larger than the 2 GiB limit of a release file. |
 | `pifinder-migration-vX.Y.Z[-beta].tar.zst` | Release asset | Pi OS 2.6.4, once. Only when `new_migration_tarball` is on. |
 | Git tag `vX.Y.Z[-beta]` | `brickbots/PiFinder`, on the built source commit | The workflow makes it, also for a source in `mrosseel/PiFinder`. Tag by hand only after a `Could not tag` warning. |
 
@@ -94,8 +96,7 @@ A stable release:
 gh workflow run release.yml -R brickbots/PiFinder --ref main \
   -f version=3.1.3 -f type=stable \
   -f source_repository=mrosseel/PiFinder -f source_branch=nixos \
-  -f new_migration_tarball=false \
-  -f notes="..."
+  -f new_migration_tarball=false
 ```
 
 A beta: the same command with `-f type=beta`.
@@ -104,10 +105,14 @@ A beta: the same command with `-f type=beta`.
 gh workflow run release.yml -R brickbots/PiFinder --ref main \
   -f version=3.1.4 -f type=beta \
   -f source_repository=mrosseel/PiFinder -f source_branch=nixos \
-  -f new_migration_tarball=false \
-  -f notes="..."
+  -f new_migration_tarball=false
 ```
 
+- Release text: the run reads `release_notes/<version>.md` from the source
+  commit. A beta such as `3.1.3-beta2` also reads `release_notes/3.1.3.md`.
+  Without a file, the run uses `-f notes="..."`. A stable release stops when
+  both are empty. The run adds the SD image links under the text. The
+  manifest entry gets the text without the links.
 - `version`: semver, no `v`. A beta gets the tag `vX.Y.Z-beta`, and GitHub
   marks its release as a pre-release. A second beta of the same version has a
   suffix, for example `3.1.3-beta2`. Its tag is then `v3.1.3-beta2`, without
@@ -209,10 +214,17 @@ and a rev 4 (CM4) before the manifest names it.
 
 ## Known faults
 
-- **The FAT partition does not change after the migration.** NixOS updates
-  only U-Boot there (`pifinder-uboot-update`). A fix in `config.txt` or a
-  device tree on FAT reaches new migrations and new cards, not cards that
-  are already migrated.
+- **The FAT partition does not change after the image or the migration
+  wrote it.** FAT holds the boot firmware (`start4.elf`, `fixup4.dat`),
+  `config.txt`, the armstub, U-Boot and the device trees that the firmware
+  gives to U-Boot. NixOS updates only U-Boot there (`pifinder-uboot-update`).
+  A fix in another FAT file reaches new cards and new migrations only. The
+  kernel device trees and overlays are not on FAT: each generation has them
+  on btrfs (extlinux `FDTDIR`), so an update and a rollback change them. ADR
+  0054 has the plan to put FAT under the generations.
+- **The FAT partition is 256 MB.** A new SD image has 256 MB, the size of
+  the Pi OS boot partition. A migrated card keeps its Pi OS boot partition
+  (256 MB on the PiFinder images). The files use about 24 MB.
 - **Rev 4 (CM4): GPIO14 is the power-off line** (ADR 0034). A byte on the UART
   TX pin cuts the power. Do not turn on a serial console on the CM4.
   `config.txt` sets `gpio=14=ip,pu` in `[cm4]`, and the CM4 device tree has
@@ -262,9 +274,11 @@ To update nixpkgs: `nix flake update nixpkgs`, then steps 5 to 7.
 
 ## Tests
 
+[tests/README.md](tests/README.md) lists all tests. The tests for a release:
+
 | Test | Command | Time |
 | --- | --- | --- |
-| Migration simulation | `nixos/tests/migration-e2e/run.sh <PiFinder_2.6.3.img> <Pi OS checkout>` | about 2 hours, needs sudo and 40 GB |
+| Migration simulation | `nixos/tests/migration-e2e/run.sh <PiFinder_2.6.3.img> <Pi OS checkout>` | about 3 hours, needs sudo and 40 GB |
 | Upgrade simulation | `nixos/tests/delta-e2e/run.sh` | see the script header |
 | SD image boot | `nixos/tests/sd-image-e2e/run.sh <image.img.zst> [full]` | about 15 minutes, needs sudo and 40 GB |
 | Hardware | migrate a Pi 4 and a rev 4 from a 2.6.4 card | before the gate opens |

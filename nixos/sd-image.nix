@@ -28,6 +28,10 @@
   sdImage.rootFilesystemCreator = ./pkgs/make-pifinder-btrfs-fs.nix;
   sdImage.rootVolumeLabel = "PIFINDER_SD";
 
+  # The FAT partition has the size of the Pi OS boot partition, as on a
+  # migrated card, so that two firmware slots fit (ADR 0054).
+  sdImage.firmwareSize = 256;
+
   # sd-image.nix mounts the root by label as ext4. PiFinder mounts the
   # partition, whatever its label (see nixos/services.nix).
   fileSystems."/" = lib.mkForce {
