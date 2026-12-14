@@ -312,7 +312,7 @@ Add the settings to the system-wide Nix configuration file:
     sudo mkdir -p /etc/nix
     sudo tee -a /etc/nix/nix.conf <<'EOF'
     experimental-features = nix-command flakes
-    extra-substituters = https://cache.pifinder.eu/pifinder
+    extra-substituters = https://cache.pifinder.io/pifinder
     extra-trusted-public-keys = pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=
     EOF
 
@@ -328,7 +328,7 @@ On NixOS, add the settings to your system configuration instead, then rebuild:
 
     nix.settings = {
       experimental-features = [ "nix-command" "flakes" ];
-      extra-substituters = [ "https://cache.pifinder.eu/pifinder" ];
+      extra-substituters = [ "https://cache.pifinder.io/pifinder" ];
       extra-trusted-public-keys = [ "pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=" ];
     };
 

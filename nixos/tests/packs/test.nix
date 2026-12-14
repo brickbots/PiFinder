@@ -37,16 +37,14 @@ let
   shardA2 = shard "catalog-images-0-0" "M20_POSS.jpg" "a2" "sha256-G0xQZX3IAR8CyhBWsH3S8yUkeIZmnuNlYkjpVjIYHig=";
   shardB = shard "catalog-images-0-2" "M10_POSS.jpg" "b1" "sha256-5kmqA97ZKlyn5NA7BB9MD2bqV8bY15XiYnhq/xbo58A=";
 
-  mkPack = version: shards: pkgs.symlinkJoin {
+  mkPack = version: shards: import ../../pkgs/mk-data-pack.nix {
+    inherit pkgs shards;
     name = "pifinder-catalog-images-${version}";
+    packName = "catalog-images";
+    formatVersion = 1;
+    shardInfo = lib.mapAttrs (_: s: { inherit (s) narHash narSize; }) shards;
+    bytes = 4;
     paths = builtins.attrValues shards;
-    passthru = {
-      inherit shards;
-      shardInfo = lib.mapAttrs (_: s: { inherit (s) narHash narSize; }) shards;
-      formatVersion = 1;
-      bytes = 4;
-      narSize = 928;
-    };
   };
   packV1 = mkPack "v1" { catalog-images-0-0 = shardA1; catalog-images-0-2 = shardB; };
   packV2 = mkPack "v2" { catalog-images-0-0 = shardA2; catalog-images-0-2 = shardB; };

@@ -1,3 +1,4 @@
+from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder import utils
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
@@ -11,7 +12,7 @@ class UIEquipment(UIModule):
     Displays various status information
     """
 
-    __title__ = "Equipment"
+    __title__ = N_("Equipment")
     __help_name__ = "equipment"
 
     def __init__(self, *args, **kwargs):

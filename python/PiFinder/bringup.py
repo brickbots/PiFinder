@@ -83,6 +83,7 @@ import argparse
 import logging
 import os
 import signal
+import struct
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -103,6 +104,7 @@ from PIL import Image, ImageDraw
 
 from PiFinder import displays, keypad, utils
 from PiFinder.battery_bq25895 import EXPECTED_PN, REG14
+from PiFinder.i2c_adapters import I2C_SYSFS_DIR, find_gpio_bus
 from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.sound import MASTER_DUTY, BuzzerPWM, play_earcon
 from PiFinder.types.hardware import BatteryState
@@ -115,10 +117,23 @@ T = TypeVar("T")  # a hardware seam, for Hardware._open
 
 # --- Board / card constants -------------------------------------------------
 
-I2C_BUS_PATH = "/dev/i2c-1"
+# The hardware I2C bus that board.I2C() opens when the card provisions no
+# i2c-gpio adapter (Raspberry Pi OS). On NixOS the IMU and the charger are
+# on an i2c-gpio adapter with a dynamic bus number (see PiFinder.i2c_bus).
+DEFAULT_I2C_BUS = 1
+DEV_DIR = "/dev"
+
+# The live device tree, and the PWM chip that rpi_hardware_pwm drives.
+DEVICE_TREE_DIR = "/proc/device-tree"
+PWM_CHIP_DIR = "/sys/class/pwm/pwmchip0"
+
+# Pin function codes in a brcm,function cell: 0 is input and 1 is output.
+# All other codes are alternate functions, which a PWM pin needs.
+GPIO_PLAIN_FUNCTIONS = frozenset({0, 1})
 
 # Raspberry Pi OS moved config.txt when the boot partition was remounted at
-# /boot/firmware; look for the new location first.
+# /boot/firmware; look for the new location first. Read only when the card
+# has no live device tree.
 BOOT_CONFIG_PATHS = ("/boot/firmware/config.txt", "/boot/config.txt")
 
 # Which GPIO each PWM channel has to reach for its consumer to work.
@@ -129,7 +144,8 @@ BACKLIGHT_GPIO = 13
 
 # Legal pin/function combinations per PWM channel, from the Raspberry Pi
 # `pwm` / `pwm-2chan` overlay documentation. The overlay lines name a *pin*,
-# not a channel, so this table is how a config.txt line is attributed.
+# not a channel, so this table is how a config.txt line or a device-tree
+# pin is attributed.
 PWM_CHANNEL_PINS: Dict[int, FrozenSet[int]] = {
     0: frozenset({12, 18, 40, 52}),
     1: frozenset({13, 19, 41, 45, 53}),
@@ -311,6 +327,84 @@ def parse_pwm_overlay(config_txt: str) -> Dict[int, int]:
     return routing
 
 
+def _read_cells(path: str) -> Optional[List[int]]:
+    """A device-tree property as big-endian 32-bit cells, or None."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return None
+    count = len(data) // 4
+    return list(struct.unpack(f">{count}I", data[: count * 4]))
+
+
+def _phandle_nodes(device_tree: str) -> Dict[int, str]:
+    """Map phandle -> node directory, for every node in the device tree."""
+    nodes: Dict[int, str] = {}
+    for node_dir, _dirs, files in os.walk(device_tree):
+        if "phandle" in files:
+            cells = _read_cells(os.path.join(node_dir, "phandle"))
+            if cells:
+                nodes[cells[0]] = node_dir
+    return nodes
+
+
+def read_dt_pwm_routing(
+    device_tree: str = DEVICE_TREE_DIR, pwm_chip: str = PWM_CHIP_DIR
+) -> Optional[Dict[int, int]]:
+    """Map PWM channel -> GPIO pin, from the live device tree.
+
+    The overlays are part of the device tree on every card: Raspberry Pi
+    OS applies the config.txt lines at boot, and NixOS builds them into the
+    DTB. The PWM chip in sysfs links to its device-tree node. The node's
+    ``pinctrl-0`` names the pin groups, and each group lists its pins in
+    ``brcm,pins`` and their functions in ``brcm,function``. A pin in plain
+    input or output mode is not routed.
+
+    Returns None when there is no device tree (a dev machine), or when a
+    pin group has no ``brcm,pins`` (a pin controller of another format).
+    Returns an empty map when the tree has no PWM chip, because then no
+    channel is routed.
+    """
+    if not os.path.isdir(device_tree):
+        return None
+    chip_node = os.path.join(pwm_chip, "device", "of_node")
+    if not os.path.isdir(chip_node):
+        return {}
+
+    groups = _phandle_nodes(device_tree)
+    routing: Dict[int, int] = {}
+    for phandle in _read_cells(os.path.join(chip_node, "pinctrl-0")) or []:
+        group = groups.get(phandle)
+        if group is None:
+            continue
+        pins = _read_cells(os.path.join(group, "brcm,pins"))
+        if pins is None:
+            return None
+        functions = _read_cells(os.path.join(group, "brcm,function")) or []
+        for index, pin in enumerate(pins):
+            # One function cell applies to all the pins of the group.
+            if len(functions) == 1:
+                function: Optional[int] = functions[0]
+            elif index < len(functions):
+                function = functions[index]
+            else:
+                function = None
+            if function in GPIO_PLAIN_FUNCTIONS:
+                continue
+            for channel, legal_pins in PWM_CHANNEL_PINS.items():
+                if pin in legal_pins:
+                    routing[channel] = pin
+    return routing
+
+
+def find_i2c_bus_path(sysfs_dir: str = I2C_SYSFS_DIR, dev_dir: str = DEV_DIR) -> str:
+    """The device node of the peripheral I2C bus, as PiFinder.i2c_bus picks
+    it: the i2c-gpio adapter when there is one, else the hardware bus."""
+    bus = find_gpio_bus(sysfs_dir)
+    return os.path.join(dev_dir, f"i2c-{DEFAULT_I2C_BUS if bus is None else bus}")
+
+
 @dataclass
 class Preflight:
     """What the **card** has been provisioned with, as opposed to what the
@@ -322,12 +416,14 @@ class Preflight:
     """
 
     i2c_bus_present: bool
-    config_path: Optional[str]
+    # Where the PWM routing came from: the device tree or a config.txt.
+    pwm_source: Optional[str]
     pwm_routing: Dict[int, int] = field(default_factory=dict)
+    i2c_bus_path: str = os.path.join(DEV_DIR, f"i2c-{DEFAULT_I2C_BUS}")
 
     def _routed(self, channel: int, gpio: int) -> Optional[bool]:
-        """True / False, or None when there is no config.txt to read."""
-        if self.config_path is None:
+        """True / False, or None when no routing source could be read."""
+        if self.pwm_source is None:
             return None
         return self.pwm_routing.get(channel) == gpio
 
@@ -349,7 +445,8 @@ def format_preflight(preflight: Preflight) -> str:
             return f"{target} UNKNOWN"
         return f"{target} {'ok' if routed else 'NOT ROUTED'}"
 
-    parts = [f"i2c-1 {'ok' if preflight.i2c_bus_present else 'MISSING'}"]
+    bus_name = os.path.basename(preflight.i2c_bus_path)
+    parts = [f"{bus_name} {'ok' if preflight.i2c_bus_present else 'MISSING'}"]
     parts.append(
         routing(
             "backlight",
@@ -361,27 +458,50 @@ def format_preflight(preflight: Preflight) -> str:
     parts.append(
         routing("buzzer", BUZZER_PWM_CHANNEL, BUZZER_GPIO, preflight.buzzer_routed)
     )
-    if preflight.config_path is None:
-        parts.append("no config.txt found")
+    if preflight.pwm_source is None:
+        parts.append("no device tree or config.txt found")
     return f"{'PRE-FLIGHT':<11} " + " | ".join(parts)
 
 
-def read_preflight() -> Preflight:
-    """Inspect the card. The only impure part is reading two files."""
-    config_path: Optional[str] = None
+def read_preflight(
+    device_tree: str = DEVICE_TREE_DIR,
+    pwm_chip: str = PWM_CHIP_DIR,
+    i2c_sysfs: str = I2C_SYSFS_DIR,
+    dev_dir: str = DEV_DIR,
+    boot_configs: Sequence[str] = BOOT_CONFIG_PATHS,
+) -> Preflight:
+    """Inspect the card: the I2C bus node and the PWM routing.
+
+    The PWM routing comes from the live device tree. A card with no device
+    tree falls back to the pwm overlay lines in config.txt.
+    """
+    i2c_bus_path = find_i2c_bus_path(i2c_sysfs, dev_dir)
+    i2c_bus_present = os.path.exists(i2c_bus_path)
+
+    routing = read_dt_pwm_routing(device_tree, pwm_chip)
+    if routing is not None:
+        return Preflight(
+            i2c_bus_present=i2c_bus_present,
+            pwm_source=device_tree,
+            pwm_routing=routing,
+            i2c_bus_path=i2c_bus_path,
+        )
+
+    pwm_source: Optional[str] = None
     config_txt = ""
-    for candidate in BOOT_CONFIG_PATHS:
+    for candidate in boot_configs:
         try:
             with open(candidate, "r") as config_file:
                 config_txt = config_file.read()
-            config_path = candidate
+            pwm_source = candidate
             break
         except OSError:
             continue
     return Preflight(
-        i2c_bus_present=os.path.exists(I2C_BUS_PATH),
-        config_path=config_path,
+        i2c_bus_present=i2c_bus_present,
+        pwm_source=pwm_source,
         pwm_routing=parse_pwm_overlay(config_txt),
+        i2c_bus_path=i2c_bus_path,
     )
 
 
@@ -1151,7 +1271,7 @@ class Hardware:
         self.scanner = self._open(SWITCHES, MatrixScanner)
 
         if not preflight.i2c_bus_present:
-            reason = f"no {I2C_BUS_PATH} (see pre-flight)"
+            reason = f"no {preflight.i2c_bus_path} (see pre-flight)"
             self.skips[IMU] = reason
             self.skips[CHARGER] = reason
         else:
@@ -1557,7 +1677,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     if not utils.acquire_single_instance_lock():
         print(
             "Another PiFinder instance is running. Stop the service first:\n"
-            "  sudo systemctl stop pifinder"
+            "  sudo systemctl stop pifinder.service"
         )
         return 1
 

@@ -1,0 +1,26 @@
+name: List data packs
+
+# Manual run: list the data packs in the pack cache (ADR 0040). For each
+# pack, the run summary shows its format version, upload time, shards and
+# sizes. It also lists the objects that no pack needs.
+#
+# The run reads only the public bucket. It needs no secrets and no
+# environment, and it runs the script from the commit of this workflow.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  list:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out the script
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: List the data packs
+        run: python3 -I .github/scripts/list_packs.py

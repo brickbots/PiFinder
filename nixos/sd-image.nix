@@ -28,6 +28,10 @@
   sdImage.rootFilesystemCreator = ./pkgs/make-pifinder-btrfs-fs.nix;
   sdImage.rootVolumeLabel = "PIFINDER_SD";
 
+  # The FAT partition has the size of the Pi OS boot partition, as on a
+  # migrated card, so that two firmware slots fit (ADR 0054).
+  sdImage.firmwareSize = 256;
+
   # sd-image.nix mounts the root by label as ext4. PiFinder mounts the
   # partition, whatever its label (see nixos/services.nix).
   fileSystems."/" = lib.mkForce {
@@ -40,7 +44,9 @@
   sdImage.expandOnBoot = false;
 
   # First boot: grow partition 2 to the end of the card, then the btrfs on
-  # it. Runs once: register-nix-paths deletes /nix-path-registration.
+  # it. Runs once: register-nix-paths (the SD image system) and
+  # nix-path-registration (the migration system) delete /nix-path-registration,
+  # so this unit must run before both.
   systemd.services.pifinder-grow-root = {
     description = "Grow the btrfs root to fill the SD card";
     unitConfig = {
@@ -52,6 +58,7 @@
       "sysinit.target"
       "shutdown.target"
       "register-nix-paths.service"
+      "nix-path-registration.service"
     ];
     after = [ "local-fs.target" ];
     conflicts = [ "shutdown.target" ];
@@ -60,15 +67,17 @@
       Type = "oneshot";
       RemainAfterExit = true;
     };
-    path = with pkgs; [ util-linux gawk parted btrfs-progs ];
+    path = with pkgs; [ util-linux parted btrfs-progs ];
     script = ''
       rootPart=$(findmnt -n -o SOURCE /)
       rootPart=''${rootPart%%[*}
-      bootDevice=$(lsblk -npo PKNAME "$rootPart")
-      partNum=$(lsblk -npo MAJ:MIN "$rootPart" | awk -F: '{print $2}')
+      part=$(basename "$(readlink -f "$rootPart")")
+      bootDevice=/dev/$(basename "$(readlink -f "/sys/class/block/$part/..")")
+      # lsblk pads its columns, and sfdisk does not accept "2  ".
+      partNum=$(cat "/sys/class/block/$part/partition")
 
       echo ",+," | sfdisk -N"$partNum" --no-reread "$bootDevice"
-      partprobe
+      partprobe "$bootDevice"
       btrfs filesystem resize max /
     '';
   };

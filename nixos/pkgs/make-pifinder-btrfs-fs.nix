@@ -52,8 +52,11 @@ pkgs.stdenv.mkDerivation {
 
       # A copy merges ./files/nix (the pack profiles of the full image)
       # into ./rootImage/nix. The packs themselves are store paths.
+      # ./files/boot holds copies of store paths, so its folders are
+      # read-only. chmod makes them writable, so that rm can delete them.
       for f in ./files/*; do
           cp -a --reflink=auto "$f" ./rootImage/
+          chmod -R u+w "$f"
           rm -rf "$f"
       done
     )

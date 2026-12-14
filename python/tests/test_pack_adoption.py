@@ -308,8 +308,33 @@ def test_repair_keeps_a_file_with_other_bytes(monkeypatch, tmp_path):
     monkeypatch.setattr(kept_file_repairs, "REPAIRS", {"catalog-images": (repair,)})
 
     assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 0
-
     assert (tmp_path / "kept" / "3" / "M3_POSS.jpg").read_bytes() == b"aaaabYbbcccc"
+
+
+def test_repair_ignores_symlink_target_and_preplanted_repair_symlink(
+    monkeypatch, tmp_path
+):
+    good = b"aaaabbbbcccc"
+    damaged = b"aaaabXbbcccc"
+    victim = tmp_path / "victim.bin"
+    victim.write_bytes(damaged)
+    (tmp_path / "kept" / "3").mkdir(parents=True)
+    # Symlink at the kept file itself must not be followed.
+    (tmp_path / "kept" / "3" / "M3_POSS.jpg").symlink_to(victim)
+    repair = _repair_for("3/M3_POSS.jpg", damaged, good, 4)
+    monkeypatch.setattr(kept_file_repairs, "REPAIRS", {"catalog-images": (repair,)})
+
+    assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 0
+    assert victim.read_bytes() == damaged
+
+    # Pre-planted symlink at the old fixed temp name must not be followed either.
+    (tmp_path / "kept" / "3" / "M3_POSS.jpg").unlink()
+    (tmp_path / "kept" / "3" / "M3_POSS.jpg").write_bytes(damaged)
+    (tmp_path / "kept" / "3" / ".M3_POSS.jpg.repair").symlink_to(victim)
+
+    assert pack_adoption.repair_kept_files("catalog-images", tmp_path / "kept") == 1
+    assert victim.read_bytes() == damaged
+    assert (tmp_path / "kept" / "3" / "M3_POSS.jpg").read_bytes() == good
 
 
 def test_the_repairs_are_whole_blocks_of_pack_files():

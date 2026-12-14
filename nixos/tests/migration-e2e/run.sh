@@ -26,6 +26,10 @@
 #              shard are adopted into the store (ADR 0040) and deleted, and
 #              the download of the rest fails, because QEMU has no network
 #
+# MIGRATION_E2E_TARBALL: a migration tarball (file) to test in place of the
+# one that prepare builds from this flake, for example the tarball of a
+# release. The 2.6.4 migration of a released beta uses that release's tarball.
+#
 # MIGRATION_E2E_SYSTEM: a full system (store path) to test in place of the
 # one that prepare baked. The firstboot stage copies it into the card's store
 # and makes it the first-boot target. With card-init.img, a new build needs
@@ -61,6 +65,7 @@ if [ -z "${MIGRATION_E2E_NS:-}" ]; then
   exec sudo unshare --mount --propagation private -- \
     sudo -u "$(id -un)" MIGRATION_E2E_NS=1 MIGRATION_E2E_DIR="${MIGRATION_E2E_DIR:-}" \
     MIGRATION_E2E_QEMU="${MIGRATION_E2E_QEMU:-}" MIGRATION_E2E_SYSTEM="${MIGRATION_E2E_SYSTEM:-}" \
+    MIGRATION_E2E_TARBALL="${MIGRATION_E2E_TARBALL:+$(readlink -f "$MIGRATION_E2E_TARBALL")}" \
     PATH="$PATH" NIX_PATH="${NIX_PATH:-}" bash "$0" "$@"
 fi
 
@@ -192,7 +197,12 @@ fi
 # --------------------------------------------------------------------------
 if run_stage prepare; then
   log "prepare: build the migration tarball and the full system"
-  TARBALL=$(nixb "$FLAKE#packages.aarch64-linux.migration-tarball")/pifinder-migration.tar.zst
+  if [ -n "${MIGRATION_E2E_TARBALL:-}" ]; then
+    TARBALL=$MIGRATION_E2E_TARBALL
+    log "prepare: tarball $TARBALL"
+  else
+    TARBALL=$(nixb "$FLAKE#packages.aarch64-linux.migration-tarball")/pifinder-migration.tar.zst
+  fi
   SHA=$(sha256sum "$TARBALL" | cut -d' ' -f1)
 
   mount_part 2 "$MNT/chroot" ext4
@@ -208,6 +218,11 @@ if run_stage prepare; then
   sudo cp "$TARBALL" "$R/home/pifinder/pifinder-nixos-migration.tar.zst"
   # A user who renamed the access point: the migration must carry the name.
   sudo sed -i 's/^ssid=.*/ssid=PiFinderE2E/' "$R/etc/hostapd/hostapd.conf"
+  # A hidden network with '#', ';' and '\' in its name and password, as the
+  # PiFinder web page writes it. The 2.6.4 converter cuts both at the '#';
+  # pifinder-wifi-repair in the migration system must write them again.
+  printf '\nnetwork={\n\tssid="E2E#Home"\n\tpsk="Sterren#2024;x\\y"\n\tscan_ssid=1\n\tkey_mgmt=WPA-PSK\n}\n' \
+    | sudo tee -a "$R/etc/wpa_supplicant/wpa_supplicant.conf" >/dev/null
   sudo cat "$R/etc/hostname" | tee "$DIR/hostname.expected" >/dev/null
   # Login credentials the migration must carry over.
   sudo awk -F: '$1 == "pifinder" {print $2}' "$R/etc/shadow" | tee "$DIR/password-hash.expected" >/dev/null
@@ -338,6 +353,11 @@ if run_stage full; then
   grep -q "Finished Apply PiFinder custom access point name" "$DIR/full-serial.txt" || die "the access point name was not applied"
   mount_part 2 "$MNT/root" btrfs
   sudo grep -q "^ssid=PiFinderE2E$" "$MNT/root/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection" || die "the access point profile has no PiFinderE2E"
+  # The WiFi network of prepare, as NetworkManager writes it (a '\' is '\\').
+  home=$(sudo grep -rlx 'ssid=E2E#Home' "$MNT/root/etc/NetworkManager/system-connections" | head -n 1)
+  [ -n "$home" ] || die "the WiFi network E2E#Home is not there"
+  sudo grep -qxF 'psk=Sterren#2024;x\\y' "$home" || die "the WiFi network E2E#Home has a wrong password"
+  sudo grep -qx 'hidden=true' "$home" || die "the WiFi network E2E#Home is not hidden"
   sudo btrfs subvolume list "$MNT/root" | tee "$DIR/subvolumes-full.txt"
   ! grep -q ext2_saved "$DIR/subvolumes-full.txt" || die "ext2_saved was not removed"
   # NixOS checks only the strong hash types. A Pi OS hash of another type

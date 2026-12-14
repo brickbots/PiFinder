@@ -197,10 +197,11 @@ def prune_closed(args: argparse.Namespace) -> None:
     A closed PR keeps its build in the unstable channel until something
     removes it, and devices then offer code that will never be merged.
     --open lists every open PR number. A PR build whose number is not in
-    that list is removed. Release and trunk entries are kept.
+    that list is removed. With --none-open, all PR builds are removed.
+    Release and trunk entries are kept.
     """
     manifest = load_manifest(args.manifest)
-    keep = set(args.open)
+    keep = set(args.open or [])
     unstable = manifest["channels"]["unstable"]
     kept = [
         item
@@ -326,15 +327,20 @@ def parser() -> argparse.ArgumentParser:
 
     prune = sub.add_parser("prune")
     prune.add_argument("--manifest", type=Path, required=True)
-    # Required, so that an empty list from a failed query cannot remove all
-    # PR builds.
-    prune.add_argument(
+    # One of the two is required, so that a call without a list (for example
+    # after a failed query) cannot remove all PR builds.
+    open_prs = prune.add_mutually_exclusive_group(required=True)
+    open_prs.add_argument(
         "--open",
         type=int,
         action="append",
-        required=True,
         metavar="NUMBER",
         help="number of an open PR; repeat for each open PR",
+    )
+    open_prs.add_argument(
+        "--none-open",
+        action="store_true",
+        help="no PR is open; remove all PR builds",
     )
     prune.set_defaults(func=prune_closed)
 
