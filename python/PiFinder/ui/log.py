@@ -6,6 +6,7 @@ This module contains all the UI Module classes
 
 """
 
+from PiFinder.i18n import N_
 from PiFinder import obslog
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.ui.base import UIModule
@@ -20,7 +21,7 @@ class UILog(UIModule):
     """
 
     __help_name__ = "log"
-    __title__ = "LOG"
+    __title__ = N_("LOG")
     _STAR = ""
 
     def __init__(self, *args, **kwargs):
@@ -160,7 +161,7 @@ class UILog(UIModule):
             fill=(0, 0, 0, 100),
         )
 
-        if not self.shared_state.solve_state():
+        if not self.snapshot.solve_state():
             self.draw.text(
                 (0, self.display_class.titlebar_height + 3),
                 _("No Solve Yet"),
@@ -277,7 +278,7 @@ class UILog(UIModule):
         self._observing_session.log_object(
             catalog=self.object.catalog_code,
             sequence=self.object.sequence,
-            solution=self.shared_state.solution(),
+            solution=self.snapshot.solution(),
             notes=notes,
         )
         self.catalogs.mark_logged(self.object)

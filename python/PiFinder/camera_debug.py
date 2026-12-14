@@ -57,7 +57,7 @@ class CameraDebug(CameraInterface):
         ]
         self.images = list(zip(range(1, len(images) + 1), images))
         self.image_cycle = cycle(self.images)
-        self.last_image_time: float = time.time()
+        self.last_image_time: float = time.monotonic()
         self.current_image_num, self.last_image = self.images[0]
 
     def initialize(self) -> None:
@@ -74,14 +74,14 @@ class CameraDebug(CameraInterface):
         sleep_time = self.exposure_time / 1000000
         time.sleep(sleep_time)
 
-        elapsed = time.time() - self.last_image_time
+        elapsed = time.monotonic() - self.last_image_time
         # Swap every x seconds
         if elapsed > 10:
             self.current_image_num, self.last_image = next(self.image_cycle)
             logger.debug(
                 f"Debug camera switched to test image #{self.current_image_num}"
             )
-            self.last_image_time = time.time()
+            self.last_image_time = time.monotonic()
         return self.last_image
 
     def capture_bias(self):

@@ -25,18 +25,20 @@ BRUSSELS_LAT, BRUSSELS_LON = 50.85, 4.35
 
 @pytest.fixture
 def frozen_clock(monkeypatch):
-    """Freeze the wall clock state.datetime() uses for drift.
+    """Freeze the monotonic clock state.datetime() uses for elapsed time.
 
-    datetime() returns __datetime + (time.time() - __datetime_time); pinning
-    time.time() makes that drift exactly zero so stored == read-back and the
-    assertions below are deterministic instead of off by the test's runtime.
+    datetime() returns __datetime + (time.monotonic() - __datetime_time);
+    pinning time.monotonic() makes that drift exactly zero so stored ==
+    read-back and the assertions below are deterministic instead of off by
+    the test's runtime.
     """
-    monkeypatch.setattr(state_mod.time, "time", lambda: 1_700_000_000.0)
+    monkeypatch.setattr(state_mod.time, "monotonic", lambda: 10_000.0)
 
 
 def _state_at(lat=0.0, lon=0.0):
     """A SharedStateObj whose location resolves to the zone at (lat, lon)."""
     shared_state = SharedStateObj()
+    assert shared_state.wait_for_timezone_finder(timeout=60)
     location = Location()
     location.lat = lat
     location.lon = lon
@@ -128,7 +130,9 @@ def test_set_location_settles_an_unresolvable_zone_to_utc(monkeypatch):
     and the field stays a usable zone name.
     """
     monkeypatch.setattr(
-        state_mod.TimezoneFinder, "timezone_at", lambda self, **kwargs: None
+        state_mod.timezonefinder.TimezoneFinder,
+        "timezone_at",
+        lambda self, **kwargs: None,
     )
 
     shared_state, location = _state_at(BRUSSELS_LAT, BRUSSELS_LON)
@@ -143,3 +147,88 @@ def test_accessors_return_none_when_datetime_unset():
 
     assert shared_state.utc_datetime() is None
     assert shared_state.local_datetime() is None
+
+
+class _CountingFinder:
+    def __init__(self):
+        self.calls = 0
+
+    def timezone_at(self, lat, lng):
+        self.calls += 1
+        return "Europe/Brussels" if lng > 0 else "America/Los_Angeles"
+
+
+def _state_with_counting_finder():
+    shared_state = SharedStateObj()
+    assert shared_state.wait_for_timezone_finder(timeout=60)
+    finder = _CountingFinder()
+    shared_state._SharedStateObj__tz_finder = finder
+    return shared_state, finder
+
+
+def _loc(lat, lon):
+    location = Location()
+    location.lat = lat
+    location.lon = lon
+    return location
+
+
+@pytest.mark.unit
+def test_gps_jitter_does_not_look_up_the_zone_again():
+    shared_state, finder = _state_with_counting_finder()
+    for i in range(10):
+        shared_state.set_location(_loc(51.05 + i * 0.001, 3.72))
+    assert finder.calls == 1
+    assert shared_state.location().timezone == "Europe/Brussels"
+
+
+@pytest.mark.unit
+def test_a_real_move_looks_up_the_zone_again():
+    shared_state, finder = _state_with_counting_finder()
+    shared_state.set_location(_loc(51.05, 3.72))
+    shared_state.set_location(_loc(34.22, -118.22))
+    assert finder.calls == 2
+    assert shared_state.location().timezone == "America/Los_Angeles"
+
+
+@pytest.mark.unit
+def test_set_location_does_not_wait_for_the_finder_build():
+    shared_state = SharedStateObj()
+    assert shared_state.wait_for_timezone_finder(timeout=60)
+    # As if the build still ran: no lookup, the known zone (UTC) at once,
+    # and the zone is filled in when the build ends.
+    shared_state._SharedStateObj__tz_ready = False
+    shared_state._SharedStateObj__tz_finder = _CountingFinder()
+    shared_state.set_location(_loc(51.05, 3.72))
+    assert shared_state.location().timezone == "UTC"
+    shared_state._SharedStateObj__tz_finder = None
+    shared_state._SharedStateObj__build_tz_finder()
+    assert shared_state.location().timezone != "UTC"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("wall_step_s", [10 * 86400, -10 * 86400])
+def test_datetime_survives_system_clock_step(monkeypatch, wall_step_s):
+    """A chrony/NTP wall-clock step must not double-step civil datetime or lock
+    out subsequent GPS time updates."""
+    wall = [1_790_000_000.0]
+    mono = [100.0]
+    monkeypatch.setattr(state_mod.time, "time", lambda: wall[0])
+    monkeypatch.setattr(state_mod.time, "monotonic", lambda: mono[0])
+
+    shared_state = SharedStateObj()
+    t0 = datetime.datetime(2026, 12, 7, 22, 0, 0, tzinfo=UTC)
+    shared_state.set_datetime(t0)
+
+    # 30s of real time pass, and chrony steps the OS wall clock by wall_step_s.
+    wall[0] += wall_step_s + 30.0
+    mono[0] += 30.0
+    assert shared_state.datetime() == t0 + datetime.timedelta(seconds=30)
+
+    # A fresher GPS tick arriving 5s later (slightly ahead of local monotonic
+    # drift) must still be accepted rather than rejected by a corrupted curtime.
+    mono[0] += 5.0
+    wall[0] += 5.0
+    t1 = t0 + datetime.timedelta(seconds=36)
+    shared_state.set_datetime(t1)
+    assert shared_state.datetime() == t1

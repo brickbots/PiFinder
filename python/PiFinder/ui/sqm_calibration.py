@@ -25,6 +25,7 @@ import numpy as np
 from enum import Enum
 from typing import Optional, List
 
+from PiFinder.i18n import N_
 from PiFinder.solver import (
     _derotate_centroids,
     _extract_raw_photometry_image,
@@ -60,8 +61,8 @@ class UISQMCalibration(UIModule):
     A multi-step wizard that guides the user through SQM calibration.
     """
 
-    __title__ = "SQM CAL"
-    __help_name__ = ""
+    __title__ = N_("SQM CAL")
+    __help_name__ = "sqm_calibration"
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -211,7 +212,7 @@ class UISQMCalibration(UIModule):
         tb = self.display_class.titlebar_height
         self.draw.text(
             (10, tb + 3),
-            "SQM CAL",
+            _("SQM CAL"),
             font=self.fonts.bold.font,
             fill=self.colors.get(255),
         )
@@ -342,7 +343,7 @@ class UISQMCalibration(UIModule):
         if label == "SKY":
             # Show timeout countdown if waiting for solve
             if self.sky_capture_start_time is not None and current == 0:
-                elapsed = time.time() - self.sky_capture_start_time
+                elapsed = time.monotonic() - self.sky_capture_start_time
                 remaining = int(self.sky_capture_timeout - elapsed)
                 if remaining > 0:
                     self.draw.text(
@@ -530,11 +531,11 @@ class UISQMCalibration(UIModule):
         tolerance_us = max(1000, int(exposure_us * 0.05))
         # Room for a few stale full-length frames before the change lands.
         timeout = max(8.0, 4 * exposure_us / 1_000_000.0 + 2.0)
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             metadata = self.shared_state.last_image_metadata() or {}
             exposure_end = float(metadata.get("exposure_end", 0.0))
-            if exposure_end > previous_end:
+            if exposure_end > 0.0 and exposure_end != previous_end:
                 actual = metadata.get("actual_exposure_us")
                 delivered = int(actual if actual else metadata.get("exposure_time", 0))
                 if abs(delivered - exposure_us) <= tolerance_us:
@@ -562,8 +563,8 @@ class UISQMCalibration(UIModule):
 
     def _wait_for_solution_at(self, exposure_end: float) -> PointingEstimate:
         """Return the successful plate solution for an identified frame."""
-        deadline = time.time() + self.sky_capture_timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + self.sky_capture_timeout
+        while time.monotonic() < deadline:
             solution = self.shared_state.solution()
             if (
                 solution is not None
@@ -686,11 +687,11 @@ class UISQMCalibration(UIModule):
             self.sky_solutions = []
             # Start timeout timer
             if self.sky_capture_start_time is None:
-                self.sky_capture_start_time = time.time()
+                self.sky_capture_start_time = time.monotonic()
 
         # Check for timeout - if no solve after timeout, skip sky frames
         if self.sky_capture_start_time is not None:
-            elapsed = time.time() - self.sky_capture_start_time
+            elapsed = time.monotonic() - self.sky_capture_start_time
             if elapsed > self.sky_capture_timeout and self.current_frame == 0:
                 logger.warning(
                     f"Sky frame capture timed out after {self.sky_capture_timeout}s - skipping to analysis"

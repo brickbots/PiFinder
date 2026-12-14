@@ -38,7 +38,6 @@ from __future__ import annotations
 import copy
 import logging
 import queue
-import time
 from typing import Optional
 
 import numpy as np
@@ -242,7 +241,9 @@ def integrator(
         # are what consumers read. Empty until the first successful solve.
         estimate = PointingEstimate()
         # Epoch of the last estimate we published; gate re-publishing on it.
-        last_published_time = time.time()
+        # Compared with != rather than > so a backward wall-clock step cannot
+        # freeze pointing updates.
+        last_published_time: Optional[float] = None
 
         was_replaying = False
         telemetry = TelemetryManager(
@@ -266,9 +267,8 @@ def integrator(
             if telemetry.replaying:
                 if not was_replaying:
                     was_replaying = True
-                    # Recorded epochs are in the past; rewind the publish
-                    # gate so replayed estimates pass the newer-than check.
-                    last_published_time = 0.0
+                    # Clear the publish gate so replayed estimates pass cleanly.
+                    last_published_time = None
                 # The solver keeps running during replay; discard its output.
                 _drain_queue(solver_queue)
                 message = telemetry.next_replay_message()
@@ -282,7 +282,7 @@ def integrator(
                     was_replaying = False
                     estimate = PointingEstimate()
                     idr.reset()
-                    last_published_time = time.time()
+                    last_published_time = None
                     logger.info("Replay ended, integrator state reset")
                 try:
                     solve_result = solver_queue.get(block=False)
@@ -343,11 +343,11 @@ def integrator(
                 if _advance_with_imu(estimate, idr, imu):
                     pointing_updated = True
 
-            # 3. Publish if we updated something newer than what we last sent.
+            # 3. Publish if we updated something different from what we last sent.
             if (
                 pointing_updated
                 and estimate.estimate_time is not None
-                and estimate.estimate_time > last_published_time
+                and estimate.estimate_time != last_published_time
                 and estimate.pointing.aligned.estimate is not None
             ):
                 aligned = estimate.pointing.aligned.estimate
@@ -364,8 +364,10 @@ def integrator(
 
             telemetry.flush()
 
-    except EOFError:
-        logger.error("Main no longer running for integrator")
+    except Exception as e:
+        if not state_utils.is_dead_manager_error(e):
+            raise
+        logger.error("Shared-state manager gone; stopping integrator: %s", e)
     finally:
         if telemetry is not None:
             telemetry.stop()
