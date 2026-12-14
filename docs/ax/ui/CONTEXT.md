@@ -127,12 +127,16 @@ The four-direction radial overlay (`MarkingMenu`) drawn over the current screen,
 _Avoid_: radial menu, context menu, pie menu (the rendering is a pie, but the concept is "marking menu").
 
 **Marking-menu option** (`MarkingMenuOption`):
-One slice of a marking menu: a `label` plus a `callback`, a nested `MarkingMenu`, or a `menu_jump`. The `up` slice defaults to HELP.
+One slice of a marking menu: a `label` plus a `callback`, a nested `MarkingMenu`, or a `menu_jump`. The `up` slice defaults to HELP, the option with `is_help` set.
 _Avoid_: marking item, menu button.
 
 **Marking-menu stack**:
 `MenuManager.marking_menu_stack` — the stack of currently-open (possibly nested) marking menus. Non-empty means the UI is in marking-menu mode and direction keys select options instead of reaching the active module.
 _Avoid_: overlay stack.
+
+**Help page**:
+One page of a screen's on-device help (`KeyPage` or `TextPage` in `ui/help/model.py`), written as translatable text with `{name}` key-icon placeholders. The renderer draws it on one or more **help screens**: the images the user pages through with UP and DOWN. A screen names its help with `__help_name__`.
+_Avoid_: help image (the help is text now), help file.
 
 ### Text entry
 

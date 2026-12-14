@@ -70,9 +70,24 @@ class Config:
         if not os.path.exists(self.config_file_path):
             self._config_dict = {}
         else:
-            with open(self.config_file_path, "r") as config_file:
-                logger.info("Loading config from %s", self.config_file_path)
-                self._config_dict = json.load(config_file)
+            try:
+                with open(self.config_file_path, "r") as config_file:
+                    logger.info("Loading config from %s", self.config_file_path)
+                    loaded = json.load(config_file)
+                if isinstance(loaded, dict):
+                    self._config_dict = loaded
+                else:
+                    logger.warning(
+                        "Config file %s is not a JSON object; using defaults",
+                        self.config_file_path,
+                    )
+                    self._config_dict = {}
+            except (OSError, ValueError):
+                logger.exception(
+                    "Could not load config from %s; falling back to defaults",
+                    self.config_file_path,
+                )
+                self._config_dict = {}
 
         # Configs written before the rev4 build variants were renamed
         # (v4_* -> rev4_*) still hold the old values; unknown values crash
@@ -150,12 +165,28 @@ class Config:
                 )
                 self.equipment = equipment.Equipment.from_dict(default_eq)
 
+            # An older release added each typed focal length to the saved
+            # eyepiece list.  Remove those eyepieces.
+            if self.equipment.remove_typed_eyepieces():
+                if not self.equipment.eyepieces:
+                    self.equipment.eyepieces = equipment.Equipment.from_dict(
+                        default_eq
+                    ).eyepieces
+                    self.equipment.active_eyepiece_index = 0
+                self.save_equipment()
+
         # Load the locations config
         loc_config = self.get_option("locations")
         if loc_config is None:
             self.locations = locations.Locations(locations=[])
         else:
-            self.locations = locations.Locations.from_dict(loc_config)
+            try:
+                self.locations = locations.Locations.from_dict(loc_config)
+            except (ValueError, TypeError, KeyError):
+                logger.exception(
+                    "Could not load saved locations; falling back to empty list"
+                )
+                self.locations = locations.Locations(locations=[])
 
     def save_equipment(self):
         """
