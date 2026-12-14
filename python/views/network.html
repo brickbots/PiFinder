@@ -45,12 +45,13 @@
         </div>
         <div class="row">
             <div class="input-field col s12">
+                {% set current_country = net.get_wifi_country() %}
                 <select name="wifi_country" id="wifi_country">
-                    {% if not net.get_wifi_country() %}
+                    {% if not current_country %}
                     <option value="" selected>{{ _('Not set') }}</option>
                     {% endif %}
                     {% for code, country in countries %}
-                    <option value="{{ code }}" {% if net.get_wifi_country() == code %}selected{% endif %}>{{ country }}</option>
+                    <option value="{{ code }}" {% if current_country == code %}selected{% endif %}>{{ country }}</option>
                     {% endfor %}
                 </select>
                 <label>{{ _('WiFi Country') }}</label>

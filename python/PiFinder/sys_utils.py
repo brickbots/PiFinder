@@ -19,7 +19,7 @@ import logging
 
 from PiFinder import generations, timez
 from pathlib import Path
-from typing import Optional
+from typing import List, Optional, Tuple
 
 import dbus
 import pam
@@ -144,6 +144,33 @@ def _write_secret(path: Path, text: str) -> None:
     except OSError:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def _read_or_none(path: Path) -> Optional[str]:
+    """The text of a file, or None if it does not exist."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return None
+
+
+def _write_file(path: Path, text: str, secret: bool) -> None:
+    if secret:
+        _write_secret(path, text)
+    else:
+        path.write_text(text)
+
+
+def _restore_files(old: List[Tuple[Path, Optional[str], bool]]) -> None:
+    """Gives files their old text again. None: the file did not exist."""
+    for path, text, secret in old:
+        try:
+            if text is None:
+                path.unlink(missing_ok=True)
+            else:
+                _write_file(path, text, secret)
+        except OSError as e:
+            logger.error("Failed to restore %s: %s", path, e)
 
 
 def _get_system_bus() -> dbus.SystemBus:
@@ -381,27 +408,35 @@ class Network(NetworkBase):
             )
         if passphrase is not None:
             conn.add_setting(_ap_security(passphrase))
+
+        # NixOS writes the AP profile again at each activation; the
+        # pifinder-ap-profile boot service applies these files to it. The
+        # files come first. If a step fails, they get their old text again,
+        # so that the next boot does not apply a change that failed.
+        data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
+        files: List[Tuple[Path, str, bool]] = []
+        if new_name:
+            files.append((data_dir / "ap_name", ap_name + "\n", False))
+        if passphrase is not None:
+            files.append((AP_PASSPHRASE_FILE, passphrase + "\n", True))
+        old = [(path, _read_or_none(path), secret) for path, _text, secret in files]
+        try:
+            for path, text, secret in files:
+                _write_file(path, text, secret)
+        except OSError as e:
+            logger.error("Failed to save the access point settings: %s", e)
+            _restore_files(old)
+            return False
         try:
             _nm_run_async(conn.commit_changes_async, True, None)
         except Exception as e:
             logger.error("Failed to update the access point: %s", e)
+            _restore_files(old)
             return False
 
-        # NixOS writes the AP profile again at each activation; the
-        # pifinder-ap-profile boot service applies these files to it.
-        saved = True
-        data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
-        try:
-            if new_name:
-                (data_dir / "ap_name").write_text(ap_name + "\n")
-            if passphrase is not None:
-                _write_secret(AP_PASSPHRASE_FILE, passphrase + "\n")
-        except OSError as e:
-            logger.error("Failed to save the access point settings: %s", e)
-            saved = False
         if self.wifi_mode() == "AP":
             self._activate_connection(AP_CONNECTION_NAME)
-        return saved
+        return True
 
     def get_wifi_country(self) -> str:
         try:

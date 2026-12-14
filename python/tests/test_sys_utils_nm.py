@@ -381,6 +381,32 @@ class TestAccessPoint:
         assert not passphrase_file.exists()
         assert not (tmp_path / "ap_name").exists()
 
+    def test_a_failed_commit_keeps_the_old_files(
+        self, sys_utils, net, client, monkeypatch, tmp_path, passphrase_file
+    ):
+        self._use(client, protected=True)
+        (tmp_path / "ap_name").write_text("Old\n")
+        passphrase_file.write_text("old-pass-word\n")
+
+        def failing_run(async_fn, *args):
+            raise RuntimeError("no NetworkManager")
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
+        assert net.set_access_point("Dob", "password123") is False
+        assert (tmp_path / "ap_name").read_text() == "Old\n"
+        assert passphrase_file.read_text() == "old-pass-word\n"
+
+    def test_a_failed_save_does_not_commit(
+        self, sys_utils, net, client, calls, monkeypatch, tmp_path
+    ):
+        self._use(client, protected=True)
+        # The folder of the passphrase file does not exist.
+        missing = tmp_path / "missing" / "passphrase"
+        monkeypatch.setattr(sys_utils, "AP_PASSPHRASE_FILE", missing)
+        assert net.set_access_point("Dob", "password123") is False
+        assert calls == []
+        assert not (tmp_path / "ap_name").exists()
+
 
 @pytest.fixture
 def password_file(sys_utils, monkeypatch, tmp_path):

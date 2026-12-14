@@ -9,7 +9,9 @@ pkgs.writeShellScriptBin "pifinder-set-wifi-country" ''
     echo "not a two-letter country code" >&2
     exit 2
   fi
+  # The file only after iw accepts the country, so that the next boot does
+  # not apply a country that failed.
+  ${pkgs.iw}/bin/iw reg set "$country"
   ${pkgs.coreutils}/bin/mkdir -p /var/lib/pifinder
   printf '%s\n' "$country" > /var/lib/pifinder/wifi-country
-  ${pkgs.iw}/bin/iw reg set "$country"
 ''
