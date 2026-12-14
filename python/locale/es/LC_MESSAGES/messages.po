@@ -1981,6 +1981,11 @@ msgid "Show FPS"
 msgstr "Mostrar FPS"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "Cuadro completo"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:1028
 msgid "Screen Off"
 msgstr "Apagar pantalla"
