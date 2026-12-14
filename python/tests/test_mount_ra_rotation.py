@@ -1,6 +1,7 @@
 """RA rotation of the mount for the polar alignment, with a fake mount."""
 
 import datetime
+import inspect
 from queue import Queue
 from unittest.mock import Mock
 
@@ -377,3 +378,30 @@ def test_altaz_mount_is_refused():
     assert mount.warnings() == ["Not equatorial"]
     assert mount.mount_status().altaz is True
     assert mount.mount_status().rotation == ROTATION_REFUSED
+
+
+# Item 7: the names of the attributes.
+
+# The fake mount replaces these methods with mocks on purpose.
+FAKE_METHODS = {"start_motion", "stop_motion", "stop_mount", "notify"}
+
+
+def test_attributes_do_not_hide_methods():
+    """An attribute of the mount must not have the name of a method. A merge
+    can add a method with the name of an attribute and show no conflict. The
+    attribute then replaces the method, and a call to it fails with a
+    TypeError. The satellite follow had a method _position_time, and the RA
+    rotation had an attribute with the same name."""
+    mount = RotatingMount()
+    started = rotate(mount, -20.0)
+    mount.turn(-20.5, started + 1)
+    mount.check_motion_timeout(started + 4)
+    assert mount.mount_status().rotation == ROTATION_DONE
+    hidden = []
+    for name in vars(mount):
+        member = inspect.getattr_static(MountControlBase, name, None)
+        if name not in FAKE_METHODS and (
+            callable(member) or isinstance(member, property)
+        ):
+            hidden.append(name)
+    assert hidden == []
