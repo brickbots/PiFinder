@@ -1170,8 +1170,9 @@ Press **RIGHT** to select the version.  The next screen shows the version and th
 * **Notes** shows the release notes of the version.
 * **Cancel** goes back to the list.
 
-**Install** shows only when the PiFinder is on USB-C power.  On battery, the screen asks you
-to plug in USB-C power, because an update must not stop part way.
+On battery, **Install** shows only when the battery has 20% charge or more.  Below that, the
+screen asks you to plug in USB-C power.  An update keeps the running version until the
+switch, so a flat battery during the download leaves the PiFinder as it was.
 
 Press **SQUARE** in the list to check for new versions again.
 
