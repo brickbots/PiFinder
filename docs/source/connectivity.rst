@@ -143,13 +143,16 @@ Internet access, follow these steps:
 4) Click the 'Network Setup' link in the top bar.  On a smaller screen, click the three stacked horizontal lines in the upper-left corner and select 'Network Setup'.
     .. image:: images/user_guide/pf_web_net0.png
 5) When prompted, enter the password for your PiFinder.  **Start > Web Login** shows it when you press **SQUARE**.
-6) Scroll down to the 'Wifi Networks' section and click the + button to add a network
+6) Scroll down to the 'Wifi Networks' section and click the + button to add a network.  If no network is saved yet, the form is already open.
     .. image:: images/user_guide/pf_web_net1.jpg
-7) Enter the name (SSID) and password of your network.  If your network has no password, leave the Password field blank.
+7) The form lists the networks that the PiFinder saw in its last scan.  Select your network, and its name goes into the Name field.  Or type the name (SSID).  Then enter the password.  If your network has no password, leave the Password field blank.
 8) Click the 'SAVE' button to save the new network
 9)  The network you added now appears in the 'Wifi Networks' section
 10) Scroll up and change the Wifi mode from 'Access Point' to 'Client'
 11) Click the 'UPDATE' button.  The PiFinder changes to Client mode at once.  It does not restart.
+
+The PiFinder cannot scan while its own network is on.  It scans at each start, before its own
+network starts.  To see the networks of a new place, restart the PiFinder.
 
 In Client mode the PiFinder's own network stops.  Connect your phone, tablet, or computer to your
 own network, then open http://pifinder.local again.

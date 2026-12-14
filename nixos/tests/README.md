@@ -17,6 +17,7 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | [first-password](first-password/) | `first-password` | The random password of the `pifinder` user on a new SD image. |
 | [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
 | [packs](packs/) | `packs` | Data packs: download, adoption of kept files, update and delete. |
+| [wifi-scan](wifi-scan/) | `wifi-scan` | The WiFi scan for the Network page: before a forced AP, in the grace period, and kept while the AP is up. |
 | [space-guard](space-guard/) | `space-guard` | The space guard frees space on a full card and keeps the paths in use. |
 
 ## End-to-end scripts

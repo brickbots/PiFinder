@@ -13,7 +13,7 @@ from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Optional
 
-from PiFinder import utils
+from PiFinder import utils, wifi_scan
 
 BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
 
@@ -107,6 +107,10 @@ class NetworkBase(ABC):
 
     @abstractmethod
     def add_wifi_network(self, ssid, key_mgmt, psk=None) -> None: ...
+
+    def get_last_scan(self) -> Optional[wifi_scan.Scan]:
+        """The networks that the PiFinder saw in its last WiFi scan."""
+        return wifi_scan.load()
 
     @abstractmethod
     def get_ap_name(self) -> str: ...

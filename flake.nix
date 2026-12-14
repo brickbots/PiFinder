@@ -576,6 +576,9 @@
     # image, and the change of both through sys_utils.
     checks.x86_64-linux.ap-security =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/ap-security/test.nix;
+    # VM test of the WiFi scan that the Network page lists.
+    checks.x86_64-linux.wifi-scan =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/wifi-scan/test.nix;
     # VM test of the random login password on a new SD image.
     checks.x86_64-linux.first-password =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/first-password/test.nix;

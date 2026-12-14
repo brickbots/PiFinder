@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-14 10:53+0100\n"
+"POT-Creation-Date: 2026-12-14 11:31+0100\n"
 "PO-Revision-Date: 2025-02-05 15:00+0800\n"
 "Last-Translator: ClawdPulse\n"
 "Language: zh_CN\n"
@@ -287,7 +287,7 @@ msgstr "%(field)s 不能超过 %(maximum)s 个字符"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:135 PiFinder/server.py:177 views/data.html:102
 #: views/edit_eyepiece.html:33 views/equipment.html:69 views/equipment.html:117
-#: views/locations.html:62 views/network.html:92
+#: views/locations.html:62 views/network.html:115
 msgid "Name"
 msgstr "名称"
 
@@ -380,103 +380,103 @@ msgid "Advanced"
 msgstr "高级"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:538 PiFinder/ui/wifi_connect.py:111
+#: PiFinder/server.py:539 PiFinder/ui/wifi_connect.py:111
 msgid "Network"
 msgstr "网络"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:564 PiFinder/server.py:596
+#: PiFinder/server.py:572 PiFinder/server.py:604
 msgid "GPS"
 msgstr "GPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:581 PiFinder/server.py:630 PiFinder/server.py:690
+#: PiFinder/server.py:589 PiFinder/server.py:638 PiFinder/server.py:698
 #: views/locations.html:63
 msgid "Latitude"
 msgstr "纬度"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:582 PiFinder/server.py:631 PiFinder/server.py:691
+#: PiFinder/server.py:590 PiFinder/server.py:639 PiFinder/server.py:699
 #: views/locations.html:64
 msgid "Longitude"
 msgstr "经度"
 
-#: PiFinder/server.py:583 PiFinder/server.py:632 PiFinder/server.py:692
+#: PiFinder/server.py:591 PiFinder/server.py:640 PiFinder/server.py:700
 #: PiFinder/ui/menu_structure.py:180 views/locations.html:65
 msgid "Altitude"
 msgstr "高度"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:591
+#: PiFinder/server.py:599
 msgid "Date and time must be YYYY-MM-DD h:m:s"
 msgstr "日期和时间必须为 YYYY-MM-DD h:m:s 格式"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:620 PiFinder/server.py:673 PiFinder/server.py:726
+#: PiFinder/server.py:628 PiFinder/server.py:681 PiFinder/server.py:734
 #: views/base.html:21 views/base.html:33
 msgid "Locations"
 msgstr "位置列表"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:634 PiFinder/server.py:694 PiFinder/ui/object_list.py:414
+#: PiFinder/server.py:642 PiFinder/server.py:702 PiFinder/ui/object_list.py:414
 #: views/data.html:173 views/locations.html:66
 msgid "Error"
 msgstr "错误"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:640 PiFinder/server.py:700
+#: PiFinder/server.py:648 PiFinder/server.py:708
 msgid "Location name is required"
 msgstr "位置名称为必填项"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:642 PiFinder/server.py:702
+#: PiFinder/server.py:650 PiFinder/server.py:710
 msgid "Latitude must be between -90 and 90"
 msgstr "纬度须在-90到90之间"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:644 PiFinder/server.py:704
+#: PiFinder/server.py:652 PiFinder/server.py:712
 msgid "Longitude must be between -180 and 180"
 msgstr "经度须在-180到180之间"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:647 PiFinder/server.py:707
+#: PiFinder/server.py:655 PiFinder/server.py:715
 msgid "Altitude must be between -1000 and 10000 meters"
 msgstr "海拔须在-1000到10000米之间"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:650 PiFinder/server.py:710
+#: PiFinder/server.py:658 PiFinder/server.py:718
 msgid "Error must be between 0 and 10000 meters"
 msgstr "误差须在0到10000米之间"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:800
+#: PiFinder/server.py:808
 msgid "The AP network name must have 1 to 32 characters."
 msgstr "AP网络名称必须为1到32个字符。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:803
+#: PiFinder/server.py:811
 msgid ""
 "The AP password must have 8 to 63 characters: letters without accents, "
 "digits, spaces and symbols."
 msgstr "AP密码必须为8到63个字符：不带重音的字母、数字、空格和符号。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:807
+#: PiFinder/server.py:815
 msgid "Select a WiFi country from the list."
 msgstr "请从列表中选择WiFi国家/地区。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:816
+#: PiFinder/server.py:824
 msgid "The access point settings were not saved."
 msgstr "接入点设置未保存。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:825
+#: PiFinder/server.py:833
 msgid "The WiFi country was not saved."
 msgstr "WiFi国家/地区未保存。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:827
+#: PiFinder/server.py:835
 #, python-brace-format
 msgid ""
 "Network settings updated — no restart needed. This device is now "
@@ -486,154 +486,154 @@ msgstr ""
 "网络设置已更新——无需重启。现在可通过 http://{host}.local "
 "访问本设备。如果您更改了主机名，之前的地址将失效，请在新地址重新连接。"
 
-#: PiFinder/server.py:842 PiFinder/server.py:851 PiFinder/server.py:855
-#: PiFinder/server.py:859 PiFinder/server.py:1262
+#: PiFinder/server.py:850 PiFinder/server.py:859 PiFinder/server.py:863
+#: PiFinder/server.py:867 PiFinder/server.py:1270
 #: PiFinder/ui/menu_structure.py:946 views/base.html:24 views/base.html:36
 #: views/tools.html:6
 msgid "Tools"
 msgstr "工具"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:843
+#: PiFinder/server.py:851
 msgid "You must fill in all password fields"
 msgstr "请填写所有密码字段"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:851
+#: PiFinder/server.py:859
 msgid "Password Changed"
 msgstr "密码已修改"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:855
+#: PiFinder/server.py:863
 msgid "Incorrect current password"
 msgstr "当前密码错误"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:859
+#: PiFinder/server.py:867
 msgid "New passwords do not match"
 msgstr "两次输入的新密码不一致"
 
-#: PiFinder/server.py:884 PiFinder/server.py:894 PiFinder/server.py:909
-#: PiFinder/server.py:928 PiFinder/server.py:1035 PiFinder/server.py:1093
-#: PiFinder/server.py:1099 PiFinder/server.py:1114 PiFinder/server.py:1176
-#: PiFinder/server.py:1182 PiFinder/server.py:1197 PiFinder/ui/equipment.py:15
+#: PiFinder/server.py:892 PiFinder/server.py:902 PiFinder/server.py:917
+#: PiFinder/server.py:936 PiFinder/server.py:1043 PiFinder/server.py:1101
+#: PiFinder/server.py:1107 PiFinder/server.py:1122 PiFinder/server.py:1184
+#: PiFinder/server.py:1190 PiFinder/server.py:1205 PiFinder/ui/equipment.py:15
 #: PiFinder/ui/menu_structure.py:951 views/base.html:22 views/base.html:34
 #: views/equipment.html:6
 msgid "Equipment"
 msgstr "设备"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:904 PiFinder/server.py:1127 PiFinder/server.py:1192
+#: PiFinder/server.py:912 PiFinder/server.py:1135 PiFinder/server.py:1200
 msgid "No such instrument"
 msgstr "找不到该器材"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:915
+#: PiFinder/server.py:923
 msgid "set as active instrument."
 msgstr "已设为当前望远镜。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:923 PiFinder/server.py:1046 PiFinder/server.py:1109
+#: PiFinder/server.py:931 PiFinder/server.py:1054 PiFinder/server.py:1117
 msgid "No such eyepiece"
 msgstr "找不到该目镜"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:934
+#: PiFinder/server.py:942
 msgid "set as active eyepiece."
 msgstr "已设为当前目镜。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1028
+#: PiFinder/server.py:1036
 msgid "Equipment Imported, restart your PiFinder to use this new data"
 msgstr "设备已导入，重启PiFinder后生效"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1032
+#: PiFinder/server.py:1040
 #, python-format
 msgid "%s entries were skipped because DeepskyLog had no usable values for them."
 msgstr "%s 条记录被跳过，因为 DeepskyLog 没有可用的数值。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1054 PiFinder/server.py:1071
+#: PiFinder/server.py:1062 PiFinder/server.py:1079
 msgid "Edit Eyepiece"
 msgstr "编辑目镜"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1095
+#: PiFinder/server.py:1103
 #, python-format
 msgid "Could not save eyepiece: %s"
 msgstr "无法保存目镜：%s"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1101
+#: PiFinder/server.py:1109
 msgid "Eyepiece added, restart your PiFinder to use"
 msgstr "目镜已添加，重启PiFinder后生效"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1117
+#: PiFinder/server.py:1125
 msgid "Eyepiece Deleted, restart your PiFinder to remove from menu"
 msgstr "目镜已删除，重启PiFinder后从菜单移除"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1135 PiFinder/server.py:1154
+#: PiFinder/server.py:1143 PiFinder/server.py:1162
 msgid "Edit Instrument"
 msgstr "编辑望远镜"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1178
+#: PiFinder/server.py:1186
 #, python-format
 msgid "Could not save instrument: %s"
 msgstr "无法保存器材：%s"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1184
+#: PiFinder/server.py:1192
 msgid "Instrument Added, restart your PiFinder to use"
 msgstr "望远镜已添加，重启PiFinder后生效"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1200
+#: PiFinder/server.py:1208
 msgid "Instrument Deleted, restart your PiFinder to remove from menu"
 msgstr "望远镜已删除，重启PiFinder后从菜单移除"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1227 views/base.html:20 views/base.html:32
+#: PiFinder/server.py:1235 views/base.html:20 views/base.html:32
 msgid "Observations"
 msgstr "观测记录"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1256
+#: PiFinder/server.py:1264
 msgid "Session Log"
 msgstr "观测日志"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1267 PiFinder/server.py:1370 views/base.html:25
+#: PiFinder/server.py:1275 PiFinder/server.py:1378 views/base.html:25
 #: views/base.html:37
 msgid "Logs"
 msgstr "日志"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1370
+#: PiFinder/server.py:1378
 msgid "Error creating log archive"
 msgstr "创建日志压缩包失败"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1406 views/restart_pifinder.html:6
+#: PiFinder/server.py:1414 views/restart_pifinder.html:6
 msgid "Restarting PiFinder"
 msgstr "正在重启PiFinder"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1447 views/base.html:23 views/base.html:35
+#: PiFinder/server.py:1455 views/base.html:23 views/base.html:35
 #: views/data.html:69
 msgid "Data"
 msgstr "数据"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1491
+#: PiFinder/server.py:1499
 msgid "No file provided"
 msgstr "未提供文件"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1587
+#: PiFinder/server.py:1595
 msgid "Restart PiFinder"
 msgstr "重启PiFinder"
 
@@ -955,7 +955,7 @@ msgstr "重试"
 #: views/data.html:124 views/data.html:151 views/edit_eyepiece.html:67
 #: views/edit_instrument.html:113 views/equipment.html:58
 #: views/location_form.html:77 views/locations.html:187
-#: views/locations.html:200 views/network.html:106 views/network_item.html:19
+#: views/locations.html:200 views/network.html:129 views/network_item.html:19
 #: views/tools.html:97
 msgid "Cancel"
 msgstr "取消"
@@ -1196,7 +1196,7 @@ msgstr "精确"
 msgid "Precise"
 msgstr "精准"
 
-#: PiFinder/ui/gpsstatus.py:46 views/gps.html:84 views/network.html:104
+#: PiFinder/ui/gpsstatus.py:46 views/gps.html:84 views/network.html:127
 msgid "Save"
 msgstr "保存"
 
@@ -1257,7 +1257,7 @@ msgstr "锁定类型:"
 
 #: PiFinder/ui/gpsstatus.py:211 PiFinder/ui/menu_structure.py:186
 #: PiFinder/ui/menu_structure.py:218 PiFinder/ui/wifi_connect.py:112
-#: views/network.html:97
+#: views/network.html:120
 msgid "None"
 msgstr "无"
 
@@ -3455,7 +3455,7 @@ msgstr "地址"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/web_login.py:103 PiFinder/ui/wifi_connect.py:112
-#: views/login.html:23 views/network.html:98
+#: views/login.html:23 views/network.html:121
 msgid "Password"
 msgstr "密码"
 
@@ -4677,7 +4677,7 @@ msgid "New AP Password"
 msgstr "新AP密码"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:37 views/network.html:99
+#: views/network.html:37 views/network.html:122
 msgid "Too Short"
 msgstr "太短"
 
@@ -4714,7 +4714,30 @@ msgid "Wifi Networks"
 msgstr "WiFi网络"
 
 # AI-TRANSLATED (claude): needs human review
+#: views/network.html:92
+msgid "Networks that the PiFinder sees. Select one, then enter its password."
+msgstr "PiFinder看到的网络。请选择一个，然后输入其密码。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:93
+#, python-brace-format
+msgid "Last scan: {minutes} min ago"
+msgstr "上次扫描：{minutes}分钟前"
+
+# AI-TRANSLATED (claude): needs human review
 #: views/network.html:99
+msgid "Saved"
+msgstr "已保存"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:108
+msgid ""
+"The PiFinder has not seen any networks yet. Enter the name of your "
+"network."
+msgstr "PiFinder还没有看到任何网络。请输入您的网络名称。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:122
 msgid "Min 8 Characters or leave None"
 msgstr "至少8个字符,或留空"
 

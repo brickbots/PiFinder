@@ -12,6 +12,14 @@ class RecordingNetwork(sys_utils_fake.Network):
         self.calls = []
         self.passphrase = "secret-pass-word"
         self.ap_ok = True
+        self.scan = sys_utils_fake.Network.get_last_scan(self)
+        self.saved = []
+
+    def get_last_scan(self):
+        return self.scan
+
+    def get_wifi_networks(self):
+        return self.saved
 
     def get_ap_passphrase(self):
         return self.passphrase
@@ -122,3 +130,32 @@ def test_a_failed_access_point_change_shows_an_error(web):
     response = client.post("/network/update", data=form())
     assert ("mode", "AP") not in network.calls
     assert 'id="network_error"' in response.get_data(as_text=True)
+
+
+@pytest.mark.unit
+def test_the_add_form_lists_the_seen_networks(web):
+    client, network = web
+    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    page = client.get("/network?add_new=1").get_data(as_text=True)
+    assert 'data-ssid="Home" data-secure="1"' in page
+    assert 'data-ssid="Cafe Guest" data-secure="0"' in page
+    assert page.index("Home") < page.index("Cafe Guest")
+    assert "(Saved)" in page
+    assert "Last scan: 2 min ago" in page
+
+
+@pytest.mark.unit
+def test_without_a_scan_the_user_types_the_name(web):
+    client, network = web
+    network.scan = None
+    page = client.get("/network?add_new=1").get_data(as_text=True)
+    assert "seen-network" not in page.split("<script>")[0]
+    assert "has not seen any networks" in page
+
+
+@pytest.mark.unit
+def test_the_add_form_opens_without_saved_networks(web):
+    client, network = web
+    assert 'id="new_network_form"' in client.get("/network").get_data(as_text=True)
+    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    assert 'id="new_network_form"' not in client.get("/network").get_data(as_text=True)

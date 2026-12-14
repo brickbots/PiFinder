@@ -573,9 +573,15 @@ class Server:
             )
 
         def render_network_page(**values):
+            scan = self.network.get_last_scan()
             return app.jinja_env.get_template("network.html").render(
                 title=_("Network"),
                 net=self.network,
+                scan=scan,
+                scan_minutes=int(max(0, time.time() - scan["time"]) // 60)
+                if scan
+                else 0,
+                saved_ssids={n["ssid"] for n in self.network.get_wifi_networks()},
                 countries=sorted(pytz.country_names.items(), key=lambda item: item[1]),
                 **values,
             )
@@ -583,8 +589,10 @@ class Server:
         @app.route("/network")
         @auth_required
         def network_page():
+            # Without a saved network, the add form is the next step.
             return render_network_page(
-                show_new_form=request.args.get("add_new", 0),
+                show_new_form=request.args.get("add_new", 0)
+                or not self.network.get_wifi_networks(),
             )
 
         @app.route("/gps")

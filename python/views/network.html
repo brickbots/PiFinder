@@ -86,6 +86,29 @@
       <tr class="grey-text text-lighten-1">
         <td> 
         <form class="col s12" action="/network/add" method="post" id="new_network_form">
+          <div class="row" id="seen_networks">
+            <div class="col s12">
+            {% if scan and scan.networks %}
+              <p>{{ _('Networks that the PiFinder sees. Select one, then enter its password.') }}
+                <span class="grey-text">{{ _('Last scan: {minutes} min ago').format(minutes=scan_minutes) }}</span></p>
+              <div class="collection" style="border: none;">
+              {% for seen in scan.networks %}
+                <a href="#!" class="collection-item grey darken-1 white-text seen-network"
+                   data-ssid="{{ seen.ssid }}" data-secure="{{ 1 if seen.secure else 0 }}">
+                  {{ seen.ssid }}
+                  {% if seen.ssid in saved_ssids %}<span class="grey-text text-lighten-2">({{ _('Saved') }})</span>{% endif %}
+                  <span class="secondary-content white-text">
+                    {% if seen.secure %}<i class="material-icons tiny">lock</i>{% endif %}
+                    {{ seen.signal }}%
+                  </span>
+                </a>
+              {% endfor %}
+              </div>
+            {% else %}
+              <p class="grey-text">{{ _('The PiFinder has not seen any networks yet. Enter the name of your network.') }}</p>
+            {% endif %}
+            </div>
+          </div>
           <div class="row">
             <div class="input-field col s12">
               <input placeholder="SSID" id="ssid" type="text" name="ssid">
@@ -128,5 +151,21 @@ document.addEventListener('DOMContentLoaded', function() {
     var elems = document.querySelectorAll('.modal');
         var instances = M.Modal.init(elems);
           });
+
+// A network from the scan list fills the name. A protected network then
+// needs its password.
+document.querySelectorAll('.seen-network').forEach(function(item) {
+  item.addEventListener('click', function(event) {
+    event.preventDefault();
+    document.getElementById('ssid').value = item.dataset.ssid;
+    var password = document.getElementById('password');
+    if (item.dataset.secure === '1') {
+      password.focus();
+    } else {
+      password.value = '';
+    }
+    M.updateTextFields();
+  });
+});
 </script>
 {% endblock %}

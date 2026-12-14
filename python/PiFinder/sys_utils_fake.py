@@ -1,11 +1,12 @@
 import filecmp
 import logging
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 from typing import Optional
 
-from PiFinder import utils
+from PiFinder import utils, wifi_scan
 from PiFinder.sys_utils_base import (
     NetworkBase,
     BACKUP_PATH,
@@ -35,6 +36,16 @@ class Network(NetworkBase):
 
     def add_wifi_network(self, ssid, key_mgmt, psk=None) -> None:
         pass
+
+    def get_last_scan(self) -> Optional[wifi_scan.Scan]:
+        return wifi_scan.Scan(
+            time=time.time() - 120,
+            networks=[
+                wifi_scan.SeenNetwork(ssid="Home", signal=78, secure=True),
+                wifi_scan.SeenNetwork(ssid="Neighbour 5G", signal=41, secure=True),
+                wifi_scan.SeenNetwork(ssid="Cafe Guest", signal=22, secure=False),
+            ],
+        )
 
     def get_ap_name(self) -> str:
         return "UNKN"
