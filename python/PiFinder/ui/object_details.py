@@ -7,9 +7,10 @@ This module contains all the UI code for the object details screen
 """
 
 from PiFinder.i18n import N_
-from PiFinder.object_images import get_display_image
+from PiFinder.object_images import get_display_image, has_display_image
 from PiFinder.object_images.image_base import ImageType
 from PiFinder.object_images.image_utils import (
+    create_no_image_placeholder,
     extent_perimeter_polylines,
     eyepiece_image_rotation,
     project_radec_to_chart,
@@ -22,6 +23,7 @@ from PiFinder.catalog_names import designation_prefix
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
 from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.data_packs import catalog_images_status, no_image_lines
 from PiFinder.ui.log import UILog
 from PiFinder.ui.ui_utils import (
     TextLayouterScroll,
@@ -225,7 +227,11 @@ class UIObjectDetails(UIModule):
         self._chart_geom = None
         self.eyepiece_input = EyepieceInput()  # Custom eyepiece input handler
         self.eyepiece_input_display = False  # Show eyepiece input popup
-        self._custom_eyepiece = None  # Reference to custom eyepiece object in equipment list (None = not active)
+        # The object has no image and no chart: the image view shows text in
+        # their place.
+        self._image_missing = False
+        self._no_image_lines: list = []
+        self._image_checked = 0.0
 
         # Default Marking Menu
         self._default_marking_menu = MarkingMenu(
@@ -574,9 +580,9 @@ class UIObjectDetails(UIModule):
             "flop": flop_image,
         }
 
-        if self._custom_eyepiece is not None:
+        if self.config_object.equipment.typed_eyepiece is not None:
             logger.info(
-                f">>> Using custom eyepiece: {eyepiece_text}, tfov={tfov}, mag={magnification}"
+                f">>> Using typed eyepiece: {eyepiece_text}, tfov={tfov}, mag={magnification}"
             )
         else:
             logger.info(
@@ -588,6 +594,14 @@ class UIObjectDetails(UIModule):
         # Regenerating in non-image modes creates a generator that sets
         # object_image=None, causing a black screen until consumed.
         if self.object_display_mode == DM_IMAGE:
+            self._check_image_missing()
+            if self._image_missing:
+                self._chart_generator = None
+                self.object_image = create_no_image_placeholder(
+                    self.display_class, lines=self._no_image_lines
+                )
+                return
+
             # Get or create chart generator (owned by UI layer)
             logger.info(">>> Getting chart generator...")
             chart_gen = self._get_gaia_chart_generator()
@@ -644,6 +658,35 @@ class UIObjectDetails(UIModule):
                 and hasattr(self.object_image, "image_type")
                 and self.object_image.image_type == ImageType.LOADING
             )
+
+    def _check_image_missing(self):
+        """Find out if the object has no image and no chart. Then the image
+        view shows the text of the No image screen."""
+        self._image_missing = not has_display_image(self.object, self._force_gaia_chart)
+        self._no_image_lines = (
+            no_image_lines(catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW)
+            if self._image_missing
+            else []
+        )
+        self._image_checked = time.monotonic()
+
+    def _refresh_missing_image(self):
+        """Once per second, while the image view shows no image: load the
+        image or chart when a data pack has it, and show the download
+        progress of the catalog-images pack."""
+        if not self._image_missing:
+            return
+        now = time.monotonic()
+        if now - self._image_checked < 1.0:
+            return
+        self._image_checked = now
+        lines = no_image_lines(
+            catalog_images_status(), self._SQUARE_, self._RIGHT_ARROW
+        )
+        if lines != self._no_image_lines or has_display_image(
+            self.object, self._force_gaia_chart
+        ):
+            self.update_object_info()
 
     @property
     def _is_gaia_chart(self):
@@ -1215,9 +1258,7 @@ class UIObjectDetails(UIModule):
         return chart_gen
 
     def _apply_custom_eyepiece(self):
-        """Apply the custom eyepiece focal length and update display"""
-        from PiFinder.equipment import Eyepiece
-
+        """Apply the typed eyepiece focal length and update display"""
         # Capture the focal length before resetting
         focal_length = self.eyepiece_input.focal_length_mm
 
@@ -1225,36 +1266,9 @@ class UIObjectDetails(UIModule):
         self.eyepiece_input.reset()
         self.eyepiece_input_display = False
 
-        # Apply the custom eyepiece
         if focal_length > 0:
-            logger.info(f">>> Applying custom eyepiece: {focal_length}mm")
-
-            # Remove old custom eyepiece if it exists
-            if (
-                self._custom_eyepiece is not None
-                and self._custom_eyepiece in self.config_object.equipment.eyepieces
-            ):
-                logger.info(
-                    f">>> Removing old custom eyepiece: {self._custom_eyepiece}"
-                )
-                self.config_object.equipment.eyepieces.remove(self._custom_eyepiece)
-
-            # Create and add new custom eyepiece
-            self._custom_eyepiece = Eyepiece(
-                make="Custom",
-                name=f"{focal_length}mm",
-                focal_length_mm=focal_length,
-                afov=50,  # Default AFOV for custom eyepiece
-                field_stop=0,
-            )
-            self.config_object.equipment.eyepieces.append(self._custom_eyepiece)
-            self.config_object.equipment.active_eyepiece_index = (
-                len(self.config_object.equipment.eyepieces) - 1
-            )
-            logger.info(
-                f">>> Added custom eyepiece to equipment list: {self._custom_eyepiece}"
-            )
-
+            eyepiece = self.config_object.equipment.use_typed_eyepiece(focal_length)
+            logger.info(f">>> Typed {focal_length}mm, active eyepiece: {eyepiece}")
             self.update_object_info()
             self.update()
         else:
@@ -1323,6 +1337,8 @@ class UIObjectDetails(UIModule):
             except Exception as e:
                 logger.error(f">>> Update check failed: {e}", exc_info=True)
                 pass
+        if self.object_display_mode == DM_IMAGE:
+            self._refresh_missing_image()
         # Clear screen
         self.draw.rectangle(
             [0, 0, self.display_class.resX, self.display_class.resY],
@@ -1605,63 +1621,10 @@ class UIObjectDetails(UIModule):
     def change_fov(self, direction):
         """
         Change field of view by cycling eyepieces.
-        If a custom eyepiece is active, jump to the nearest configured eyepiece and remove custom.
+        After a typed focal length, go to the nearest configured eyepiece.
         """
-        if self._custom_eyepiece is not None:
-            # Custom eyepiece is active - remove it and find nearest configured eyepiece
-            logger.info(">>> Custom eyepiece active, switching to configured eyepieces")
-            custom_focal_length = self._custom_eyepiece.focal_length_mm
-
-            # Remove custom eyepiece from equipment list
-            if self._custom_eyepiece in self.config_object.equipment.eyepieces:
-                self.config_object.equipment.eyepieces.remove(self._custom_eyepiece)
-            self._custom_eyepiece = None
-
-            # Get configured eyepieces (now that custom is removed)
-            eyepieces = self.config_object.equipment.eyepieces
-            if not eyepieces:
-                return
-
-            # Sort eyepieces by focal length
-            sorted_eyepieces = sorted(eyepieces, key=lambda e: e.focal_length_mm)
-
-            if direction > 0:
-                # Find next larger eyepiece (smaller magnification)
-                for ep in sorted_eyepieces:
-                    if ep.focal_length_mm > custom_focal_length:
-                        self.config_object.equipment.active_eyepiece_index = (
-                            eyepieces.index(ep)
-                        )
-                        logger.info(f">>> Jumped to next larger: {ep}")
-                        break
-                else:
-                    # No larger eyepiece found, wrap to smallest
-                    self.config_object.equipment.active_eyepiece_index = (
-                        eyepieces.index(sorted_eyepieces[0])
-                    )
-                    logger.info(f">>> Wrapped to smallest: {sorted_eyepieces[0]}")
-            else:
-                # Find next smaller eyepiece (larger magnification)
-                for i in range(len(sorted_eyepieces) - 1, -1, -1):
-                    ep = sorted_eyepieces[i]
-                    if ep.focal_length_mm < custom_focal_length:
-                        self.config_object.equipment.active_eyepiece_index = (
-                            eyepieces.index(ep)
-                        )
-                        logger.info(f">>> Jumped to next smaller: {ep}")
-                        break
-                else:
-                    # No smaller eyepiece found, wrap to largest
-                    self.config_object.equipment.active_eyepiece_index = (
-                        eyepieces.index(sorted_eyepieces[-1])
-                    )
-                    logger.info(f">>> Wrapped to largest: {sorted_eyepieces[-1]}")
-        else:
-            # Normal eyepiece cycling
-            self.config_object.equipment.cycle_eyepieces(direction)
-            logger.info(
-                f">>> Normal cycle to: {self.config_object.equipment.active_eyepiece}"
-            )
+        eyepiece = self.config_object.equipment.cycle_eyepieces(direction)
+        logger.info(f">>> Cycle to: {eyepiece}")
 
         self.update_object_info()
         self.update()

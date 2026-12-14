@@ -104,3 +104,36 @@ def test_undecodable_locations_falls_back_to_empty(config_dir, caplog):
 
     assert cfg.locations.locations == []
     assert "Could not load saved locations" in caplog.text
+
+
+@pytest.mark.unit
+def test_saved_typed_eyepieces_are_removed_at_load(config_dir):
+    nagler = {
+        "make": "TeleVue",
+        "name": "Nagler",
+        "focal_length_mm": 31.0,
+        "afov": 82,
+        "field_stop": 0,
+    }
+    typed = {
+        "make": "Custom",
+        "name": "31mm",
+        "focal_length_mm": 31,
+        "afov": 50,
+        "field_stop": 0,
+    }
+    write_config(
+        config_dir,
+        {
+            "telescopes": [],
+            "eyepieces": [nagler, typed],
+            "active_eyepiece_index": 1,
+        },
+    )
+
+    cfg = config.Config()
+
+    assert [e.name for e in cfg.equipment.eyepieces] == ["Nagler"]
+    assert cfg.equipment.active_eyepiece.name == "Nagler"
+    saved = json.loads((config_dir / "config.json").read_text())
+    assert [e["name"] for e in saved["equipment"]["eyepieces"]] == ["Nagler"]
