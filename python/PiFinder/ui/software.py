@@ -374,12 +374,21 @@ def format_amount(done: int, total: int) -> str:
     return f"{done / 1073741824:.1f}/{total / 1073741824:.1f} GB"
 
 
-def on_battery(shared_state) -> bool:
-    """True when the charger reports no USB-C power. Hardware without the
-    charger (rev3) reports no battery state; it cannot tell, so it counts as
-    on USB-C power."""
+# On battery, an update needs at least this charge. A NixOS update keeps the
+# running version until the switch, so a flat battery during the download
+# leaves the PiFinder as it was.
+MIN_UPDATE_CHARGE_PCT = 20
+
+
+def battery_too_low(shared_state) -> bool:
+    """True on battery with less than MIN_UPDATE_CHARGE_PCT charge, or with
+    a charge that the charger cannot measure (below the ADC blind floor). On
+    USB-C power, and on hardware without the charger (rev3), False."""
     battery = shared_state.battery() if shared_state is not None else None
-    return battery is not None and not battery.on_external_power
+    if battery is None or battery.on_external_power:
+        return False
+    charge = battery.state_of_charge_pct
+    return charge is None or charge < MIN_UPDATE_CHARGE_PCT
 
 
 def update_needed(current_version: str, repo_version: str) -> bool:
@@ -992,8 +1001,9 @@ class UISoftware(UIModule):
         )
 
     def _refresh_confirm_options(self) -> bool:
-        """Offer Install only on USB-C power. Returns True on battery."""
-        battery = on_battery(self.shared_state)
+        """Offer Install only on USB-C power or with enough battery charge.
+        Returns True when the battery is too low."""
+        battery = battery_too_low(self.shared_state)
         version = self._selected_version or {}
         options = []
         if not version.get("unavailable") and not battery:
