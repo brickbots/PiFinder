@@ -398,6 +398,8 @@ Diagnostics
    Report
       A summary of the state of the PiFinder and the last errors.  **SQUARE**
       shows it as QR codes.  Take a photo of each page and send the photos.
+      Press **SQUARE** again for a QR video with more of the log.  Film it for
+      10 seconds and send the video.
    Debug Log
       On or Off.  On records more detail in the log.  It stops when you switch
       off or reboot the PiFinder.

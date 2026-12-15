@@ -53,42 +53,89 @@ def test_a_changed_byte_fails_the_check():
 
 
 @pytest.mark.parametrize(
-    "size, expected",
-    [((128, 128), (1, 25)), ((176, 176), (1, 37)), ((320, 240), (2, 24))],
+    "size, video, expected",
+    [
+        ((128, 128), False, (1, 25)),
+        ((176, 176), False, (1, 37)),
+        ((320, 240), False, (2, 24)),
+        ((128, 128), True, (2, 10)),
+        ((176, 176), True, (2, 16)),
+        ((320, 240), True, (3, 14)),
+    ],
 )
-def test_layout(size, expected):
-    assert diag_qr.layout(*size) == expected
+def test_layout(size, video, expected):
+    assert diag_qr.layout(*size, video=video) == expected
 
 
 def test_pages_in_any_order_and_twice():
     text = report_text(20000)
-    pages = diag_qr.pages(text, 10)
+    pieces = diag_qr.split(text, 10)
+    pages = diag_qr.frames(pieces, len(pieces))
     assert len(pages) > 2
     shuffled = pages[::-1] + pages[:1]
-    assert diag_qr.join_pages(shuffled) == text
+    assert diag_qr.decode_frames(shuffled) == text
 
 
-def test_a_missing_page_or_another_report():
-    pages = diag_qr.pages(report_text(20000), 10)
-    with pytest.raises(ValueError, match="missing pages: \\[2\\]"):
-        diag_qr.join_pages(pages[:1] + pages[2:])
-    other = diag_qr.pages(report_text(20000, seed=2), 10)
-    with pytest.raises(ValueError, match="different reports"):
-        diag_qr.join_pages(pages + other[:1])
+def test_a_missing_page():
+    pieces = diag_qr.split(report_text(20000), 10)
+    pages = diag_qr.frames(pieces, len(pieces))
+    with pytest.raises(ValueError, match=f"missing pages: \\[2\\] of {len(pages)}"):
+        diag_qr.decode_frames(pages[:1] + pages[2:])
     with pytest.raises(ValueError, match="no PiFinder"):
-        diag_qr.join_pages(["WIFI:S:Home;;"])
+        diag_qr.decode_frames(["WIFI:S:Home;;"])
 
 
-def test_fit_pages_uses_fewer_log_lines():
+def test_of_two_reports_the_longer_complete_one():
+    short, long = report_text(2000), report_text(20000, seed=2)
+    pieces = diag_qr.split(short, 10)
+    photos = diag_qr.frames(pieces, len(pieces))
+    video = diag_qr.frames(diag_qr.split(long, 10), 40)
+    assert diag_qr.decode_frames(photos + video) == long
+    assert diag_qr.decode_frames(photos + video[:3]) == short
+
+
+def test_the_video_gives_the_data_with_lost_frames():
+    text = report_text(30000)
+    pieces = diag_qr.split(text, 10)
+    count = len(pieces)
+    video = diag_qr.frames(pieces, 2 * count)
+    rng = random.Random(3)
+    # Most of the pieces themselves are lost: the mixed frames give them.
+    kept = video[: count // 4] + rng.sample(video[count:], count - count // 4 + 3)
+    rng.shuffle(kept)
+    assert diag_qr.decode_frames(kept) == text
+    with pytest.raises(ValueError, match="the video must be longer"):
+        diag_qr.decode_frames(video[count : 2 * count - 5])
+
+
+def test_a_frame_of_only_fill_can_be_drawn():
+    """qrcode fails on a block of zero bits. The fill must not make one."""
+    version = 16
+    text = "x"
+    pieces = diag_qr.split(text, version)
+    assert pieces[0].endswith(diag_qr._FILL * 100)
+    for frame in diag_qr.frames(pieces, 3):
+        qr_fixed_image(frame, version, 1, diag_qr.QUIET_MODULES)
+
+
+def test_fit_uses_fewer_log_lines():
     asked = []
 
-    def make_text(log_lines):
-        asked.append(log_lines)
-        return report_text(400 * log_lines + 200)
+    def make_text(step):
+        asked.append(step)
+        return report_text(400 * step[0] + 200)
 
-    pages = diag_qr.fit_pages(make_text, 25, 2)
-    assert len(pages) <= 2
-    assert asked[0] == diag_qr.LOG_LINE_STEPS[0] and len(asked) > 1
+    pieces = diag_qr.fit(make_text, diag_qr.PHOTO_STEPS, 25, 2)
+    assert len(pieces) <= 2
+    assert asked[0] == diag_qr.PHOTO_STEPS[0] and len(asked) > 1
+
+
+def test_fit_cuts_a_text_that_is_too_long():
+    pieces = diag_qr.fit(lambda step: report_text(50000), [(0, 0)], 10, 2)
+    assert len(pieces) <= 2
+    assert report_text(50000).startswith(
+        diag_qr.decode_frames(diag_qr.frames(pieces, 2))
+    )
 
 
 def screen_image(mask, scale=4):
@@ -100,28 +147,31 @@ def screen_image(mask, scale=4):
     )
 
 
+@pytest.mark.parametrize("video", [False, True])
 @pytest.mark.parametrize("display_cls", DISPLAYS)
-def test_each_diagnostics_page_is_readable(display_cls):
+def test_each_diagnostics_frame_is_readable(display_cls, video):
     display = display_cls()
-    scale, version = diag_qr.layout(display.resX, display.resY)
-    pages = diag_qr.pages(report_text(3000), version)
+    scale, version = diag_qr.layout(display.resX, display.resY, video)
+    pieces = diag_qr.split(report_text(3000), version)
     found = []
-    for page in pages:
-        mask = qr_fixed_image(page, version, scale, diag_qr.QUIET_MODULES)
+    for frame in diag_qr.frames(pieces, len(pieces) + video):
+        mask = qr_fixed_image(frame, version, scale, diag_qr.QUIET_MODULES)
         assert mask.width <= display.resX
         assert mask.height <= display.resY - diag_qr.BAR_PIXELS
         found += diag_decode.read_image(screen_image(mask))
-    assert diag_qr.join_pages(found) == report_text(3000)
+    assert len(found) == len(pieces) + video
+    assert diag_qr.decode_frames(found) == report_text(3000)
 
 
+@pytest.mark.parametrize("video", [False, True])
 @pytest.mark.parametrize("display_cls", DISPLAYS)
-def test_a_full_page_fits_its_version(display_cls):
+def test_a_full_frame_fits_its_version(display_cls, video):
     display = display_cls()
-    scale, version = diag_qr.layout(display.resX, display.resY)
+    scale, version = diag_qr.layout(display.resX, display.resY, video)
     text = diag_qr.B45[:45] * 100
-    page = diag_qr.MAGIC + text[: diag_qr.CAPACITY_M[version - 1] - 3]
-    mask = qr_fixed_image(page, version, scale, diag_qr.QUIET_MODULES)
-    assert diag_decode.read_image(screen_image(mask)) == [page]
+    frame = diag_qr.MAGIC + text[: diag_qr.CAPACITY_M[version - 1] - 3]
+    mask = qr_fixed_image(frame, version, scale, diag_qr.QUIET_MODULES)
+    assert diag_decode.read_image(screen_image(mask)) == [frame]
 
 
 @pytest.mark.parametrize("display_cls", DISPLAYS)

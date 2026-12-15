@@ -8,6 +8,7 @@ from the dev dependencies, and ffmpeg for a video.
     uv run python -m PiFinder.diag_decode video.mp4 > report.txt
 
 The photos can be in any order, and a page can be in more than one photo.
+A video of the QR video screen must show at least one full loop (10 s).
 """
 
 import argparse
@@ -22,22 +23,27 @@ from PIL import Image, ImageOps
 
 from PiFinder import diag_qr
 
+QR_FORMAT = zxingcpp.BarcodeFormats(zxingcpp.BarcodeFormat.QRCode)
 VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
-# Frames for each second of a video. A page is on the screen for some seconds.
-VIDEO_FPS = 4
+# Frames read for each second of a video: about 2 for each QR frame of the
+# video screen (diag_qr.VIDEO_FPS).
+VIDEO_FPS = 15
 
 
 def read_image(image: Image.Image) -> List[str]:
     """The texts of the QR codes in an image."""
     # The screen is red on black: the red channel has the full contrast.
     gray = image.convert("RGB").getchannel("R")
-    found = [r.text for r in zxingcpp.read_barcodes(gray) if r.valid]
-    if not found:
-        # A photo with a dark code on a light screen can also be inverted.
+    for candidate in (gray, ImageOps.invert(gray)):
+        # Only QR codes: the pixel grid can look like a short barcode.
         found = [
-            r.text for r in zxingcpp.read_barcodes(ImageOps.invert(gray)) if r.valid
+            r.text
+            for r in zxingcpp.read_barcodes(candidate, formats=QR_FORMAT)
+            if r.valid
         ]
-    return found
+        if found:
+            return found
+    return []
 
 
 def video_frames(video: Path, folder: Path) -> List[Path]:
@@ -71,7 +77,7 @@ def main() -> None:
     parser.add_argument("files", nargs="+", type=Path, help="photos or videos")
     args = parser.parse_args()
     try:
-        print(diag_qr.join_pages(read_files(args.files)))
+        print(diag_qr.decode_frames(read_files(args.files)))
     except ValueError as e:
         sys.exit(f"Cannot make the report: {e}")
 

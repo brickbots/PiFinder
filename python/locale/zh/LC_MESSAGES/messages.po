@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-15 08:06+0100\n"
+"POT-Creation-Date: 2026-12-15 09:50+0100\n"
 "PO-Revision-Date: 2025-02-05 15:00+0800\n"
 "Last-Translator: ClawdPulse\n"
 "Language: zh_CN\n"
@@ -1157,22 +1157,27 @@ msgstr ""
 "设置位置"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/diagnostics.py:75 PiFinder/ui/gpsstatus.py:260
+#: PiFinder/ui/diagnostics.py:81 PiFinder/ui/gpsstatus.py:260
 #, python-brace-format
 msgid "Error: {error}"
 msgstr "误差: {error}"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows the SQUARE key.
-#: PiFinder/ui/diagnostics.py:85
+#: PiFinder/ui/diagnostics.py:93
 #, python-brace-format
-msgid "{square} QR codes for a photo"
-msgstr "{square} 拍照用二维码"
+msgid "{square} QR codes for a photo or a video"
+msgstr "{square} 用于拍照或录像的二维码"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/diagnostics.py:99
+#: PiFinder/ui/diagnostics.py:127
 msgid "Collecting..."
 msgstr "正在收集..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py:134
+msgid "Preparing the video..."
+msgstr "正在准备视频..."
 
 #: PiFinder/ui/equipment.py:40
 msgid "No telescope selected"
@@ -4017,8 +4022,8 @@ msgstr "诊断"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:428
-msgid "Text / QR"
-msgstr "文字 / QR"
+msgid "Text / photo / video"
+msgstr "文本 / 照片 / 视频"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:430
@@ -4042,14 +4047,25 @@ msgid ""
 msgstr "按 {square} 显示二维码。在约 20 厘米处拍下每一页。按 {right} 显示下一页。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:446
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:447
+#, python-brace-format
 msgid ""
-"Send the photos by email or on Discord. Send the original photos: some "
-"chat apps make photos smaller, and the codes then cannot be read."
-msgstr "通过电子邮件或 Discord 发送照片。请发送原始照片：有些聊天应用会压缩照片，二维码就无法读取。"
+"Press {square} again for the QR video. It has more of the log. Film the "
+"screen from about 15 cm for 10 seconds, until the bar under the code is "
+"full again."
+msgstr "再按 {square} 显示二维码视频，它包含更多日志。在约 15 厘米处拍摄屏幕 10 秒，直到代码下方的进度条再次填满。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:451
+#: PiFinder/ui/help/content.py:452
+msgid ""
+"Send the photos or the video by email or on Discord. Send the original "
+"files: some chat apps make them smaller, and the codes then cannot be "
+"read."
+msgstr "通过电子邮件或 Discord 发送照片或视频。请发送原始文件：某些聊天应用会压缩文件，二维码将无法读取。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:457
 msgid ""
 "With a network, the Tools page of the web interface has a file with more "
 "data."
@@ -5275,4 +5291,8 @@ msgstr "执行"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "and restart PiFinder?"
 #~ msgstr "并重启PiFinder吗?"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Text / QR"
+#~ msgstr "文字 / QR"
 

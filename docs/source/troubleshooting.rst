@@ -138,21 +138,25 @@ contain your location.  Select the way that works on your PiFinder:
   is broken.  It does not need the internet: the phone can be on the WiFi of the PiFinder.
 - **With the screen, and no network.**  Select **Tools > Diagnostics > Report**.  The
   screen shows a summary.  Press **SQUARE** for QR codes.  Take a photo of each page from
-  about 20 cm, and press **RIGHT** for the next page.  Send the original photos: some chat
-  apps make photos smaller, and the codes then cannot be read.
+  about 20 cm, and press **RIGHT** for the next page.
+- **A video of the screen.**  Press **SQUARE** again for the QR video.  It contains more of
+  the log than the photos.  Film the screen from about 15 cm for 10 seconds, until the bar
+  under the code is full again.  Hold the phone still.
 - **With the SD card in a computer.**  See the next section.
+
+Send the original photos or video by email or on Discord.  Some chat apps, such as
+WhatsApp, make photos and videos smaller, and the codes then cannot be read.
 
 For more detail, set **Debug logging** on before you make the fault happen again (see
 :ref:`connectivity:logging configuration`).
 
-The PiFinder team reads the photos with this command, from the ``python`` folder of the
-repository:
+The PiFinder team reads the photos or the video with this command, from the ``python``
+folder of the repository.  For a video, it needs ``ffmpeg``.
 
 .. code-block:: bash
 
    uv run python -m PiFinder.diag_decode photo1.jpg photo2.jpg
-
-It also reads a video of the pages.  For a video, it needs ``ffmpeg``.
+   uv run python -m PiFinder.diag_decode video.mp4
 
 
 Getting the details of a failure

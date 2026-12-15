@@ -31,23 +31,67 @@ def device(monkeypatch, tmp_path):
     return data, commands
 
 
-def test_log_problems_are_the_last_warnings_and_errors(tmp_path):
-    log = tmp_path / "pifinder.log"
-    lines = [f"t MainProcess-UI:INFO:info {i}" for i in range(5)]
-    lines += [f"t Solver-Solver:WARNING:warn {i}" for i in range(5)]
-    lines += ["t Main-UI:ERROR:boom", "Traceback (most recent call last):"]
-    log.write_text("\n".join(lines) + "\n")
-    assert diag_report.log_problems(log, 3) == [
-        "t Solver-Solver:WARNING:warn 4",
-        "t Main-UI:ERROR:boom",
-        "Traceback (most recent call last):",
+LOG = """\
+2026-12-15 10:00:00,001 MainProcess-UI:INFO:start
+2026-12-15 10:00:01,002 SkySafariServer-pos_server:ERROR:Unexpected server error
+Traceback (most recent call last):
+  File "pos_server.py", line 10, in run
+    sock.accept()
+OSError: [Errno 98] Address already in use
+2026-12-15 10:00:06,003 SkySafariServer-pos_server:ERROR:Unexpected server error
+Traceback (most recent call last):
+  File "pos_server.py", line 10, in run
+    sock.accept()
+OSError: [Errno 98] Address already in use
+2026-12-15 10:00:07,004 MainProcess-UI:INFO:key
+2026-12-15 10:00:11,005 SkySafariServer-pos_server:ERROR:Unexpected server error
+Traceback (most recent call last):
+OSError: [Errno 98] Address already in use
+2026-12-15 10:00:12,006 Solver-Solver:WARNING:no solve
+"""
+
+
+def test_a_traceback_gives_its_exception_and_repeats_collapse(device):
+    data, _commands = device
+    (data / "pifinder.log").write_text(LOG)
+    report = diag_report.collect(log_lines=40, tail_lines=10)
+    problems = dict((title, entries) for title, entries, _kind in report.sections)[
+        "App log warnings and errors"
+    ]
+    assert problems == [
+        "2026-12-15 10:00:01,002 SkySafariServer-pos_server:ERROR:Unexpected"
+        " server error\n  OSError: [Errno 98] Address already in use"
+        "\n  (3 times, the last at 2026-12-15 10:00:11,005)",
+        "2026-12-15 10:00:12,006 Solver-Solver:WARNING:no solve",
+    ]
+    # In all records, an INFO line is between the 2nd and the 3rd error.
+    text = report.text(1, 10)
+    assert "== App log, last records ==\n2026-12-15 10:00:00,001" in text
+    assert text.count("Address already in use") == 2
+    assert "(2 times, the last at 2026-12-15 10:00:06,003)" in text
+    assert "== App log warnings and errors ==\n2026-12-15 10:00:12,006" in text
+    assert "App log, last records" not in report.text(1)
+
+
+def test_journal_repeats_collapse():
+    lines = [
+        "2026-12-15T10:00:01+0100 pifinder nmcli[12]: no device",
+        "2026-12-15T10:00:02+0100 pifinder nmcli[12]: no device",
+        "2026-12-15T10:00:03+0100 pifinder kernel: undervoltage",
+    ]
+    assert diag_report.collapse(lines, diag_report._JOURNAL_TIME_RE) == [
+        lines[0] + "\n  (2 times, the last at 2026-12-15T10:00:02+0100)",
+        lines[2],
     ]
 
 
 def test_the_text_can_have_fewer_log_lines():
     report = diag_report.Report(
         ["head"],
-        [("Network", ["wlan0"], False), ("Log", ["a", "b", "c"], True)],
+        [
+            ("Network", ["wlan0"], diag_report.TEXT),
+            ("Log", ["a", "b", "c"], diag_report.PROBLEMS),
+        ],
     )
     assert report.text() == "head\n\n== Network ==\nwlan0\n\n== Log ==\na\nb\nc\n"
     assert "== Log ==\nc\n" in report.text(1)
@@ -57,11 +101,15 @@ def test_the_text_can_have_fewer_log_lines():
 
 def test_summary(device):
     data, commands = device
-    (data / "pifinder.log").write_text("t Main-UI:ERROR:boom\n")
+    (data / "pifinder.log").write_text("2026-12-15 10:00:00,001 Main-UI:ERROR:boom\n")
     text = diag_report.summary()
     assert "Version: 3.1.3" in text
     assert "Debug logging: off" in text
-    assert "== App log warnings and errors ==\nt Main-UI:ERROR:boom" in text
+    assert (
+        "== App log warnings and errors ==\n2026-12-15 10:00:00,001 Main-UI:ERROR:boom"
+        in text
+    )
+    assert "App log, last records" not in text
     assert ["systemctl", "--failed", "--no-legend", "--plain"] in commands
 
 

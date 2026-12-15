@@ -1,7 +1,9 @@
 """
 The diagnostics report for support (ADR 0056).
 
-- summary(): a short text. The device shows it, and as QR codes for a photo.
+- collect(): the data of a short text report. The device shows it, and as QR
+  codes for photos or a video. The video also gets the last lines of the app
+  log.
 - write_bundle(): a zip for the web download, with the summary, the app logs,
   the journal, the kernel log, the diagnostics records and the config.
 
@@ -35,9 +37,16 @@ LOG_FILE_RE = re.compile(r"^pifinder.*\.log(\.\d+)?$")
 # The bundle gets the newest app log text up to this size. The zip is then
 # about 6 MB, below the 10 MB limit of Discord, and a Pi 4 makes it fast.
 BUNDLE_LOG_BYTES = 40 * 1024 * 1024
-# The summary reads the warnings and errors from the end of pifinder.log.
-LOG_TAIL_BYTES = 512 * 1024
-_PROBLEM_RE = re.compile(r":(WARNING|ERROR|CRITICAL):|Traceback")
+# The report reads the records from the end of pifinder.log.
+LOG_TAIL_BYTES = 1024 * 1024
+# A record of the app log starts with its time. Other lines, such as the lines
+# of a traceback, belong to the record before them.
+_RECORD_RE = re.compile(r"^\d{4}-\d\d-\d\d \d\d:\d\d:\d\d(,\d+)? ")
+_PROBLEM_RE = re.compile(r":(WARNING|ERROR|CRITICAL):")
+# The time at the start of a journal line (journalctl -o short-iso).
+_JOURNAL_TIME_RE = re.compile(r"^\S+ ")
+# The kinds of report sections. Report.text() can show fewer lines of a log.
+TEXT, PROBLEMS, TAIL = "text", "problems", "tail"
 # Config keys with a position. The bundle rounds them to 1 degree (111 km).
 _POSITION_KEYS = {"lat", "lon", "latitude", "longitude"}
 THROTTLED_FILE = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
@@ -77,15 +86,55 @@ def log_files(data_dir: Path) -> List[Path]:
     return sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)
 
 
-def log_problems(log_file: Path, count: int) -> List[str]:
-    """The last `count` warning and error lines of the app log."""
+def collapse(entries: List[str], time_re: "re.Pattern[str]") -> List[str]:
+    """
+    The entries, with a repeat in a row as one entry and a count. Two entries
+    are the same if they are the same after the time that `time_re` finds.
+    """
+    # [first entry, key, count, time of the last repeat]
+    groups: List[list] = []
+    for entry in entries:
+        match = time_re.match(entry)
+        key = entry[match.end() :] if match else entry
+        if groups and groups[-1][1] == key:
+            groups[-1][2] += 1
+            groups[-1][3] = match.group(0).strip() if match else ""
+        else:
+            groups.append([entry, key, 1, ""])
+    return [
+        entry if count == 1 else f"{entry}\n  ({count} times, the last at {last})"
+        for entry, _key, count, last in groups
+    ]
+
+
+def _log_records(log_file: Path) -> List[str]:
+    """
+    The records at the end of the app log, one string for each. A record with
+    a traceback gets its last line, the exception.
+    """
     try:
         with open(log_file, "rb") as f:
             f.seek(max(0, f.seek(0, io.SEEK_END) - LOG_TAIL_BYTES))
             text = f.read().decode("utf-8", "replace")
     except OSError:
         return []
-    return [line for line in text.splitlines() if _PROBLEM_RE.search(line)][-count:]
+    records: List[List[str]] = []
+    for line in text.splitlines():
+        if _RECORD_RE.match(line):
+            records.append([line])
+        elif records:
+            records[-1].append(line)
+    entries = []
+    for head, *rest in records:
+        lines = [line.strip() for line in rest if line.strip()]
+        if any(line.startswith("Traceback") for line in lines):
+            head += "\n  " + lines[-1]
+        entries.append(head)
+    return entries
+
+
+def _is_problem(record: str) -> bool:
+    return bool(_PROBLEM_RE.search(record.split("\n", 1)[0]))
 
 
 def _system_lines() -> List[str]:
@@ -141,52 +190,73 @@ def app_lines(shared_state: Any) -> List[str]:
 
 @dataclass
 class Report:
-    """The collected data of a summary. text() makes the summary text."""
+    """The collected data of a report. text() makes the report text."""
 
     head: List[str]
-    # (title, lines, is_log). The text can show fewer lines of a log.
-    sections: List[Tuple[str, List[str], bool]] = field(default_factory=list)
+    # (title, entries, kind). An entry can have more than one line.
+    sections: List[Tuple[str, List[str], str]] = field(default_factory=list)
 
-    def text(self, log_lines: Optional[int] = None) -> str:
+    def text(self, log_lines: Optional[int] = None, tail_lines: int = 0) -> str:
+        """The text, with at most `log_lines` entries of each warning and error
+        section, and `tail_lines` entries of the last app log records."""
         out = "\n".join(self.head) + "\n"
-        for title, lines, is_log in self.sections:
-            if is_log and log_lines is not None:
-                lines = lines[-log_lines:] if log_lines else []
-            out += f"\n== {title} ==\n" + "\n".join(lines) + "\n"
+        for title, entries, kind in self.sections:
+            if kind == TAIL:
+                if not tail_lines:
+                    continue
+                entries = entries[-tail_lines:]
+            elif kind == PROBLEMS and log_lines is not None:
+                entries = entries[-log_lines:] if log_lines else []
+            out += f"\n== {title} ==\n" + "\n".join(entries) + "\n"
         return out
 
 
-def collect(shared_state: Any = None, log_lines: int = 40) -> Report:
-    """Collects the summary data, with at most `log_lines` lines of each log."""
+def _journal_entries(args: List[str]) -> List[str]:
+    return collapse(run(args).rstrip().splitlines(), _JOURNAL_TIME_RE)
+
+
+def collect(
+    shared_state: Any = None, log_lines: int = 40, tail_lines: int = 0
+) -> Report:
+    """Collects the report data, with at most `log_lines` entries of each
+    warning and error section, and the last `tail_lines` app log records."""
     report = Report(
         ["PiFinder diagnostics", *_system_lines(), *app_lines(shared_state)]
     )
 
-    def add(title: str, text: str, is_log: bool = False) -> None:
-        report.sections.append((title, text.rstrip().splitlines(), is_log))
+    def add(title: str, entries: List[str], kind: str = TEXT) -> None:
+        report.sections.append((title, entries, kind))
 
-    add("Network", run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"]))
-    add("Failed services", run(["systemctl", "--failed", "--no-legend", "--plain"]))
-    add(
-        "Diagnostics records",
-        "\n".join(r.path.name for r in diagnostics.records()) or "none",
+    def add_text(title: str, text: str) -> None:
+        add(title, text.rstrip().splitlines())
+
+    add_text(
+        "Network", run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
     )
+    add_text(
+        "Failed services", run(["systemctl", "--failed", "--no-legend", "--plain"])
+    )
+    add("Diagnostics records", [r.path.name for r in diagnostics.records()] or ["none"])
     logs = log_files(utils.data_dir)
+    records = _log_records(logs[0]) if logs else []
+    problems = collapse([r for r in records if _is_problem(r)], _RECORD_RE)
     add(
         "App log warnings and errors",
-        "\n".join(log_problems(logs[0], log_lines)) if logs else "no log",
-        is_log=True,
+        problems[-log_lines:] if logs else ["no log"],
+        PROBLEMS,
     )
     add(
         "Journal warnings, this boot",
-        run(_journal("-b", "-p", "warning", "-n", str(log_lines))),
-        is_log=True,
+        _journal_entries(_journal("-b", "-p", "warning", "-n", str(log_lines))),
+        PROBLEMS,
     )
     add(
         "Journal errors, previous boot",
-        run(_journal("-b", "-1", "-p", "err", "-n", str(log_lines))),
-        is_log=True,
+        _journal_entries(_journal("-b", "-1", "-p", "err", "-n", str(log_lines))),
+        PROBLEMS,
     )
+    tail = collapse(records, _RECORD_RE)[-tail_lines:] if tail_lines else []
+    add("App log, last records", tail, TAIL)
     return report
 
 

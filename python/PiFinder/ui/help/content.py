@@ -425,7 +425,7 @@ def diagnostics() -> List[Page]:
         KeyPage(
             _("DIAGNOSTICS"),
             (
-                Key("square", _("Text / QR")),
+                Key("square", _("Text / photo / video")),
                 Key("updown", _("Scroll")),
                 Key("right", _("Next page")),
                 Key("left", _("Back")),
@@ -442,10 +442,16 @@ def diagnostics() -> List[Page]:
                     "Press {square} for QR codes. Take a photo of each page, "
                     "from about 20 cm. Press {right} for the next page."
                 ),
+                # TRANSLATORS: keep {square}. It shows a key icon.
                 _(
-                    "Send the photos by email or on Discord. Send the original "
-                    "photos: some chat apps make photos smaller, and the codes "
-                    "then cannot be read."
+                    "Press {square} again for the QR video. It has more of the "
+                    "log. Film the screen from about 15 cm for 10 seconds, until "
+                    "the bar under the code is full again."
+                ),
+                _(
+                    "Send the photos or the video by email or on Discord. Send "
+                    "the original files: some chat apps make them smaller, and "
+                    "the codes then cannot be read."
                 ),
                 _(
                     "With a network, the Tools page of the web interface has a "

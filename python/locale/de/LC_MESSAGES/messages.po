@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-15 08:06+0100\n"
+"POT-Creation-Date: 2026-12-15 09:50+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -1115,22 +1115,27 @@ msgstr ""
 "Zuerst Ort\n"
 "setzen"
 
-#: PiFinder/ui/diagnostics.py:75 PiFinder/ui/gpsstatus.py:260
+#: PiFinder/ui/diagnostics.py:81 PiFinder/ui/gpsstatus.py:260
 #, python-brace-format
 msgid "Error: {error}"
 msgstr "Fehler: {error}"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows the SQUARE key.
-#: PiFinder/ui/diagnostics.py:85
+#: PiFinder/ui/diagnostics.py:93
 #, python-brace-format
-msgid "{square} QR codes for a photo"
-msgstr "{square} QR-Codes für ein Foto"
+msgid "{square} QR codes for a photo or a video"
+msgstr "{square} QR-Codes für Foto oder Video"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/diagnostics.py:99
+#: PiFinder/ui/diagnostics.py:127
 msgid "Collecting..."
 msgstr "Sammle..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py:134
+msgid "Preparing the video..."
+msgstr "Video wird vorbereitet..."
 
 #: PiFinder/ui/equipment.py:40
 msgid "No telescope selected"
@@ -3851,8 +3856,8 @@ msgstr "DIAGNOSE"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:428
-msgid "Text / QR"
-msgstr "Text / QR"
+msgid "Text / photo / video"
+msgstr "Text / Foto / Video"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:430
@@ -3880,17 +3885,31 @@ msgstr ""
 "20 cm. Drücken Sie {right} für die nächste Seite."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:446
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:447
+#, python-brace-format
 msgid ""
-"Send the photos by email or on Discord. Send the original photos: some "
-"chat apps make photos smaller, and the codes then cannot be read."
+"Press {square} again for the QR video. It has more of the log. Film the "
+"screen from about 15 cm for 10 seconds, until the bar under the code is "
+"full again."
 msgstr ""
-"Senden Sie die Fotos per E-Mail oder über Discord. Senden Sie die "
-"Originalfotos: Manche Chat-Apps verkleinern Fotos, dann sind die Codes "
-"nicht lesbar."
+"Drücken Sie {square} erneut für das QR-Video. Es enthält mehr vom Log. "
+"Filmen Sie den Bildschirm aus etwa 15 cm für 10 Sekunden, bis der Balken "
+"unter dem Code wieder voll ist."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:451
+#: PiFinder/ui/help/content.py:452
+msgid ""
+"Send the photos or the video by email or on Discord. Send the original "
+"files: some chat apps make them smaller, and the codes then cannot be "
+"read."
+msgstr ""
+"Senden Sie die Fotos oder das Video per E-Mail oder über Discord. Senden "
+"Sie die Originaldateien: Manche Chat-Apps verkleinern sie, und die Codes "
+"sind dann nicht lesbar."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:457
 msgid ""
 "With a network, the Tools page of the web interface has a file with more "
 "data."
@@ -5133,4 +5152,8 @@ msgstr "Ausführen"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "and restart PiFinder?"
 #~ msgstr "und PiFinder neu starten?"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Text / QR"
+#~ msgstr "Text / QR"
 

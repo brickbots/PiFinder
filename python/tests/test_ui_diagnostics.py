@@ -1,6 +1,7 @@
 """The Diagnostics screen: the summary text and the QR pages for a photo."""
 
 import random
+from itertools import cycle
 from unittest.mock import MagicMock
 
 import pytest
@@ -24,11 +25,11 @@ def report(log_count=200):
     return diag_report.Report(
         ["PiFinder diagnostics", "Version: 3.1.3"],
         [
-            # Not a log, so fit_pages keeps all of it: more than one page.
+            # Not a log, so fit keeps all of it: more than one page.
             (
                 "Failed services",
                 [f"unit-{rng.getrandbits(64):x}.service" for _i in range(300)],
-                False,
+                diag_report.TEXT,
             ),
             (
                 "App log warnings and errors",
@@ -36,7 +37,12 @@ def report(log_count=200):
                     f"t Solver-Solver:WARNING:no solve {rng.getrandbits(64):x}"
                     for _i in range(log_count)
                 ],
-                True,
+                diag_report.PROBLEMS,
+            ),
+            (
+                "App log, last records",
+                [f"t Camera-Camera:INFO:frame {i}" for i in range(3000)],
+                diag_report.TAIL,
             ),
         ],
     )
@@ -53,18 +59,21 @@ def make_screen(display_cls, monkeypatch, log_count=200):
     screen.draw = ImageDraw.Draw(screen.screen, mode="RGBA")
     screen.screen_update = lambda **kwargs: None
     screen.shared_state = MagicMock()
-    screen._display_mode_list = ["text", "qr"]
-    screen._display_mode_cycle = iter(["qr", "text", "qr", "text"])
-    screen.display_mode = "text"
+    screen._display_mode_cycle = cycle(UIDiagnostics._display_mode_list)
+    screen.display_mode = next(screen._display_mode_cycle)
     screen._qr = None
     screen._qr_page = -1
     screen._page = 0
     screen._scroll = 0
     screen._pages = []
+    screen._frames = []
+    screen._video_start = 0.0
     screen._lines = None
     screen._hint_lines = 0
     monkeypatch.setattr(
-        diagnostics_module.diag_report, "collect", lambda state: report(log_count)
+        diagnostics_module.diag_report,
+        "collect",
+        lambda state, log_lines, tail_lines: report(log_count),
     )
     screen._collect()
     return screen
@@ -85,9 +94,38 @@ def test_the_pages_on_the_screen_give_the_report(display_cls, monkeypatch):
         )
         found += diag_decode.read_image(image)
         screen.key_right()
-    text = diag_qr.join_pages(found)
+    text = diag_qr.decode_frames(found)
     assert text.startswith("PiFinder diagnostics\nVersion: 3.1.3")
     assert "no solve" in text
+    assert "App log, last records" not in text
+
+
+def big(screen):
+    return screen.screen.resize(
+        (screen.screen.width * 4, screen.screen.height * 4), Image.Resampling.NEAREST
+    )
+
+
+@pytest.mark.parametrize("display_cls", DISPLAYS)
+def test_the_video_on_the_screen_gives_more_of_the_log(display_cls, monkeypatch):
+    screen = make_screen(display_cls, monkeypatch)
+    assert len(screen._frames) == diag_qr.VIDEO_FRAMES
+    screen.key_square()
+    screen.key_square()
+    assert screen.display_mode == "video" and screen.keep_awake
+    now = 1000.0
+    monkeypatch.setattr(diagnostics_module.time, "monotonic", lambda: now)
+    found = []
+    # One loop, and the phone loses every 8th frame.
+    numbers = [n for n in range(diag_qr.VIDEO_FRAMES) if n % 8 != 3]
+    for number in numbers:
+        screen._video_start = now - (number + 0.5) / diag_qr.VIDEO_FPS
+        screen.update()
+        found += diag_decode.read_image(big(screen))
+    assert len(set(found)) == len(numbers)
+    text = diag_qr.decode_frames(found)
+    assert "== App log, last records ==" in text
+    assert "Camera-Camera:INFO:frame 2999" in text
 
 
 def test_keys(monkeypatch):
@@ -103,12 +141,29 @@ def test_keys(monkeypatch):
     assert screen._page == 1
     assert screen.key_left() is False and screen._page == 0
     assert screen.key_left() is False and screen.display_mode == "text"
+    assert not screen.keep_awake
+    screen.key_square()
+    screen.key_right()
+    screen.key_square()
+    assert screen.display_mode == "video" and screen._page == 0
+    assert screen.key_left() is False and screen.display_mode == "text"
+    screen.key_square()
+    screen.key_square()
+    screen.key_square()
+    assert screen.display_mode == "text"
+
+
+def test_the_video_waits_for_its_frames(monkeypatch):
+    screen = make_screen(DisplayHeadless, monkeypatch)
+    screen._frames = []
+    screen._show("video")
+    screen.update()
 
 
 def test_a_failed_report_shows_the_error(monkeypatch):
     screen = make_screen(DisplayHeadless, monkeypatch)
 
-    def fail(state):
+    def fail(state, log_lines, tail_lines):
         raise RuntimeError("no journal")
 
     monkeypatch.setattr(diagnostics_module.diag_report, "collect", fail)
