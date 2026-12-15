@@ -161,11 +161,17 @@ repeat the steps above.
 Logging configuration
 ---------------------
 
-When you're tracking down a problem, the Logs page of the web interface can turn up the
-detail the PiFinder records.  Select one of the built-in configurations (default, debug, or
-webserver), or upload your own.  The PiFinder restarts with the new configuration in place.
-The richer logs make it much easier to capture what happened for a bug report.  Switch back
-to default when you're done.
+The Logs page of the web interface shows the log of the PiFinder while it runs.  The filter
+can show only the warnings and errors.
+
+To record more detail for a bug report, set the **Debug logging** switch on the Logs page or
+on the Tools page.  On the PiFinder, select **Tools > Diagnostics > Debug Log**.  Debug
+logging starts at once, with no restart.  It stops when you switch off or reboot the
+PiFinder.
+
+Under **Advanced: log presets**, you can select a preset for one part of the PiFinder (for
+example GPS or webserver), or upload your own.  A preset also applies at once, and it stays
+after a reboot.  Select **Default** when you are done.
 
 SkySafari and Planetarium Apps
 ==============================

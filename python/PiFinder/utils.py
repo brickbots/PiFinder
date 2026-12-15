@@ -2,6 +2,7 @@ import os
 import errno
 import fcntl
 import socket
+import tempfile
 import time
 import logging
 import json
@@ -193,6 +194,11 @@ logconf_dir = pifinder_dir / "python"
 user_logconf_dir = data_dir / "log_configs"
 _active_logconf_file = data_dir / "log_config"
 DEFAULT_LOGCONF = "logconf_default.json"
+DEBUG_LOGCONF = "logconf_debug.json"
+# The debug logging switch. /run is a RAM disk, so the switch is off again at
+# the next boot. Without /run/pifinder (a development machine), the temp
+# folder has the same effect.
+run_dir = Path("/run/pifinder")
 
 
 def is_logconf_name(name: str) -> bool:
@@ -231,6 +237,31 @@ def active_logconf_name() -> str:
 def active_logconf_path() -> Path:
     """Absolute path to the active logging-config file."""
     return find_logconf(active_logconf_name()) or logconf_dir / DEFAULT_LOGCONF
+
+
+def debug_logging_file() -> Path:
+    folder = run_dir if run_dir.is_dir() else Path(tempfile.gettempdir())
+    return folder / "pifinder-debug-logging"
+
+
+def debug_logging_on() -> bool:
+    return debug_logging_file().exists()
+
+
+def set_debug_logging(on: bool) -> None:
+    """Debug logging for all processes until the next boot."""
+    path = debug_logging_file()
+    if on:
+        path.touch()
+    else:
+        path.unlink(missing_ok=True)
+
+
+def effective_logconf_path() -> Path:
+    """The logging config that the processes use: debug while the switch is on."""
+    if debug_logging_on():
+        return logconf_dir / DEBUG_LOGCONF
+    return active_logconf_path()
 
 
 def available_logconfs() -> list:

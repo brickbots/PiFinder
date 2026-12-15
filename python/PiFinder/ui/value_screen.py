@@ -10,6 +10,7 @@ from typing import List, Optional, Sequence, Tuple
 
 import qrcode
 from PIL import Image
+from qrcode.util import QRData
 
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.fonts import Font
@@ -52,13 +53,30 @@ def qr_image(text: str, width: int, height: int) -> Image.Image:
         return side // (len(modules) + 2 * quiet)
 
     quiet = max(QR_QUIET_ZONES, key=lambda q: (scale_for(q), q))
+    return _matrix_image(modules, quiet, max(1, scale_for(quiet)))
+
+
+def qr_fixed_image(text: str, version: int, scale: int, quiet: int) -> Image.Image:
+    """
+    A QR code of one version, in alphanumeric mode at ECC M, as a mask like
+    qr_image(). ``text`` has only QR alphanumeric characters (Base45).
+    """
+    code = qrcode.QRCode(
+        version=version, error_correction=qrcode.constants.ERROR_CORRECT_M, border=0
+    )
+    # One segment. Base45 text is all alphanumeric, so QRData picks that mode.
+    code.add_data(QRData(text))
+    code.make(fit=False)
+    return _matrix_image(code.get_matrix(), quiet, scale)
+
+
+def _matrix_image(modules: List[List[bool]], quiet: int, scale: int) -> Image.Image:
     size = len(modules) + 2 * quiet
     image = Image.new("L", (size, size), 255)
     for y, row in enumerate(modules):
         for x, dark in enumerate(row):
             if dark:
                 image.putpixel((x + quiet, y + quiet), 0)
-    scale = max(1, scale_for(quiet))
     return image.resize((size * scale, size * scale), Image.Resampling.NEAREST)
 
 

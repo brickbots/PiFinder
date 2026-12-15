@@ -338,6 +338,7 @@ information or perform actions.  See :ref:`user_guide:tools`.
        Tools --> PnT["Place & Time"]
        Tools --> Console
        Tools --> SU["Software Upd"]
+       Tools --> Diag["Diagnostics"]
        Tools --> TM["Test Mode"]
        Tools --> Exp["Experimental"]
        Tools --> Power
@@ -353,6 +354,8 @@ information or perform actions.  See :ref:`user_guide:tools`.
        Exp --> DT["Dev Tools"]
        DT --> DM["Dev Mode"]
        DT --> Tel["Telemetry"]
+       Diag --> Report
+       Diag --> DL["Debug Log"]
        Power --> Shutdown
        Power --> Restart
 
@@ -388,6 +391,16 @@ Console
 Software Upd
    Download and install software updates over WiFi.  See
    :ref:`user_guide:update software`.
+Diagnostics
+   Information for the PiFinder team when you ask for help.  See
+   :ref:`troubleshooting:sending diagnostics to the pifinder team`.
+
+   Report
+      A summary of the state of the PiFinder and the last errors.  **SQUARE**
+      shows it as QR codes.  Take a photo of each page and send the photos.
+   Debug Log
+      On or Off.  On records more detail in the log.  It stops when you switch
+      off or reboot the PiFinder.
 Test Mode
    A demo/debug mode that solves a saved image from disk.  It blocks real use at
    night but lets you explore the PiFinder's features indoors.

@@ -249,7 +249,7 @@ def _create_log_helper() -> MultiprocLogging:
     PiFinder_data is unwritable or its log config is corrupt."""
     try:
         return MultiprocLogging(
-            utils.active_logconf_path(), utils.data_dir / "pifinder.log"
+            utils.effective_logconf_path(), utils.data_dir / "pifinder.log"
         )
     except Exception as exc:  # noqa: BLE001 - recovery must start without user data
         logger.warning(

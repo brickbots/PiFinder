@@ -4,8 +4,8 @@ import logging
 import time
 import uuid
 import os
-import re
 import argparse
+import tempfile
 import sys
 import multiprocessing
 from datetime import timezone
@@ -14,7 +14,7 @@ import pydeepskylog as pds
 import pytz
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
-from PiFinder import diagnostics
+from PiFinder import diag_report
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
@@ -71,7 +71,11 @@ ALTITUDE_LIMITS = (-1000.0, 10000.0)
 
 # The log files the download zip takes: the live log and the backups that
 # RotatingFileHandler keeps (pifinder.log.1 to pifinder.log.5).
-LOG_FILE_RE = re.compile(r"^pifinder.*\.log(\.\d+)?$")
+# The live log page: the first answer has this many lines from the end of the
+# log, and no answer has more bytes than this.
+STREAM_TAIL_BYTES = 64 * 1024
+STREAM_FIRST_LINES = 500
+STREAM_MAX_BYTES = 256 * 1024
 
 
 def parse_coordinate(value, field_name):
@@ -871,6 +875,11 @@ class Server:
                 ).format(host=applied_host),
             )
 
+        def render_tools(**values):
+            return app.jinja_env.get_template("tools.html").render(
+                title=_("Tools"), debug_logging=utils.debug_logging_on(), **values
+            )
+
         @app.route("/tools/pwchange", methods=["POST"])
         @auth_required
         def password_change():
@@ -879,8 +888,7 @@ class Server:
             new_passwordb = request.form.get("new_passwordb")
 
             if new_passworda == "" or current_password == "" or new_passwordb == "":
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"),
+                return render_tools(
                     error_message=_("You must fill in all password fields"),
                 )
 
@@ -888,8 +896,7 @@ class Server:
                 address = request.remote_addr or ""
                 wait = login_throttle.start_attempt(address)
                 if wait:
-                    page = app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"),
+                    page = render_tools(
                         error_message=gettext(
                             "Too many incorrect passwords. Try again in {seconds} seconds."
                         ).format(seconds=wait),
@@ -899,17 +906,11 @@ class Server:
                     "pifinder", current_password, new_passworda
                 ):
                     login_throttle.success(address)
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), status_message=_("Password Changed")
-                    )
+                    return render_tools(status_message=_("Password Changed"))
                 else:
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), error_message=_("Incorrect current password")
-                    )
+                    return render_tools(error_message=_("Incorrect current password"))
             else:
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"), error_message=_("New passwords do not match")
-                )
+                return render_tools(error_message=_("New passwords do not match"))
 
         @app.route("/system/restart")
         @auth_required
@@ -1311,116 +1312,84 @@ class Server:
         @app.route("/tools")
         @auth_required
         def tools():
-            return app.jinja_env.get_template("tools.html").render(title=_("Tools"))
+            return render_tools()
 
         @app.route("/logs")
         @auth_required
         def logs_page():
-            return app.jinja_env.get_template("logs.html").render(title=_("Logs"))
+            return app.jinja_env.get_template("logs.html").render(
+                title=_("Logs"), debug_logging=utils.debug_logging_on()
+            )
 
         @app.route("/logs/stream")
         @auth_required
         def stream_logs():
-            import time
-
-            TAIL_BYTES = 100 * 1024  # serve only the last 100 KB on first load
-            t0 = time.monotonic()
+            """
+            The new lines of pifinder.log after ``position``, a byte offset.
+            Position 0, or a position after the end (the log rotated), gives
+            the last STREAM_FIRST_LINES lines and ``reset``. One answer has
+            at most STREAM_MAX_BYTES, so that a large log cannot block the
+            server. Bytes are decoded with "replace": a cut UTF-8 character
+            cannot stop the stream.
+            """
             try:
-                position = int(request.args.get("position", 0))
-                log_file = os.path.expanduser("~/PiFinder_data/pifinder.log")
-
-                try:
-                    file_size = os.path.getsize(log_file)
-                    logs_logger.debug(
-                        "stream_logs: position=%d file_size=%d", position, file_size
-                    )
-
-                    # Reset when file shrank (rotation) or on first call; tail large files.
-                    if position > file_size or position == 0:
-                        position = max(0, file_size - TAIL_BYTES)
-
-                    t1 = time.monotonic()
-                    with open(log_file, "r") as f:
-                        f.seek(position)
-                        new_lines = f.readlines()
-                        new_position = f.tell()
-                    logs_logger.debug(
-                        "stream_logs: read %d lines (%d bytes) in %.3fs",
-                        len(new_lines),
-                        new_position - position,
-                        time.monotonic() - t1,
-                    )
-
-                    if new_position - position > 1024 * 1024:
-                        logs_logger.warning(
-                            "stream_logs: large response %.1f MB",
-                            (new_position - position) / 1e6,
-                        )
-
-                    if new_lines:
-                        return jsonify({"logs": new_lines, "position": new_position})
-                    else:
-                        return jsonify({"logs": [], "position": new_position})
-                except FileNotFoundError:
-                    logger.error(f"Log file not found: {log_file}")
-                    return jsonify({"logs": [], "position": 0, "file_not_found": True})
-
-            except Exception as e:
-                logger.error(f"Error streaming logs: {e}")
+                position = max(0, int(request.args.get("position", 0)))
+            except ValueError:
+                position = 0
+            try:
+                with open(utils.data_dir / "pifinder.log", "rb") as f:
+                    size = f.seek(0, io.SEEK_END)
+                    reset = position == 0 or position > size
+                    start = max(0, size - STREAM_TAIL_BYTES) if reset else position
+                    f.seek(start)
+                    data = f.read(STREAM_MAX_BYTES)
+            except FileNotFoundError:
+                return jsonify({"logs": [], "position": 0, "file_not_found": True})
+            except OSError as e:
+                logs_logger.error("Cannot read the log: %s", e)
                 return jsonify({"logs": [], "position": position})
-            finally:
-                logger.debug("stream_logs: total %.3fs", time.monotonic() - t0)
+            # Only whole lines. The rest comes with the next poll, except a
+            # line that is longer than one answer.
+            end = data.rfind(b"\n") + 1
+            if end == 0 and len(data) == STREAM_MAX_BYTES:
+                end = len(data)
+            lines = data[:end].decode("utf-8", "replace").splitlines()
+            if reset:
+                # The tail starts in a line. Show only whole lines.
+                lines = lines[1:] if start > 0 else lines
+                lines = lines[-STREAM_FIRST_LINES:]
+            return jsonify({"logs": lines, "position": start + end, "reset": reset})
 
         @app.route("/logs/download")
+        @app.route("/diagnostics/download")
         @auth_required
-        def download_logs():
-            import zipfile
-            import tempfile
-
+        def download_diagnostics():
+            # A file in the data folder, because /tmp is a small RAM disk on
+            # the device. The file has no name, and it is deleted when the
+            # response closes it.
+            bundle = tempfile.TemporaryFile(dir=utils.data_dir)
             try:
-                # Create a temporary zip file
-                timestamp = timez.local_now().strftime("%Y%m%d_%H%M%S")
-
-                with tempfile.NamedTemporaryFile(
-                    delete=False, suffix=".zip"
-                ) as temp_file:
-                    zip_path = temp_file.name
-
-                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-                    # Add all log files
-                    log_dir = os.path.expanduser("~/PiFinder_data")
-                    for filename in os.listdir(log_dir):
-                        if LOG_FILE_RE.match(filename):
-                            file_path = os.path.join(log_dir, filename)
-                            zipf.write(file_path, filename)
-                    # The diagnostics records (ADR 0038) and the rollback
-                    # notice.
-                    for record in diagnostics.records():
-                        zipf.write(record.path, f"diagnostics/{record.path.name}")
-                    notice = os.path.join(log_dir, "upgrade_failed.json")
-                    if os.path.isfile(notice):
-                        zipf.write(notice, "upgrade_failed.json")
-
-                # Send the zip file
-                def remove_file(response):
-                    try:
-                        os.remove(zip_path)
-                    except Exception:
-                        pass
-                    return response
-
-                return send_file(
-                    zip_path,
-                    as_attachment=True,
-                    download_name=f"logs_{timestamp}.zip",
-                    mimetype="application/zip",
-                )
-
+                diag_report.write_bundle(bundle, self.shared_state)
             except Exception as e:
-                logger.error(f"Error creating log zip: {e}")
-                return app.jinja_env.get_template("logs.html").render(
-                    title=_("Logs"), error_message=_("Error creating log archive")
-                )
+                bundle.close()
+                logger.exception("Cannot make the diagnostics zip: %s", e)
+                return render_tools(error_message=_("Cannot make the diagnostics file"))
+            bundle.seek(0)
+            return send_file(
+                bundle,
+                as_attachment=True,
+                download_name=diag_report.bundle_name(),
+                mimetype="application/zip",
+            )
+
+        @app.route("/diagnostics/debug", methods=["POST"])
+        @auth_required
+        def set_debug_logging():
+            on = request.form.get("on") == "1"
+            utils.set_debug_logging(on)
+            # WARNING, so that the default log shows when debug was on.
+            logger.warning("Debug logging %s", "on" if on else "off")
+            return jsonify({"debug_logging": utils.debug_logging_on()})
 
         @app.route("/logs/configs")
         @auth_required
@@ -1442,7 +1411,7 @@ class Server:
         @app.route("/logs/switch_config", methods=["POST"])
         @auth_required
         def switch_log_config():
-            """Persist the chosen log config to the data dir, then restart."""
+            """Saves the chosen preset. Each process applies it within seconds."""
             logconf_file = request.form.get("logconf_file", "").strip()
             try:
                 utils.set_active_logconf(logconf_file)
@@ -1454,9 +1423,7 @@ class Server:
             except Exception as e:
                 logger.error("Failed to switch log config: %s", e)
                 return jsonify({"status": "error", "message": str(e)})
-            return app.jinja_env.get_template("restart_pifinder.html").render(
-                title=_("Restarting PiFinder")
-            )
+            return jsonify({"status": "ok"})
 
         @app.route("/logs/upload_config", methods=["POST"])
         @auth_required

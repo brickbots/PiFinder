@@ -1349,13 +1349,13 @@ if __name__ == "__main__":
     rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
 
     if debug_no_file_logs:
-        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
+        log_helper = MultiprocLogging(utils.effective_logconf_path(), console_only=True)
         MultiprocLogging.configurer(log_helper.get_queue())
     else:
         log_path = utils.data_dir / "pifinder.log"
         try:
             log_helper = MultiprocLogging(
-                utils.active_logconf_path(),
+                utils.effective_logconf_path(),
                 log_path,
             )
             MultiprocLogging.configurer(log_helper.get_queue())

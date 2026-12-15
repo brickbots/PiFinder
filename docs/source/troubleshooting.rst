@@ -125,6 +125,36 @@ At each start, when the card is almost full, the PiFinder deletes the files that
 uses before the software starts.  The start then takes longer.
 
 
+Sending diagnostics to the PiFinder team
+----------------------------------------
+
+When you ask for help, send the diagnostics of your PiFinder.  They contain the version,
+the state of the parts and the last errors.  They contain no passwords.  The logs can
+contain your location.  Select the way that works on your PiFinder:
+
+- **With the web interface.**  Open the Tools page of the
+  :ref:`web interface <connectivity:web interface>` and click **Download Diagnostics**.
+  Send the file by email or on Discord.  This also works when the screen of the PiFinder
+  is broken.  It does not need the internet: the phone can be on the WiFi of the PiFinder.
+- **With the screen, and no network.**  Select **Tools > Diagnostics > Report**.  The
+  screen shows a summary.  Press **SQUARE** for QR codes.  Take a photo of each page from
+  about 20 cm, and press **RIGHT** for the next page.  Send the original photos: some chat
+  apps make photos smaller, and the codes then cannot be read.
+- **With the SD card in a computer.**  See the next section.
+
+For more detail, set **Debug logging** on before you make the fault happen again (see
+:ref:`connectivity:logging configuration`).
+
+The PiFinder team reads the photos with this command, from the ``python`` folder of the
+repository:
+
+.. code-block:: bash
+
+   uv run python -m PiFinder.diag_decode photo1.jpg photo2.jpg
+
+It also reads a video of the pages.  For a video, it needs ``ffmpeg``.
+
+
 Getting the details of a failure
 --------------------------------
 
@@ -140,7 +170,7 @@ three ways to get it:
 - **Over the network, also when the software does not start.**  Open the SMB share of the
   PiFinder (see :ref:`connectivity:shared data access`), then the **diagnostics** folder.
   It contains the 5 newest records.
-- **When the software runs.**  Use **Download All Logs** on the Logs page of the
+- **When the software runs.**  Use **Download Diagnostics** on the Tools page of the
   :ref:`web interface <connectivity:web interface>`.  The download contains the 5 newest
   records.
 

@@ -71,8 +71,7 @@ class TestLookup:
 
 
 @pytest.fixture
-def client(logconf_dirs, monkeypatch):
-    monkeypatch.setattr(server_module.diagnostics, "records", lambda: [])
+def client(logconf_dirs):
     server = server_module.Server()
     server.app.testing = True
     test_client = server.app.test_client()
@@ -118,3 +117,12 @@ class TestUpload:
     def test_upload_refuses_a_second_upload_with_the_same_name(self, client):
         assert _upload(client, "logconf_mine.json")["status"] == "ok"
         assert _upload(client, "logconf_mine.json")["status"] == "error"
+
+
+@pytest.mark.unit
+def test_a_preset_switch_needs_no_restart(client, logconf_dirs):
+    result = client.post(
+        "/logs/switch_config", data={"logconf_file": "logconf_debug.json"}
+    )
+    assert result.get_json() == {"status": "ok"}
+    assert utils.active_logconf_name() == "logconf_debug.json"

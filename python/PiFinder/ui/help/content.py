@@ -420,11 +420,48 @@ def web_login() -> List[Page]:
     ]
 
 
+def diagnostics() -> List[Page]:
+    return [
+        KeyPage(
+            _("DIAGNOSTICS"),
+            (
+                Key("square", _("Text / QR")),
+                Key("updown", _("Scroll")),
+                Key("right", _("Next page")),
+                Key("left", _("Back")),
+            ),
+        ),
+        TextPage(
+            _paragraphs(
+                _(
+                    "This report helps the PiFinder team find a fault. It has "
+                    "the version, the state of the parts and the last errors."
+                ),
+                # TRANSLATORS: keep {square} and {right}. They show key icons.
+                _(
+                    "Press {square} for QR codes. Take a photo of each page, "
+                    "from about 20 cm. Press {right} for the next page."
+                ),
+                _(
+                    "Send the photos by email or on Discord. Send the original "
+                    "photos: some chat apps make photos smaller, and the codes "
+                    "then cannot be read."
+                ),
+                _(
+                    "With a network, the Tools page of the web interface has a "
+                    "file with more data."
+                ),
+            )
+        ),
+    ]
+
+
 HELP: Dict[str, Callable[[], List[Page]]] = {
     "align": align,
     "align_daytime": align_daytime,
     "camera": camera,
     "chart": chart,
+    "diagnostics": diagnostics,
     "equipment": equipment,
     "gpsstatus": gpsstatus,
     "log": log,

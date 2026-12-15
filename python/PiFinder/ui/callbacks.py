@@ -338,6 +338,26 @@ def go_wifi_cli(ui_module: UIModule) -> None:
     restart_system(ui_module)
 
 
+def get_debug_logging(ui_module: UIModule) -> list[str]:
+    return ["on" if utils.debug_logging_on() else "off"]
+
+
+def debug_logging_on(ui_module: UIModule) -> None:
+    """Debug logging for all processes until the next boot."""
+    utils.set_debug_logging(True)
+    # WARNING, so that the default log shows when debug was on.
+    logger.warning("Debug logging on")
+    ui_module.message(_("Debug log on\nuntil reboot"), 2)
+    ui_module.remove_from_stack()
+
+
+def debug_logging_off(ui_module: UIModule) -> None:
+    utils.set_debug_logging(False)
+    logger.warning("Debug logging off")
+    ui_module.message(_("Debug log off"), 2)
+    ui_module.remove_from_stack()
+
+
 def get_wifi_mode(ui_module: UIModule) -> list[str]:
     """The live WiFi mode from NetworkManager, as the web UI shows it.
     No mode is selected when NetworkManager does not answer."""

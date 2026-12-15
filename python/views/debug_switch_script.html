@@ -1,0 +1,12 @@
+<script>
+// The debug logging switch: on and off for all processes, within seconds.
+document.getElementById('debugLogging').addEventListener('change', function() {
+  const box = this;
+  const body = new FormData();
+  body.append('on', box.checked ? '1' : '0');
+  fetch('/diagnostics/debug', { method: 'POST', body: body })
+    .then(response => response.json())
+    .then(result => { box.checked = result.debug_logging; })
+    .catch(() => { box.checked = !box.checked; });
+});
+</script>

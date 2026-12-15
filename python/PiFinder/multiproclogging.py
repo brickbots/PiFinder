@@ -8,17 +8,74 @@ the approach implemented here: A single process that is fed log records using `Q
 """
 
 import multiprocessing.queues
+import os
+import threading
 from pathlib import Path
 from multiprocessing import Queue, Process
 from queue import Empty
 from time import sleep
-from typing import TextIO, List, Optional
+from typing import TextIO, List, Optional, Set, Tuple
 import json5
 import logging
 import logging.config
 import logging.handlers
 
 from PiFinder import utils
+
+# Each process checks this often if its logging config changed: the debug
+# switch, another preset, or a changed preset file. A change applies at once,
+# with no restart.
+RELOAD_SECONDS = 2.0
+
+# The logging state of this process. configurer() sets it.
+_queue: Optional[Queue] = None
+_applied: Optional[Tuple[Path, float]] = None  # config file and its mtime
+_configured_loggers: Set[str] = set()
+_reload_pid: Optional[int] = None
+
+
+def _config_state() -> Tuple[Path, float]:
+    path = utils.effective_logconf_path()
+    try:
+        return path, path.stat().st_mtime
+    except OSError:
+        return path, 0.0
+
+
+def _apply_config(queue: Queue) -> None:
+    """Applies the effective logging config and sends the records to `queue`."""
+    global _queue, _applied, _configured_loggers
+    state = _config_state()
+    _queue, _applied = queue, state
+    with open(state[0], "r") as logconf:
+        config = json5.load(logconf)
+    loggers = set(config.get("loggers", {})) - {""}
+    # dictConfig keeps the level of a logger that the new config does not
+    # name. Reset the loggers of the old config, so that the change from
+    # debug back to default lowers them again.
+    for name in _configured_loggers - loggers:
+        logging.getLogger(name).setLevel(logging.NOTSET)
+    _configured_loggers = loggers
+    logging.config.dictConfig(config)
+
+    root = logging.getLogger()
+    if os.environ.get("PIFINDER_DEBUG_NO_FILE_LOGS"):
+        root.setLevel(logging.DEBUG)
+    root.addHandler(logging.handlers.QueueHandler(queue))
+
+
+def _watch_config() -> None:
+    while True:
+        sleep(RELOAD_SECONDS)
+        if _queue is None or _config_state() == _applied:
+            continue
+        try:
+            _apply_config(_queue)
+            logging.getLogger("Logging").info(
+                "Applied the logging config %s", _applied[0].name if _applied else ""
+            )
+        except Exception as e:  # noqa: BLE001 - keep the old config
+            logging.getLogger("Logging").error("Bad logging config: %s", e)
 
 
 class MultiprocLogging:
@@ -206,26 +263,22 @@ class MultiprocLogging:
         Setup the passed queue as target for log messages
 
         This method needs to be called once in each process, so that log records get forwarded to the single process writing
-        log messages.
+        log messages. It also starts the thread that applies a changed
+        logging config in this process.
         """
-        import os
-
+        global _reload_pid
         assert queue is not None, "You passed a None to configurer! You cannot do that"
         assert isinstance(
             queue, multiprocessing.queues.Queue
         ), "That's not a Queue! You have to pass a queue"
 
-        log_conf_file = utils.active_logconf_path()
-        with open(log_conf_file, "r") as logconf:
-            config = json5.load(logconf)
-            logging.config.dictConfig(config)
-
-        root = logging.getLogger()
-        if os.environ.get("PIFINDER_DEBUG_NO_FILE_LOGS"):
-            root.setLevel(logging.DEBUG)
-
-        h = logging.handlers.QueueHandler(queue)
-        root.addHandler(h)
+        _apply_config(queue)
+        # A forked process has the value of its parent, but not its thread.
+        if _reload_pid != os.getpid():
+            _reload_pid = os.getpid()
+            threading.Thread(
+                target=_watch_config, name="LogConfigReload", daemon=True
+            ).start()
 
     def set_log_conf_file(self, config: Path) -> None:
         self._log_conf_file = config
