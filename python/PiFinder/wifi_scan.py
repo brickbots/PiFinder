@@ -12,42 +12,70 @@ import os
 import tempfile
 import time
 from pathlib import Path
-from typing import Iterable, List, Optional, Tuple, TypedDict
+from typing import Dict, Iterable, List, Optional, Tuple, TypedDict
 
 SCAN_FILE = Path("/run/pifinder/wifi-scan.json")
+
+# The flags of an access point in NetworkManager (NM80211ApFlags and
+# NM80211ApSecurityFlags).
+AP_FLAGS_PRIVACY = 0x1
+CIPHER_MASK = 0xFF
+KEY_MGMT_PSK = 0x100
+# The open part of an OWE transition network. A device without OWE joins it
+# as an open network.
+KEY_MGMT_OWE_TM = 0x1000
 
 
 class SeenNetwork(TypedDict):
     ssid: str
     signal: int  # 0 to 100
-    secure: bool
+    password: bool  # True: WPA password, False: open
 
 
 class Scan(TypedDict):
-    time: float  # time.time() of the scan
+    # time.monotonic() of the scan. The Pi has no real-time clock, so the wall
+    # clock can jump after the scan. SCAN_FILE is in /run, so it is deleted at
+    # each boot, and the monotonic clock is valid for its full life.
+    time: float
     networks: List[SeenNetwork]
 
 
-def seen_networks(
-    access_points: Iterable[Tuple[Optional[bytes], int, bool]],
-) -> List[SeenNetwork]:
+# (SSID, signal, flags, WPA flags, RSN flags) of an access point.
+AccessPoint = Tuple[Optional[bytes], int, int, int, int]
+
+
+def needs_password(flags: int, wpa_flags: int, rsn_flags: int) -> Optional[bool]:
     """
-    (SSID, signal, secure) of each access point, to one entry for each name,
-    strongest first. Hidden networks (no name) are left out.
+    True for a WPA password network, False for an open network. None for a
+    network that the PiFinder cannot save: WEP, WPA3 only, Enterprise or OWE.
     """
-    best: dict = {}
-    for ssid_bytes, signal, secure in access_points:
+    key_mgmt = (wpa_flags | rsn_flags) & ~CIPHER_MASK & ~KEY_MGMT_OWE_TM
+    if key_mgmt & KEY_MGMT_PSK:
+        return True
+    if key_mgmt or flags & AP_FLAGS_PRIVACY:
+        return None
+    return False
+
+
+def seen_networks(access_points: Iterable[AccessPoint]) -> List[SeenNetwork]:
+    """
+    One entry for each network name, strongest first. Hidden networks (no
+    name) and networks that the PiFinder cannot save are left out.
+    """
+    best: Dict[str, SeenNetwork] = {}
+    for ssid_bytes, signal, flags, wpa_flags, rsn_flags in access_points:
         ssid = (ssid_bytes or b"").decode("utf-8", "replace")
-        if not ssid.strip("\0 "):
+        password = needs_password(flags, wpa_flags, rsn_flags)
+        if not ssid.strip("\0 ") or password is None:
             continue
         if ssid not in best or signal > best[ssid]["signal"]:
-            best[ssid] = SeenNetwork(ssid=ssid, signal=int(signal), secure=secure)
+            best[ssid] = SeenNetwork(ssid=ssid, signal=int(signal), password=password)
     return sorted(best.values(), key=lambda n: (-n["signal"], n["ssid"].lower()))
 
 
 def save(networks: List[SeenNetwork], path: Path = SCAN_FILE) -> None:
     """Replaces the file in one step, so that a reader never sees half of it."""
-    scan = Scan(time=time.time(), networks=networks)
+    scan = Scan(time=time.monotonic(), networks=networks)
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.")
     try:
         with os.fdopen(fd, "w") as f:
@@ -65,10 +93,17 @@ def load(path: Path = SCAN_FILE) -> Optional[Scan]:
         scan = json.loads(path.read_text())
         networks = [
             SeenNetwork(
-                ssid=str(n["ssid"]), signal=int(n["signal"]), secure=bool(n["secure"])
+                ssid=str(n["ssid"]),
+                signal=int(n["signal"]),
+                password=bool(n["password"]),
             )
             for n in scan["networks"]
         ]
         return Scan(time=float(scan["time"]), networks=networks)
     except (OSError, ValueError, KeyError, TypeError):
         return None
+
+
+def age_minutes(scan: Scan) -> int:
+    """The full minutes since the scan."""
+    return int(max(0.0, time.monotonic() - scan["time"]) // 60)

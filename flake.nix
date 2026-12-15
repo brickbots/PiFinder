@@ -481,11 +481,7 @@
       ];
       shellHook = ''
         export PYTHONPATH="${pkgs.libcamera}/lib/python3.13/site-packages:$PYTHONPATH"
-        export GI_TYPELIB_PATH="${pkgs.lib.makeSearchPath "lib/girepository-1.0" [
-          pkgs.networkmanager
-          pkgs.glib.out
-          pkgs.gobject-introspection
-        ]}:$GI_TYPELIB_PATH"
+        export GI_TYPELIB_PATH="${import ./nixos/pkgs/nm-typelibs.nix { inherit pkgs; }}:$GI_TYPELIB_PATH"
         export LIBCAMERA_IPA_MODULE_PATH="${pkgs.libcamera}/lib/libcamera"
       '';
     };

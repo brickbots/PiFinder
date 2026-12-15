@@ -53,6 +53,14 @@ class FakeDevice:
         return self._active
 
 
+class FakeBytes:
+    def __init__(self, data):
+        self._data = data
+
+    def get_data(self):
+        return self._data
+
+
 class FakeConnection:
     def __init__(self, conn_id):
         self._id = conn_id
@@ -60,8 +68,26 @@ class FakeConnection:
     def get_id(self):
         return self._id
 
+    def get_uuid(self):
+        return f"uuid-{self._id}"
+
     def get_setting_wireless(self):
         return None
+
+
+class FakeWifiConnection(FakeConnection):
+    """A saved WiFi client profile."""
+
+    def __init__(self, conn_id, ssid):
+        super().__init__(conn_id)
+        self.wifi = MagicMock(name="SettingWireless")
+        self.wifi.get_ssid.return_value = FakeBytes(ssid)
+
+    def get_setting_wireless(self):
+        return self.wifi
+
+    def delete_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
 
 
 class FakeClient:
@@ -146,6 +172,8 @@ def calls(sys_utils, client, monkeypatch):
             return added
         if name == "deactivate_connection_async":
             client.active.remove(args[0])
+        if name == "delete_async":
+            client.connections.remove(async_fn.__self__)
         if name == "activate_connection_async":
             client.active.append(FakeActiveConnection(args[0].get_id()))
         return None
@@ -269,13 +297,15 @@ class TestAddWifiNetwork:
         net.add_wifi_network("Home", "WPA-PSK", "password123")
         assert names == ["add_connection_async"]
 
-
-class FakeBytes:
-    def __init__(self, data):
-        self._data = data
-
-    def get_data(self):
-        return self._data
+    def test_a_network_saved_again_replaces_its_old_profile(self, net, client, calls):
+        client.active.append(FakeActiveConnection(AP))
+        old = FakeWifiConnection("Home", b"Home")
+        other = FakeWifiConnection("Cafe", b"Cafe")
+        new = FakeWifiConnection("new", b"Home")  # NM lists the new profile too
+        client.connections += [old, other, new]
+        net.add_wifi_network("Home", "WPA-PSK", "password123")
+        assert _names(calls) == ["add_connection_async", "delete_async"]
+        assert client.connections[1:] == [other, new]
 
 
 class FakeApConnection(FakeConnection):

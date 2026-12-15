@@ -19,7 +19,7 @@ import logging
 
 from PiFinder import generations, timez
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple
 
 import dbus
 import pam
@@ -205,21 +205,24 @@ class Network(NetworkBase):
                 return "AP"
         return "Client"
 
-    def populate_wifi_networks(self) -> None:
-        """Get saved WiFi connections from NetworkManager."""
+    def _wifi_profiles(self) -> Iterator[Tuple[NM.RemoteConnection, str]]:
+        """The saved WiFi client profiles with their SSIDs. Not the AP."""
         self._refresh()
-        self._wifi_networks = []
-        network_id = 0
         for conn in self._client.get_connections():
             s_wifi = conn.get_setting_wireless()
-            if s_wifi is None:
-                continue
-            if conn.get_id() == AP_CONNECTION_NAME:
+            if s_wifi is None or conn.get_id() == AP_CONNECTION_NAME:
                 continue
             ssid_bytes = s_wifi.get_ssid()
-            ssid = (
-                ssid_bytes.get_data().decode("utf-8", "replace") if ssid_bytes else ""
+            yield (
+                conn,
+                ssid_bytes.get_data().decode("utf-8", "replace") if ssid_bytes else "",
             )
+
+    def populate_wifi_networks(self) -> None:
+        """Get saved WiFi connections from NetworkManager."""
+        self._wifi_networks = []
+        network_id = 0
+        for conn, ssid in self._wifi_profiles():
             self._wifi_networks.append(
                 {
                     "id": network_id,
@@ -324,6 +327,18 @@ class Network(NetworkBase):
             logger.error("Failed to add WiFi network '%s': %s", ssid, e)
             self.populate_wifi_networks()
             return
+
+        # A network that is saved again replaces its old profile, for example
+        # to correct the password. The new profile is saved first, so a
+        # failure keeps the old one.
+        for old, old_ssid in self._wifi_profiles():
+            if old_ssid == ssid and old.get_uuid() != conn.get_uuid():
+                try:
+                    _nm_run_async(old.delete_async, None)
+                except Exception as e:
+                    logger.error(
+                        "Failed to delete the old profile of '%s': %s", ssid, e
+                    )
 
         # In AP mode, only save the profile. Activation on wlan0 stops the AP,
         # and a user on the AP loses the connection. NetworkManager uses the

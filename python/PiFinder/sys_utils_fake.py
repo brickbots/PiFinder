@@ -39,11 +39,11 @@ class Network(NetworkBase):
 
     def get_last_scan(self) -> Optional[wifi_scan.Scan]:
         return wifi_scan.Scan(
-            time=time.time() - 120,
+            time=time.monotonic() - 120,
             networks=[
-                wifi_scan.SeenNetwork(ssid="Home", signal=78, secure=True),
-                wifi_scan.SeenNetwork(ssid="Neighbour 5G", signal=41, secure=True),
-                wifi_scan.SeenNetwork(ssid="Cafe Guest", signal=22, secure=False),
+                wifi_scan.SeenNetwork(ssid="Home", signal=78, password=True),
+                wifi_scan.SeenNetwork(ssid="Neighbour 5G", signal=41, password=True),
+                wifi_scan.SeenNetwork(ssid="Cafe Guest", signal=22, password=False),
             ],
         )
 

@@ -107,6 +107,7 @@ let
     printf 'pifinder:%s\n' "$NEW_PASSWORD" | ${pkgs.shadow}/bin/chpasswd
   '';
   pifinder-set-wifi-country = import ./pkgs/set-wifi-country.nix { inherit pkgs; };
+  nm-typelibs = import ./pkgs/nm-typelibs.nix { inherit pkgs; };
   # gpsd start script. GPSD_OPTIONS, OPTIONS and DEVICES come from
   # /etc/default/gpsd, as in the packaged gpsd.service. The GPS Baud Rate menu
   # writes gps_baud_rate to config.json. 115200 sets a fixed speed. All other
@@ -509,11 +510,7 @@ in {
     environment = {
       PIFINDER_HOME = "/home/pifinder/PiFinder";
       PIFINDER_DATA = "/home/pifinder/PiFinder_data";
-      GI_TYPELIB_PATH = lib.makeSearchPath "lib/girepository-1.0" [
-        pkgs.networkmanager
-        pkgs.glib.out  # Use .out to get the main package with typelibs, not glib-bin
-        pkgs.gobject-introspection
-      ];
+      GI_TYPELIB_PATH = nm-typelibs;
       # libcamera Python bindings for picamera2
       PYTHONPATH = "${pkgs.libcamera}/lib/python3.13/site-packages";
       # libcamera IPA modules path
@@ -563,11 +560,7 @@ in {
     path = [ pkgs.iw ];
     environment = {
       PIFINDER_DATA = "/home/pifinder/PiFinder_data";
-      GI_TYPELIB_PATH = lib.makeSearchPath "lib/girepository-1.0" [
-        pkgs.networkmanager
-        pkgs.glib.out
-        pkgs.gobject-introspection
-      ];
+      GI_TYPELIB_PATH = nm-typelibs;
     };
     serviceConfig = {
       WorkingDirectory = "/home/pifinder/PiFinder/python";

@@ -145,7 +145,7 @@ Internet access, follow these steps:
 5) When prompted, enter the password for your PiFinder.  **Start > Web Login** shows it when you press **SQUARE**.
 6) Scroll down to the 'Wifi Networks' section and click the + button to add a network.  If no network is saved yet, the form is already open.
     .. image:: images/user_guide/pf_web_net1.jpg
-7) The form lists the networks that the PiFinder saw in its last scan.  Select your network, and its name goes into the Name field.  Or type the name (SSID).  Then enter the password.  If your network has no password, leave the Password field blank.
+7) The form lists the networks that the PiFinder saw in its last scan.  Select your network, and its name goes into the Name field.  Or type the name (SSID).  Then enter the password.  If your network has no password, leave the Password field blank.  The list shows only the networks that the PiFinder can join: open networks and networks with a WPA password.  To correct a password, add the network again.  The new password replaces the old one.
 8) Click the 'SAVE' button to save the new network
 9)  The network you added now appears in the 'Wifi Networks' section
 10) Scroll up and change the Wifi mode from 'Access Point' to 'Client'

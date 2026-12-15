@@ -5,6 +5,8 @@ from PiFinder.net_policy_core import (
     AP_UP,
     CLIENT_RETRY_SECONDS,
     GRACE_SECONDS,
+    SCAN,
+    SCAN_WAIT_SECONDS,
     PolicyState,
     Snapshot,
     decide,
@@ -27,7 +29,8 @@ def _snap(**overrides):
 @pytest.mark.unit
 class TestForcedAp:
     def test_brings_ap_up(self):
-        assert decide(_snap(forced_ap=True), PolicyState(), 100.0) == AP_UP
+        state = PolicyState(scan_ready=True)
+        assert decide(_snap(forced_ap=True), state, 100.0) == AP_UP
 
     def test_noop_when_already_up(self):
         snap = _snap(forced_ap=True, ap_active=True)
@@ -73,7 +76,7 @@ class TestGraceFallback:
         assert state.disconnected_since == 100.0
 
     def test_ap_up_after_grace(self):
-        state = PolicyState()
+        state = PolicyState(scan_ready=True)
         decide(_snap(), state, 100.0)
         assert decide(_snap(), state, 100.0 + GRACE_SECONDS) == AP_UP
 
@@ -95,7 +98,9 @@ class TestGraceFallback:
 class TestIdleApClientRetry:
     def _aged_state(self, now):
         """State as it looks after the AP has been up for a while."""
-        return PolicyState(last_client_retry=now - CLIENT_RETRY_SECONDS)
+        return PolicyState(
+            last_client_retry=now - CLIENT_RETRY_SECONDS, scan_ready=True
+        )
 
     def test_idle_ap_retries_client(self):
         now = 1000.0
@@ -133,3 +138,47 @@ class TestIdleApClientRetry:
         assert decide(_snap(ap_active=True, ap_stations=0), state, now) == AP_DOWN
         assert decide(_snap(wifi_client_active=True), state, now + 10) is None
         assert state.disconnected_since is None
+
+
+@pytest.mark.unit
+class TestScanBeforeFirstAp:
+    """NetworkManager does not scan while the AP is up."""
+
+    def test_forced_ap_scans_first_and_waits(self):
+        state = PolicyState()
+        snap = _snap(forced_ap=True)
+        assert decide(snap, state, 100.0) == SCAN
+        assert decide(snap, state, 100.0 + SCAN_WAIT_SECONDS - 1) is None
+        assert decide(snap, state, 100.0 + SCAN_WAIT_SECONDS) == AP_UP
+        assert state.scan_ready
+
+    def test_a_saved_scan_ends_the_wait(self):
+        state = PolicyState()
+        assert decide(_snap(forced_ap=True), state, 100.0) == SCAN
+        state.scan_ready = True
+        assert decide(_snap(forced_ap=True), state, 101.0) == AP_UP
+
+    def test_grace_scans_first_and_keeps_the_grace_clock(self):
+        state = PolicyState()
+        decide(_snap(), state, 100.0)
+        assert decide(_snap(), state, 100.0 + GRACE_SECONDS) == SCAN
+        assert state.disconnected_since == 100.0
+        later = 100.0 + GRACE_SECONDS + SCAN_WAIT_SECONDS
+        assert decide(_snap(), state, later) == AP_UP
+        assert state.disconnected_since is None
+        assert state.last_client_retry == later
+
+    def test_a_connection_during_the_wait_stops_the_ap(self):
+        state = PolicyState()
+        decide(_snap(), state, 100.0)
+        assert decide(_snap(), state, 100.0 + GRACE_SECONDS) == SCAN
+        later = 100.0 + GRACE_SECONDS + SCAN_WAIT_SECONDS
+        assert decide(_snap(wifi_client_active=True), state, later) is None
+        assert decide(_snap(eth_connected=True), state, later) is None
+
+    def test_only_one_scan_for_each_boot(self):
+        state = PolicyState()
+        snap = _snap(forced_ap=True)
+        decide(snap, state, 100.0)
+        decide(snap, state, 100.0 + SCAN_WAIT_SECONDS)
+        assert decide(snap, state, 500.0) == AP_UP

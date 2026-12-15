@@ -15,31 +15,7 @@
 #   nix build -L .#checks.x86_64-linux.ap-security
 { pkgs, lib, ... }:
 let
-  python = pkgs.python313.withPackages (ps: with ps; [
-    dbus-python
-    pygobject3
-    python-pam
-    pytz
-  ]);
-  pythonSource = lib.fileset.toSource {
-    root = ../../../python;
-    fileset = lib.fileset.fileFilter (file: file.hasExt "py") ../../../python/PiFinder;
-  };
-  # utils.py checks that the repository root has an astro_data folder.
-  source = pkgs.runCommand "pifinder-test-source" { } ''
-    mkdir -p $out/astro_data
-    cp -r ${pythonSource} $out/python
-  '';
-  # Runs Python code with "net", the Network of the device.
-  with-network = pkgs.writeShellScriptBin "with-network" ''
-    export PYTHONPATH=${source}/python
-    export GI_TYPELIB_PATH=${lib.makeSearchPath "lib/girepository-1.0" [
-      pkgs.networkmanager
-      pkgs.glib.out
-      pkgs.gobject-introspection
-    ]}
-    exec ${python}/bin/python -c "from PiFinder import sys_utils; net = sys_utils.Network(); $1"
-  '';
+  inherit (import ../common/pifinder-python.nix { inherit pkgs lib; }) with-network;
   set-wifi-country = import ../../pkgs/set-wifi-country.nix { inherit pkgs; };
 in
 {

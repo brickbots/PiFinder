@@ -94,11 +94,11 @@
               <div class="collection" style="border: none;">
               {% for seen in scan.networks %}
                 <a href="#!" class="collection-item grey darken-1 white-text seen-network"
-                   data-ssid="{{ seen.ssid }}" data-secure="{{ 1 if seen.secure else 0 }}">
+                   data-ssid="{{ seen.ssid }}" data-password="{{ 1 if seen.password else 0 }}">
                   {{ seen.ssid }}
                   {% if seen.ssid in saved_ssids %}<span class="grey-text text-lighten-2">({{ _('Saved') }})</span>{% endif %}
                   <span class="secondary-content white-text">
-                    {% if seen.secure %}<i class="material-icons tiny">lock</i>{% endif %}
+                    {% if seen.password %}<i class="material-icons tiny">lock</i>{% endif %}
                     {{ seen.signal }}%
                   </span>
                 </a>
@@ -133,7 +133,7 @@
         </td>
       </tr>
 {% endif %}
-{% for network in net.get_wifi_networks() %}
+{% for network in wifi_networks %}
   {% include 'network_item.html' %}
 {% endfor %}
    </table>
@@ -152,14 +152,14 @@ document.addEventListener('DOMContentLoaded', function() {
         var instances = M.Modal.init(elems);
           });
 
-// A network from the scan list fills the name. A protected network then
-// needs its password.
+// A network from the scan list fills the name. A password network then
+// needs its password. An open network needs none.
 document.querySelectorAll('.seen-network').forEach(function(item) {
   item.addEventListener('click', function(event) {
     event.preventDefault();
     document.getElementById('ssid').value = item.dataset.ssid;
     var password = document.getElementById('password');
-    if (item.dataset.secure === '1') {
+    if (item.dataset.password === '1') {
       password.focus();
     } else {
       password.value = '';

@@ -20,6 +20,8 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | [wifi-scan](wifi-scan/) | `wifi-scan` | The WiFi scan for the Network page: before a forced AP, in the grace period, and kept while the AP is up. |
 | [space-guard](space-guard/) | `space-guard` | The space guard frees space on a full card and keeps the paths in use. |
 
+The folder [common](common/) has the setup that more than one VM test uses.
+
 ## End-to-end scripts
 
 These scripts run the real steps on a copy of a card or a store. Some need

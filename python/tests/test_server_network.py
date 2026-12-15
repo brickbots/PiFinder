@@ -137,8 +137,8 @@ def test_the_add_form_lists_the_seen_networks(web):
     client, network = web
     network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
     page = client.get("/network?add_new=1").get_data(as_text=True)
-    assert 'data-ssid="Home" data-secure="1"' in page
-    assert 'data-ssid="Cafe Guest" data-secure="0"' in page
+    assert 'data-ssid="Home" data-password="1"' in page
+    assert 'data-ssid="Cafe Guest" data-password="0"' in page
     assert page.index("Home") < page.index("Cafe Guest")
     assert "(Saved)" in page
     assert "Last scan: 2 min ago" in page
@@ -159,3 +159,18 @@ def test_the_add_form_opens_without_saved_networks(web):
     assert 'id="new_network_form"' in client.get("/network").get_data(as_text=True)
     network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
     assert 'id="new_network_form"' not in client.get("/network").get_data(as_text=True)
+
+
+@pytest.mark.unit
+def test_a_network_name_is_escaped(web):
+    client, network = web
+    # Any neighbour can choose the name of a network.
+    network.scan = {
+        "time": network.scan["time"],
+        "networks": [
+            {"ssid": '"><script>x()</script>', "signal": 50, "password": False}
+        ],
+    }
+    page = client.get("/network?add_new=1").get_data(as_text=True)
+    assert "<script>x()" not in page
+    assert 'data-ssid="&#34;&gt;&lt;script&gt;x()&lt;/script&gt;"' in page
