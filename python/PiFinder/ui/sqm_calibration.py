@@ -40,6 +40,10 @@ from PiFinder import timez, utils
 logger = logging.getLogger("PiFinder.SQMCalibration")
 
 
+class CameraSilentError(TimeoutError):
+    """The camera gave no frame at all during the wait for a capture."""
+
+
 class CalibrationState(Enum):
     """Calibration wizard states"""
 
@@ -536,10 +540,12 @@ class UISQMCalibration(UIModule):
         # Room for a few stale full-length frames before the change lands.
         timeout = max(8.0, 4 * exposure_us / 1_000_000.0 + 2.0)
         deadline = time.time() + timeout
+        frame_seen = False
         while time.time() < deadline:
             metadata = self.shared_state.last_image_metadata() or {}
             exposure_end = float(metadata.get("exposure_end", 0.0))
             if exposure_end > previous_end:
+                frame_seen = True
                 actual = metadata.get("actual_exposure_us")
                 delivered = int(actual if actual else metadata.get("exposure_time", 0))
                 if abs(delivered - exposure_us) <= tolerance_us:
@@ -548,7 +554,16 @@ class UISQMCalibration(UIModule):
                 previous_end = exposure_end
                 self.command_queues["camera"].put("capture")
             time.sleep(0.05)
+        if not frame_seen:
+            raise CameraSilentError(f"No camera frame in {timeout:.0f} seconds")
         raise TimeoutError(f"Timed out waiting for {exposure_us}µs calibration frame")
+
+    def _camera_silent(self, exc: CameraSilentError) -> None:
+        """End the calibration with the error screen. A camera that gives no
+        frame would make each further capture wait for its full time limit."""
+        logger.error("%s", exc)
+        self.error_message = "Camera gives no frames"
+        self.state = CalibrationState.ERROR
 
     # The optical-black clamp re-settles over the first frames after an
     # exposure change (measured on the imx296: 56 -> 59 ADU across ~3 frames
@@ -561,6 +576,8 @@ class UISQMCalibration(UIModule):
         for _ in range(self.CLAMP_SETTLE_DISCARD_FRAMES):
             try:
                 self._capture_and_wait(exposure_us)
+            except CameraSilentError:
+                raise
             except TimeoutError as exc:
                 logger.warning("%s", exc)
                 return
@@ -586,7 +603,11 @@ class UISQMCalibration(UIModule):
             # First frame: set exposure to minimum (closest to 0)
             self._set_calibration_exposure(1)  # Minimum exposure
             time.sleep(0.2)  # Wait for camera to apply setting
-            self._discard_clamp_settle_frames(1)
+            try:
+                self._discard_clamp_settle_frames(1)
+            except CameraSilentError as exc:
+                self._camera_silent(exc)
+                return
             self.bias_frames_raw = []
 
         # Set save flag if debug enabled, then capture
@@ -597,6 +618,9 @@ class UISQMCalibration(UIModule):
             self.command_queues["camera"].put(f"save:{filename}")
         try:
             self._capture_and_wait(1)
+        except CameraSilentError as exc:
+            self._camera_silent(exc)
+            return
         except TimeoutError as exc:
             logger.warning("%s", exc)
             return
@@ -642,7 +666,11 @@ class UISQMCalibration(UIModule):
         time.sleep(0.2)
         # Every dark step changes the exposure, so the clamp must re-settle
         # before the step's measurement frame.
-        self._discard_clamp_settle_frames(exposure_us)
+        try:
+            self._discard_clamp_settle_frames(exposure_us)
+        except CameraSilentError as exc:
+            self._camera_silent(exc)
+            return
 
         # Set save flag if debug enabled, then capture
         if self.save_frames_enabled:
@@ -652,6 +680,9 @@ class UISQMCalibration(UIModule):
             self.command_queues["camera"].put(f"save:{filename}")
         try:
             self._capture_and_wait(exposure_us)
+        except CameraSilentError as exc:
+            self._camera_silent(exc)
+            return
         except TimeoutError as exc:
             logger.warning("%s", exc)
             return
@@ -714,6 +745,9 @@ class UISQMCalibration(UIModule):
                 self.command_queues["camera"].put(f"save:{filename}")
             try:
                 exposure_end = self._capture_and_wait(self.exposure_time_us)
+            except CameraSilentError as exc:
+                self._camera_silent(exc)
+                return
             except TimeoutError as exc:
                 logger.warning("%s", exc)
                 return
