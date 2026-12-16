@@ -521,6 +521,11 @@ class UIObjectDetails(UIModule):
     def active(self):
         self.activation_time = time.time()
 
+    def inactive(self):
+        # Every way off this screen passes here, so the object is recorded
+        # however the screen is left: LEFT, long LEFT, a jump.
+        self.maybe_add_to_recents()
+
     def _check_catalog_initialized(self):
         code = self.object.catalog_code
         if code in ["PUSH", "USER", "OBS"]:
@@ -827,7 +832,6 @@ class UIObjectDetails(UIModule):
         self.scroll_object(-1)
 
     def key_left(self):
-        self.maybe_add_to_recents()
         return True
 
     def key_right(self):
@@ -835,9 +839,10 @@ class UIObjectDetails(UIModule):
         When right is pressed, move to
         logging screen
         """
-        self.maybe_add_to_recents()
         if not self.snapshot.solution().has_pointing():
             return
+        # An object worth a log entry is worth a place on the recent list.
+        self.ui_state.add_recent(self.object)
         object_item_definition = {
             "name": _("LOG"),
             "class": UILog,
