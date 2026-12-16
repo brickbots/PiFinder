@@ -97,7 +97,7 @@ jobs:
         run: |
           uvx diff-cover coverage.xml \
             --compare-branch "origin/$GITHUB_BASE_REF" \
-            --markdown-report diff-cover.md
+            --format markdown:diff-cover.md
           cat diff-cover.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the HTML report
         uses: actions/upload-artifact@v4

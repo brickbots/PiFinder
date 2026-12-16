@@ -5,6 +5,10 @@ name: ui-fuzz-nightly
 # "ui-fuzz-findings" artifact. If the repository has issues enabled, each new
 # finding also opens one issue.
 #
+# The fuzzer runs under coverage.py. The summary shows the percentage of lines
+# that the campaign ran, and the "ui-fuzz-coverage" artifact has the HTML
+# report and the figures as JSON.
+#
 # A scheduled workflow runs only from the default branch. A pull request that
 # changes this file runs a short campaign, to test the workflow itself.
 on:
@@ -53,8 +57,9 @@ jobs:
       - name: Fuzz
         id: fuzz
         run: |
-          mkdir -p fuzz_corpus
-          uv run python -m tools.ui_fuzz \
+          mkdir -p fuzz_corpus covdata
+          uv run coverage run --context=fuzz-nightly \
+            --data-file=covdata/fuzz-nightly -m tools.ui_fuzz \
             --minutes "$FUZZ_MINUTES" \
             --seed "$GITHUB_RUN_NUMBER" \
             --corpus fuzz_corpus/corpus.jsonl \
@@ -80,7 +85,21 @@ jobs:
               grep '^#' "$script" | head -n 40
               echo '```'
             done
+            echo '## Line coverage'
+            uv run python -m tools.coverage_summary \
+              fuzz-nightly=covdata/fuzz-nightly \
+              --commit "$GITHUB_SHA" --record coverage-record.json
           } >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage html --data-file=covdata/fuzz-nightly -d htmlcov
+      - name: Upload the coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-fuzz-coverage
+          path: |
+            python/htmlcov
+            python/coverage-record.json
+          if-no-files-found: ignore
       - name: Upload the findings
         if: failure()
         uses: actions/upload-artifact@v4
