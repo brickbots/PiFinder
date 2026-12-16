@@ -69,6 +69,7 @@ def make_screen(display_cls, monkeypatch, log_count=200):
     screen._scroll = 0
     screen._pages = []
     screen._frames = []
+    screen._video_error = None
     screen._video_start = 0.0
     screen._lines = None
     screen._hint_lines = 0
@@ -184,6 +185,41 @@ def test_a_failed_report_shows_the_error(monkeypatch):
     screen._collect()
     assert len(screen._lines) > 1
     assert all(len(line) <= screen._per_line() for line in screen._lines)
+
+
+def test_a_failed_video_keeps_the_text_and_the_photo_pages(monkeypatch):
+    def fail(*args):
+        raise RuntimeError("no memory for the frames")
+
+    monkeypatch.setattr(UIDiagnostics, "_make_video", fail)
+    screen = make_screen(DisplayHeadless, monkeypatch)
+    assert screen._lines and screen._lines[0].startswith(screen._SQUARE_)
+    assert screen._pages and screen._frames == []
+    assert screen._video_error == "no memory for the frames"
+    screen.key_square()
+    assert screen.display_mode == "qr" and screen.keep_awake
+    screen.key_square()
+    assert screen.display_mode == "video" and not screen.keep_awake
+    messages = []
+    monkeypatch.setattr(screen, "draw_gate_message", messages.append)
+    screen.update()
+    assert messages and messages[0].startswith("Error:")
+    assert "frames" in messages[0] and "Preparing" not in messages[0]
+    assert all(len(line) <= 30 for line in messages[0].split("\n"))
+    assert screen.key_left() is False and screen.display_mode == "text"
+
+
+def test_the_screen_stays_on_only_for_a_code(monkeypatch):
+    screen = make_screen(DisplayHeadless, monkeypatch)
+    assert not screen.keep_awake
+    screen._show("qr")
+    assert screen.keep_awake
+    screen._show("video")
+    assert screen.keep_awake
+    screen._frames = []
+    assert screen.keep_awake  # preparing
+    screen._video_error = "x"
+    assert not screen.keep_awake
 
 
 def test_collecting(monkeypatch):

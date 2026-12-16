@@ -60,6 +60,7 @@ class UIDiagnostics(UIModule):
         self._qr: Optional[Image.Image] = None
         self._qr_page = -1
         self._frames: List[Image.Image] = []
+        self._video_error: Optional[str] = None
         self._video_start = 0.0
         # Only the Help option.
         self.marking_menu = MarkingMenu(
@@ -76,6 +77,7 @@ class UIDiagnostics(UIModule):
         self._hint_lines = 0
         self._pages = []
         self._frames = []
+        self._video_error = None
         self._page = 0
         self._scroll = 0
         self._qr = None
@@ -94,7 +96,7 @@ class UIDiagnostics(UIModule):
         if gen is None:
             gen = self._gen
         try:
-            self._make_report(gen)
+            report = self._make_report(gen)
         except Exception as e:  # noqa: BLE001 - show the fault on the screen
             logger.exception("Cannot make the diagnostics report")
             if gen != self._gen:
@@ -105,11 +107,22 @@ class UIDiagnostics(UIModule):
             self._lines = textwrap.wrap(
                 _("Error: {error}").format(error=e), self._per_line()
             )
+            return
+        if report is None:
+            return
+        # A fault in the video keeps the text and the photo pages.
+        try:
+            self._make_video(gen, report)
+        except Exception as e:  # noqa: BLE001 - show the fault on the screen
+            logger.exception("Cannot make the diagnostics video")
+            if gen == self._gen:
+                self._video_error = str(e)
 
-    def _make_report(self, gen: int) -> None:
+    def _make_report(self, gen: int) -> Optional[diag_report.Report]:
+        """The text and the photo pages. None if the screen closed."""
         report = diag_report.collect(self.shared_state, *diag_qr.VIDEO_STEPS[0])
         if gen != self._gen:
-            return
+            return None
         width, height = self.display_class.resX, self.display_class.resY
         _scale, version = diag_qr.layout(width, height)
         pieces = diag_qr.fit(
@@ -126,12 +139,16 @@ class UIDiagnostics(UIModule):
         for line in report.text(*diag_qr.PHOTO_STEPS[0]).splitlines():
             lines += textwrap.wrap(line, per_line) or [""]
         if gen != self._gen:
-            return
+            return None
         self._pages = pages
         self._hint_lines = hint_lines
         self._lines = lines
-        # The video frames take some seconds on a Pi, so the text and the
-        # photo pages come first.
+        return report
+
+    def _make_video(self, gen: int, report: diag_report.Report) -> None:
+        """The video frames. They take some seconds on a Pi, so the text and
+        the photo pages come first."""
+        width, height = self.display_class.resX, self.display_class.resY
         scale, version = diag_qr.layout(width, height, video=True)
         pieces = diag_qr.fit(
             lambda step: report.text(*step),
@@ -155,8 +172,12 @@ class UIDiagnostics(UIModule):
 
     @property
     def keep_awake(self) -> bool:  # type: ignore[override]
-        """The screen stays on while the user takes photos or films."""
-        return self.display_mode != "text"
+        """The screen stays on while it shows a QR code for a photo or a film."""
+        if self.display_mode == "qr":
+            return bool(self._pages)
+        if self.display_mode == "video":
+            return self._video_error is None
+        return False
 
     def update(self, force=False):
         self.clear_screen()
@@ -167,11 +188,18 @@ class UIDiagnostics(UIModule):
             self._draw_page()
             return self.screen_update(title_bar=False, button_hints=False)
         if self.display_mode == "video":
-            if not self._frames:
+            if self._frames:
+                self._draw_video()
+                return self.screen_update(title_bar=False, button_hints=False)
+            if self._video_error is not None:
+                error = _("Error: {error}").format(error=self._video_error)
+                per_line = max(
+                    8, (self.display_class.resX - 4) // self.fonts.bold.width
+                )
+                self.draw_gate_message("\n".join(textwrap.wrap(error, per_line)))
+            else:
                 self.draw_gate_message(_("Preparing the video..."))
-                return self.screen_update()
-            self._draw_video()
-            return self.screen_update(title_bar=False, button_hints=False)
+            return self.screen_update()
         self._draw_text()
         return self.screen_update()
 
