@@ -252,17 +252,80 @@ VEGA_B1950_DEC_DEG = 38 + 44 / 60 + 9.6 / 3600
 VEGA_J2000_RA_DEG = (18 + 36 / 60 + 56.336 / 3600) * 15
 VEGA_J2000_DEC_DEG = 38 + 47 / 60 + 1.28 / 3600
 
+# FK4 B1950 -> FK5 J2000 for positions with no proper motion, across the sky.
+# The J2000 values come from astropy (FK4(equinox=B1950, obstime=B1950)
+# transformed to FK5(equinox=J2000)), an implementation independent of this
+# code. Columns: name, B1950 RA deg, B1950 Dec deg, J2000 RA deg, J2000 Dec deg.
+B1950_TO_J2000_REFERENCE = [
+    ("vega", 278.811062, 38.736000, 279.231110, 38.779663),
+    ("equator_ra_0h", 0.000000, 0.000000, 0.640691, 0.278409),
+    ("ra_wraps_past_0h", 359.750000, 10.000000, 0.390749, 10.278397),
+    ("polaris", 27.203333, 89.028611, 37.909540, 89.264088),
+    ("north_pole_89_9", 180.000000, 89.900000, 180.402127, 89.621688),
+    ("sgr_a_star", 265.622142, -28.988417, 266.416854, -29.007748),
+    ("omega_centauri", 200.939583, -47.057500, 201.689511, -47.316926),
+    ("lmc_30_doradus", 84.775000, -69.100000, 84.689900, -69.074412),
+    ("south_pole_89_5", 270.000000, -89.500000, 299.682522, -89.426329),
+]
+
+
+def _sky_separation_arcsec(ra1_deg, dec1_deg, ra2_deg, dec2_deg):
+    """Angular separation between two RA/Dec points, in arcseconds."""
+    r1, d1, r2, d2 = np.radians([ra1_deg, dec1_deg, ra2_deg, dec2_deg])
+    cos_sep = np.sin(d1) * np.sin(d2) + np.cos(d1) * np.cos(d2) * np.cos(r1 - r2)
+    return float(np.degrees(np.arccos(np.clip(cos_sep, -1.0, 1.0)))) * 3600.0
+
 
 @pytest.mark.unit
 class TestEpochConversion:
     """Epoch conversion: precession between B1950, J2000 and other epochs."""
 
+    @pytest.mark.parametrize(
+        "ra_b1950, dec_b1950, ra_j2000, dec_j2000",
+        [row[1:] for row in B1950_TO_J2000_REFERENCE],
+        ids=[row[0] for row in B1950_TO_J2000_REFERENCE],
+    )
+    def test_b1950_to_j2000_matches_reference(
+        self, ra_b1950, dec_b1950, ra_j2000, dec_j2000
+    ):
+        """FK4 B1950 -> FK5 J2000 is within 1" of the astropy reference.
+
+        The targets cover the equator, an RA that wraps past 0h, both
+        celestial poles and the southern sky.
+        """
+        ra, dec = calc_utils.b1950_to_j2000(ra_b1950 / 15, dec_b1950)
+
+        assert (
+            _sky_separation_arcsec(ra._degrees, dec.degrees, ra_j2000, dec_j2000) < 1.0
+        )
+
+    def test_b1950_to_j2000_quasar_matches_icrf(self):
+        """3C 273 lands within 1" of its ICRF position.
+
+        A quasar has no proper motion, so its J2000 radio position is an
+        independent check of the full FK4 -> FK5 conversion.
+        """
+        ra_b1950 = 12 + 26 / 60 + 33.246 / 3600
+        dec_b1950 = 2 + 19 / 60 + 43.29 / 3600
+        ra_icrf = (12 + 29 / 60 + 6.6997 / 3600) * 15
+        dec_icrf = 2 + 3 / 60 + 8.598 / 3600
+
+        ra, dec = calc_utils.b1950_to_j2000(ra_b1950, dec_b1950)
+
+        assert _sky_separation_arcsec(ra._degrees, dec.degrees, ra_icrf, dec_icrf) < 1.0
+
+    def test_b1950_to_j2000_ra_stays_in_range(self):
+        """RA just below 24h that precesses past 0h comes back near 0h, not 24h."""
+        ra, _ = calc_utils.b1950_to_j2000(23 + 59 / 60, 10.0)
+
+        assert 0.0 <= ra.hours < 0.1
+
     def test_b1950_to_j2000_matches_catalog(self):
-        """B1950 -> J2000 puts Vega within 30" of its FK5 position.
+        """B1950 -> J2000 puts Vega within 30" of its FK5 catalog position.
 
         Precession moves Vega about 0.42 deg in RA over these 50 years. The
-        remaining 15-20" come from proper motion and the FK4 E-terms, which
-        b1950_to_j2000 does not model.
+        remaining 15-20" is Vega's proper motion over 50 years, which the
+        conversion does not know about.
         """
         ra, dec = calc_utils.b1950_to_j2000(VEGA_B1950_RA_HOURS, VEGA_B1950_DEC_DEG)
 

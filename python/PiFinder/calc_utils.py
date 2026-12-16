@@ -10,7 +10,6 @@ from skyfield.api import (
     position_of_radec,
     load_constellation_map,
 )
-from skyfield.constants import T0 as J2000, B1950
 from skyfield.magnitudelib import planetary_magnitude
 import PiFinder.utils as utils
 import json
@@ -208,9 +207,26 @@ def epoch_to_epoch(ep_from, ep_to, ra_hours, dec_deg):
 
 def b1950_to_j2000(ra_hours, dec_deg):
     """
-    Convert B1950 to j2000
+    Convert an FK4 B1950 position to FK5 J2000.
+
+    B1950 catalogs use the FK4 system: the mean equator and equinox of
+    B1950, with the E-terms of aberration in the positions. erfa.fk45z
+    removes the E-terms, applies the FK4 -> FK5 equinox correction and
+    precesses between the mean equators. A plain precession to J2000 skips
+    these steps and adds nutation, which puts the result 10-20" off.
+
+    The position is taken to have no proper motion, as for a typed-in
+    position or a deep-sky catalog.
+
+    Returns (RA, Dec) as skyfield Angles, like epoch_to_epoch.
     """
-    return epoch_to_epoch(B1950, J2000, ra_hours, dec_deg)
+    ra_rad, dec_rad = erfa.fk45z(
+        math.radians(ra_hours * 15), math.radians(dec_deg), 1950.0
+    )
+    return (
+        Angle(radians=ra_rad % (2 * math.pi), preference="hours"),
+        Angle(radians=dec_rad, signed=True),
+    )
 
 
 def pointing_snapshot(shared_state):

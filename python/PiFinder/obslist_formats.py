@@ -22,8 +22,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Callable, Optional, cast
 
+from skyfield.constants import T0 as J2000
+
 from PiFinder.calc_utils import (
-    J2000,
     dec_to_dms_exact,
     dms_to_dec,
     epoch_to_epoch,

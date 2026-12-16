@@ -15,8 +15,8 @@ VEGA_B1950_RA_DEG = (18 + 35 / 60 + 14.655 / 3600) * 15
 VEGA_B1950_DEC_DEG = 38 + 44 / 60 + 9.6 / 3600
 VEGA_J2000_RA_DEG = (18 + 36 / 60 + 56.336 / 3600) * 15
 VEGA_J2000_DEC_DEG = 38 + 47 / 60 + 1.28 / 3600
-# B1950 -> J2000 does not model proper motion or the FK4 E-terms, which
-# leaves Vega 15-20" from its catalog position.
+# B1950 -> J2000 does not know Vega's proper motion, which leaves it 15-20"
+# from its catalog position.
 EPOCH_TOLERANCE_DEG = 30 / 3600
 
 
