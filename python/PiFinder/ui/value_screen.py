@@ -170,7 +170,7 @@ class UIValueScreen(UIModule):
         for (label, value), value_lines in zip(pairs, lines):
             value_font = font
             for smaller in fonts[number + 1 :]:
-                if len(value_lines) == 1 or len(value_lines[-1]) > 3:
+                if len(value_lines) <= 1 or len(value_lines[-1]) > 3:
                     break
                 value_font = smaller
                 value_lines = break_text(value, width // smaller.width)

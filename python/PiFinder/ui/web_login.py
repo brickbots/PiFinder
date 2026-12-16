@@ -8,6 +8,7 @@ The QR code holds a short-lived code, not the password (login_code.py). The
 screen keeps a valid code in the shared state while it is open.
 """
 
+import logging
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Optional
@@ -23,6 +24,7 @@ if TYPE_CHECKING:
         return a
 
 
+logger = logging.getLogger("UIWebLogin")
 sys_utils = utils.get_sys_utils()
 
 # Seconds between two reads of the address from the system.
@@ -47,6 +49,7 @@ class UIWebLogin(UIValueScreen):
         self._code: Optional[LoginCode] = None
         self._password_ready = False
         self._password: Optional[str] = None
+        self._password_gen = 0
         # Only the Help option.
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(),
@@ -57,13 +60,21 @@ class UIWebLogin(UIValueScreen):
     def active(self):
         self._read_time = 0.0
         self._password_ready = False
+        self._password_gen += 1
+        gen = self._password_gen
         # The system waits about 2 seconds before it refuses a password, so
         # the check must not stop the UI.
-        threading.Thread(target=self._read_password, daemon=True).start()
+        threading.Thread(target=self._read_password, args=(gen,), daemon=True).start()
 
-    def _read_password(self) -> None:
-        self._password = sys_utils.get_known_password()
-        self._password_ready = True
+    def _read_password(self, gen: int) -> None:
+        try:
+            password = sys_utils.get_known_password()
+        except Exception as e:
+            logger.warning("Failed to check known password: %s", e)
+            password = None
+        if gen == self._password_gen:
+            self._password = password
+            self._password_ready = True
 
     def _read_address(self) -> None:
         """Reads the address again after REFRESH_SECONDS."""
@@ -75,7 +86,7 @@ class UIWebLogin(UIValueScreen):
         self._address = "" if address == "NONE" else address
 
     def _renew_code(self) -> None:
-        now = time.time()
+        now = time.monotonic()
         if login_code.needs_renewal(self._code, now):
             self._code = login_code.new_code(now)
             self.shared_state.set_login_code(self._code)
@@ -96,11 +107,16 @@ class UIWebLogin(UIValueScreen):
                     ("square", _("Text")),
                 ],
             )
-        elif self._password_ready:
+        else:
+            password_text = (
+                (self._password or _("Set by you"))
+                if self._password_ready
+                else _("Checking...")
+            )
             self._draw_pairs(
                 [
                     (_("Address"), self._address),
-                    (_("Password"), self._password or _("Set by you")),
+                    (_("Password"), password_text),
                 ]
             )
         return self.screen_update()

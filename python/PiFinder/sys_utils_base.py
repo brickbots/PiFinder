@@ -116,7 +116,12 @@ class NetworkBase(ABC):
         """The passphrase of the access point, or None when it is open."""
 
     @abstractmethod
-    def set_access_point(self, ap_name: str, passphrase: Optional[str] = None) -> bool:
+    def set_access_point(
+        self,
+        ap_name: str,
+        passphrase: Optional[str] = None,
+        reactivate: bool = True,
+    ) -> bool:
         """Set the name of the access point, and its passphrase if given.
 
         Without a passphrase, the access point keeps the one it has. Returns

@@ -15,7 +15,8 @@
 
   systemd.services.pifinder-first-password = {
     description = "Make a password for this PiFinder";
-    before = [ "sshd.service" "pifinder.service" ];
+    after = [ "pifinder-password-usable.service" ];
+    before = [ "sshd.service" "systemd-user-sessions.service" "pifinder.service" ];
     wantedBy = [ "multi-user.target" ];
     unitConfig.ConditionPathExists = "/var/lib/pifinder/password-provision";
     serviceConfig = {

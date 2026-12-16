@@ -229,7 +229,7 @@ class MenuManager:
             self._stack_anim_direction = -1
 
     def message(self, message: str, timeout: float) -> None:
-        self.stack[-1].message(message, timeout)
+        self.stack[-1].message(message, timeout, private=self.is_private())
 
     def jump_to_label(self, label: str) -> None:
         # to prevent many recent/object UI modules
@@ -328,9 +328,10 @@ class MenuManager:
                     )
                     * (self._stack_anim_counter - time.time())
                 )
-            bottom_image.paste(top_image, (top_pos, 0))
+            frame = bottom_image.copy()
+            frame.paste(top_image, (top_pos, 0))
 
-            self.update_screen(bottom_image)
+            self.update_screen(frame)
         else:
             self.update_screen(self.stack[-1].screen)
 

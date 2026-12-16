@@ -283,10 +283,17 @@ class FakeApConnection(FakeConnection):
 
     def __init__(self, protected):
         super().__init__(AP)
+        self._ssid = FakeBytes(b"PiFinderAP")
         self.wifi = MagicMock(name="SettingWireless")
-        self.wifi.get_ssid.return_value = FakeBytes(b"PiFinderAP")
+        self.wifi.get_ssid.side_effect = lambda: self._ssid
+
+        def _set_prop(_prop, value):
+            self._ssid = value
+
+        self.wifi.set_property.side_effect = _set_prop
         self.security = object() if protected else None
         self.added = []
+        self.removed = []
 
     def get_setting_wireless(self):
         return self.wifi
@@ -296,6 +303,11 @@ class FakeApConnection(FakeConnection):
 
     def add_setting(self, setting):
         self.added.append(setting)
+        self.security = setting
+
+    def remove_setting(self, setting_type):
+        self.removed.append(setting_type)
+        self.security = None
 
     def get_secrets_async(self, *args):
         raise AssertionError("tests call this through _nm_run_async")
@@ -399,13 +411,37 @@ class TestAccessPoint:
     def test_a_failed_save_does_not_commit(
         self, sys_utils, net, client, calls, monkeypatch, tmp_path
     ):
-        self._use(client, protected=True)
+        conn = self._use(client, protected=False)
         # The folder of the passphrase file does not exist.
         missing = tmp_path / "missing" / "passphrase"
         monkeypatch.setattr(sys_utils, "AP_PASSPHRASE_FILE", missing)
         assert net.set_access_point("Dob", "password123") is False
         assert calls == []
         assert not (tmp_path / "ap_name").exists()
+        assert net.get_ap_name() == "PiFinderAP"
+        assert conn.get_setting_wireless_security() is None
+
+    def test_a_failed_commit_reverts_in_memory_connection(
+        self, sys_utils, net, client, monkeypatch, tmp_path, passphrase_file
+    ):
+        conn = self._use(client, protected=False)
+        sys_utils.GLib.Bytes.new.side_effect = FakeBytes
+
+        def failing_run(async_fn, *args):
+            raise RuntimeError("no NetworkManager")
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
+        assert net.set_access_point("Dob", "password123") is False
+        assert net.get_ap_name() == "PiFinderAP"
+        assert conn.get_setting_wireless_security() is None
+
+    def test_reactivate_false_skips_activating_live_ap(
+        self, net, client, calls, passphrase_file
+    ):
+        self._use(client, protected=False)
+        client.active.append(FakeActiveConnection(AP))
+        assert net.set_access_point("Dob", "pass word#1", reactivate=False) is True
+        assert _names(calls) == ["commit_changes_async"]
 
 
 @pytest.fixture

@@ -315,7 +315,7 @@ class UIModule:
             y += font.height + 2
         return image.convert(self.display_class.device.mode)
 
-    def message(self, message, timeout: float = 2, size=None):
+    def message(self, message, timeout: float = 2, size=None, private: bool = False):
         """
         Creates a box with text in the center of the screen.
         Waits timeout in seconds
@@ -351,7 +351,7 @@ class UIModule:
 
         # Update shared state so web interface shows the popup message
         if self.shared_state:
-            if self.private_screen:
+            if self.private_screen or private:
                 screen_to_display = self.private_notice()
             self.publish_screen(self.shared_state, screen_to_display)
 

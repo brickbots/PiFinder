@@ -59,27 +59,48 @@ def authenticated(client):
 
 def test_the_code_logs_in(web):
     client, state = web
-    code = login_code.new_code(server_module.time.time())
+    code = login_code.new_code(server_module.time.monotonic())
     state.set_login_code(code)
     response = client.get(f"/login?code={code[0]}")
     assert response.status_code == 302
     assert response.headers["Location"] == "/"
+    assert response.headers["Cache-Control"] == "no-store"
+    assert authenticated(client)
+
+
+def test_previous_code_stays_valid_after_rotation(web):
+    client, state = web
+    now = server_module.time.monotonic()
+    first = login_code.new_code(now - (CODE_SECONDS - RENEW_SECONDS))
+    second = login_code.new_code(now)
+    state.set_login_code(first)
+    state.set_login_code(second)
+    response = client.get(f"/login?code={first[0]}")
+    assert response.status_code == 302
     assert authenticated(client)
 
 
 def test_an_old_code_does_not_log_in(web):
     client, state = web
-    code = login_code.new_code(server_module.time.time() - CODE_SECONDS)
+    code = login_code.new_code(server_module.time.monotonic() - CODE_SECONDS)
     state.set_login_code(code)
-    page = client.get(f"/login?code={code[0]}").get_data(as_text=True)
-    assert "too old" in page
+    response = client.get(f"/login?code={code[0]}")
+    assert response.headers["Cache-Control"] == "no-store"
+    assert "too old" in response.get_data(as_text=True)
     assert not authenticated(client)
 
 
-def test_wrong_codes_must_wait(web):
+def test_wrong_codes_must_wait_without_locking_out_password_login(web, monkeypatch):
     client, state = web
-    state.set_login_code(login_code.new_code(server_module.time.time()))
+    monkeypatch.setattr(
+        server_module.sys_utils, "verify_password", lambda _u, pw: pw == "right"
+    )
+    state.set_login_code(login_code.new_code(server_module.time.monotonic()))
     for _attempt in range(FREE_ATTEMPTS):
         assert client.get("/login?code=wrong").status_code == 200
     assert client.get("/login?code=wrong").status_code == 429
     assert not authenticated(client)
+    # Password POST login uses its own throttle and is not locked out by ?code= probes.
+    response = client.post("/login", data={"password": "right", "origin_url": "/"})
+    assert response.status_code == 302
+    assert authenticated(client)

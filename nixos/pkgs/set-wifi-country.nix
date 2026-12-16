@@ -13,5 +13,10 @@ pkgs.writeShellScriptBin "pifinder-set-wifi-country" ''
   # not apply a country that failed.
   ${pkgs.iw}/bin/iw reg set "$country"
   ${pkgs.coreutils}/bin/mkdir -p /var/lib/pifinder
-  printf '%s\n' "$country" > /var/lib/pifinder/wifi-country
+  tmp=$(${pkgs.coreutils}/bin/mktemp /var/lib/pifinder/wifi-country.XXXXXX)
+  trap '${pkgs.coreutils}/bin/rm -f "$tmp"' EXIT
+  printf '%s\n' "$country" > "$tmp"
+  ${pkgs.coreutils}/bin/chmod 644 "$tmp"
+  ${pkgs.coreutils}/bin/mv -f "$tmp" /var/lib/pifinder/wifi-country
+  trap - EXIT
 ''

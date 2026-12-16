@@ -36,7 +36,7 @@ from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.sys_utils_base import is_valid_ap_name, is_valid_ap_passphrase
 
 from flask import Flask, request, jsonify, send_file, redirect, session, make_response
-from urllib.parse import quote
+from urllib.parse import quote, urlparse
 from flask_babel import Babel, gettext  # type: ignore[import-untyped]
 from werkzeug.routing import IntegerConverter
 from waitress import serve as waitress_serve
@@ -262,6 +262,7 @@ class MockSharedState:
         self._solve_state = False
         self._solution = None
         self._login_code = None
+        self._previous_login_code = None
 
     def location(self):
         return self._location
@@ -278,8 +279,18 @@ class MockSharedState:
     def login_code(self):
         return self._login_code
 
+    def login_codes(self):
+        return tuple(
+            c for c in (self._login_code, self._previous_login_code) if c is not None
+        )
+
     def set_login_code(self, v):
-        self._login_code = v
+        if v is None:
+            self._login_code = None
+            self._previous_login_code = None
+        elif v != self._login_code:
+            self._previous_login_code = self._login_code
+            self._login_code = v
 
 
 def server_locale():
@@ -456,22 +467,41 @@ class Server:
             )
 
         login_throttle = LoginThrottle()
+        code_throttle = LoginThrottle()
 
-        def render_login(origin_url, **values):
-            return app.jinja_env.get_template("login.html").render(
+        def safe_origin_url(url) -> str:
+            """Allow only same-origin paths for post-login redirects."""
+            if not isinstance(url, str) or "\\" in url:
+                return "/"
+            parsed = urlparse(url)
+            if not parsed.scheme and not parsed.netloc:
+                if url.startswith("/") and not url.startswith("//"):
+                    return url
+                return "/"
+            if parsed.scheme in ("http", "https") and parsed.netloc == request.host:
+                path = parsed.path or "/"
+                return f"{path}?{parsed.query}" if parsed.query else path
+            return "/"
+
+        def render_login(origin_url, status=200, headers=None, **values):
+            page = app.jinja_env.get_template("login.html").render(
                 title=gettext("Login"),
-                origin_url=origin_url,
+                origin_url=safe_origin_url(origin_url),
                 default_password_hint=sys_utils.has_default_password_hint(),
                 **values,
             )
+            resp_headers = {"Cache-Control": "no-store"}
+            if headers:
+                resp_headers.update(headers)
+            return page, status, resp_headers
 
         @app.route("/login", methods=["GET", "POST"])
         def login():
             if request.method == "POST":
                 password = request.form.get("password")
                 # Read from hidden form field (set by GET handler); fall back to session
-                origin_url = request.form.get("origin_url") or session.get(
-                    "origin_url", "/"
+                origin_url = safe_origin_url(
+                    request.form.get("origin_url") or session.get("origin_url", "/")
                 )
                 address = request.remote_addr or ""
                 wait = login_throttle.start_attempt(address)
@@ -481,7 +511,9 @@ class Server:
                     login_throttle.success(address)
                     session["authenticated"] = True
                     session.pop("origin_url", None)
-                    return redirect(origin_url)
+                    response = redirect(origin_url)
+                    response.headers["Cache-Control"] = "no-store"
+                    return response
                 else:
                     return render_login(
                         origin_url, error_message=gettext("Invalid Password")
@@ -490,29 +522,36 @@ class Server:
                 return login_with_code(request.args["code"])
             else:
                 # Prefer ?next= URL param (set by auth_required); fall back to session
-                origin_url = request.args.get("next", session.get("origin_url", "/"))
+                origin_url = safe_origin_url(
+                    request.args.get("next", session.get("origin_url", "/"))
+                )
                 return render_login(origin_url)
 
         def must_wait(origin_url, wait):
-            page = render_login(
+            return render_login(
                 origin_url,
+                status=429,
+                headers={"Retry-After": str(wait)},
                 error_message=gettext(
                     "Too many incorrect passwords. Try again in {seconds} seconds."
                 ).format(seconds=wait),
             )
-            return page, 429, {"Retry-After": str(wait)}
 
         def login_with_code(code):
             """The link in the QR code of the Web Login screen."""
             address = request.remote_addr or ""
-            wait = login_throttle.start_attempt(address)
+            wait = code_throttle.start_attempt(address)
             if wait:
                 return must_wait("/", wait)
-            if login_code.is_valid(self.shared_state.login_code(), code, time.time()):
-                login_throttle.success(address)
+            if login_code.is_valid_any(
+                self.shared_state.login_codes(), code, time.monotonic()
+            ):
+                code_throttle.success(address)
                 session["authenticated"] = True
                 session.pop("origin_url", None)
-                return redirect("/")
+                response = redirect("/")
+                response.headers["Cache-Control"] = "no-store"
+                return response
             return render_login(
                 "/",
                 error_message=gettext(
@@ -811,7 +850,9 @@ class Server:
             # The country and the access point come before the mode, so that an
             # access point that starts now has its password.
             country_ok = not wifi_country or self.network.set_wifi_country(wifi_country)
-            if not self.network.set_access_point(ap_name, ap_password):
+            if not self.network.set_access_point(
+                ap_name, ap_password, reactivate=(wifi_mode != "Client")
+            ):
                 return render_network_page(
                     error_message=_("The access point settings were not saved.")
                 )
@@ -844,9 +885,20 @@ class Server:
                 )
 
             if new_passworda == new_passwordb:
+                address = request.remote_addr or ""
+                wait = login_throttle.start_attempt(address)
+                if wait:
+                    page = app.jinja_env.get_template("tools.html").render(
+                        title=_("Tools"),
+                        error_message=gettext(
+                            "Too many incorrect passwords. Try again in {seconds} seconds."
+                        ).format(seconds=wait),
+                    )
+                    return page, 429, {"Retry-After": str(wait)}
                 if sys_utils.change_password(
                     "pifinder", current_password, new_passworda
                 ):
+                    login_throttle.success(address)
                     return app.jinja_env.get_template("tools.html").render(
                         title=_("Tools"), status_message=_("Password Changed")
                     )

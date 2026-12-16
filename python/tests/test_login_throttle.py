@@ -8,6 +8,7 @@ from PiFinder.login_throttle import (
     FORGET_SECONDS,
     FREE_ATTEMPTS,
     LONGEST_WAIT_SECONDS,
+    MAX_CLIENTS,
     LoginThrottle,
 )
 
@@ -71,6 +72,14 @@ def test_old_clients_are_forgotten(throttle, clock):
     assert list(throttle._clients) == ["b"]
 
 
+def test_clients_are_bounded_in_size(throttle, clock):
+    for i in range(MAX_CLIENTS + 10):
+        clock.now += 0.01
+        throttle.start_attempt(f"10.0.{i // 256}.{i % 256}")
+    assert len(throttle._clients) == MAX_CLIENTS
+    assert "10.0.0.0" not in throttle._clients
+
+
 @pytest.fixture
 def client(monkeypatch):
     checked = []
@@ -119,3 +128,42 @@ def test_the_login_page_names_the_default_only_on_old_devices(
     page = client.get("/login").get_data(as_text=True)
     assert ("solveit" in page) is old_default
     assert ("Web Login" in page) is not old_default
+
+
+@pytest.mark.parametrize(
+    "bad_url", ["https://evil.example", "//evil.example/path", "/\\evil.example"]
+)
+def test_login_rejects_external_redirects(client, bad_url):
+    response = client.post("/login", data={"password": "right", "origin_url": bad_url})
+    assert response.status_code == 302
+    assert response.headers["Location"] == "/"
+
+
+def test_pwchange_is_throttled(client, monkeypatch):
+    monkeypatch.setattr(
+        server_module.sys_utils,
+        "change_password",
+        lambda _user, current, _new: current == "right",
+    )
+    with client.session_transaction() as session:
+        session["authenticated"] = True
+    for _attempt in range(FREE_ATTEMPTS):
+        resp = client.post(
+            "/tools/pwchange",
+            data={
+                "current_password": "wrong",
+                "new_passworda": "newpw",
+                "new_passwordb": "newpw",
+            },
+        )
+        assert resp.status_code == 200
+    resp = client.post(
+        "/tools/pwchange",
+        data={
+            "current_password": "right",
+            "new_passworda": "newpw",
+            "new_passwordb": "newpw",
+        },
+    )
+    assert resp.status_code == 429
+    assert int(resp.headers["Retry-After"]) > 0

@@ -47,6 +47,7 @@ def make_login(display_cls, address="10.10.10.1"):
     screen._code = None
     screen._password_ready = False
     screen._password = None
+    screen._password_gen = 0
     screen.display_mode = "qr"
     return screen
 
@@ -77,7 +78,7 @@ def test_the_qr_code_has_the_login_link(display_cls):
 def test_the_screen_keeps_a_valid_code(monkeypatch):
     screen = make_login(DisplayHeadless)
     now = [1000.0]
-    monkeypatch.setattr("PiFinder.ui.web_login.time.time", lambda: now[0])
+    monkeypatch.setattr("PiFinder.ui.web_login.time.monotonic", lambda: now[0])
     screen.update()
     first = screen._code
     now[0] += login_code.CODE_SECONDS - login_code.RENEW_SECONDS - 1
@@ -95,6 +96,8 @@ def test_text_mode_makes_no_code():
     screen.display_mode = "text"
     screen.update()
     screen.shared_state.set_login_code.assert_not_called()
+    # Even before the PAM check finishes, text mode renders Address + Checking...
+    assert screen.screen.getbbox() is not None
 
 
 def test_no_network():
@@ -106,9 +109,26 @@ def test_no_network():
 
 def test_the_system_check_fills_the_password():
     screen = make_login(DisplayHeadless)
-    screen._read_password()
+    screen._read_password(screen._password_gen)
     assert screen._password == "solveit"
     assert screen._password_ready
+
+
+def test_failed_password_check_marks_ready_with_none(monkeypatch):
+    screen = make_login(DisplayHeadless)
+    monkeypatch.setattr(
+        "PiFinder.ui.web_login.sys_utils.get_known_password",
+        lambda: (_ for _ in ()).throw(RuntimeError("pam error")),
+    )
+    screen._read_password(screen._password_gen)
+    assert screen._password is None
+    assert screen._password_ready
+
+
+def test_empty_value_in_draw_pairs_does_not_crash():
+    screen = make_login(DisplayHeadless)
+    screen._draw_pairs([("Address", ""), ("Password", "abc")])
+    assert screen.screen.getbbox() is not None
 
 
 @pytest.fixture
@@ -177,3 +197,28 @@ def test_a_message_does_not_show_the_password_screen(manager):
     private.ui_state = MagicMock()
     private.message("Saving", 1)
     assert published(manager) == private.private_notice().tobytes()
+
+
+def test_slide_animation_does_not_taint_non_private_screen(manager):
+    private = make_module(UIWebLogin, manager.display_class, 100)
+    non_private = manager.stack[0]
+    original_bytes = non_private.screen.tobytes()
+
+    manager.help_images = None
+    manager.config_object = SimpleNamespace(get_option=lambda _k, default=0: 1.0)
+    manager._stack_anim_counter = time.time() + 0.5
+    manager._stack_anim_direction = 1
+    manager._stack_top_image = private.screen.copy()
+    manager._stack_top_private = True
+    non_private.update = lambda: None
+    non_private.shared_state = manager.shared_state
+    non_private.ui_state = MagicMock()
+
+    manager.update()
+    # Underlying non-private screen was not mutated in-place by the slide animation.
+    assert non_private.screen.tobytes() == original_bytes
+    assert published(manager) == non_private.private_notice().tobytes()
+
+    # Popup message during slide-out still respects animation privacy.
+    manager.message("Low battery", 1)
+    assert published(manager) == non_private.private_notice().tobytes()

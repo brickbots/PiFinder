@@ -159,7 +159,7 @@
       RemainAfterExit = true;
       UMask = "0077";
     };
-    path = with pkgs; [ coreutils networkmanager ];
+    path = with pkgs; [ coreutils networkmanager util-linux ];
     script = ''
       profile=/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection
       provision=/var/lib/pifinder/ap-provision
@@ -169,16 +169,31 @@
       random_chars() { # <count> <set for tr>
         LC_ALL=C tr -dc "$2" < /dev/urandom | head -c "$1"
       }
-      store() { # <file> <mode> <text>
+      store_secret() { # <file> <mode> <text>
         tmp=$(mktemp "$1.XXXXXX")
         printf '%s\n' "$3" > "$tmp"
         chown pifinder:users "$tmp"
         chmod "$2" "$tmp"
         mv -f "$tmp" "$1"
       }
+      # Never open or chmod a path in guest-writable PiFinder_data as root.
+      store_user_file() { # <file> <text>
+        runuser -u pifinder -- sh -c '
+          [ ! -L "$1" ] || exit 1
+          umask 022
+          tmp=$(mktemp "$1.XXXXXX") || exit 1
+          printf "%s\n" "$2" > "$tmp" && mv -f "$tmp" "$1"
+        ' _ "$1" "$2"
+      }
       first_line() { # <file>
-        [ -f "$1" ] || return 0
+        [ ! -L "$1" ] && [ -f "$1" ] || return 0
         head -n 1 "$1" | tr -d '\r\n'
+      }
+      first_line_user() { # <file>
+        runuser -u pifinder -- sh -c '
+          [ ! -L "$1" ] && [ -f "$1" ] || exit 0
+          head -n 1 "$1" | tr -d "\r\n"
+        ' _ "$1" 2>/dev/null || true
       }
 
       # The sets have no characters that look the same (0 O, 1 I l). Each
@@ -186,11 +201,16 @@
       if [ -e "$provision" ]; then
         if [ ! -s "$passphrase_file" ]; then
           new=$(random_chars 16 'a-hjkmnp-z2-9' | fold -w 4 | paste -sd - -)
-          [ "''${#new}" -eq 19 ] || { echo "no random passphrase"; exit 1; }
-          store "$passphrase_file" 600 "$new"
+          if [ "''${#new}" -ne 19 ]; then
+            # Do not fall back to the unencrypted template when a passphrase was expected.
+            rm -f "$profile"
+            echo "no random passphrase"
+            exit 1
+          fi
+          store_secret "$passphrase_file" 600 "$new"
         fi
-        if [ ! -s "$name_file" ]; then
-          store "$name_file" 644 "PiFinder-$(random_chars 5 'A-HJKMNP-Z2-9')"
+        if [ -z "$(first_line_user "$name_file")" ]; then
+          store_user_file "$name_file" "PiFinder-$(random_chars 5 'A-HJKMNP-Z2-9')" || true
         fi
         sync
         rm -f "$provision"
@@ -214,16 +234,20 @@
       failed=0
       passphrase=$(first_line "$passphrase_file")
       if [ -n "$passphrase" ]; then
-        set_profile \
+        if ! set_profile \
           802-11-wireless-security.key-mgmt wpa-psk \
           802-11-wireless-security.proto rsn \
           802-11-wireless-security.pairwise ccmp \
           802-11-wireless-security.group ccmp \
           802-11-wireless-security.pmf disable \
-          802-11-wireless-security.psk "$passphrase" || failed=1
+          802-11-wireless-security.psk "$passphrase"; then
+          # Fail closed: never leave the open AP template behind when WPA2 was requested.
+          rm -f "$profile"
+          failed=1
+        fi
       fi
-      name=$(first_line "$name_file")
-      if [ -n "$name" ]; then
+      name=$(first_line_user "$name_file")
+      if [ -n "$name" ] && [ -f "$profile" ]; then
         set_profile 802-11-wireless.ssid "$name" || failed=1
       fi
       exit "$failed"

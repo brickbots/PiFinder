@@ -16,8 +16,8 @@ class RecordingNetwork(sys_utils_fake.Network):
     def get_ap_passphrase(self):
         return self.passphrase
 
-    def set_access_point(self, ap_name, passphrase=None):
-        self.calls.append(("ap", ap_name, passphrase))
+    def set_access_point(self, ap_name, passphrase=None, reactivate=True):
+        self.calls.append(("ap", ap_name, passphrase, reactivate))
         return self.ap_ok
 
     def set_wifi_country(self, country):
@@ -66,7 +66,7 @@ def test_the_page_does_not_contain_the_passphrase(web):
 def test_an_empty_password_keeps_the_old_one(web):
     client, network = web
     client.post("/network/update", data=form())
-    assert ("ap", "Dob", None) in network.calls
+    assert ("ap", "Dob", None, True) in network.calls
 
 
 @pytest.mark.unit
@@ -77,10 +77,21 @@ def test_the_access_point_is_set_before_the_mode(web):
     )
     assert network.calls == [
         ("country", "BE"),
-        ("ap", "Dob", "new pass#;"),
+        ("ap", "Dob", "new pass#;", True),
         ("mode", "AP"),
         ("host", "pifinder"),
     ]
+
+
+@pytest.mark.unit
+def test_switching_to_client_does_not_reactivate_ap(web):
+    client, network = web
+    client.post(
+        "/network/update",
+        data=form(wifi_mode="Client", ap_name="Dob", ap_password="new pass#;"),
+    )
+    assert ("ap", "Dob", "new pass#;", False) in network.calls
+    assert ("mode", "Client") in network.calls
 
 
 @pytest.mark.unit

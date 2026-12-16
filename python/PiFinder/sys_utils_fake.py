@@ -42,7 +42,12 @@ class Network(NetworkBase):
     def get_ap_passphrase(self) -> Optional[str]:
         return "fake-pass-word-2345"
 
-    def set_access_point(self, ap_name: str, passphrase: Optional[str] = None) -> bool:
+    def set_access_point(
+        self,
+        ap_name: str,
+        passphrase: Optional[str] = None,
+        reactivate: bool = True,
+    ) -> bool:
         return True
 
     def get_wifi_country(self) -> str:

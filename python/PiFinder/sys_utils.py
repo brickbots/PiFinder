@@ -379,12 +379,18 @@ class Network(NetworkBase):
             logger.error("Failed to read the AP passphrase: %s", e)
             return ""
 
-    def set_access_point(self, ap_name: str, passphrase: Optional[str] = None) -> bool:
+    def set_access_point(
+        self,
+        ap_name: str,
+        passphrase: Optional[str] = None,
+        reactivate: bool = True,
+    ) -> bool:
         """Change the AP SSID, and the passphrase if one is given.
 
         Both go into the PiFinder-AP profile in one commit. When the AP is
-        the live WiFi mode, the connection is activated again, so that the
-        change applies without a reboot. Its clients must connect again.
+        the live WiFi mode and ``reactivate`` is True, the connection is
+        activated again, so that the change applies without a reboot. Its
+        clients must connect again.
         """
         if not is_valid_ap_name(ap_name):
             logger.error("Invalid access point name: %r", ap_name)
@@ -401,18 +407,10 @@ class Network(NetworkBase):
             logger.error("Connection '%s' not found", AP_CONNECTION_NAME)
             return False
 
-        if new_name:
-            s_wifi.set_property(
-                NM.SETTING_WIRELESS_SSID,
-                GLib.Bytes.new(ap_name.encode("utf-8")),
-            )
-        if passphrase is not None:
-            conn.add_setting(_ap_security(passphrase))
-
         # NixOS writes the AP profile again at each activation; the
-        # pifinder-ap-profile boot service applies these files to it. The
-        # files come first. If a step fails, they get their old text again,
-        # so that the next boot does not apply a change that failed.
+        # pifinder-ap-profile boot service applies these files to it. Persist
+        # the files before mutating the cached NM connection so an I/O failure
+        # leaves no uncommitted state in memory.
         data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
         files: List[Tuple[Path, str, bool]] = []
         if new_name:
@@ -427,14 +425,31 @@ class Network(NetworkBase):
             logger.error("Failed to save the access point settings: %s", e)
             _restore_files(old)
             return False
+
+        old_ssid = s_wifi.get_ssid()
+        old_wsec = conn.get_setting_wireless_security()
+        if new_name:
+            s_wifi.set_property(
+                NM.SETTING_WIRELESS_SSID,
+                GLib.Bytes.new(ap_name.encode("utf-8")),
+            )
+        if passphrase is not None:
+            conn.add_setting(_ap_security(passphrase))
         try:
             _nm_run_async(conn.commit_changes_async, True, None)
         except Exception as e:
             logger.error("Failed to update the access point: %s", e)
+            if new_name and old_ssid is not None:
+                s_wifi.set_property(NM.SETTING_WIRELESS_SSID, old_ssid)
+            if passphrase is not None:
+                if old_wsec is not None:
+                    conn.add_setting(old_wsec)
+                else:
+                    conn.remove_setting(NM.SettingWirelessSecurity)
             _restore_files(old)
             return False
 
-        if self.wifi_mode() == "AP":
+        if reactivate and self.wifi_mode() == "AP":
             self._activate_connection(AP_CONNECTION_NAME)
         return True
 

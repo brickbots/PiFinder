@@ -15,6 +15,8 @@ FIRST_WAIT_SECONDS = 15.0
 LONGEST_WAIT_SECONDS = 300.0
 # A client without attempts for this time starts again.
 FORGET_SECONDS = 3600.0
+# Bound memory if many distinct client addresses hit the endpoint.
+MAX_CLIENTS = 1024
 
 
 class LoginThrottle:
@@ -44,6 +46,9 @@ class LoginThrottle:
                 for key, value in self._clients.items()
                 if now - value[1] < FORGET_SECONDS
             }
+            if address not in self._clients and len(self._clients) >= MAX_CLIENTS:
+                oldest = min(self._clients, key=lambda key: self._clients[key][1])
+                del self._clients[oldest]
             attempts, _last, wait_end = self._clients.get(address, (0, now, 0.0))
             if now < wait_end:
                 return math.ceil(wait_end - now)

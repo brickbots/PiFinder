@@ -11,9 +11,9 @@ copy in a browser history cannot log in later.
 
 import hmac
 import secrets
-from typing import Optional, Tuple
+from typing import Iterable, Optional, Tuple
 
-# A code with the time (time.time()) at which it stops to be valid.
+# A code with the monotonic time (time.monotonic()) at which it stops to be valid.
 LoginCode = Tuple[str, float]
 
 # A code is valid for this time after it is made.
@@ -44,6 +44,11 @@ def is_valid(code: Optional[LoginCode], text: str, now: float) -> bool:
     return 0 < end - now <= CODE_SECONDS and hmac.compare_digest(
         current.encode(), text.encode()
     )
+
+
+def is_valid_any(codes: Iterable[Optional[LoginCode]], text: str, now: float) -> bool:
+    """True if ``text`` matches any non-expired code in ``codes``."""
+    return any(is_valid(code, text, now) for code in codes)
 
 
 def login_url(address: str, code: LoginCode) -> str:
