@@ -561,7 +561,7 @@ class UISQMCalibration(UIModule):
     def _camera_silent(self, exc: CameraSilentError) -> None:
         """End the calibration with the error screen. A camera that gives no
         frame would make each further capture wait for its full time limit."""
-        logger.error("%s", exc)
+        logger.warning("%s", exc)
         self.error_message = "Camera gives no frames"
         self.state = CalibrationState.ERROR
 
