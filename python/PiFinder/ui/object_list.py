@@ -78,6 +78,19 @@ class SortOrder(Enum):
     RA = 3  # By RA
 
 
+# Config key of the sort order the user last chose. Every object list opens
+# in it, also after a restart.
+SORT_ORDER_OPTION = "object_list_sort"
+
+
+def _saved_sort_order(config_object) -> SortOrder:
+    """The sort order in the config, or CATALOG_SEQUENCE if there is none."""
+    name = config_object.get_option(SORT_ORDER_OPTION)
+    if name in SortOrder.__members__:
+        return SortOrder[name]
+    return SortOrder.CATALOG_SEQUENCE
+
+
 # Sentinel for "the Nearby spatial index has never been built". A plain None
 # can't serve: it is a legitimate dirty_time when no filter is configured.
 _NEARBY_INDEX_UNBUILT = object()
@@ -177,9 +190,8 @@ class UIObjectList(UITextMenu):
         # Init display mode defaults
         self._init_display_mode()
 
-        # Initialize sort default
-        self.sort_cycle = cycle(SortOrder)
-        self.current_sort = next(self.sort_cycle)
+        # Open in the sort order the user last chose
+        self.current_sort = _saved_sort_order(self.config_object)
 
         marker_path = Path(utils.pifinder_dir, "markers")
         self.markers = {}
@@ -242,11 +254,13 @@ class UIObjectList(UITextMenu):
         if self.current_sort == SortOrder.RA:
             self.marking_menu.left.callback.down.selected = True
 
+        # sort() uses the Nearby ranking when the list opens in NEAREST
+        self.nearby = Nearby(CurrentSnapshot())
+
         # Update object list populates self._menu_items
         # Force update because this is the first time and we
         # need to get the object list always
         self.refresh_object_list(force_update=True)
-        self.nearby = Nearby(CurrentSnapshot())
 
     def _init_display_mode(self) -> None:
         """
@@ -444,17 +458,18 @@ class UIObjectList(UITextMenu):
             self.update()
 
         if self.current_sort == SortOrder.NEAREST:
-            if not self.snapshot.solution().has_pointing():
-                self.message(_("No Solve Yet"), 1)
-                self.current_sort = SortOrder.CATALOG_SEQUENCE
-            else:
-                if self.catalogs.catalog_filter:
-                    self._menu_items = self.catalogs.catalog_filter.apply(
-                        self._menu_items
-                    )
-                self._build_nearby_index()
+            if self.catalogs.catalog_filter:
+                self._menu_items = self.catalogs.catalog_filter.apply(self._menu_items)
+            self._build_nearby_index()
+            self._current_item_index = 0
+            if self.snapshot.solution().has_pointing():
                 self.nearby_refresh()
-                self._current_item_index = 0
+            else:
+                # Show catalog order until the first solve. current_sort stays
+                # NEAREST, so update() ranks the list when a solve comes in.
+                self._menu_items_sorted = self._menu_items
+                if announce:
+                    self.message(_("No Solve Yet"), 1)
 
         if self.current_sort == SortOrder.CATALOG_SEQUENCE:
             self._menu_items_sorted = self._menu_items
@@ -1043,19 +1058,23 @@ class UIObjectList(UITextMenu):
         menu_item.selected = True
 
         if menu_item.label == _("Nearest"):
-            self.current_sort = SortOrder.NEAREST
-            self.sort(announce=True)
+            self._choose_sort(SortOrder.NEAREST)
             return True
 
         if menu_item.label == _("Standard"):
-            self.current_sort = SortOrder.CATALOG_SEQUENCE
-            self.sort(announce=True)
+            self._choose_sort(SortOrder.CATALOG_SEQUENCE)
             return True
 
         if menu_item.label == _("RA"):
-            self.current_sort = SortOrder.RA
-            self.sort(announce=True)
+            self._choose_sort(SortOrder.RA)
             return True
+
+    def _choose_sort(self, sort_order: SortOrder) -> None:
+        """Sort by the user's choice and keep it for the next object list."""
+        self.current_sort = sort_order
+        if _saved_sort_order(self.config_object) != sort_order:
+            self.config_object.set_option(SORT_ORDER_OPTION, sort_order.name)
+        self.sort(announce=True)
 
     def mm_jump_to_filter(self, marking_menu, menu_item):
         pass
