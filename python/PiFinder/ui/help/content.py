@@ -420,11 +420,58 @@ def web_login() -> List[Page]:
     ]
 
 
+def diagnostics() -> List[Page]:
+    return [
+        KeyPage(
+            _("DIAGNOSTICS"),
+            (
+                Key("square", _("Text / photo / video")),
+                Key("updown", _("Scroll")),
+                Key("right", _("Next page")),
+                Key("left", _("Back")),
+            ),
+        ),
+        TextPage(
+            _paragraphs(
+                _(
+                    "This report helps the PiFinder team find a fault. It has "
+                    "the version, the state of the parts and the last errors."
+                ),
+                # TRANSLATORS: keep {square} and {right}. They show key icons.
+                _(
+                    "Press {square} for QR codes. Take a photo of each page, "
+                    "from about 20 cm. Press {right} for the next page."
+                ),
+                # TRANSLATORS: keep {square}. It shows a key icon.
+                _(
+                    "Press {square} again for the QR video. It has more of the "
+                    "log. Film the screen from about 15 cm for 10 seconds, until "
+                    "the bar under the code is full again."
+                ),
+                _(
+                    "Send the photos or the video by email or on Discord. Send "
+                    "the original files: some chat apps make them smaller, and "
+                    "the codes then cannot be read."
+                ),
+                _(
+                    "The report has no passwords, but the logs can contain your "
+                    "location and network names."
+                ),
+                _(
+                    "With a network, the Tools page of the web interface has a "
+                    "file with more data."
+                ),
+            )
+        ),
+    ]
+
+
 HELP: Dict[str, Callable[[], List[Page]]] = {
     "align": align,
     "align_daytime": align_daytime,
     "camera": camera,
     "chart": chart,
+    "diagnostics": diagnostics,
     "equipment": equipment,
     "gpsstatus": gpsstatus,
     "log": log,

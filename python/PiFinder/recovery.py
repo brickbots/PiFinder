@@ -249,7 +249,7 @@ def _create_log_helper() -> MultiprocLogging:
     PiFinder_data is unwritable or its log config is corrupt."""
     try:
         return MultiprocLogging(
-            utils.active_logconf_path(), utils.data_dir / "pifinder.log"
+            utils.effective_logconf_path(), utils.data_dir / "pifinder.log"
         )
     except Exception as exc:  # noqa: BLE001 - recovery must start without user data
         logger.warning(
@@ -295,6 +295,7 @@ def run(
         daemon=True,
     )
     keyboard_process.start()
+    MultiprocLogging.start_config_reloader()
 
     screens = RecoveryScreens(display_device, shared_state, cfg)
     screens.update()
@@ -343,7 +344,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
     log_helper = _create_log_helper()
-    MultiprocLogging.configurer(log_helper.get_queue())
+    MultiprocLogging.configurer(log_helper.get_queue(), watch=False)
 
     capabilities = hardware_detect.detect_capabilities()
     display_hardware = args.display or (
