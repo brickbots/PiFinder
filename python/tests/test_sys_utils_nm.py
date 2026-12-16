@@ -334,6 +334,76 @@ class TestAddWifiNetwork:
         sys_utils.NM.SettingWirelessSecurity.new.assert_not_called()
 
 
+LATIN1 = "Café".encode("iso-8859-1")
+
+
+@pytest.mark.unit
+class TestSsidBytes:
+    """A saved SSID keeps its bytes. A name that is not UTF-8 is shown as text."""
+
+    def _saved_property(self, setting, name):
+        return {
+            call.args[0]: call.args[1] for call in setting.set_property.call_args_list
+        }[name]
+
+    @pytest.mark.parametrize(
+        "ssid, saved, conn_id",
+        [
+            ("Café", "Café".encode(), "Café"),
+            (b" Home ", b" Home ", " Home "),
+            (LATIN1, LATIN1, "Café"),
+            (b"\xff\x00", b"\xff\x00", "\u00ff\ufffd"),
+        ],
+    )
+    def test_the_profile_gets_the_ssid_bytes(
+        self, sys_utils, net, client, calls, ssid, saved, conn_id
+    ):
+        client.active.append(FakeActiveConnection(AP))
+        sys_utils.GLib.Bytes.new.reset_mock()
+        sys_utils.NM.SettingConnection.new.reset_mock()
+        net.add_wifi_network(ssid, "NONE", "")
+        sys_utils.GLib.Bytes.new.assert_called_once_with(saved)
+        s_con = sys_utils.NM.SettingConnection.new.return_value
+        assert self._saved_property(s_con, sys_utils.NM.SETTING_CONNECTION_ID) == (
+            conn_id
+        )
+
+    def test_only_the_profile_with_the_same_bytes_is_replaced(self, net, client, calls):
+        client.active.append(FakeActiveConnection(AP))
+        latin1 = FakeWifiConnection("Café", LATIN1)
+        utf8 = FakeWifiConnection("Café 2", "Café".encode())
+        client.connections += [latin1, utf8]
+        net.add_wifi_network(LATIN1, "WPA-PSK", "password123")
+        assert _names(calls) == ["add_connection_async", "delete_async"]
+        assert latin1 not in client.connections and utf8 in client.connections
+
+    def test_saved_networks_have_the_text_and_the_bytes(self, net, client):
+        client.connections += [
+            FakeWifiConnection("Home", b"Home"),
+            FakeWifiConnection("Café", LATIN1),
+        ]
+        networks = net.get_wifi_networks()
+        assert [(n["ssid"], n["ssid_hex"]) for n in networks] == [
+            ("Home", b"Home".hex()),
+            ("Café", LATIN1.hex()),
+        ]
+
+    def test_a_connected_ssid_that_is_not_utf8(self, net, client, monkeypatch):
+        conn = FakeWifiConnection("Café", LATIN1)
+        active = MagicMock(name="ActiveConnection")
+        active.get_connection.return_value = conn
+        wlan0 = MagicMock(name="wlan0")
+        wlan0.get_active_connection.return_value = active
+        client.wlan0 = wlan0
+        monkeypatch.setattr(net, "wifi_mode", lambda: "Client")
+        assert net.get_connected_ssid() == "Café"
+
+    def test_an_ap_name_that_is_not_utf8(self, net, client):
+        ap = FakeWifiConnection(AP, LATIN1)
+        client.connections = [ap]
+        assert net.get_ap_name() == "Café"
+
+
 class FakeApConnection(FakeConnection):
     """The PiFinder-AP profile, with or without a passphrase."""
 

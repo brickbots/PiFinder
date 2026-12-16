@@ -94,9 +94,9 @@
               <div class="collection" style="border: none;">
               {% for seen in scan.networks %}
                 <a href="#!" class="collection-item grey darken-1 white-text seen-network"
-                   data-ssid="{{ seen.ssid }}" data-password="{{ 1 if seen.password else 0 }}">
+                   data-ssid="{{ seen.ssid }}" data-ssid-hex="{{ seen.ssid_hex }}" data-password="{{ 1 if seen.password else 0 }}">
                   {{ seen.ssid }}
-                  {% if seen.ssid in saved_ssids %}<span class="grey-text text-lighten-2">({{ _('Saved') }})</span>{% endif %}
+                  {% if seen.ssid_hex in saved_ssid_hex %}<span class="grey-text text-lighten-2">({{ _('Saved') }})</span>{% endif %}
                   <span class="secondary-content white-text">
                     {% if seen.password %}<i class="material-icons tiny">lock</i>{% endif %}
                     {{ seen.signal }}%
@@ -111,7 +111,8 @@
           </div>
           <div class="row">
             <div class="input-field col s12">
-              <input placeholder="SSID" id="ssid" type="text" name="ssid">
+              <input placeholder="SSID" id="ssid" type="text" name="ssid" value="{{ new_ssid or '' }}">
+              <input id="ssid_hex" type="hidden" name="ssid_hex" value="{{ new_ssid_hex or '' }}">
               <label for="ssid">{{ _('Name') }}</label>
             </div>
           </div>
@@ -165,6 +166,9 @@ document.querySelectorAll('.seen-network').forEach(function(item) {
       password.value = '';
     }
     ssid.value = item.dataset.ssid;
+    // The bytes of the name. The server uses them while the name field
+    // still shows this network.
+    document.getElementById('ssid_hex').value = item.dataset.ssidHex;
     if (item.dataset.password === '1') {
       password.focus();
     }

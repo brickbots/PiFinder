@@ -393,7 +393,16 @@ class TestNetPolicyDaemon:
         dev.last_scan = 12345
         daemon._on_scan_requested(dev, object(), None)
         assert daemon._state.scan_ready
-        assert saved == [[{"ssid": "Home", "signal": 80, "password": False}]]
+        assert saved == [
+            [
+                {
+                    "ssid": "Home",
+                    "ssid_hex": b"Home".hex(),
+                    "signal": 80,
+                    "password": False,
+                }
+            ]
+        ]
 
     def test_request_scan_without_wifi_device_waits_for_timeout(
         self, net_policy_mod, monkeypatch
@@ -429,4 +438,13 @@ class TestNetPolicyDaemon:
         daemon, _ = self._make_daemon(net_policy_mod, monkeypatch, devices=[dev])
         saved.clear()
         assert daemon._save_scan(dev) is True
-        assert saved == [[{"ssid": "Home", "signal": 75, "password": False}]]
+        assert saved == [
+            [
+                {
+                    "ssid": "Home",
+                    "ssid_hex": b"Home".hex(),
+                    "signal": 75,
+                    "password": False,
+                }
+            ]
+        ]

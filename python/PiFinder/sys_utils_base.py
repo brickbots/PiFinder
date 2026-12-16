@@ -11,9 +11,9 @@ import subprocess
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
-from PiFinder import utils, wifi_scan
+from PiFinder import utils, wifi_scan, wifi_spec
 
 BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
 
@@ -26,13 +26,14 @@ logger = logging.getLogger("SysUtils")
 
 
 def is_valid_ap_passphrase(passphrase: str) -> bool:
-    """WPA2 accepts a passphrase of 8 to 63 printable ASCII characters."""
-    return 8 <= len(passphrase) <= 63 and all(" " <= c <= "~" for c in passphrase)
+    """The access point takes a passphrase only. A phone shows it, and the
+    user types it, so a 64-digit key is not accepted."""
+    return wifi_spec.is_valid_passphrase(passphrase)
 
 
 def is_valid_ap_name(ap_name: str) -> bool:
-    """An SSID has 1 to 32 bytes. Control characters are not accepted."""
-    return 1 <= len(ap_name.encode("utf-8")) <= 32 and ap_name.isprintable()
+    """An SSID that every phone can show: no control characters."""
+    return wifi_spec.is_valid_ssid(ap_name.encode("utf-8")) and ap_name.isprintable()
 
 
 class NetworkBase(ABC):
@@ -106,7 +107,7 @@ class NetworkBase(ABC):
     def delete_wifi_network(self, network_id) -> None: ...
 
     @abstractmethod
-    def add_wifi_network(self, ssid, key_mgmt, psk=None) -> None: ...
+    def add_wifi_network(self, ssid: Union[str, bytes], key_mgmt, psk=None) -> None: ...
 
     def get_last_scan(self) -> Optional[wifi_scan.Scan]:
         """The networks that the PiFinder saw in its last WiFi scan."""

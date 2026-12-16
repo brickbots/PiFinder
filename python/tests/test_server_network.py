@@ -3,7 +3,7 @@
 import pytest
 
 from PiFinder import server as server_module
-from PiFinder import sys_utils_fake
+from PiFinder import sys_utils_fake, wifi_spec
 
 
 class RecordingNetwork(sys_utils_fake.Network):
@@ -51,6 +51,16 @@ def web():
     with client.session_transaction() as session:
         session["authenticated"] = True
     return client, server.network
+
+
+def saved(ssid=b"Home"):
+    """A saved network as get_wifi_networks gives it."""
+    return {
+        "id": 0,
+        "ssid": wifi_spec.ssid_text(ssid),
+        "ssid_hex": ssid.hex(),
+        "key_mgmt": "WPA-PSK",
+    }
 
 
 def form(**overrides):
@@ -138,10 +148,10 @@ def test_a_failed_access_point_change_shows_an_error(web):
 @pytest.mark.unit
 def test_the_add_form_lists_the_seen_networks(web):
     client, network = web
-    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    network.saved = [saved()]
     page = client.get("/network?add_new=1").get_data(as_text=True)
-    assert 'data-ssid="Home" data-password="1"' in page
-    assert 'data-ssid="Cafe Guest" data-password="0"' in page
+    assert f'data-ssid="Home" data-ssid-hex="{b"Home".hex()}" data-password="1"' in page
+    assert 'data-ssid="Cafe Guest"' in page and 'data-password="0"' in page
     assert page.index("Home") < page.index("Cafe Guest")
     assert "(Saved)" in page
     assert "Last scan: 2 min ago" in page
@@ -160,7 +170,7 @@ def test_without_a_scan_the_user_types_the_name(web):
 def test_the_add_form_opens_without_saved_networks(web):
     client, network = web
     assert 'id="new_network_form"' in client.get("/network").get_data(as_text=True)
-    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    network.saved = [saved()]
     assert 'id="new_network_form"' not in client.get("/network").get_data(as_text=True)
 
 
@@ -171,7 +181,12 @@ def test_a_network_name_is_escaped(web):
     network.scan = {
         "time": network.scan["time"],
         "networks": [
-            {"ssid": '"><script>x()</script>', "signal": 50, "password": False}
+            {
+                "ssid": '"><script>x()</script>',
+                "ssid_hex": b'"><script>x()</script>'.hex(),
+                "signal": 50,
+                "password": False,
+            }
         ],
     }
     page = client.get("/network?add_new=1").get_data(as_text=True)
@@ -184,18 +199,67 @@ def test_add_network_saves_wpa_and_open_networks(web):
     client, network = web
     resp = client.post("/network/add", data={"ssid": "Home", "psk": "password123"})
     assert resp.status_code == 302
-    assert ("add", "Home", "WPA-PSK", "password123") in network.calls
+    assert network.calls == [("add", b"Home", "WPA-PSK", "password123")]
 
     network.calls.clear()
     resp = client.post("/network/add", data={"ssid": "Cafe", "psk": ""})
     assert resp.status_code == 302
-    assert ("add", "Cafe", "NONE", "") in network.calls
+    assert network.calls == [("add", b"Cafe", "NONE", "")]
 
     # Missing psk field must not crash and saves as open network.
     network.calls.clear()
     resp = client.post("/network/add", data={"ssid": "Airport"})
     assert resp.status_code == 302
-    assert ("add", "Airport", "NONE", "") in network.calls
+    assert network.calls == [("add", b"Airport", "NONE", "")]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "data, ssid, psk",
+    [
+        # The standard permits any name of 1 to 32 bytes.
+        ({"ssid": " Home ", "psk": "password123"}, b" Home ", "password123"),
+        ({"ssid": "   "}, b"   ", ""),
+        ({"ssid": "é" * 16}, "é".encode() * 16, ""),
+        ({"ssid": "x" * 32}, b"x" * 32, ""),
+        ({"ssid": "Home", "psk": "a1B2" * 16}, b"Home", "a1B2" * 16),
+        ({"ssid": "Home", "psk": " ~" * 4}, b"Home", " ~" * 4),
+        ({"ssid": "Home", "psk": "x" * 63}, b"Home", "x" * 63),
+    ],
+)
+def test_add_network_accepts_what_the_standard_permits(web, data, ssid, psk):
+    client, network = web
+    resp = client.post("/network/add", data=data)
+    assert resp.status_code == 302
+    assert network.calls == [("add", ssid, "WPA-PSK" if psk else "NONE", psk)]
+
+
+@pytest.mark.unit
+def test_a_seen_name_that_is_not_utf8_is_saved_with_its_bytes(web):
+    client, network = web
+    latin1 = "Café".encode("iso-8859-1")
+    data = {"ssid": "Café", "ssid_hex": latin1.hex(), "psk": "password123"}
+    assert client.post("/network/add", data=data).status_code == 302
+    assert network.calls == [("add", latin1, "WPA-PSK", "password123")]
+
+
+@pytest.mark.unit
+def test_the_bytes_do_not_apply_to_a_changed_name(web):
+    client, network = web
+    data = {"ssid": "Cafe 2", "ssid_hex": "Café".encode("iso-8859-1").hex()}
+    assert client.post("/network/add", data=data).status_code == 302
+    assert network.calls == [("add", b"Cafe 2", "NONE", "")]
+
+
+@pytest.mark.unit
+def test_a_rejected_form_keeps_the_name(web):
+    client, _network = web
+    latin1 = "Café".encode("iso-8859-1")
+    data = {"ssid": "Café", "ssid_hex": latin1.hex(), "psk": "short"}
+    page = client.post("/network/add", data=data).get_data(as_text=True)
+    assert 'id="ssid" type="text" name="ssid" value="Café"' in page
+    assert f'name="ssid_hex" value="{latin1.hex()}"' in page
+    assert "short" not in page
 
 
 @pytest.mark.unit
@@ -203,20 +267,23 @@ def test_add_network_saves_wpa_and_open_networks(web):
     "data",
     [
         {"ssid": "", "psk": "password123"},
-        {"ssid": "   ", "psk": "password123"},
         {"psk": "password123"},
         {"ssid": "x" * 33, "psk": "password123"},
-        {"ssid": "Home\nEvil", "psk": "password123"},
+        {"ssid": "é" * 17},
+        {"ssid": "", "ssid_hex": "", "psk": ""},
+        {"ssid": "x" * 33, "ssid_hex": ("x" * 33).encode().hex()},
         {"ssid": "Home", "psk": "short"},
         {"ssid": "Home", "psk": "1234567"},
         {"ssid": "Home", "psk": "x" * 64},
+        {"ssid": "Home", "psk": "a" * 65},
         {"ssid": "Home", "psk": "pässword1"},
         {"ssid": "Home", "psk": "pass\nword1"},
+        {"ssid": "Home", "psk": "pass\x7fword1"},
     ],
 )
 def test_add_network_rejects_invalid_ssid_or_password(web, data):
     client, network = web
-    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    network.saved = [saved()]
     resp = client.post("/network/add", data=data)
     assert resp.status_code == 200
     assert network.calls == []
@@ -231,7 +298,7 @@ def test_cancel_button_hidden_without_saved_networks(web):
     page = client.get("/network").get_data(as_text=True)
     assert 'href="/network" class="btn modal-trigger"' not in page
 
-    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    network.saved = [saved()]
     page = client.get("/network?add_new=1").get_data(as_text=True)
     assert 'href="/network" class="btn modal-trigger"' in page
 

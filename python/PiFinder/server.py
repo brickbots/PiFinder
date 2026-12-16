@@ -15,7 +15,7 @@ import pytz
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
-from PiFinder import timez, wifi_scan
+from PiFinder import timez, wifi_scan, wifi_spec
 from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
@@ -583,7 +583,7 @@ class Server:
                 show_new_form=show_new_form or not wifi_networks,
                 scan=scan,
                 scan_minutes=wifi_scan.age_minutes(scan) if scan else 0,
-                saved_ssids={n["ssid"] for n in wifi_networks},
+                saved_ssid_hex={n["ssid_hex"] for n in wifi_networks},
                 countries=sorted(pytz.country_names.items(), key=lambda item: item[1]),
                 **values,
             )
@@ -815,23 +815,30 @@ class Server:
         @app.route("/network/add", methods=["POST"])
         @auth_required
         def network_add():
-            ssid = request.form.get("ssid", "")
+            name = request.form.get("ssid", "")
+            ssid_hex = request.form.get("ssid_hex", "")
             psk = request.form.get("psk", "")
-            if not ssid.strip() or not is_valid_ap_name(ssid):
-                return render_network_page(
-                    show_new_form=1,
-                    error_message=_(
-                        "The WiFi network name must have 1 to 32 characters."
-                    ),
+            ssid = wifi_spec.form_ssid(name, ssid_hex)
+            error = None
+            if not wifi_spec.is_valid_ssid(ssid):
+                error = _(
+                    "The WiFi network name must have 1 to 32 bytes. A letter "
+                    "with an accent uses 2 bytes."
                 )
-            if psk and not is_valid_ap_passphrase(psk):
+            elif psk and not wifi_spec.is_valid_psk(psk):
+                error = _(
+                    "The WiFi password must have 8 to 63 characters: letters "
+                    "without accents, digits, spaces and symbols. A key of 64 "
+                    "hexadecimal digits is also correct. Leave it empty for an "
+                    "open network."
+                )
+            if error:
+                # The name stays in the form. The password does not.
                 return render_network_page(
                     show_new_form=1,
-                    error_message=_(
-                        "The WiFi password must have 8 to 63 characters: letters "
-                        "without accents, digits, spaces and symbols, or leave "
-                        "it empty for an open network."
-                    ),
+                    error_message=error,
+                    new_ssid=name,
+                    new_ssid_hex=ssid.hex() if ssid.hex() == ssid_hex else "",
                 )
             key_mgmt = "WPA-PSK" if psk else "NONE"
             self.network.add_wifi_network(ssid, key_mgmt, psk)

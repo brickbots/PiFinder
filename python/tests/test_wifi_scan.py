@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from PiFinder import wifi_scan
+from PiFinder import wifi_scan, wifi_spec
 from PiFinder.wifi_scan import (
     AP_FLAGS_PRIVACY,
     KEY_MGMT_OWE_TM,
@@ -38,31 +38,59 @@ def test_needs_password(flags, wpa_flags, rsn_flags, expected):
     assert wifi_scan.needs_password(flags, wpa_flags, rsn_flags) is expected
 
 
-def test_one_entry_for_each_name_strongest_first():
+def seen(ssid, signal, password):
+    return {
+        "ssid": wifi_spec.ssid_text(ssid),
+        "ssid_hex": ssid.hex(),
+        "signal": signal,
+        "password": password,
+    }
+
+
+def test_one_entry_for_each_ssid_strongest_first():
     networks = wifi_scan.seen_networks(
         [
             (b"Home", 40, *WPA2),
             (b"Cafe", 70, *OPEN),
             (b"Home", 80, *WPA2),
-            (None, 90, *WPA2),
-            (b"", 90, *WPA2),
-            (b"\0\0", 90, *WPA2),
-            (b"   ", 90, *WPA2),
-            (b"\xff\xfe", 90, *WPA2),
-            (b"Bad\x80Utf8", 90, *WPA2),
-            (b"Line\nBreak", 90, *WPA2),
-            (b"Null\x00Byte", 90, *WPA2),
-            (b"Tab\tName", 90, *WPA2),
-            (b"Del\x7fName", 90, *WPA2),
             (b"Office", 95, AP_FLAGS_PRIVACY, 0, CCMP | 0x200),
             ("Café".encode(), 10, *WPA2),
         ]
     )
     assert networks == [
-        {"ssid": "Home", "signal": 80, "password": True},
-        {"ssid": "Cafe", "signal": 70, "password": False},
-        {"ssid": "Café", "signal": 10, "password": True},
+        seen(b"Home", 80, True),
+        seen(b"Cafe", 70, False),
+        seen("Café".encode(), 10, True),
     ]
+
+
+@pytest.mark.parametrize("ssid", [None, b"", b"\0", b"\0" * 8, b"x" * 33])
+def test_hidden_and_too_long_names_are_left_out(ssid):
+    assert wifi_scan.seen_networks([(ssid, 90, *WPA2)]) == []
+
+
+@pytest.mark.parametrize(
+    "ssid",
+    [
+        b"   ",
+        b" Home",
+        b"\xff\xfe",
+        "Café".encode("iso-8859-1"),
+        b"Line\nBreak",
+        b"Null\x00Byte",
+        b"Del\x7fName",
+        b"x" * 32,
+    ],
+)
+def test_every_name_that_the_standard_permits_is_listed(ssid):
+    assert wifi_scan.seen_networks([(ssid, 90, *WPA2)]) == [seen(ssid, 90, True)]
+
+
+def test_two_ssids_with_the_same_text_are_two_entries():
+    a, b = b"Tab\tName", b"Tab\nName"
+    networks = wifi_scan.seen_networks([(a, 50, *WPA2), (b, 40, *OPEN)])
+    assert networks == [seen(a, 50, True), seen(b, 40, False)]
+    assert networks[0]["ssid"] == networks[1]["ssid"]
 
 
 def test_scan_file_is_in_root_owned_runtime_dir():
@@ -75,7 +103,9 @@ def test_save_and_load(tmp_path, monkeypatch):
 
     monkeypatch.setattr(os, "chmod", forbid_path_chmod)
     path = tmp_path / "scan.json"
-    networks = wifi_scan.seen_networks([(b"Home", 80, *WPA2)])
+    networks = wifi_scan.seen_networks(
+        [(b"Home", 80, *WPA2), ("Café".encode("iso-8859-1"), 30, *OPEN)]
+    )
     wifi_scan.save(networks, path)
     scan = wifi_scan.load(path)
     assert scan is not None and scan["networks"] == networks
@@ -123,7 +153,26 @@ def test_no_or_wrong_file_is_no_scan(tmp_path, text):
     assert wifi_scan.load(path) is None
 
 
-def test_a_wrong_entry_is_no_scan(tmp_path):
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"ssid": "x"},
+        {"ssid": "x", "ssid_hex": "zz", "signal": 1, "password": True},
+        {"ssid": "x", "ssid_hex": "", "signal": 1, "password": True},
+        {"ssid": "x", "ssid_hex": "00", "signal": 1, "password": True},
+        {"ssid": "x", "ssid_hex": "78" * 33, "signal": 1, "password": True},
+    ],
+)
+def test_a_wrong_entry_is_no_scan(tmp_path, entry):
     path = tmp_path / "scan.json"
-    path.write_text(json.dumps({"time": 1, "networks": [{"ssid": "x"}]}))
+    path.write_text(json.dumps({"time": 1, "networks": [entry]}))
     assert wifi_scan.load(path) is None
+
+
+def test_load_takes_the_text_from_the_bytes(tmp_path):
+    latin1 = "Café".encode("iso-8859-1")
+    path = tmp_path / "scan.json"
+    entry = {"ssid": "other", "ssid_hex": latin1.hex(), "signal": 5, "password": 0}
+    path.write_text(json.dumps({"time": 1, "networks": [entry]}))
+    scan = wifi_scan.load(path)
+    assert scan is not None and scan["networks"] == [seen(latin1, 5, False)]

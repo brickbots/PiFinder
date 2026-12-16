@@ -17,9 +17,9 @@ import subprocess
 import tempfile
 import logging
 
-from PiFinder import generations, timez
+from PiFinder import generations, timez, wifi_spec
 from pathlib import Path
-from typing import Iterator, List, Optional, Tuple
+from typing import Iterator, List, Optional, Tuple, Union
 
 import dbus
 import pam
@@ -205,7 +205,7 @@ class Network(NetworkBase):
                 return "AP"
         return "Client"
 
-    def _wifi_profiles(self) -> Iterator[Tuple[NM.RemoteConnection, str]]:
+    def _wifi_profiles(self) -> Iterator[Tuple[NM.RemoteConnection, bytes]]:
         """The saved WiFi client profiles with their SSIDs. Not the AP."""
         self._refresh()
         for conn in self._client.get_connections():
@@ -213,10 +213,7 @@ class Network(NetworkBase):
             if s_wifi is None or conn.get_id() == AP_CONNECTION_NAME:
                 continue
             ssid_bytes = s_wifi.get_ssid()
-            yield (
-                conn,
-                ssid_bytes.get_data().decode("utf-8", "replace") if ssid_bytes else "",
-            )
+            yield conn, ssid_bytes.get_data() if ssid_bytes else b""
 
     def populate_wifi_networks(self) -> None:
         """Get saved WiFi connections from NetworkManager."""
@@ -227,7 +224,8 @@ class Network(NetworkBase):
                 {
                     "id": network_id,
                     "uuid": conn.get_uuid(),
-                    "ssid": ssid,
+                    "ssid": wifi_spec.ssid_text(ssid),
+                    "ssid_hex": ssid.hex(),
                     "psk": None,
                     "key_mgmt": "WPA-PSK",
                 }
@@ -289,8 +287,10 @@ class Network(NetworkBase):
                 logger.error("Failed to delete connection '%s': %s", entry["ssid"], e)
         self.populate_wifi_networks()
 
-    def add_wifi_network(self, ssid, key_mgmt, psk=None):
-        """Add and connect to a WiFi network."""
+    def add_wifi_network(self, ssid: Union[str, bytes], key_mgmt, psk=None):
+        """Add and connect to a WiFi network. A str SSID is saved as UTF-8."""
+        ssid_bytes = ssid if isinstance(ssid, bytes) else ssid.encode("utf-8")
+        ssid = wifi_spec.ssid_text(ssid_bytes)
         profile = NM.SimpleConnection.new()
 
         s_con = NM.SettingConnection.new()
@@ -302,7 +302,7 @@ class Network(NetworkBase):
         s_wifi = NM.SettingWireless.new()
         s_wifi.set_property(
             NM.SETTING_WIRELESS_SSID,
-            GLib.Bytes.new(ssid.encode("utf-8")),
+            GLib.Bytes.new(ssid_bytes),
         )
         s_wifi.set_property(NM.SETTING_WIRELESS_MODE, "infrastructure")
         profile.add_setting(s_wifi)
@@ -332,7 +332,7 @@ class Network(NetworkBase):
         # to correct the password. The new profile is saved first, so a
         # failure keeps the old one.
         for old, old_ssid in self._wifi_profiles():
-            if old_ssid == ssid and old.get_uuid() != conn.get_uuid():
+            if old_ssid == ssid_bytes and old.get_uuid() != conn.get_uuid():
                 try:
                     _nm_run_async(old.delete_async, None)
                 except Exception as e:
@@ -374,7 +374,7 @@ class Network(NetworkBase):
         s_wifi = conn.get_setting_wireless() if conn else None
         ssid_bytes = s_wifi.get_ssid() if s_wifi else None
         if ssid_bytes:
-            return ssid_bytes.get_data().decode("utf-8", "replace")
+            return wifi_spec.ssid_text(ssid_bytes.get_data())
         return "PiFinderAP"
 
     def get_ap_passphrase(self) -> Optional[str]:
@@ -499,7 +499,7 @@ class Network(NetworkBase):
         ssid_bytes = s_wifi.get_ssid()
         if ssid_bytes is None:
             return ""
-        return ssid_bytes.get_data().decode("utf-8")
+        return wifi_spec.ssid_text(ssid_bytes.get_data())
 
     _HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 

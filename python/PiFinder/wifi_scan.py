@@ -15,6 +15,8 @@ import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple, TypedDict
 
+from PiFinder import wifi_spec
+
 SCAN_FILE = Path("/run/pifinder-net-policy/wifi-scan.json")
 
 # The flags of an access point in NetworkManager (NM80211ApFlags and
@@ -28,7 +30,8 @@ KEY_MGMT_OWE_TM = 0x1000
 
 
 class SeenNetwork(TypedDict):
-    ssid: str
+    ssid: str  # the name to show (wifi_spec.ssid_text)
+    ssid_hex: str  # the bytes of the name
     signal: int  # 0 to 100
     password: bool  # True: WPA password, False: open
 
@@ -60,25 +63,25 @@ def needs_password(flags: int, wpa_flags: int, rsn_flags: int) -> Optional[bool]
 
 def seen_networks(access_points: Iterable[AccessPoint]) -> List[SeenNetwork]:
     """
-    One entry for each network name, strongest first. Hidden networks (no
-    name), non-UTF-8 or control-character names, and networks that the
-    PiFinder cannot save are left out.
+    One entry for each SSID, strongest first. Hidden networks and networks
+    that the PiFinder cannot save are left out.
     """
-    best: Dict[str, SeenNetwork] = {}
-    for ssid_bytes, signal, flags, wpa_flags, rsn_flags in access_points:
-        if not ssid_bytes:
+    best: Dict[bytes, SeenNetwork] = {}
+    for ssid, signal, flags, wpa_flags, rsn_flags in access_points:
+        if ssid is None or wifi_spec.is_hidden_ssid(ssid):
             continue
-        try:
-            ssid = ssid_bytes.decode("utf-8")
-        except UnicodeDecodeError:
-            continue
-        if not ssid.strip() or any(ord(c) < 0x20 or ord(c) == 0x7F for c in ssid):
+        if not wifi_spec.is_valid_ssid(ssid):
             continue
         password = needs_password(flags, wpa_flags, rsn_flags)
         if password is None:
             continue
         if ssid not in best or signal > best[ssid]["signal"]:
-            best[ssid] = SeenNetwork(ssid=ssid, signal=int(signal), password=password)
+            best[ssid] = SeenNetwork(
+                ssid=wifi_spec.ssid_text(ssid),
+                ssid_hex=ssid.hex(),
+                signal=int(signal),
+                password=password,
+            )
     return sorted(best.values(), key=lambda n: (-n["signal"], n["ssid"].lower()))
 
 
@@ -103,14 +106,19 @@ def load(path: Path = SCAN_FILE) -> Optional[Scan]:
         scan_time = float(scan["time"])
         if not math.isfinite(scan_time):
             return None
-        networks = [
-            SeenNetwork(
-                ssid=str(n["ssid"]),
-                signal=int(n["signal"]),
-                password=bool(n["password"]),
+        networks = []
+        for n in scan["networks"]:
+            ssid = bytes.fromhex(str(n["ssid_hex"]))
+            if wifi_spec.is_hidden_ssid(ssid) or not wifi_spec.is_valid_ssid(ssid):
+                return None
+            networks.append(
+                SeenNetwork(
+                    ssid=wifi_spec.ssid_text(ssid),
+                    ssid_hex=ssid.hex(),
+                    signal=int(n["signal"]),
+                    password=bool(n["password"]),
+                )
             )
-            for n in scan["networks"]
-        ]
         return Scan(time=scan_time, networks=networks)
     except (OSError, ValueError, KeyError, TypeError):
         return None

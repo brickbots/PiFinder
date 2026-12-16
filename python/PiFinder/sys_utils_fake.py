@@ -4,7 +4,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Union
 
 from PiFinder import utils, wifi_scan
 from PiFinder.sys_utils_base import (
@@ -34,16 +34,31 @@ class Network(NetworkBase):
     def delete_wifi_network(self, network_id) -> None:
         pass
 
-    def add_wifi_network(self, ssid, key_mgmt, psk=None) -> None:
+    def add_wifi_network(self, ssid: Union[str, bytes], key_mgmt, psk=None) -> None:
         pass
 
     def get_last_scan(self) -> Optional[wifi_scan.Scan]:
         return wifi_scan.Scan(
             time=time.monotonic() - 120,
             networks=[
-                wifi_scan.SeenNetwork(ssid="Home", signal=78, password=True),
-                wifi_scan.SeenNetwork(ssid="Neighbour 5G", signal=41, password=True),
-                wifi_scan.SeenNetwork(ssid="Cafe Guest", signal=22, password=False),
+                wifi_scan.SeenNetwork(
+                    ssid="Home",
+                    ssid_hex=b"Home".hex(),
+                    signal=78,
+                    password=True,
+                ),
+                wifi_scan.SeenNetwork(
+                    ssid="Neighbour 5G",
+                    ssid_hex=b"Neighbour 5G".hex(),
+                    signal=41,
+                    password=True,
+                ),
+                wifi_scan.SeenNetwork(
+                    ssid="Cafe Guest",
+                    ssid_hex=b"Cafe Guest".hex(),
+                    signal=22,
+                    password=False,
+                ),
             ],
         )
 
