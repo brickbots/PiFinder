@@ -38,6 +38,9 @@ class RecordingNetwork(sys_utils_fake.Network):
     def set_host_name(self, hostname):
         self.calls.append(("host", hostname))
 
+    def add_wifi_network(self, ssid, key_mgmt, psk=None):
+        self.calls.append(("add", ssid, key_mgmt, psk))
+
 
 @pytest.fixture
 def web():
@@ -174,3 +177,69 @@ def test_a_network_name_is_escaped(web):
     page = client.get("/network?add_new=1").get_data(as_text=True)
     assert "<script>x()" not in page
     assert 'data-ssid="&#34;&gt;&lt;script&gt;x()&lt;/script&gt;"' in page
+
+
+@pytest.mark.unit
+def test_add_network_saves_wpa_and_open_networks(web):
+    client, network = web
+    resp = client.post("/network/add", data={"ssid": "Home", "psk": "password123"})
+    assert resp.status_code == 302
+    assert ("add", "Home", "WPA-PSK", "password123") in network.calls
+
+    network.calls.clear()
+    resp = client.post("/network/add", data={"ssid": "Cafe", "psk": ""})
+    assert resp.status_code == 302
+    assert ("add", "Cafe", "NONE", "") in network.calls
+
+    # Missing psk field must not crash and saves as open network.
+    network.calls.clear()
+    resp = client.post("/network/add", data={"ssid": "Airport"})
+    assert resp.status_code == 302
+    assert ("add", "Airport", "NONE", "") in network.calls
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "data",
+    [
+        {"ssid": "", "psk": "password123"},
+        {"ssid": "   ", "psk": "password123"},
+        {"psk": "password123"},
+        {"ssid": "x" * 33, "psk": "password123"},
+        {"ssid": "Home\nEvil", "psk": "password123"},
+        {"ssid": "Home", "psk": "short"},
+        {"ssid": "Home", "psk": "1234567"},
+        {"ssid": "Home", "psk": "x" * 64},
+        {"ssid": "Home", "psk": "pässword1"},
+        {"ssid": "Home", "psk": "pass\nword1"},
+    ],
+)
+def test_add_network_rejects_invalid_ssid_or_password(web, data):
+    client, network = web
+    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    resp = client.post("/network/add", data=data)
+    assert resp.status_code == 200
+    assert network.calls == []
+    page = resp.get_data(as_text=True)
+    assert 'id="network_error"' in page
+    assert 'id="new_network_form"' in page
+
+
+@pytest.mark.unit
+def test_cancel_button_hidden_without_saved_networks(web):
+    client, network = web
+    page = client.get("/network").get_data(as_text=True)
+    assert 'href="/network" class="btn modal-trigger"' not in page
+
+    network.saved = [{"id": 0, "ssid": "Home", "key_mgmt": "WPA-PSK"}]
+    page = client.get("/network?add_new=1").get_data(as_text=True)
+    assert 'href="/network" class="btn modal-trigger"' in page
+
+
+@pytest.mark.unit
+def test_seen_network_click_clears_password_on_ssid_change(web):
+    client, _network = web
+    page = client.get("/network?add_new=1").get_data(as_text=True)
+    assert (
+        "if (ssid.value !== item.dataset.ssid || item.dataset.password !== '1')" in page
+    )

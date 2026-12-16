@@ -45,6 +45,10 @@ WIFI_MODE_FILE = (
 TICK_SECONDS = 10
 # Collapse bursts of NM signals into one evaluation.
 DEBOUNCE_SECONDS = 2
+# NM80211Mode is exposed by PyGObject as "80211Mode" (not a valid Python
+# identifier; its INFRA member has value 2).
+_NM_80211_MODE = getattr(NM, "80211Mode", None)
+WIFI_MODE_INFRA = _NM_80211_MODE.INFRA if _NM_80211_MODE is not None else 2
 
 
 def _read_forced_ap() -> bool:
@@ -208,6 +212,10 @@ class NetPolicyDaemon:
             return False
         access_points = []
         for ap in dev.get_access_points():
+            # Only infrastructure APs can be joined by our saved profiles
+            # (which set 802-11-wireless.mode = infrastructure); skip Ad-Hoc.
+            if ap.get_mode() != WIFI_MODE_INFRA:
+                continue
             ssid = ap.get_ssid()
             access_points.append(
                 (
@@ -234,8 +242,10 @@ class NetPolicyDaemon:
     def _request_scan(self) -> None:
         dev = self._wifi_device()
         if dev is None:
-            self._state.scan_ready = True
-            self._schedule_evaluate()
+            logger.info("no WiFi device yet; waiting before the AP comes up")
+            # Let device-added / notify::last-scan or the SCAN_WAIT_SECONDS
+            # timeout finish the wait instead of giving up at once.
+            GLib.timeout_add_seconds(SCAN_WAIT_SECONDS + 1, self._evaluate_once)
             return
         logger.info("scanning for WiFi networks before the AP comes up")
         dev.request_scan_async(None, self._on_scan_requested, None)
@@ -246,11 +256,13 @@ class NetPolicyDaemon:
         try:
             dev.request_scan_finish(result)
         except GLib.Error as e:
-            # NetworkManager refuses a scan, for example while it connects.
-            # Its list from an earlier scan is better than no list.
+            # NetworkManager refuses a scan, for example while it connects or
+            # while a scan is already running. If NM already has a scan, save
+            # it and move on; otherwise keep waiting for notify::last-scan or
+            # the SCAN_WAIT_SECONDS timeout.
             logger.warning("WiFi scan request failed: %s", e.message)
-            self._save_scan(dev)
-            self._set_scan_ready()
+            if self._save_scan(dev):
+                self._set_scan_ready()
 
     def _evaluate_once(self) -> bool:
         self._evaluate()

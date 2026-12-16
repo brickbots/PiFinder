@@ -1,6 +1,8 @@
 """The saved WiFi scan for the Network page."""
 
 import json
+import os
+from pathlib import Path
 
 import pytest
 
@@ -45,6 +47,13 @@ def test_one_entry_for_each_name_strongest_first():
             (None, 90, *WPA2),
             (b"", 90, *WPA2),
             (b"\0\0", 90, *WPA2),
+            (b"   ", 90, *WPA2),
+            (b"\xff\xfe", 90, *WPA2),
+            (b"Bad\x80Utf8", 90, *WPA2),
+            (b"Line\nBreak", 90, *WPA2),
+            (b"Null\x00Byte", 90, *WPA2),
+            (b"Tab\tName", 90, *WPA2),
+            (b"Del\x7fName", 90, *WPA2),
             (b"Office", 95, AP_FLAGS_PRIVACY, 0, CCMP | 0x200),
             ("Café".encode(), 10, *WPA2),
         ]
@@ -56,7 +65,15 @@ def test_one_entry_for_each_name_strongest_first():
     ]
 
 
-def test_save_and_load(tmp_path):
+def test_scan_file_is_in_root_owned_runtime_dir():
+    assert wifi_scan.SCAN_FILE == Path("/run/pifinder-net-policy/wifi-scan.json")
+
+
+def test_save_and_load(tmp_path, monkeypatch):
+    def forbid_path_chmod(*_args, **_kwargs):
+        raise AssertionError("save() must use os.fchmod on the open fd, not os.chmod")
+
+    monkeypatch.setattr(os, "chmod", forbid_path_chmod)
     path = tmp_path / "scan.json"
     networks = wifi_scan.seen_networks([(b"Home", 80, *WPA2)])
     wifi_scan.save(networks, path)
@@ -67,6 +84,17 @@ def test_save_and_load(tmp_path):
     assert [p.name for p in tmp_path.iterdir()] == ["scan.json"]
 
 
+def test_save_cleans_up_temp_file_on_non_oserror(tmp_path, monkeypatch):
+    def fail_dump(*_args, **_kwargs):
+        raise KeyboardInterrupt("interrupted")
+
+    monkeypatch.setattr(wifi_scan.json, "dump", fail_dump)
+    path = tmp_path / "scan.json"
+    with pytest.raises(KeyboardInterrupt):
+        wifi_scan.save([], path)
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_the_age_uses_the_monotonic_clock(monkeypatch):
     monkeypatch.setattr(wifi_scan.time, "monotonic", lambda: 1000.0)
     # A wall clock change after the scan has no effect.
@@ -75,7 +103,19 @@ def test_the_age_uses_the_monotonic_clock(monkeypatch):
     assert wifi_scan.age_minutes({"time": 1000.0 + 5, "networks": []}) == 0
 
 
-@pytest.mark.parametrize("text", [None, "", "{", "[]", '{"time": 1}'])
+@pytest.mark.parametrize(
+    "text",
+    [
+        None,
+        "",
+        "{",
+        "[]",
+        '{"time": 1}',
+        '{"time": NaN, "networks": []}',
+        '{"time": Infinity, "networks": []}',
+        '{"time": -Infinity, "networks": []}',
+    ],
+)
 def test_no_or_wrong_file_is_no_scan(tmp_path, text):
     path = tmp_path / "scan.json"
     if text is not None:

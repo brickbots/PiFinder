@@ -125,8 +125,10 @@
           <div class="row">
             <div class="input-field col s12">
               <a href="#" class="btn modal-trigger" onClick="document.getElementById('new_network_form').submit();">{{ _('Save') }}</a>
+              {% if wifi_networks %}
               &nbsp;
               <a href="/network" class="btn modal-trigger">{{ _('Cancel') }}</a>
+              {% endif %}
             </div>
           </div>
         </form>
@@ -157,12 +159,14 @@ document.addEventListener('DOMContentLoaded', function() {
 document.querySelectorAll('.seen-network').forEach(function(item) {
   item.addEventListener('click', function(event) {
     event.preventDefault();
-    document.getElementById('ssid').value = item.dataset.ssid;
+    var ssid = document.getElementById('ssid');
     var password = document.getElementById('password');
+    if (ssid.value !== item.dataset.ssid || item.dataset.password !== '1') {
+      password.value = '';
+    }
+    ssid.value = item.dataset.ssid;
     if (item.dataset.password === '1') {
       password.focus();
-    } else {
-      password.value = '';
     }
     M.updateTextFields();
   });

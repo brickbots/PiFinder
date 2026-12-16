@@ -563,6 +563,9 @@ in {
       GI_TYPELIB_PATH = nm-typelibs;
     };
     serviceConfig = {
+      RuntimeDirectory = "pifinder-net-policy";
+      RuntimeDirectoryMode = "0755";
+      RuntimeDirectoryPreserve = "yes";
       WorkingDirectory = "/home/pifinder/PiFinder/python";
       ExecStart = "${pifinderPythonEnv}/bin/python -m PiFinder.net_policy";
       Restart = "always";

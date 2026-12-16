@@ -1,7 +1,7 @@
 # VM test of the WiFi scan for the Network page, with virtual radios
 # (mac80211_hwsim). wlan0 is the PiFinder; hostapd on wlan1 is a home network.
 # - In forced AP mode, the policy daemon scans before the AP comes up and
-#   saves the networks to /run/pifinder/wifi-scan.json.
+#   saves the networks to /run/pifinder-net-policy/wifi-scan.json.
 # - Without forced AP, the scans of the grace period are saved.
 # - While the AP is up, the file keeps the last scan.
 # - sys_utils.Network, as the pifinder user, reads the file.
@@ -43,7 +43,6 @@ in
     };
     systemd.tmpfiles.rules = [
       "d /home/pifinder/PiFinder_data 0755 pifinder users -"
-      "d /run/pifinder 0755 pifinder users -"
     ];
     # As pifinder-net-policy in nixos/services.nix, but started by the test.
     systemd.services.net-policy = {
@@ -53,14 +52,19 @@ in
         PYTHONPATH = "${source}/python";
         GI_TYPELIB_PATH = typelibs;
       };
-      serviceConfig.ExecStart = "${python}/bin/python -m PiFinder.net_policy";
+      serviceConfig = {
+        RuntimeDirectory = "pifinder-net-policy";
+        RuntimeDirectoryMode = "0755";
+        RuntimeDirectoryPreserve = "yes";
+        ExecStart = "${python}/bin/python -m PiFinder.net_policy";
+      };
     };
   };
 
   testScript = ''
     import json
 
-    SCAN = "/run/pifinder/wifi-scan.json"
+    SCAN = "/run/pifinder-net-policy/wifi-scan.json"
     MODE = "/home/pifinder/PiFinder_data/wifi_mode"
 
     def scan():

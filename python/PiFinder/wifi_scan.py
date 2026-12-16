@@ -8,13 +8,14 @@ select the home network in AP mode. No NetworkManager dependency here.
 """
 
 import json
+import math
 import os
 import tempfile
 import time
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Tuple, TypedDict
 
-SCAN_FILE = Path("/run/pifinder/wifi-scan.json")
+SCAN_FILE = Path("/run/pifinder-net-policy/wifi-scan.json")
 
 # The flags of an access point in NetworkManager (NM80211ApFlags and
 # NM80211ApSecurityFlags).
@@ -60,13 +61,21 @@ def needs_password(flags: int, wpa_flags: int, rsn_flags: int) -> Optional[bool]
 def seen_networks(access_points: Iterable[AccessPoint]) -> List[SeenNetwork]:
     """
     One entry for each network name, strongest first. Hidden networks (no
-    name) and networks that the PiFinder cannot save are left out.
+    name), non-UTF-8 or control-character names, and networks that the
+    PiFinder cannot save are left out.
     """
     best: Dict[str, SeenNetwork] = {}
     for ssid_bytes, signal, flags, wpa_flags, rsn_flags in access_points:
-        ssid = (ssid_bytes or b"").decode("utf-8", "replace")
+        if not ssid_bytes:
+            continue
+        try:
+            ssid = ssid_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            continue
+        if not ssid.strip() or any(ord(c) < 0x20 or ord(c) == 0x7F for c in ssid):
+            continue
         password = needs_password(flags, wpa_flags, rsn_flags)
-        if not ssid.strip("\0 ") or password is None:
+        if password is None:
             continue
         if ssid not in best or signal > best[ssid]["signal"]:
             best[ssid] = SeenNetwork(ssid=ssid, signal=int(signal), password=password)
@@ -80,9 +89,9 @@ def save(networks: List[SeenNetwork], path: Path = SCAN_FILE) -> None:
     try:
         with os.fdopen(fd, "w") as f:
             json.dump(scan, f)
-        os.chmod(tmp, 0o644)
+            os.fchmod(f.fileno(), 0o644)
         os.replace(tmp, path)
-    except OSError:
+    except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
 
@@ -91,6 +100,9 @@ def load(path: Path = SCAN_FILE) -> Optional[Scan]:
     """The last scan, or None if there is none or the file is not valid."""
     try:
         scan = json.loads(path.read_text())
+        scan_time = float(scan["time"])
+        if not math.isfinite(scan_time):
+            return None
         networks = [
             SeenNetwork(
                 ssid=str(n["ssid"]),
@@ -99,7 +111,7 @@ def load(path: Path = SCAN_FILE) -> Optional[Scan]:
             )
             for n in scan["networks"]
         ]
-        return Scan(time=float(scan["time"]), networks=networks)
+        return Scan(time=scan_time, networks=networks)
     except (OSError, ValueError, KeyError, TypeError):
         return None
 

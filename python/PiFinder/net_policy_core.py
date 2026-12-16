@@ -83,10 +83,12 @@ def decide(snap: Snapshot, state: PolicyState, now: float) -> Optional[str]:
         # online. Dropping the AP frees the radio so NM autoconnects to a
         # client network whenever one appears.
         state.disconnected_since = None
+        state.scan_requested_at = None
         return AP_DOWN if snap.ap_active else None
 
     if snap.wifi_client_active:
         state.disconnected_since = None
+        state.scan_requested_at = None
         return None
 
     if snap.ap_active:

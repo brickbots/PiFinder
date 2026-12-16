@@ -307,6 +307,32 @@ class TestAddWifiNetwork:
         assert _names(calls) == ["add_connection_async", "delete_async"]
         assert client.connections[1:] == [other, new]
 
+    def test_failed_replacement_keeps_the_old_profile(
+        self, sys_utils, net, client, monkeypatch
+    ):
+        client.active.append(FakeActiveConnection(AP))
+        old = FakeWifiConnection("Home", b"Home")
+        client.connections.append(old)
+        names = []
+
+        def failing_run(async_fn, *args):
+            names.append(async_fn.__name__)
+            raise RuntimeError("save failed")
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
+        net.add_wifi_network("Home", "WPA-PSK", "password123")
+        assert names == ["add_connection_async"]
+        assert old in client.connections
+
+    def test_open_network_adds_no_wireless_security_setting(
+        self, sys_utils, net, client, calls
+    ):
+        client.active.append(FakeActiveConnection(AP))
+        sys_utils.NM.SettingWirelessSecurity.new.reset_mock()
+        net.add_wifi_network("Cafe", "NONE", "")
+        assert _names(calls) == ["add_connection_async"]
+        sys_utils.NM.SettingWirelessSecurity.new.assert_not_called()
+
 
 class FakeApConnection(FakeConnection):
     """The PiFinder-AP profile, with or without a passphrase."""

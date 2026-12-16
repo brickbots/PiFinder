@@ -815,13 +815,25 @@ class Server:
         @app.route("/network/add", methods=["POST"])
         @auth_required
         def network_add():
-            ssid = request.form.get("ssid")
-            psk = request.form.get("psk")
-            if len(psk) < 8:
-                key_mgmt = "NONE"
-            else:
-                key_mgmt = "WPA-PSK"
-
+            ssid = request.form.get("ssid", "")
+            psk = request.form.get("psk", "")
+            if not ssid.strip() or not is_valid_ap_name(ssid):
+                return render_network_page(
+                    show_new_form=1,
+                    error_message=_(
+                        "The WiFi network name must have 1 to 32 characters."
+                    ),
+                )
+            if psk and not is_valid_ap_passphrase(psk):
+                return render_network_page(
+                    show_new_form=1,
+                    error_message=_(
+                        "The WiFi password must have 8 to 63 characters: letters "
+                        "without accents, digits, spaces and symbols, or leave "
+                        "it empty for an open network."
+                    ),
+                )
+            key_mgmt = "WPA-PSK" if psk else "NONE"
             self.network.add_wifi_network(ssid, key_mgmt, psk)
             return redirect("/network")
 
