@@ -4,6 +4,7 @@ import numpy as np
 import datetime
 import pytz
 from skyfield.api import Star, Angle
+from skyfield.constants import T0 as J2000
 
 from PiFinder.calc_utils import hadec_to_pa, hadec_to_roll
 from PiFinder.calc_utils import Skyfield_utils, FastAltAz
@@ -243,6 +244,46 @@ def _angular_sep_arcsec(alt1, az1, alt2, az2):
     cos_sep = np.sin(a1) * np.sin(a2) + np.cos(a1) * np.cos(a2) * np.cos(daz)
     cos_sep = max(-1.0, min(1.0, float(cos_sep)))
     return float(np.degrees(np.arccos(cos_sep))) * 3600.0
+
+
+# Vega in the FK4 B1950 and FK5 J2000 catalogs.
+VEGA_B1950_RA_HOURS = 18 + 35 / 60 + 14.655 / 3600
+VEGA_B1950_DEC_DEG = 38 + 44 / 60 + 9.6 / 3600
+VEGA_J2000_RA_DEG = (18 + 36 / 60 + 56.336 / 3600) * 15
+VEGA_J2000_DEC_DEG = 38 + 47 / 60 + 1.28 / 3600
+
+
+@pytest.mark.unit
+class TestEpochConversion:
+    """Epoch conversion: precession between B1950, J2000 and other epochs."""
+
+    def test_b1950_to_j2000_matches_catalog(self):
+        """B1950 -> J2000 puts Vega within 30" of its FK5 position.
+
+        Precession moves Vega about 0.42 deg in RA over these 50 years. The
+        remaining 15-20" come from proper motion and the FK4 E-terms, which
+        b1950_to_j2000 does not model.
+        """
+        ra, dec = calc_utils.b1950_to_j2000(VEGA_B1950_RA_HOURS, VEGA_B1950_DEC_DEG)
+
+        cos_dec = np.cos(np.radians(VEGA_J2000_DEC_DEG))
+        d_ra_arcsec = (ra._degrees - VEGA_J2000_RA_DEG) * 3600 * cos_dec
+        d_dec_arcsec = (dec.degrees - VEGA_J2000_DEC_DEG) * 3600
+        assert abs(d_ra_arcsec) < 30
+        assert abs(d_dec_arcsec) < 30
+
+    def test_b1950_to_j2000_applies_precession(self):
+        """The output differs from the input by the expected ~0.42 deg in RA."""
+        ra, _ = calc_utils.b1950_to_j2000(VEGA_B1950_RA_HOURS, VEGA_B1950_DEC_DEG)
+
+        assert ra._degrees - VEGA_B1950_RA_HOURS * 15 == pytest.approx(0.418, abs=0.01)
+
+    def test_epoch_to_epoch_same_epoch_is_identity(self):
+        """J2000 -> J2000 returns the input coordinates."""
+        ra, dec = calc_utils.epoch_to_epoch(J2000, J2000, 10.0, 30.0)
+
+        assert ra.hours == pytest.approx(10.0, abs=1e-9)
+        assert dec.degrees == pytest.approx(30.0, abs=1e-9)
 
 
 @pytest.mark.unit
