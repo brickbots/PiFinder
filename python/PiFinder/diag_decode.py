@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Iterable, List
 
 import zxingcpp
-from PIL import Image, ImageOps
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from PiFinder import diag_qr
 
@@ -28,6 +28,8 @@ VIDEO_SUFFIXES = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
 # Frames read for each second of a video: about 2 for each QR frame of the
 # video screen (diag_qr.VIDEO_FPS).
 VIDEO_FPS = 15
+# Cap video extraction duration so a long video cannot fill /tmp with PNGs.
+MAX_VIDEO_SECONDS = 60
 
 
 def read_image(image: Image.Image) -> List[str]:
@@ -46,10 +48,22 @@ def read_image(image: Image.Image) -> List[str]:
     return []
 
 
-def video_frames(video: Path, folder: Path) -> List[Path]:
+def video_frames(
+    video: Path, folder: Path, max_seconds: int = MAX_VIDEO_SECONDS
+) -> List[Path]:
     subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", str(video)]
-        + ["-vf", f"fps={VIDEO_FPS}", str(folder / "frame%05d.png")],
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-i",
+            str(video.resolve()),
+            "-t",
+            str(max_seconds),
+            "-vf",
+            f"fps={VIDEO_FPS}",
+            str(folder / "frame%05d.png"),
+        ],
         check=True,
     )
     return sorted(folder.glob("frame*.png"))
@@ -78,7 +92,12 @@ def main() -> None:
     args = parser.parse_args()
     try:
         print(diag_qr.decode_frames(read_files(args.files)))
-    except ValueError as e:
+    except (
+        ValueError,
+        OSError,
+        subprocess.CalledProcessError,
+        UnidentifiedImageError,
+    ) as e:
         sys.exit(f"Cannot make the report: {e}")
 
 

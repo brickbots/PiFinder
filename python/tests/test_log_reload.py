@@ -5,10 +5,15 @@ import logging
 import logging.handlers
 import multiprocessing
 import os
+import threading
+from unittest.mock import MagicMock
 
 import pytest
 
+# Installs the _() gettext builtin the UI modules rely on; must precede ui imports.
+import PiFinder.i18n  # noqa: F401
 from PiFinder import multiproclogging, utils
+from PiFinder.ui import callbacks
 
 pytestmark = pytest.mark.unit
 
@@ -89,3 +94,104 @@ def test_a_changed_preset_file_is_a_change(presets):
     stamp = state[1] + 10
     os.utime(path, (stamp, stamp))
     assert multiproclogging._config_state() != state
+
+
+def test_bad_config_keeps_queue_handler_and_configured_loggers(presets):
+    queue: multiprocessing.Queue = multiprocessing.Queue()
+    utils.set_debug_logging(True)
+    multiproclogging._apply_config(queue)
+    assert logging.getLogger("Camera").level == logging.DEBUG
+    prev_configured = set(multiproclogging._configured_loggers)
+
+    # Bad config that fails inside dictConfig (invalid handler reference on root).
+    bad = json.dumps(
+        {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "loggers": {
+                "": {"level": "INFO", "handlers": ["does_not_exist"]},
+            },
+        }
+    )
+    (presets / "logconf_debug.json").write_text(bad)
+    with pytest.raises(ValueError):
+        multiproclogging._apply_config(queue)
+
+    # Configured loggers were not clobbered, and QueueHandler is still attached.
+    assert multiproclogging._configured_loggers == prev_configured
+    assert logging.getLogger("Camera").level == logging.DEBUG
+    logging.getLogger("Camera").error("still delivered")
+    record = queue.get(timeout=2)
+    assert record.getMessage() == "still delivered"
+
+    # Bad config with invalid level also keeps QueueHandler intact.
+    bad_level = json.dumps(
+        {
+            "version": 1,
+            "disable_existing_loggers": False,
+            "loggers": {
+                "": {"level": "NOT_A_REAL_LEVEL"},
+            },
+        }
+    )
+    (presets / "logconf_debug.json").write_text(bad_level)
+    with pytest.raises(ValueError):
+        multiproclogging._apply_config(queue)
+
+    logging.getLogger("Camera").error("still delivered after bad level")
+    record2 = queue.get(timeout=2)
+    assert record2.getMessage() == "still delivered after bad level"
+
+
+def test_configurer_watch_false_defers_reloader_thread(presets, monkeypatch):
+    started = []
+
+    class FakeThread:
+        def __init__(self, target=None, name=None, daemon=None):
+            self.name = name
+
+        def start(self):
+            started.append(self.name)
+
+    monkeypatch.setattr(multiproclogging, "_reload_pid", None)
+    monkeypatch.setattr(threading, "Thread", FakeThread)
+
+    queue: multiprocessing.Queue = multiprocessing.Queue()
+    multiproclogging.MultiprocLogging.configurer(queue, watch=False)
+    assert started == []
+
+    multiproclogging.MultiprocLogging.start_config_reloader()
+    assert started == ["LogConfigReload"]
+    # Second call in same PID is a no-op.
+    multiproclogging.MultiprocLogging.start_config_reloader()
+    assert started == ["LogConfigReload"]
+
+
+def test_debug_logging_fallback_uses_per_uid_path(monkeypatch, tmp_path):
+    monkeypatch.setattr(utils, "run_dir", tmp_path / "missing-run")
+    xdg_dir = tmp_path / "xdg"
+    xdg_dir.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(xdg_dir))
+    assert (
+        utils.debug_logging_file() == xdg_dir / f"pifinder-debug-logging-{os.getuid()}"
+    )
+
+    monkeypatch.delenv("XDG_RUNTIME_DIR", raising=False)
+    assert utils.debug_logging_file().name == f"pifinder-debug-logging-{os.getuid()}"
+
+
+def test_debug_logging_callbacks_handle_oserror(monkeypatch):
+    ui = MagicMock()
+
+    def fail(_on):
+        raise OSError("read-only filesystem")
+
+    monkeypatch.setattr(utils, "set_debug_logging", fail)
+    callbacks.debug_logging_on(ui)
+    ui.message.assert_called_once()
+    ui.remove_from_stack.assert_not_called()
+
+    ui.reset_mock()
+    callbacks.debug_logging_off(ui)
+    ui.message.assert_called_once()
+    ui.remove_from_stack.assert_not_called()

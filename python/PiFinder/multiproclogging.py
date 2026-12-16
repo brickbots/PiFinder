@@ -42,6 +42,36 @@ def _config_state() -> Tuple[Path, float]:
         return path, 0.0
 
 
+def _with_queue_handler(config: dict, queue_handler: logging.Handler) -> dict:
+    """Return a copy of `config` with `queue_handler` wired onto the root logger."""
+    handlers = config.get("handlers")
+    if handlers is None:
+        handlers = {}
+    elif not isinstance(handlers, dict):
+        return config
+    patched = {
+        **config,
+        "handlers": {**handlers, "_pifinder_queue": {"()": lambda: queue_handler}},
+    }
+    if isinstance(patched.get("root"), dict):
+        root_cfg = dict(patched["root"])
+        existing = root_cfg.get("handlers")
+        if existing is None or isinstance(existing, list):
+            root_cfg["handlers"] = [*(existing or ()), "_pifinder_queue"]
+            patched["root"] = root_cfg
+    elif isinstance(patched.get("loggers"), dict) and isinstance(
+        patched["loggers"].get(""), dict
+    ):
+        loggers = dict(patched["loggers"])
+        root_cfg = dict(loggers[""])
+        existing = root_cfg.get("handlers")
+        if existing is None or isinstance(existing, list):
+            root_cfg["handlers"] = [*(existing or ()), "_pifinder_queue"]
+            loggers[""] = root_cfg
+            patched["loggers"] = loggers
+    return patched
+
+
 def _apply_config(queue: Queue) -> None:
     """Applies the effective logging config and sends the records to `queue`."""
     global _queue, _applied, _configured_loggers
@@ -49,19 +79,45 @@ def _apply_config(queue: Queue) -> None:
     _queue, _applied = queue, state
     with open(state[0], "r") as logconf:
         config = json5.load(logconf)
-    loggers = set(config.get("loggers", {})) - {""}
-    # dictConfig keeps the level of a logger that the new config does not
-    # name. Reset the loggers of the old config, so that the change from
-    # debug back to default lowers them again.
-    for name in _configured_loggers - loggers:
-        logging.getLogger(name).setLevel(logging.NOTSET)
-    _configured_loggers = loggers
-    logging.config.dictConfig(config)
+    if not isinstance(config, dict):
+        raise ValueError("logging config must be a JSON object")
+    loggers_cfg = config.get("loggers", {})
+    if not isinstance(loggers_cfg, dict):
+        raise ValueError("logging config 'loggers' must be a JSON object")
+    loggers = set(loggers_cfg) - {""}
 
+    queue_handler = logging.handlers.QueueHandler(queue)
+    patched = _with_queue_handler(config, queue_handler)
     root = logging.getLogger()
-    if os.environ.get("PIFINDER_DEBUG_NO_FILE_LOGS"):
-        root.setLevel(logging.DEBUG)
-    root.addHandler(logging.handlers.QueueHandler(queue))
+
+    with logging._lock:  # type: ignore[attr-defined]
+        try:
+            prev_root_level = root.level
+            try:
+                logging.config.dictConfig(patched)
+            except Exception:
+                root.setLevel(prev_root_level)
+                raise
+            # dictConfig keeps the level of a logger that the new config does not
+            # name. Reset the loggers of the old config, so that the change from
+            # debug back to default lowers them again.
+            for name in _configured_loggers - loggers:
+                logging.getLogger(name).setLevel(logging.NOTSET)
+            _configured_loggers = loggers
+            if os.environ.get("PIFINDER_DEBUG_NO_FILE_LOGS"):
+                root.setLevel(logging.DEBUG)
+        finally:
+            for h in list(root.handlers):
+                if (
+                    isinstance(h, logging.handlers.QueueHandler)
+                    and h.queue is not queue
+                ):
+                    root.removeHandler(h)
+            if not any(
+                isinstance(h, logging.handlers.QueueHandler) and h.queue is queue
+                for h in root.handlers
+            ):
+                root.addHandler(queue_handler)
 
 
 def _watch_config() -> None:
@@ -165,8 +221,11 @@ class MultiprocLogging:
         )
         # Start separate process that consumes from the queues.
         self._proc.start()
-        # Now in this process we can divert logging to the newly created class
-        MultiprocLogging.configurer(queue)
+        # Now in this process we can divert logging to the newly created class.
+        # Do not start the reload thread here: the caller typically forks worker
+        # processes next, and fork() in a multithreaded process risks deadlock.
+        # Call MultiprocLogging.start_config_reloader() once all children are up.
+        MultiprocLogging.configurer(queue, watch=False)
 
     def join(self):
         assert self._proc is not None, "You didn't start first!"
@@ -258,27 +317,37 @@ class MultiprocLogging:
         return new_queue
 
     @staticmethod
-    def configurer(queue: Queue):
-        """
-        Setup the passed queue as target for log messages
+    def start_config_reloader() -> None:
+        """Start the background thread that reloads logging config on change.
 
-        This method needs to be called once in each process, so that log records get forwarded to the single process writing
-        log messages. It also starts the thread that applies a changed
-        logging config in this process.
+        In the main process, call this after all child processes have been
+        forked so fork() never inherits a live reloader thread.
         """
         global _reload_pid
-        assert queue is not None, "You passed a None to configurer! You cannot do that"
-        assert isinstance(
-            queue, multiprocessing.queues.Queue
-        ), "That's not a Queue! You have to pass a queue"
-
-        _apply_config(queue)
         # A forked process has the value of its parent, but not its thread.
         if _reload_pid != os.getpid():
             _reload_pid = os.getpid()
             threading.Thread(
                 target=_watch_config, name="LogConfigReload", daemon=True
             ).start()
+
+    @staticmethod
+    def configurer(queue: Queue, watch: bool = True):
+        """
+        Setup the passed queue as target for log messages
+
+        This method needs to be called once in each process, so that log records get forwarded to the single process writing
+        log messages. When `watch` is True (the default, for worker processes),
+        it also starts the thread that applies a changed logging config.
+        """
+        assert queue is not None, "You passed a None to configurer! You cannot do that"
+        assert isinstance(
+            queue, multiprocessing.queues.Queue
+        ), "That's not a Queue! You have to pass a queue"
+
+        _apply_config(queue)
+        if watch:
+            MultiprocLogging.start_config_reloader()
 
     def set_log_conf_file(self, config: Path) -> None:
         self._log_conf_file = config

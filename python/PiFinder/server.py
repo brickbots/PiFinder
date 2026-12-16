@@ -6,6 +6,7 @@ import uuid
 import os
 import argparse
 import tempfile
+import threading
 import sys
 import multiprocessing
 from datetime import timezone
@@ -1360,20 +1361,36 @@ class Server:
                 lines = lines[-STREAM_FIRST_LINES:]
             return jsonify({"logs": lines, "position": start + end, "reset": reset})
 
+        download_sem = threading.Semaphore(1)
+
         @app.route("/logs/download")
         @app.route("/diagnostics/download")
         @auth_required
         def download_diagnostics():
-            # A file in the data folder, because /tmp is a small RAM disk on
-            # the device. The file has no name, and it is deleted when the
-            # response closes it.
-            bundle = tempfile.TemporaryFile(dir=utils.data_dir)
+            if not download_sem.acquire(blocking=False):
+                return (
+                    render_tools(
+                        error_message=_(
+                            "A diagnostics file is already being created. Please wait and try again."
+                        )
+                    ),
+                    503,
+                    {"Retry-After": "10"},
+                )
+            bundle = None
             try:
+                # A file in the data folder, because /tmp is a small RAM disk on
+                # the device. The file has no name, and it is deleted when the
+                # response closes it.
+                bundle = tempfile.TemporaryFile(dir=utils.data_dir)
                 diag_report.write_bundle(bundle, self.shared_state)
             except Exception as e:
-                bundle.close()
+                if bundle is not None:
+                    bundle.close()
                 logger.exception("Cannot make the diagnostics zip: %s", e)
                 return render_tools(error_message=_("Cannot make the diagnostics file"))
+            finally:
+                download_sem.release()
             bundle.seek(0)
             return send_file(
                 bundle,
@@ -1386,7 +1403,16 @@ class Server:
         @auth_required
         def set_debug_logging():
             on = request.form.get("on") == "1"
-            utils.set_debug_logging(on)
+            try:
+                utils.set_debug_logging(on)
+            except OSError as e:
+                logger.warning("Could not change debug logging: %s", e)
+                return (
+                    jsonify(
+                        {"error": str(e), "debug_logging": utils.debug_logging_on()}
+                    ),
+                    500,
+                )
             # WARNING, so that the default log shows when debug was on.
             logger.warning("Debug logging %s", "on" if on else "off")
             return jsonify({"debug_logging": utils.debug_logging_on()})

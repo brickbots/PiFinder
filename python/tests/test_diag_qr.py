@@ -1,7 +1,11 @@
 """The diagnostics QR pages, and a read of each screen QR code with zxing-cpp."""
 
+import lzma
 import random
 import string
+import subprocess
+import sys
+import zlib
 
 import pytest
 from PIL import Image
@@ -50,6 +54,101 @@ def test_a_changed_byte_fails_the_check():
     data[-1] ^= 1
     with pytest.raises(ValueError):
         diag_qr.unpack(bytes(data))
+
+
+def test_unpack_rejects_corrupt_lzma_with_valid_crc():
+    body = b"not valid lzma2 stream"
+    data = zlib.crc32(body).to_bytes(4, "big") + body
+    with pytest.raises(ValueError, match="corrupt compressed data"):
+        diag_qr.unpack(data)
+
+
+def test_unpack_rejects_decompression_bomb():
+    bomb = lzma.compress(
+        b"\x00" * (diag_qr.MAX_UNPACKED_BYTES + 1024),
+        format=lzma.FORMAT_RAW,
+        filters=diag_qr._FILTERS,
+    )
+    data = zlib.crc32(bomb).to_bytes(4, "big") + bomb
+    with pytest.raises(ValueError, match="exceeds limit"):
+        diag_qr.unpack(data)
+
+
+def test_malformed_frames_and_bundle_collisions():
+    # count == 0 and empty payload frames are ignored.
+    zero_count = f"{diag_qr.MAGIC}ABC0000BB8"
+    empty_payload = f"{diag_qr.MAGIC}ABC0100"
+    with pytest.raises(ValueError, match="no PiFinder"):
+        diag_qr.decode_frames([zero_count, empty_payload])
+
+    # Direct _solve with mismatched sizes raises ValueError, never OverflowError.
+    with pytest.raises(ValueError, match="inconsistent frame sizes"):
+        diag_qr._solve(2, {0: diag_qr.b45encode(b"AAAA"), 1: diag_qr.b45encode(b"BB")})
+    with pytest.raises(ValueError, match="invalid frame count"):
+        diag_qr._solve(0, {})
+
+    # Two valid bundles sharing a 3-char bundle ID but different sizes/counts do not collide.
+    text_a = report_text(500, seed=10)
+    text_b = report_text(4000, seed=11)
+    frames_a = diag_qr.frames(diag_qr.split(text_a, 10), len(diag_qr.split(text_a, 10)))
+    frames_b = diag_qr.frames(diag_qr.split(text_b, 16), len(diag_qr.split(text_b, 16)))
+    # Force identical 3-char bundle prefix.
+    same_id = frames_a[0][3:6]
+    frames_b = [f"{f[:3]}{same_id}{f[6:]}" for f in frames_b]
+    assert diag_qr.decode_frames(frames_a + frames_b) == text_b
+
+
+def test_fit_terminates_on_tiny_version():
+    # Version 1 has 6 data bytes per piece, so even empty text needs > 1 piece.
+    pieces = diag_qr.fit(lambda _step: "hello world", [(0, 0)], version=1, max_pieces=1)
+    assert len(pieces) >= 1
+
+
+def test_video_frames_caps_duration_and_resolves_path(monkeypatch, tmp_path):
+    called = []
+
+    def fake_run(cmd, check=False):
+        called.append((cmd, check))
+
+    monkeypatch.setattr(diag_decode.subprocess, "run", fake_run)
+    video = tmp_path / "-weird:name.mp4"
+    video.write_bytes(b"")
+    diag_decode.video_frames(video, tmp_path)
+    assert len(called) == 1
+    cmd, check = called[0]
+    assert check is True
+    assert "-t" in cmd and cmd[cmd.index("-t") + 1] == str(
+        diag_decode.MAX_VIDEO_SECONDS
+    )
+    assert cmd[cmd.index("-i") + 1] == str(video.resolve())
+
+
+def test_diag_decode_main_handles_errors_cleanly(monkeypatch, tmp_path):
+    # Missing file -> OSError -> SystemExit with message (exit code 1).
+    monkeypatch.setattr(sys, "argv", ["diag_decode", str(tmp_path / "missing.png")])
+    with pytest.raises(SystemExit, match="Cannot make the report:"):
+        diag_decode.main()
+
+    # Corrupt image -> UnidentifiedImageError -> SystemExit with message.
+    bad_img = tmp_path / "bad.png"
+    bad_img.write_text("not an image")
+    monkeypatch.setattr(sys, "argv", ["diag_decode", str(bad_img)])
+    with pytest.raises(SystemExit, match="Cannot make the report:"):
+        diag_decode.main()
+
+    # ffmpeg failure -> CalledProcessError -> SystemExit with message.
+    bad_vid = tmp_path / "bad.mp4"
+    bad_vid.write_bytes(b"")
+    monkeypatch.setattr(
+        diag_decode.subprocess,
+        "run",
+        lambda *a, **kw: (_ for _ in ()).throw(
+            subprocess.CalledProcessError(1, ["ffmpeg"])
+        ),
+    )
+    monkeypatch.setattr(sys, "argv", ["diag_decode", str(bad_vid)])
+    with pytest.raises(SystemExit, match="Cannot make the report:"):
+        diag_decode.main()
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,7 @@
 """The web routes of the diagnostics: the live log, the download, the switch."""
 
 import io
+import threading
 import zipfile
 
 import pytest
@@ -125,3 +126,59 @@ def test_the_debug_switch(web):
     assert 'id="debugLogging" checked' in client.get("/logs").get_data(as_text=True)
     client.post("/diagnostics/debug", data={"on": "0"})
     assert not utils.debug_logging_on()
+
+
+def test_download_rejects_concurrent_request(web, monkeypatch):
+    client, _data = web
+    entered = threading.Event()
+    release = threading.Event()
+
+    def slow_bundle(f, shared_state=None):
+        entered.set()
+        release.wait(timeout=5)
+        with zipfile.ZipFile(f, "w") as zipf:
+            zipf.writestr("summary.txt", "ok\n")
+
+    monkeypatch.setattr(diag_report, "write_bundle", slow_bundle)
+    first_result = {}
+
+    def run_first():
+        with client.application.test_client() as c1:
+            with c1.session_transaction() as sess:
+                sess["authenticated"] = True
+            resp = c1.get("/diagnostics/download")
+            first_result["status"] = resp.status_code
+            resp.close()
+
+    t = threading.Thread(target=run_first)
+    t.start()
+    assert entered.wait(timeout=5)
+    try:
+        resp2 = client.get("/diagnostics/download")
+        assert resp2.status_code == 503
+        assert resp2.headers.get("Retry-After") == "10"
+    finally:
+        release.set()
+        t.join(timeout=5)
+    assert first_result["status"] == 200
+
+
+def test_download_handles_temp_file_oserror(web, monkeypatch):
+    client, _data = web
+
+    def fail_tmp(**kwargs):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(server_module.tempfile, "TemporaryFile", fail_tmp)
+    resp = client.get("/diagnostics/download")
+    assert resp.status_code == 200
+    assert "Cannot make the diagnostics file" in resp.get_data(as_text=True)
+
+
+def test_logs_page_uses_safe_toast_and_updates_line_count(web):
+    client, _data = web
+    html = client.get("/logs").get_data(as_text=True)
+    assert "function toastText(" in html
+    assert "M.toast({html: result.message})" not in html
+    assert "function updateLineCount(" in html
+    assert "function readJson(" in html

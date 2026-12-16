@@ -454,6 +454,10 @@ def diagnostics() -> List[Page]:
                     "the codes then cannot be read."
                 ),
                 _(
+                    "The report has no passwords, but the logs can contain your "
+                    "location and network names."
+                ),
+                _(
                     "With a network, the Tools page of the web interface has a "
                     "file with more data."
                 ),

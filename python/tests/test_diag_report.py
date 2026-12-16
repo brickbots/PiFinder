@@ -17,9 +17,13 @@ def device(monkeypatch, tmp_path):
     """A data folder and fake commands."""
     data = tmp_path / "PiFinder_data"
     data.mkdir()
+    journal_dir = tmp_path / "journal"
+    journal_dir.mkdir()
+    (journal_dir / "machine-id").mkdir()
     monkeypatch.setattr(utils, "data_dir", data)
     monkeypatch.setattr(utils, "run_dir", tmp_path / "run")
     monkeypatch.setattr(utils, "get_version", lambda: "3.1.3")
+    monkeypatch.setattr(diag_report, "PERSISTENT_JOURNAL_DIR", journal_dir)
     monkeypatch.setattr(diag_report.diagnostics, "records", lambda: [])
     commands = []
 
@@ -116,18 +120,68 @@ def test_summary(device):
 def test_the_config_keeps_no_exact_position():
     config = {
         "locations": {
-            "locations": [{"name": "Home", "latitude": 50.85, "longitude": 4.35}]
+            "locations": [
+                {"name": "Home", "latitude": 50.85, "longitude": 4.35},
+                {"name": "Backyard", "latitude": 51.2, "longitude": 5.9},
+            ]
         },
+        "equipment": {"telescopes": [{"name": "Dob 10"}]},
         "gps_lat": 1.5,
         "lat": 50.85,
     }
     redacted = json.loads(diag_report.redact_config(json.dumps(config)))
-    assert redacted["locations"]["locations"][0] == {
-        "name": "Home",
-        "latitude": 51,
-        "longitude": 4,
-    }
+    assert redacted["locations"]["locations"] == [
+        {"name": "location-1", "latitude": 51, "longitude": 4},
+        {"name": "location-2", "latitude": 51, "longitude": 6},
+    ]
+    assert redacted["equipment"]["telescopes"][0]["name"] == "Dob 10"
     assert redacted["lat"] == 51
+
+
+def test_volatile_journal_skips_previous_boot(device, monkeypatch, tmp_path):
+    _data, commands = device
+    monkeypatch.setattr(diag_report, "PERSISTENT_JOURNAL_DIR", tmp_path / "no-journal")
+    report = diag_report.collect()
+    titles = [title for title, _entries, _kind in report.sections]
+    assert "Journal errors, previous boot" not in titles
+    assert not any("-1" in cmd for cmd in commands)
+
+    buffer = io.BytesIO()
+    diag_report.write_bundle(buffer)
+    with zipfile.ZipFile(buffer) as zipf:
+        assert "journal-previous-boot.txt" not in zipf.namelist()
+        assert "journal-this-boot.txt" in zipf.namelist()
+
+
+def test_log_records_reads_across_rotated_logs(device):
+    data, _commands = device
+    older = data / "pifinder.log.1"
+    newer = data / "pifinder.log"
+    older.write_text("2026-12-15 09:59:59,000 Solver-Solver:ERROR:before rotation\n")
+    newer.write_text("2026-12-15 10:00:01,000 Main-UI:INFO:after rotation\n")
+    os.utime(older, (1_000_000, 1_000_000))
+    os.utime(newer, (1_000_100, 1_000_100))
+    report = diag_report.collect(log_lines=40, tail_lines=10)
+    sections = {title: entries for title, entries, _kind in report.sections}
+    assert any(
+        "before rotation" in line for line in sections["App log warnings and errors"]
+    )
+    assert len(sections["App log, last records"]) == 2
+    assert "before rotation" in sections["App log, last records"][0]
+    assert "after rotation" in sections["App log, last records"][1]
+
+
+def test_bundle_tolerates_vanishing_rotated_log(device, monkeypatch):
+    data, _commands = device
+    kept = data / "pifinder.log"
+    vanished = data / "pifinder.log.1"
+    kept.write_text("alive\n")
+    monkeypatch.setattr(diag_report, "log_files", lambda _d: [vanished, kept])
+    buffer = io.BytesIO()
+    diag_report.write_bundle(buffer)
+    with zipfile.ZipFile(buffer) as zipf:
+        assert zipf.read("logs/pifinder.log") == b"alive\n"
+        assert "logs/pifinder.log.1" not in zipf.namelist()
 
 
 def test_the_bundle(device):

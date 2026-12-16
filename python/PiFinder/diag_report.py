@@ -14,18 +14,19 @@ so that one fault does not stop the report.
 
 from __future__ import annotations
 
-import io
 import json
 import logging
+import os
 import platform
 import re
 import shutil
 import subprocess
+import time
 import zipfile
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import IO, Any, List, Optional, Tuple
+from typing import IO, Any, List, Optional, Sequence, Tuple
 
 from PiFinder import diagnostics, generations, utils
 
@@ -50,6 +51,7 @@ TEXT, PROBLEMS, TAIL = "text", "problems", "tail"
 # Config keys with a position. The bundle rounds them to 1 degree (111 km).
 _POSITION_KEYS = {"lat", "lon", "latitude", "longitude"}
 THROTTLED_FILE = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
+PERSISTENT_JOURNAL_DIR = Path("/var/log/journal")
 
 
 def run(args: List[str], timeout: float = COMMAND_SECONDS) -> str:
@@ -83,7 +85,22 @@ def log_files(data_dir: Path) -> List[Path]:
         paths = [p for p in data_dir.iterdir() if LOG_FILE_RE.match(p.name)]
     except OSError:
         return []
-    return sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True)
+    stamped: List[Tuple[float, Path]] = []
+    for path in paths:
+        try:
+            stamped.append((path.stat().st_mtime, path))
+        except OSError:
+            continue
+    stamped.sort(key=lambda item: item[0], reverse=True)
+    return [path for _mtime, path in stamped]
+
+
+def _has_persistent_journal() -> bool:
+    """True when systemd-journald stores logs on disk across boots."""
+    try:
+        return PERSISTENT_JOURNAL_DIR.is_dir() and any(PERSISTENT_JOURNAL_DIR.iterdir())
+    except OSError:
+        return False
 
 
 def collapse(entries: List[str], time_re: "re.Pattern[str]") -> List[str]:
@@ -107,17 +124,7 @@ def collapse(entries: List[str], time_re: "re.Pattern[str]") -> List[str]:
     ]
 
 
-def _log_records(log_file: Path) -> List[str]:
-    """
-    The records at the end of the app log, one string for each. A record with
-    a traceback gets its last line, the exception.
-    """
-    try:
-        with open(log_file, "rb") as f:
-            f.seek(max(0, f.seek(0, io.SEEK_END) - LOG_TAIL_BYTES))
-            text = f.read().decode("utf-8", "replace")
-    except OSError:
-        return []
+def _parse_log_records(text: str) -> List[str]:
     records: List[List[str]] = []
     for line in text.splitlines():
         if _RECORD_RE.match(line):
@@ -130,6 +137,35 @@ def _log_records(log_file: Path) -> List[str]:
         if any(line.startswith("Traceback") for line in lines):
             head += "\n  " + lines[-1]
         entries.append(head)
+    return entries
+
+
+def _log_records(
+    log_paths: Sequence[Path], max_bytes: int = LOG_TAIL_BYTES
+) -> List[str]:
+    """
+    The records at the end of the app logs (across rotated files up to
+    `max_bytes`), in chronological order. A record with a traceback gets its
+    last line, the exception.
+    """
+    budget = max_bytes
+    chunks: List[List[str]] = []
+    for log_file in log_paths:
+        if budget <= 0:
+            break
+        try:
+            with open(log_file, "rb") as f:
+                size = f.seek(0, os.SEEK_END)
+                start = max(0, size - budget)
+                f.seek(start)
+                data = f.read(budget)
+        except OSError:
+            continue
+        chunks.append(_parse_log_records(data.decode("utf-8", "replace")))
+        budget -= len(data)
+    entries: List[str] = []
+    for chunk in reversed(chunks):
+        entries.extend(chunk)
     return entries
 
 
@@ -238,7 +274,7 @@ def collect(
     )
     add("Diagnostics records", [r.path.name for r in diagnostics.records()] or ["none"])
     logs = log_files(utils.data_dir)
-    records = _log_records(logs[0]) if logs else []
+    records = _log_records(logs) if logs else []
     problems = collapse([r for r in records if _is_problem(r)], _RECORD_RE)
     add(
         "App log warnings and errors",
@@ -250,11 +286,12 @@ def collect(
         _journal_entries(_journal("-b", "-p", "warning", "-n", str(log_lines))),
         PROBLEMS,
     )
-    add(
-        "Journal errors, previous boot",
-        _journal_entries(_journal("-b", "-1", "-p", "err", "-n", str(log_lines))),
-        PROBLEMS,
-    )
+    if _has_persistent_journal():
+        add(
+            "Journal errors, previous boot",
+            _journal_entries(_journal("-b", "-1", "-p", "err", "-n", str(log_lines))),
+            PROBLEMS,
+        )
     tail = collapse(records, _RECORD_RE)[-tail_lines:] if tail_lines else []
     add("App log, last records", tail, TAIL)
     return report
@@ -269,25 +306,52 @@ def _journal(*args: str) -> List[str]:
 
 
 def redact_config(text: str) -> str:
-    """The config with each position rounded to 1 degree."""
+    """The config with each position rounded to 1 degree and location names redacted."""
     try:
         config = json.loads(text)
     except ValueError:
         return "[config.json is not valid JSON]\n"
 
-    def walk(value: Any) -> Any:
+    def walk(value: Any, in_locations: bool = False) -> Any:
         if isinstance(value, dict):
-            return {
-                k: round(v)
-                if k in _POSITION_KEYS and isinstance(v, (int, float))
-                else walk(v)
-                for k, v in value.items()
-            }
+            out: dict[str, Any] = {}
+            for k, v in value.items():
+                if (
+                    k in _POSITION_KEYS
+                    and isinstance(v, (int, float))
+                    and not isinstance(v, bool)
+                ):
+                    out[k] = round(v)
+                elif in_locations and k == "name" and isinstance(v, str):
+                    out[k] = "<redacted>"
+                else:
+                    out[k] = walk(v, in_locations=in_locations or k == "locations")
+            return out
         if isinstance(value, list):
-            return [walk(v) for v in value]
+            if in_locations:
+                out_list = []
+                for i, item in enumerate(value):
+                    redacted = walk(item, in_locations=True)
+                    if isinstance(redacted, dict) and "name" in redacted:
+                        redacted["name"] = f"location-{i + 1}"
+                    out_list.append(redacted)
+                return out_list
+            return [walk(v, in_locations=False) for v in value]
         return value
 
     return json.dumps(walk(config), indent=2)
+
+
+def _zip_info_for_fd(arcname: str, fd: int) -> zipfile.ZipInfo:
+    st = os.fstat(fd)
+    # The Pi has no real-time clock: a file can have a date before 1980.
+    date_time = time.localtime(st.st_mtime)[0:6]
+    if date_time[0] < 1980:
+        date_time = (1980, 1, 1, 0, 0, 0)
+    info = zipfile.ZipInfo(arcname, date_time)
+    info.compress_type = zipfile.ZIP_DEFLATED
+    info.external_attr = (st.st_mode & 0xFFFF) << 16
+    return info
 
 
 def _write_logs(zipf: zipfile.ZipFile, data_dir: Path) -> None:
@@ -296,19 +360,21 @@ def _write_logs(zipf: zipfile.ZipFile, data_dir: Path) -> None:
     for path in log_files(data_dir):
         if budget <= 0:
             break
-        size = path.stat().st_size
-        # The Pi has no real-time clock: a file can have a date before 1980.
-        info = zipfile.ZipInfo.from_file(
-            path, f"logs/{path.name}", strict_timestamps=False
-        )
-        info.compress_type = zipfile.ZIP_DEFLATED
-        with open(path, "rb") as src, zipf.open(info, "w") as dst:
-            if size > budget:
-                # Start at a whole line: read on to the end of the line in
-                # which the cut is. One byte back for a cut at a line start.
-                src.seek(size - budget - 1)
-                src.readline()
-            shutil.copyfileobj(src, dst)
+        try:
+            with open(path, "rb") as src:
+                size = src.seek(0, os.SEEK_END)
+                info = _zip_info_for_fd(f"logs/{path.name}", src.fileno())
+                if size > budget:
+                    # Start at a whole line: read on to the end of the line in
+                    # which the cut is. One byte back for a cut at a line start.
+                    src.seek(size - budget - 1)
+                    src.readline()
+                else:
+                    src.seek(0)
+                with zipf.open(info, "w") as dst:
+                    shutil.copyfileobj(src, dst)
+        except OSError:
+            continue
         budget -= size
 
 
@@ -317,11 +383,13 @@ def write_bundle(f: IO[bytes], shared_state: Any = None) -> None:
     data_dir = utils.data_dir
     with zipfile.ZipFile(f, "w", zipfile.ZIP_DEFLATED, strict_timestamps=False) as zipf:
         zipf.writestr("summary.txt", summary(shared_state, log_lines=200))
-        for name, args in (
-            ("journal-this-boot.txt", _journal("-b", "-n", "20000")),
-            ("journal-previous-boot.txt", _journal("-b", "-1", "-n", "10000")),
-            ("kernel.txt", _journal("-k", "-b")),
-        ):
+        journal_files = [("journal-this-boot.txt", _journal("-b", "-n", "20000"))]
+        if _has_persistent_journal():
+            journal_files.append(
+                ("journal-previous-boot.txt", _journal("-b", "-1", "-n", "10000"))
+            )
+        journal_files.append(("kernel.txt", _journal("-k", "-b")))
+        for name, args in journal_files:
             zipf.writestr(name, run(args, timeout=60))
         zipf.writestr(
             "system.txt",
@@ -340,13 +408,22 @@ def write_bundle(f: IO[bytes], shared_state: Any = None) -> None:
         )
         _write_logs(zipf, data_dir)
         for record in diagnostics.records():
-            zipf.write(record.path, f"diagnostics/{record.path.name}")
+            try:
+                zipf.write(record.path, f"diagnostics/{record.path.name}")
+            except OSError:
+                continue
         notice = data_dir / "upgrade_failed.json"
-        if notice.is_file():
-            zipf.write(notice, "upgrade_failed.json")
+        try:
+            if notice.is_file():
+                zipf.write(notice, "upgrade_failed.json")
+        except OSError:
+            pass
         config = data_dir / "config.json"
-        if config.is_file():
-            zipf.writestr("config.json", redact_config(_read(config, "")))
+        try:
+            if config.is_file():
+                zipf.writestr("config.json", redact_config(_read(config, "")))
+        except OSError:
+            pass
 
 
 def bundle_name() -> str:

@@ -860,6 +860,7 @@ def main(
         # Load the UI modules in the background. All child processes are
         # forked now, so a background import cannot deadlock a child. A start
         # before READY slows the catalog load, because both need the GIL.
+        MultiprocLogging.start_config_reloader()
         lazy_import.preload(UI_PRELOAD_MODULES)
 
         # Stop profiling (uncomment to analyze startup performance)
@@ -1350,7 +1351,7 @@ if __name__ == "__main__":
 
     if debug_no_file_logs:
         log_helper = MultiprocLogging(utils.effective_logconf_path(), console_only=True)
-        MultiprocLogging.configurer(log_helper.get_queue())
+        MultiprocLogging.configurer(log_helper.get_queue(), watch=False)
     else:
         log_path = utils.data_dir / "pifinder.log"
         try:
@@ -1358,7 +1359,7 @@ if __name__ == "__main__":
                 utils.effective_logconf_path(),
                 log_path,
             )
-            MultiprocLogging.configurer(log_helper.get_queue())
+            MultiprocLogging.configurer(log_helper.get_queue(), watch=False)
         except FileNotFoundError:
             rlogger.warning(
                 "Cannot find log configuration file, proceeding with basic configuration."

@@ -240,8 +240,11 @@ def active_logconf_path() -> Path:
 
 
 def debug_logging_file() -> Path:
-    folder = run_dir if run_dir.is_dir() else Path(tempfile.gettempdir())
-    return folder / "pifinder-debug-logging"
+    if run_dir.is_dir():
+        return run_dir / "pifinder-debug-logging"
+    xdg = os.environ.get("XDG_RUNTIME_DIR")
+    fallback = Path(xdg) if xdg and Path(xdg).is_dir() else Path(tempfile.gettempdir())
+    return fallback / f"pifinder-debug-logging-{os.getuid()}"
 
 
 def debug_logging_on() -> bool:

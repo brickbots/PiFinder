@@ -60,6 +60,8 @@ VIDEO_STEPS = (
 )  # fmt: skip
 # LZMA2 with a small dictionary: the text is small, and the Pi has little RAM.
 _FILTERS = [{"id": lzma.FILTER_LZMA2, "preset": 9, "dict_size": 1 << 20}]
+# Upper bound on decompressed report size to prevent LZMA decompression bombs.
+MAX_UNPACKED_BYTES = 2 * 1024 * 1024
 # The fill after the data. qrcode 8.2 fails (glog(0)) on a block of only zero
 # bits, so the fill is not zero.
 _FILL = b"\xa5"
@@ -111,9 +113,14 @@ def unpack(data: bytes) -> str:
     crc, body = data[:4], data[4:]
     if len(data) < 4 or zlib.crc32(body).to_bytes(4, "big") != crc:
         raise ValueError("the frames do not fit together (CRC)")
-    return lzma.decompress(body, format=lzma.FORMAT_RAW, filters=_FILTERS).decode(
-        "utf-8", "replace"
-    )
+    decompressor = lzma.LZMADecompressor(format=lzma.FORMAT_RAW, filters=_FILTERS)
+    try:
+        raw = decompressor.decompress(body, max_length=MAX_UNPACKED_BYTES)
+    except lzma.LZMAError as e:
+        raise ValueError(f"corrupt compressed data ({e})") from None
+    if not decompressor.eof:
+        raise ValueError("unpacked data exceeds limit")
+    return raw.decode("utf-8", "replace")
 
 
 def layout(width: int, height: int, video: bool = False) -> Tuple[int, int]:
@@ -154,7 +161,7 @@ def fit(
     while True:
         text = text[: len(text) * 3 // 4]
         pieces = split(text, version)
-        if len(pieces) <= max_pieces:
+        if len(pieces) <= max_pieces or not text:
             return pieces
 
 
@@ -201,6 +208,8 @@ def frames(pieces: List[bytes], count: int) -> List[str]:
 def _solve(count: int, payloads: Dict[int, str]) -> str:
     """The text of the frames of one bundle. Gaussian elimination over GF(2):
     each row is (pieces as bits, XOR of these pieces), with one pivot bit."""
+    if count <= 0:
+        raise ValueError("invalid frame count")
     rows: Dict[int, Tuple[int, int]] = {}
     size = 0
     for number, payload in payloads.items():
@@ -208,7 +217,12 @@ def _solve(count: int, payloads: Dict[int, str]) -> str:
             data = b45decode(payload)
         except ValueError:
             continue
-        size = len(data)
+        if not data:
+            continue
+        if size == 0:
+            size = len(data)
+        elif len(data) != size:
+            raise ValueError("inconsistent frame sizes")
         mask = 1 << number if number < count else _mask(number, count)
         value = int.from_bytes(data, "big")
         for pivot, (row_mask, row_value) in rows.items():
@@ -238,21 +252,25 @@ def decode_frames(texts: Iterable[str]) -> str:
     frame that occurs more than once is no problem. Of more than one complete
     report, the longest.
     """
-    bundles: Dict[str, Tuple[int, Dict[int, str]]] = {}
+    bundles: Dict[Tuple[str, int, int], Dict[int, str]] = {}
     for text in texts:
         if not text.startswith(MAGIC) or len(text) < HEADER_CHARS:
             continue
         try:
             count = _unnum(text[6:8])
             number = _unnum(text[8:10])
+            payload = text[HEADER_CHARS:]
+            data = b45decode(payload)
         except ValueError:
             continue
+        if count <= 0 or not data:
+            continue
         bundle = text[len(MAGIC) : len(MAGIC) + 3]
-        bundles.setdefault(bundle, (count, {}))[1][number] = text[HEADER_CHARS:]
+        bundles.setdefault((bundle, count, len(data)), {})[number] = payload
     if not bundles:
         raise ValueError("no PiFinder diagnostics QR code")
     reports, faults = [], []
-    for count, payloads in bundles.values():
+    for (_bundle, count, _size), payloads in bundles.items():
         try:
             reports.append(_solve(count, payloads))
         except ValueError as e:

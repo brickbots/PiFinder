@@ -118,6 +118,39 @@ let paused = false;
 let pollMs = POLL_MS;
 let timer = null;
 let busy = false;
+let authNoticeShown = false;
+
+function toastText(msg) {
+  const s = document.createElement('span');
+  s.textContent = msg;
+  M.toast({html: s.outerHTML});
+}
+
+async function readJson(response) {
+  const contentType = response.headers.get('content-type') || '';
+  if (response.redirected || !contentType.includes('application/json')) {
+    const err = new Error('non-json');
+    err.isAuthRedirect = response.redirected && response.url.includes('/login');
+    throw err;
+  }
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+function updateLineCount() {
+  const level = document.getElementById('levelSelect').value;
+  let count;
+  if (level === 'all') {
+    count = content.childElementCount;
+  } else if (level === 'warning') {
+    count = content.querySelectorAll(':scope > div:not(.debug):not(.info)').length;
+  } else {
+    count = content.querySelectorAll(':scope > div:not(.debug):not(.info):not(.warning)').length;
+  }
+  document.getElementById('totalLines').textContent = count;
+}
 
 function schedule(delay) {
   clearTimeout(timer);
@@ -153,7 +186,7 @@ function addLines(lines, reset) {
     viewer.scrollTop = viewer.scrollHeight;
   }
   document.getElementById('loadingMessage').style.display = 'none';
-  document.getElementById('totalLines').textContent = content.childElementCount;
+  updateLineCount();
 }
 
 async function poll() {
@@ -161,7 +194,9 @@ async function poll() {
   busy = true;
   try {
     const response = await fetch(`/logs/stream?position=${position}`);
-    const data = await response.json();
+    const data = await readJson(response);
+    authNoticeShown = false;
+    document.getElementById('loadingMessage').style.display = 'none';
     document.getElementById('noLogMessage').style.display = data.file_not_found ? '' : 'none';
     if (data.file_not_found) {
       pollMs = Math.min(pollMs * 2, MAX_POLL_MS);
@@ -173,6 +208,14 @@ async function poll() {
       }
     }
   } catch (error) {
+    if (error && error.isAuthRedirect) {
+      if (!authNoticeShown) {
+        authNoticeShown = true;
+        toastText({{ _('Session expired. Please reload and log in again.')|tojson }});
+      }
+      paused = true;
+      return;
+    }
     pollMs = Math.min(pollMs * 2, MAX_POLL_MS);
   } finally {
     busy = false;
@@ -198,6 +241,7 @@ document.getElementById('pauseButton').addEventListener('click', function() {
 
 document.getElementById('levelSelect').addEventListener('change', function() {
   content.className = this.value === 'all' ? '' : 'lv-' + this.value;
+  updateLineCount();
 });
 
 document.getElementById('copyButton').addEventListener('click', function() {
@@ -218,7 +262,7 @@ document.getElementById('copyButton').addEventListener('click', function() {
 
 function loadLogConfigs() {
   fetch('/logs/configs')
-    .then(response => response.json())
+    .then(readJson)
     .then(data => {
       const select = document.getElementById('configSelect');
       select.textContent = '';
@@ -229,19 +273,27 @@ function loadLogConfigs() {
         option.selected = cfg.active;
         select.appendChild(option);
       });
-    });
+    })
+    .catch(() => {});
 }
 
 document.getElementById('configSelect').addEventListener('change', function() {
   const body = new FormData();
   body.append('logconf_file', this.value);
   fetch('/logs/switch_config', { method: 'POST', body: body })
-    .then(response => response.json())
+    .then(readJson)
     .then(result => {
       if (result.status !== 'ok') {
-        M.toast({html: result.message});
+        toastText(result.message);
       }
       loadLogConfigs();
+    })
+    .catch(err => {
+      toastText(
+        err && err.isAuthRedirect
+          ? {{ _('Session expired. Please reload and log in again.')|tojson }}
+          : {{ _('Could not switch log preset. Please reload.')|tojson }}
+      );
     });
 });
 
@@ -250,19 +302,26 @@ document.getElementById('uploadLogConfInput').addEventListener('change', functio
   e.target.value = '';
   if (!file) return;
   if (!file.name.startsWith('logconf_') || !file.name.endsWith('.json')) {
-    M.toast({html: {{ _('File must be named logconf_<name>.json')|tojson }}});
+    toastText({{ _('File must be named logconf_<name>.json')|tojson }});
     return;
   }
   const body = new FormData();
   body.append('config_file', file);
   fetch('/logs/upload_config', { method: 'POST', body: body })
-    .then(response => response.json())
+    .then(readJson)
     .then(result => {
       if (result.status === 'ok') {
         loadLogConfigs();
       } else {
-        M.toast({html: {{ _('Upload failed:')|tojson }} + ' ' + result.message});
+        toastText({{ _('Upload failed:')|tojson }} + ' ' + result.message);
       }
+    })
+    .catch(err => {
+      toastText(
+        err && err.isAuthRedirect
+          ? {{ _('Session expired. Please reload and log in again.')|tojson }}
+          : {{ _('Upload failed. Please reload and try again.')|tojson }}
+      );
     });
 });
 

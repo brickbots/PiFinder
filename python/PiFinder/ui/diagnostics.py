@@ -43,10 +43,15 @@ class UIDiagnostics(UIModule):
 
     __title__ = "DIAG"
     __help_name__ = "diagnostics"
+    # Diagnostics logs can contain location/network details, and QR video
+    # renders at 8 FPS — don't expose over unauthenticated /image or pickle
+    # full frames over SyncManager IPC.
+    private_screen = True
     _display_mode_list = ["text", "qr", "video"]
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
+        self._gen = 0
         self._lines: Optional[List[str]] = None
         self._hint_lines = 0
         self._pages: List[str] = []
@@ -64,39 +69,66 @@ class UIDiagnostics(UIModule):
         )
 
     def active(self):
+        self._gen += 1
+        gen = self._gen
+        self._show("text")
         self._lines = None
+        self._hint_lines = 0
         self._pages = []
         self._frames = []
         self._page = 0
         self._scroll = 0
+        self._qr = None
         self._qr_page = -1
+        self._video_start = 0.0
         # The report runs journalctl and nmcli, so it must not stop the UI.
-        threading.Thread(target=self._collect, daemon=True).start()
+        threading.Thread(target=self._collect, args=(gen,), daemon=True).start()
 
-    def _collect(self) -> None:
+    def inactive(self):
+        self._gen += 1
+
+    def _per_line(self) -> int:
+        return max(8, (self.display_class.resX - 4) // self.fonts.base.width)
+
+    def _collect(self, gen: Optional[int] = None) -> None:
+        if gen is None:
+            gen = self._gen
         try:
-            self._make_report()
+            self._make_report(gen)
         except Exception as e:  # noqa: BLE001 - show the fault on the screen
             logger.exception("Cannot make the diagnostics report")
-            self._lines = [_("Error: {error}").format(error=e)]
+            if gen != self._gen:
+                return
+            self._pages = []
+            self._frames = []
+            self._hint_lines = 0
+            self._lines = textwrap.wrap(
+                _("Error: {error}").format(error=e), self._per_line()
+            )
 
-    def _make_report(self) -> None:
+    def _make_report(self, gen: int) -> None:
         report = diag_report.collect(self.shared_state, *diag_qr.VIDEO_STEPS[0])
+        if gen != self._gen:
+            return
         width, height = self.display_class.resX, self.display_class.resY
         _scale, version = diag_qr.layout(width, height)
         pieces = diag_qr.fit(
             lambda step: report.text(*step), diag_qr.PHOTO_STEPS, version, MAX_PAGES
         )
-        self._pages = diag_qr.frames(pieces, len(pieces))
-        per_line = max(8, (width - 4) // self.fonts.base.width)
+        pages = diag_qr.frames(pieces, len(pieces))
+        per_line = self._per_line()
         # TRANSLATORS: keep {square}. It shows the SQUARE key.
         hint = _("{square} QR codes for a photo or a video").format(
             square=self._SQUARE_
         )
-        self._hint_lines = len(textwrap.wrap(hint, per_line))
+        hint_lines = len(textwrap.wrap(hint, per_line))
         lines = textwrap.wrap(hint, per_line)
         for line in report.text(*diag_qr.PHOTO_STEPS[0]).splitlines():
             lines += textwrap.wrap(line, per_line) or [""]
+        if gen != self._gen:
+            return
+        self._pages = pages
+        self._hint_lines = hint_lines
         self._lines = lines
         # The video frames take some seconds on a Pi, so the text and the
         # photo pages come first.
@@ -107,10 +139,15 @@ class UIDiagnostics(UIModule):
             version,
             diag_qr.VIDEO_PIECES,
         )
-        self._frames = [
-            qr_fixed_image(text, version, scale, diag_qr.QUIET_MODULES)
-            for text in diag_qr.frames(pieces, diag_qr.VIDEO_FRAMES)
-        ]
+        frames: List[Image.Image] = []
+        for text in diag_qr.frames(pieces, diag_qr.VIDEO_FRAMES):
+            if gen != self._gen:
+                return
+            frames.append(qr_fixed_image(text, version, scale, diag_qr.QUIET_MODULES))
+            time.sleep(0.005)
+        if gen != self._gen:
+            return
+        self._frames = frames
 
     def _visible_lines(self) -> int:
         top = self.display_class.titlebar_height + 2
@@ -188,7 +225,10 @@ class UIDiagnostics(UIModule):
     def _draw_video(self) -> None:
         """The frame of this moment of the loop. The bar fills once in each
         loop, so the user films until the bar is full again."""
-        elapsed = time.monotonic() - self._video_start
+        now = time.monotonic()
+        if self._video_start == 0.0:
+            self._video_start = now
+        elapsed = now - self._video_start
         number = int(elapsed * diag_qr.VIDEO_FPS) % len(self._frames)
         self._paste_code(self._frames[number])
         width = self.display_class.resX
@@ -224,7 +264,10 @@ class UIDiagnostics(UIModule):
         return False
 
     def key_square(self):
+        if not self._pages:
+            return
         self._page = 0
         self.cycle_display_mode()
-        self._video_start = time.monotonic()
+        if self.display_mode == "video":
+            self._video_start = 0.0
         self.update()

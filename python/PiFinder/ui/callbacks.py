@@ -344,7 +344,12 @@ def get_debug_logging(ui_module: UIModule) -> list[str]:
 
 def debug_logging_on(ui_module: UIModule) -> None:
     """Debug logging for all processes until the next boot."""
-    utils.set_debug_logging(True)
+    try:
+        utils.set_debug_logging(True)
+    except OSError as e:
+        logger.warning("Could not enable debug logging: %s", e)
+        ui_module.message(_("Debug log\nfailed"), 2)
+        return
     # WARNING, so that the default log shows when debug was on.
     logger.warning("Debug logging on")
     ui_module.message(_("Debug log on\nuntil reboot"), 2)
@@ -352,7 +357,12 @@ def debug_logging_on(ui_module: UIModule) -> None:
 
 
 def debug_logging_off(ui_module: UIModule) -> None:
-    utils.set_debug_logging(False)
+    try:
+        utils.set_debug_logging(False)
+    except OSError as e:
+        logger.warning("Could not disable debug logging: %s", e)
+        ui_module.message(_("Debug log\nfailed"), 2)
+        return
     logger.warning("Debug logging off")
     ui_module.message(_("Debug log off"), 2)
     ui_module.remove_from_stack()

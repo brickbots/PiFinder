@@ -14,6 +14,7 @@ from PiFinder import diag_decode, diag_qr, diag_report
 from PiFinder.displays import DisplayHeadless, DisplayHeadless176, DisplayHeadless320
 from PiFinder.ui import diagnostics as diagnostics_module
 from PiFinder.ui.diagnostics import UIDiagnostics
+from PiFinder.ui.help import content as help_content
 
 pytestmark = pytest.mark.unit
 
@@ -61,6 +62,7 @@ def make_screen(display_cls, monkeypatch, log_count=200):
     screen.shared_state = MagicMock()
     screen._display_mode_cycle = cycle(UIDiagnostics._display_mode_list)
     screen.display_mode = next(screen._display_mode_cycle)
+    screen._gen = 0
     screen._qr = None
     screen._qr_page = -1
     screen._page = 0
@@ -70,6 +72,7 @@ def make_screen(display_cls, monkeypatch, log_count=200):
     screen._video_start = 0.0
     screen._lines = None
     screen._hint_lines = 0
+    monkeypatch.setattr(diagnostics_module.time, "sleep", lambda _s: None)
     monkeypatch.setattr(
         diagnostics_module.diag_report,
         "collect",
@@ -169,11 +172,92 @@ def test_a_failed_report_shows_the_error(monkeypatch):
     monkeypatch.setattr(diagnostics_module.diag_report, "collect", fail)
     screen._collect()
     assert screen._lines == ["Error: no journal"]
-    screen._hint_lines = 0
+    assert screen._pages == []
+    assert screen._hint_lines == 0
     screen.update()
+
+    # Long errors wrap to fit the 128x128 screen width.
+    def fail_long(state, log_lines, tail_lines):
+        raise RuntimeError("something went terribly wrong while collecting logs")
+
+    monkeypatch.setattr(diagnostics_module.diag_report, "collect", fail_long)
+    screen._collect()
+    assert len(screen._lines) > 1
+    assert all(len(line) <= screen._per_line() for line in screen._lines)
 
 
 def test_collecting(monkeypatch):
     screen = make_screen(DisplayHeadless, monkeypatch)
     screen._lines = None
+    screen._pages = []
     screen.update()
+    # Pressing SQUARE while collecting or after error stays in text mode so LEFT works.
+    screen.key_square()
+    assert screen.display_mode == "text"
+    assert screen.key_left() is True
+
+
+def test_private_screen_and_help_privacy_note():
+    assert UIDiagnostics.private_screen is True
+    pages = help_content.diagnostics()
+    text = "\n".join(getattr(p, "text", "") for p in pages)
+    assert "location" in text.lower()
+    assert "network" in text.lower()
+
+
+def test_active_resets_state_and_stale_gen_cannot_overwrite(monkeypatch):
+    screen = make_screen(DisplayHeadless, monkeypatch)
+    screen.key_square()
+    screen.update()
+    assert screen.display_mode == "qr"
+    assert screen._qr is not None
+
+    started = []
+    monkeypatch.setattr(
+        diagnostics_module.threading,
+        "Thread",
+        lambda target, args=(), daemon=True: type(
+            "T", (), {"start": lambda self: started.append((target, args))}
+        )(),
+    )
+    old_gen = screen._gen
+    screen.active()
+    assert screen._gen == old_gen + 1
+    assert screen.display_mode == "text"
+    assert screen._qr is None
+    assert screen._hint_lines == 0
+    assert screen._video_start == 0.0
+    assert len(started) == 1
+
+    # A stale collection from old_gen must not overwrite state.
+    screen._collect(gen=old_gen)
+    assert screen._lines is None
+    assert screen._pages == []
+
+    # Leaving the screen via inactive() cancels in-flight frame generation too.
+    current_gen = screen._gen
+    screen.inactive()
+    assert screen._gen == current_gen + 1
+    screen._collect(gen=current_gen)
+    assert screen._lines is None
+
+
+def test_video_start_stamps_on_first_rendered_frame(monkeypatch):
+    screen = make_screen(DisplayHeadless, monkeypatch)
+    saved_frames = screen._frames
+    screen._frames = []
+    clock = [100.0]
+    monkeypatch.setattr(diagnostics_module.time, "monotonic", lambda: clock[0])
+
+    screen.key_square()  # qr
+    screen.key_square()  # video (frames not ready yet)
+    assert screen.display_mode == "video"
+    assert screen._video_start == 0.0
+    screen.update()  # shows "Preparing the video..."
+    assert screen._video_start == 0.0
+
+    # Later, frames finish and the first frame renders at t=115.0.
+    clock[0] = 115.0
+    screen._frames = saved_frames
+    screen.update()
+    assert screen._video_start == 115.0
