@@ -1651,9 +1651,15 @@ class Server:
                     os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
                 )
 
-                sys_utils.restore_userdata(
+                names = sys_utils.restore_userdata(
                     os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
                 )
+                # The names are not in PiFinder_data. The Network methods
+                # check them and write their files.
+                if "hostname" in names:
+                    self.network.set_host_name(names["hostname"])
+                if "ap_name" in names and is_valid_ap_name(names["ap_name"]):
+                    self.network.set_access_point(names["ap_name"], reactivate=False)
 
             return app.jinja_env.get_template("restart_pifinder.html").render(
                 title=_("Restart PiFinder")

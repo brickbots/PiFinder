@@ -4,11 +4,12 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import Optional, Union
+from typing import Dict, Optional, Union
 
 from PiFinder import utils, wifi_scan
 from PiFinder.sys_utils_base import (
     NetworkBase,
+    BACKUP_NAMES_DIR,
     BACKUP_PATH,
 )
 
@@ -117,7 +118,7 @@ def backup_userdata() -> str:
     return BACKUP_PATH
 
 
-def restore_userdata(zip_path) -> None:
+def restore_userdata(zip_path) -> Dict[str, str]:
     """
     Compares the backup zip with the data dir and writes nothing, so that a
     test of the restore does not change the data of the development computer.
@@ -148,7 +149,15 @@ def restore_userdata(zip_path) -> None:
             if not filecmp.cmp(backup_file, current_file, shallow=False):
                 raise ValueError(f"Backup file {name} differs from current version")
 
+        names = {}
+        for key in ("ap_name", "hostname"):
+            path = Path(temp_dir, BACKUP_NAMES_DIR, key)
+            lines = path.read_text().splitlines() if path.is_file() else []
+            if lines and lines[0]:
+                names[key] = lines[0]
+
     logger.info("SYS: Restore check passed, the backup matches the current data")
+    return names
 
 
 def shutdown() -> None:

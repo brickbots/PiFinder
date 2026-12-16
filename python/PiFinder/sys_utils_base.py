@@ -11,11 +11,19 @@ import subprocess
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Optional, Union
+from typing import Dict, Optional, Union
 
 from PiFinder import utils, wifi_scan, wifi_spec
 
 BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
+# The names of the device. Not in PiFinder_data: that folder is a guest Samba
+# share, and a boot service reads these files as root (ADR 0055).
+AP_NAME_FILE = Path("/var/lib/pifinder/ap/name")
+HOSTNAME_FILE = Path("/var/lib/pifinder/host/name")
+# In the backup zip, each name is an entry of this folder.
+BACKUP_NAMES_DIR = "pifinder-names"
+# The backup zip holds the user files at their paths relative to this folder.
+ROOT = Path("/")
 
 logger = logging.getLogger("SysUtils")
 
@@ -158,6 +166,10 @@ def remove_backup() -> None:
         path.unlink()
 
 
+def _name_files() -> Dict[str, Path]:
+    return {"ap_name": AP_NAME_FILE, "hostname": HOSTNAME_FILE}
+
+
 def backup_userdata() -> str:
     """
     Back up userdata to a single zip file.
@@ -166,6 +178,7 @@ def backup_userdata() -> str:
         config.json
         observations.db
         obslists/*
+        the AP name and the hostname, if the user set them
     """
     remove_backup()
 
@@ -180,18 +193,56 @@ def backup_userdata() -> str:
         for filepath in files:
             filepath = Path(filepath)
             if filepath.exists():
-                zf.write(filepath, filepath.relative_to("/"))
+                zf.write(filepath, filepath.relative_to(ROOT))
+        for key, path in _name_files().items():
+            try:
+                name = path.read_text().splitlines()[0]
+            except (OSError, IndexError):
+                continue
+            if name:
+                zf.writestr(f"{BACKUP_NAMES_DIR}/{key}", name + "\n")
 
     return BACKUP_PATH
 
 
-def restore_userdata(zip_path: str) -> None:
+def _user_file(entry: str) -> Optional[Path]:
+    """The device path of a user file in the backup zip. None for any other
+    entry, so that a zip cannot write outside the user files."""
+    data = utils.data_dir.relative_to(ROOT).as_posix()
+    if entry in (f"{data}/config.json", f"{data}/observations.db"):
+        return ROOT / entry
+    folder, _, name = entry.rpartition("/")
+    if folder == f"{data}/obslists" and name not in ("", ".", ".."):
+        return ROOT / entry
+    return None
+
+
+def restore_userdata(zip_path: str) -> Dict[str, str]:
     """
-    Restore userdata from a zip backup.
-    OVERWRITES existing data!
+    Restore userdata from a zip backup. OVERWRITES existing data!
+
+    Writes only the user files. Returns the names of the device in the zip
+    ("ap_name", "hostname"). The caller applies them with the Network
+    methods, which check them.
     """
+    names: Dict[str, str] = {}
     with zipfile.ZipFile(zip_path, "r") as zf:
-        zf.extractall("/")
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            folder, _, key = info.filename.rpartition("/")
+            if folder == BACKUP_NAMES_DIR and key in _name_files():
+                lines = zf.read(info).decode("utf-8", "replace").splitlines()
+                if lines and lines[0]:
+                    names[key] = lines[0]
+                continue
+            path = _user_file(info.filename)
+            if path is None:
+                logger.warning("SYS: restore skips %s", info.filename)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(zf.read(info))
+    return names
 
 
 # ---------------------------------------------------------------------------

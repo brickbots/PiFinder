@@ -223,7 +223,7 @@ fi
 # -------------------------------------------------------------------
 
 # Pi OS stores the hostname in /etc/hostname, the NixOS image reads it from
-# PiFinder_data/hostname. Read it now; the old /etc is deleted in Phase 7.
+# /var/lib/pifinder/host/name. Read it now; the old /etc is deleted in Phase 7.
 # busybox tr has no character classes: '[:space:]' would delete the letters
 # of the set, so name the whitespace characters.
 OLD_HOSTNAME=""
@@ -232,7 +232,7 @@ if [ -s "${MOUNT_ROOT}/etc/hostname" ]; then
 fi
 
 # The access point name: Pi OS keeps it in hostapd.conf, NixOS in
-# PiFinder_data/ap_name.
+# /var/lib/pifinder/ap/name.
 OLD_AP_NAME=""
 if [ -f "${MOUNT_ROOT}/etc/hostapd/hostapd.conf" ]; then
     OLD_AP_NAME=$(sed -n 's/^ssid=//p' "${MOUNT_ROOT}/etc/hostapd/hostapd.conf" | head -n 1 | tr -d '\r\n')
@@ -367,11 +367,19 @@ if [ -d "${DATA_OLD}" ]; then
 fi
 mv "${DATA_SUBVOL}" "${HOME_NEW}/PiFinder_data" || fail "Cannot rename PiFinder_data subvolume"
 
-if [ -n "${OLD_HOSTNAME}" ] && [ ! -f "${HOME_NEW}/PiFinder_data/hostname" ]; then
-    echo "${OLD_HOSTNAME}" > "${HOME_NEW}/PiFinder_data/hostname"
+# The names of the device are not in PiFinder_data, a guest Samba share
+# (ADR 0055). pifinder (1000:100) owns them; nixos/networking.nix reads them.
+store_name() { # <folder> <mode> <name>
+    mkdir -p "${MOUNT_NEW}/var/lib/pifinder/$1"
+    echo "$3" > "${MOUNT_NEW}/var/lib/pifinder/$1/name"
+    chown -R 1000:100 "${MOUNT_NEW}/var/lib/pifinder/$1"
+    chmod "$2" "${MOUNT_NEW}/var/lib/pifinder/$1"
+}
+if [ -n "${OLD_HOSTNAME}" ]; then
+    store_name host 755 "${OLD_HOSTNAME}"
 fi
-if [ -n "${OLD_AP_NAME}" ] && [ ! -f "${HOME_NEW}/PiFinder_data/ap_name" ]; then
-    echo "${OLD_AP_NAME}" > "${HOME_NEW}/PiFinder_data/ap_name"
+if [ -n "${OLD_AP_NAME}" ]; then
+    store_name ap 700 "${OLD_AP_NAME}"
 fi
 
 # -------------------------------------------------------------------

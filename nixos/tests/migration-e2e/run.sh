@@ -286,8 +286,8 @@ if run_stage init; then
   [ "$IMAGES" -gt 1000 ] || die "catalog images were not kept"
   [ -f "$MNT/root/home/pifinder/PiFinder_data/observations.db" ] || die "observations.db was not kept"
   [ "$(sudo cat "$MNT/root/var/lib/pifinder/camera-type" 2>/dev/null)" = imx462 ] || die "camera-type is not imx462"
-  [ "$(sudo cat "$MNT/root/home/pifinder/PiFinder_data/hostname")" = "$(cat "$DIR/hostname.expected")" ] || die "hostname was not kept"
-  [ "$(sudo cat "$MNT/root/home/pifinder/PiFinder_data/ap_name")" = PiFinderE2E ] || die "access point name was not kept"
+  [ "$(sudo cat "$MNT/root/var/lib/pifinder/host/name")" = "$(cat "$DIR/hostname.expected")" ] || die "hostname was not kept"
+  [ "$(sudo cat "$MNT/root/var/lib/pifinder/ap/name")" = PiFinderE2E ] || die "access point name was not kept"
   [ -f "$MNT/root/boot/extlinux/extlinux.conf" ] || die "no extlinux.conf on the btrfs root"
   [ ! -e "$MNT/root/usr/bin/apt" ] || die "Pi OS files are still there"
 

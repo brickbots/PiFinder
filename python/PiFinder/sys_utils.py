@@ -32,7 +32,9 @@ from PiFinder.sys_utils_base import (  # noqa: E402
     NetworkBase,
     is_valid_ap_name,
     is_valid_ap_passphrase,
+    AP_NAME_FILE,
     BACKUP_PATH,  # noqa: F401
+    HOSTNAME_FILE,
     remove_backup,  # noqa: F401
     backup_userdata,  # noqa: F401
     restore_userdata,  # noqa: F401
@@ -426,10 +428,9 @@ class Network(NetworkBase):
         # pifinder-ap-profile boot service applies these files to it. Persist
         # the files before mutating the cached NM connection so an I/O failure
         # leaves no uncommitted state in memory.
-        data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
         files: List[Tuple[Path, str, bool]] = []
         if new_name:
-            files.append((data_dir / "ap_name", ap_name + "\n", False))
+            files.append((AP_NAME_FILE, ap_name + "\n", False))
         if passphrase is not None:
             files.append((AP_PASSPHRASE_FILE, passphrase + "\n", True))
         old = [(path, _read_or_none(path), secret) for path, _text, secret in files]
@@ -527,8 +528,10 @@ class Network(NetworkBase):
                 ["sudo", "systemctl", "restart", "avahi-daemon.service"],
                 check=False,
             )
-        data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
-        (data_dir / "hostname").write_text(hostname)
+        try:
+            HOSTNAME_FILE.write_text(hostname + "\n")
+        except OSError as e:
+            logger.error("Failed to save the hostname: %s", e)
 
     def _go_ap(self) -> None:
         """Remember AP mode across reboots and activate the AP connection.

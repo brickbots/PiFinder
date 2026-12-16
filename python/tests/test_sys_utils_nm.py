@@ -185,6 +185,8 @@ def calls(sys_utils, client, monkeypatch):
 @pytest.fixture
 def net(sys_utils, client, monkeypatch, tmp_path):
     monkeypatch.setenv("PIFINDER_DATA", str(tmp_path))
+    monkeypatch.setattr(sys_utils, "AP_NAME_FILE", tmp_path / "ap_name")
+    monkeypatch.setattr(sys_utils, "HOSTNAME_FILE", tmp_path / "hostname")
     monkeypatch.setattr(sys_utils, "_nm_client", lambda: client)
     return sys_utils.Network()
 
@@ -617,3 +619,31 @@ def test_a_failed_password_change_keeps_the_file(sys_utils, password_file):
     sys_utils.subprocess.run.return_value.returncode = 1
     assert sys_utils.change_password("pifinder", "current", "new") is False
     assert password_file.read_text() == "current\n"
+
+
+@pytest.mark.unit
+class TestHostName:
+    """The hostname file is outside PiFinder_data (nixos/networking.nix)."""
+
+    @pytest.fixture(autouse=True)
+    def run(self, sys_utils, monkeypatch):
+        run = MagicMock(return_value=MagicMock(returncode=0))
+        monkeypatch.setattr(sys_utils.subprocess, "run", run)
+        return run
+
+    def test_a_new_hostname_goes_to_its_file(self, net, tmp_path, monkeypatch):
+        monkeypatch.setattr(net, "get_host_name", lambda: "pifinder")
+        net.set_host_name(" dob-12 ")
+        assert (tmp_path / "hostname").read_text() == "dob-12\n"
+        assert not (tmp_path / "PiFinder_data" / "hostname").exists()
+
+    @pytest.mark.parametrize("name", ["", "-dob", "dob_12", "a" * 64, "dob\nx"])
+    def test_a_wrong_hostname_changes_nothing(self, net, tmp_path, run, name):
+        net.set_host_name(name)
+        assert not (tmp_path / "hostname").exists()
+        run.assert_not_called()
+
+    def test_a_failed_write_does_not_raise(self, sys_utils, net, tmp_path, monkeypatch):
+        monkeypatch.setattr(net, "get_host_name", lambda: "pifinder")
+        monkeypatch.setattr(sys_utils, "HOSTNAME_FILE", tmp_path / "no" / "name")
+        net.set_host_name("dob")

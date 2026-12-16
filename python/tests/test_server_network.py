@@ -1,6 +1,9 @@
 """The Network page of the web interface: access point and WiFi country."""
 
+import io
+
 import pytest
+from werkzeug.datastructures import FileStorage
 
 from PiFinder import server as server_module
 from PiFinder import sys_utils_fake, wifi_spec
@@ -310,3 +313,35 @@ def test_seen_network_click_clears_password_on_ssid_change(web):
     assert (
         "if (ssid.value !== item.dataset.ssid || item.dataset.password !== '1')" in page
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "names, calls",
+    [
+        ({}, []),
+        ({"hostname": "dob"}, [("host", "dob")]),
+        ({"ap_name": "Dob 12"}, [("ap", "Dob 12", None, False)]),
+        ({"ap_name": "x" * 33}, []),
+        (
+            {"ap_name": "Dob", "hostname": "dob"},
+            [("host", "dob"), ("ap", "Dob", None, False)],
+        ),
+    ],
+)
+def test_a_restore_applies_the_names_of_the_backup(web, monkeypatch, names, calls):
+    client, network = web
+    monkeypatch.setattr(server_module.sys_utils, "remove_backup", lambda: None)
+    monkeypatch.setattr(
+        server_module.sys_utils, "restore_userdata", lambda _path: dict(names)
+    )
+    monkeypatch.setattr(
+        server_module.os.path, "expanduser", lambda _p: "/nonexistent/backup.zip"
+    )
+    saved = []
+    data = {"backup_file": (io.BytesIO(b"zip"), "backup.zip")}
+    monkeypatch.setattr(FileStorage, "save", lambda self, dst: saved.append(dst))
+    resp = client.post("/tools/restore", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 200
+    assert saved == ["/nonexistent/backup.zip"]
+    assert network.calls == calls

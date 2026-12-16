@@ -109,18 +109,54 @@
   systemd.services.avahi-daemon.serviceConfig.ExecStartPre =
     "+${pkgs.coreutils}/bin/rm -f /run/avahi-daemon/pid";
 
-  # Apply user-chosen hostname from PiFinder_data (survives NixOS rebuilds),
-  # overriding networking.hostName above.
+  # The names of the device: /var/lib/pifinder/host/name (the hostname) and
+  # /var/lib/pifinder/ap/name (the access point). The app writes them as the
+  # pifinder user, and boot services read them as root. They are not in
+  # PiFinder_data: that folder is a guest Samba share, so a guest could put a
+  # link to a root file there (ADR 0055).
+  systemd.tmpfiles.rules = [
+    "d /var/lib/pifinder/ap 0700 pifinder users -"
+    "d /var/lib/pifinder/host 0755 pifinder users -"
+  ];
+
+  # Older versions kept the hostname in PiFinder_data. This moves it once. It
+  # runs as pifinder, so a link in the share gives nothing that pifinder
+  # cannot read.
+  systemd.services.pifinder-hostname-move = {
+    description = "Move the PiFinder hostname out of PiFinder_data";
+    after = [ "systemd-tmpfiles-setup.service" ];
+    before = [ "pifinder-hostname.service" ];
+    wantedBy = [ "multi-user.target" ];
+    unitConfig.ConditionPathExists = "/home/pifinder/PiFinder_data/hostname";
+    serviceConfig = {
+      Type = "oneshot";
+      User = "pifinder";
+      Group = "users";
+    };
+    path = [ pkgs.coreutils ];
+    script = ''
+      old=/home/pifinder/PiFinder_data/hostname
+      new=/var/lib/pifinder/host/name
+      if [ ! -L "$old" ] && [ ! -e "$new" ]; then
+        head -n 1 "$old" > "$new.tmp"
+        mv -f "$new.tmp" "$new"
+      fi
+      rm -f "$old"
+    '';
+  };
+
+  # Apply the user-chosen hostname (survives NixOS rebuilds), overriding
+  # networking.hostName above.
   systemd.services.pifinder-hostname = {
     description = "Apply PiFinder custom hostname";
-    after = [ "avahi-daemon.service" ];
+    after = [ "avahi-daemon.service" "pifinder-hostname-move.service" ];
     wants = [ "avahi-daemon.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = pkgs.writeShellScript "apply-hostname" ''
-        f=/home/pifinder/PiFinder_data/hostname
+        f=/var/lib/pifinder/host/name
         [ -f "$f" ] || exit 0
         name=$(cat "$f")
         [ -n "$name" ] || exit 0
@@ -140,15 +176,12 @@
   # profile above again at each activation, so both live in files, and this
   # service puts them into the profile before NetworkManager reads it.
   #
-  # - The name is in PiFinder_data (like the hostname). The migration writes it
-  #   from Pi OS's hostapd.conf.
-  # - The passphrase is not in PiFinder_data, because that folder is a guest
-  #   Samba share. No passphrase file: the AP is open.
+  # - The name: the migration writes it from Pi OS's hostapd.conf.
+  # - No passphrase file: the AP is open.
   #
   # A new SD image has the file ap-provision (flake.nix). The first boot
   # then makes a random name and a random passphrase for this device. An update
   # or a migration does not have that file, so it keeps the AP as it is.
-  systemd.tmpfiles.rules = [ "d /var/lib/pifinder/ap 0700 pifinder users -" ];
 
   systemd.services.pifinder-ap-profile = {
     description = "Apply the PiFinder access point name and passphrase";
@@ -159,41 +192,25 @@
       RemainAfterExit = true;
       UMask = "0077";
     };
-    path = with pkgs; [ coreutils networkmanager util-linux ];
+    path = with pkgs; [ coreutils networkmanager ];
     script = ''
       profile=/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection
       provision=/var/lib/pifinder/ap-provision
-      name_file=/home/pifinder/PiFinder_data/ap_name
+      name_file=/var/lib/pifinder/ap/name
       passphrase_file=/var/lib/pifinder/ap/passphrase
 
       random_chars() { # <count> <set for tr>
         LC_ALL=C tr -dc "$2" < /dev/urandom | head -c "$1"
       }
-      store_secret() { # <file> <mode> <text>
+      store() { # <file> <text>
         tmp=$(mktemp "$1.XXXXXX")
-        printf '%s\n' "$3" > "$tmp"
+        printf '%s\n' "$2" > "$tmp"
         chown pifinder:users "$tmp"
-        chmod "$2" "$tmp"
         mv -f "$tmp" "$1"
-      }
-      # Never open or chmod a path in guest-writable PiFinder_data as root.
-      store_user_file() { # <file> <text>
-        runuser -u pifinder -- sh -c '
-          [ ! -L "$1" ] || exit 1
-          umask 022
-          tmp=$(mktemp "$1.XXXXXX") || exit 1
-          printf "%s\n" "$2" > "$tmp" && mv -f "$tmp" "$1"
-        ' _ "$1" "$2"
       }
       first_line() { # <file>
         [ ! -L "$1" ] && [ -f "$1" ] || return 0
         head -n 1 "$1" | tr -d '\r\n'
-      }
-      first_line_user() { # <file>
-        runuser -u pifinder -- sh -c '
-          [ ! -L "$1" ] && [ -f "$1" ] || exit 0
-          head -n 1 "$1" | tr -d "\r\n"
-        ' _ "$1" 2>/dev/null || true
       }
 
       # The sets have no characters that look the same (0 O, 1 I l). Each
@@ -207,10 +224,10 @@
             echo "no random passphrase"
             exit 1
           fi
-          store_secret "$passphrase_file" 600 "$new"
+          store "$passphrase_file" "$new"
         fi
-        if [ -z "$(first_line_user "$name_file")" ]; then
-          store_user_file "$name_file" "PiFinder-$(random_chars 5 'A-HJKMNP-Z2-9')" || true
+        if [ -z "$(first_line "$name_file")" ]; then
+          store "$name_file" "PiFinder-$(random_chars 5 'A-HJKMNP-Z2-9')"
         fi
         sync
         rm -f "$provision"
@@ -246,7 +263,7 @@
           failed=1
         fi
       fi
-      name=$(first_line_user "$name_file")
+      name=$(first_line "$name_file")
       if [ -n "$name" ] && [ -f "$profile" ]; then
         set_profile 802-11-wireless.ssid "$name" || failed=1
       fi

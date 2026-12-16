@@ -123,3 +123,22 @@ class TestRestoreUserdata:
 
         with pytest.raises(ValueError, match="new.txt"):
             sys_utils_fake.restore_userdata(zip_path)
+
+
+class TestRestoreNames:
+    def test_the_names_of_the_backup_are_returned(self, tmp_path):
+        zip_path = make_zip(
+            tmp_path / "backup.zip",
+            {
+                f"{DEVICE_DATA_DIR}/config.json": '{"version": 1}',
+                "pifinder-names/ap_name": " Dob \n",
+                "pifinder-names/hostname": "dob\n",
+            },
+        )
+        assert sys_utils_fake.restore_userdata(zip_path) == {
+            "ap_name": " Dob ",
+            "hostname": "dob",
+        }
+
+    def test_a_backup_without_names(self):
+        assert sys_utils_fake.restore_userdata(sys_utils_fake.backup_userdata()) == {}

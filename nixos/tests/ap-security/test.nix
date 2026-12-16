@@ -10,6 +10,8 @@
 #   characters survive, also after a reboot, when NixOS writes the AP profile
 #   again.
 # - The passphrase file is not readable for other users.
+# - The hostname file moves out of PiFinder_data once. A link there to a root
+#   file gives nothing.
 # - pifinder-set-wifi-country sets the country and refuses other text.
 #
 #   nix build -L .#checks.x86_64-linux.ap-security
@@ -52,7 +54,9 @@ in
     import shlex
 
     PASSPHRASE = "/var/lib/pifinder/ap/passphrase"
-    NAME = "/home/pifinder/PiFinder_data/ap_name"
+    NAME = "/var/lib/pifinder/ap/name"
+    HOSTNAME = "/var/lib/pifinder/host/name"
+    OLD_HOSTNAME = "/home/pifinder/PiFinder_data/hostname"
 
     def ready():
         machine.wait_for_unit("multi-user.target", timeout=1800)
@@ -146,6 +150,23 @@ in
         assert as_app("print(repr(net.get_ap_passphrase()))") == repr(" #a;b\\c:d= ")
         ap_up()
         assert phone_connects("Dob", " #a;b\\c:d= ")
+
+    with subtest("the hostname moves out of PiFinder_data once"):
+        machine.succeed(f"echo dob-old > {OLD_HOSTNAME}")
+        machine.succeed(f"chown pifinder:users {OLD_HOSTNAME}")
+        reboot()
+        assert machine.succeed(f"cat {HOSTNAME}").strip() == "dob-old"
+        assert machine.succeed(f"stat -c %U {HOSTNAME}").strip() == "pifinder"
+        machine.fail(f"test -e {OLD_HOSTNAME}")
+        assert machine.succeed("hostname").strip() == "dob-old"
+
+    with subtest("a link in PiFinder_data gives nothing"):
+        machine.succeed(f"rm {HOSTNAME}")
+        machine.succeed(f"ln -s /etc/shadow {OLD_HOSTNAME}")
+        reboot()
+        machine.fail(f"test -e {HOSTNAME}")
+        machine.fail(f"test -L {OLD_HOSTNAME}")
+        assert machine.succeed("hostname").strip() == "pifinder"
 
     with subtest("the WiFi country"):
         machine.succeed("pifinder-set-wifi-country BE")
