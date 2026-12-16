@@ -229,6 +229,17 @@ class MenuManager:
     def message(self, message: str, timeout: float) -> None:
         self.stack[-1].message(message, timeout)
 
+    def _cut_stack(self, depth: int) -> None:
+        """Keeps the bottom ``depth`` screens. A running slide animation
+        stops: the screens it slides may be gone."""
+        # Each removed screen gets inactive(), the top one first: a screen
+        # below the top can hold a camera exposure that it must restore.
+        for ui_module in reversed(self.stack[depth:]):
+            ui_module.inactive()
+        self.stack = self.stack[:depth]
+        self.stack[-1].active()
+        self._stack_anim_counter = 0
+
     def jump_to_label(self, label: str) -> None:
         # to prevent many recent/object UI modules
         # being added to the list upon repeated object
@@ -238,8 +249,7 @@ class MenuManager:
         if label in ["recent"]:
             for stack_index, ui_module in enumerate(self.stack):
                 if ui_module.item_definition.get("label", "") == label:
-                    self.stack = self.stack[: stack_index + 1]
-                    self.stack[-1].active()
+                    self._cut_stack(stack_index + 1)
                     return
         # either this is not a special case, or we didn't find
         # the label already in the stack
@@ -436,9 +446,7 @@ class MenuManager:
         if self.marking_menu_stack:
             self.exit_marking_menu()
 
-        self.stack[-1].inactive()
-        self.stack = self.stack[:1]
-        self.stack[0].active()
+        self._cut_stack(1)
 
     def key_left(self):
         if self.help_images is not None:
@@ -455,7 +463,6 @@ class MenuManager:
             # overrided by UIModule to perform some action before
             # being unloaded, or return False to prevent unload
             if self.stack[-1].key_left():
-                self.stack[-1].inactive()
                 self.remove_from_stack()
 
     def key_up(self):

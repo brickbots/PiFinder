@@ -23,7 +23,7 @@ import os
 import logging
 import numpy as np
 from enum import Enum
-from typing import Optional, List
+from typing import Any, Optional, List, Tuple
 
 from PiFinder.i18n import N_
 from PiFinder.solver import (
@@ -119,6 +119,9 @@ class UISQMCalibration(UIModule):
         # Timeout tracking for sky frame capture
         self.sky_capture_start_time = None
         self.sky_capture_timeout = 30  # seconds - skip if no solve after this
+        # The captured sky frame that waits for its plate solve:
+        # (exposure_end, raw frame, time limit)
+        self._pending_sky_frame: Optional[Tuple[float, Any, float]] = None
 
     def active(self):
         """Called when module becomes active"""
@@ -139,6 +142,7 @@ class UISQMCalibration(UIModule):
         self.sqm_median = None
         self.sqm_values = []
         self.sky_capture_start_time = None
+        self._pending_sky_frame = None
 
         # Store original camera settings
         metadata = self.shared_state.last_image_metadata() or {}
@@ -561,22 +565,20 @@ class UISQMCalibration(UIModule):
                 logger.warning("%s", exc)
                 return
 
-    def _wait_for_solution_at(self, exposure_end: float) -> PointingEstimate:
-        """Return the successful plate solution for an identified frame."""
-        deadline = time.time() + self.sky_capture_timeout
-        while time.time() < deadline:
-            solution = self.shared_state.solution()
-            if (
-                solution is not None
-                and solution.has_pointing()
-                and solution.last_solve_attempt == exposure_end
-                and solution.last_solve_success == exposure_end
-                and solution.matched_centroids is not None
-                and solution.matched_stars is not None
-            ):
-                return copy.deepcopy(solution)
-            time.sleep(0.05)
-        raise TimeoutError("Timed out waiting for matching sky-frame solution")
+    def _solution_at(self, exposure_end: float) -> Optional[PointingEstimate]:
+        """Return the successful plate solution for an identified frame, or
+        None while the solver has not solved that frame."""
+        solution = self.shared_state.solution()
+        if (
+            solution is not None
+            and solution.has_pointing()
+            and solution.last_solve_attempt == exposure_end
+            and solution.last_solve_success == exposure_end
+            and solution.matched_centroids is not None
+            and solution.matched_stars is not None
+        ):
+            return copy.deepcopy(solution)
+        return None
 
     def _capture_bias_frame(self):
         """Capture a minimum-exposure raw bias frame."""
@@ -704,30 +706,43 @@ class UISQMCalibration(UIModule):
         # Capture first, then accept only the solve carrying this exact frame's
         # exposure timestamp. A previous solve has the wrong centroids as soon
         # as the telescope moves.
-        if self.save_frames_enabled:
-            filename = os.path.join(
-                self.calibration_output_dir, f"sky_{self.current_frame:03d}.png"
-            )
-            self.command_queues["camera"].put(f"save:{filename}")
-        try:
-            exposure_end = self._capture_and_wait(self.exposure_time_us)
-        except TimeoutError as exc:
-            logger.warning("%s", exc)
-            return
+        if self._pending_sky_frame is None:
+            if self.save_frames_enabled:
+                filename = os.path.join(
+                    self.calibration_output_dir, f"sky_{self.current_frame:03d}.png"
+                )
+                self.command_queues["camera"].put(f"save:{filename}")
+            try:
+                exposure_end = self._capture_and_wait(self.exposure_time_us)
+            except TimeoutError as exc:
+                logger.warning("%s", exc)
+                return
 
-        # Get RAW image (16-bit) from shared state; solution is stored
-        # alongside so the two lists stay index-aligned.
-        raw_array = self.shared_state.cam_raw()
-        try:
-            solution = self._wait_for_solution_at(exposure_end)
-        except TimeoutError as exc:
-            logger.warning("%s", exc)
+            # Get RAW image (16-bit) from shared state; solution is stored
+            # alongside so the two lists stay index-aligned.
+            raw_array = self.shared_state.cam_raw()
+            self._pending_sky_frame = (
+                exposure_end,
+                None if raw_array is None else raw_array.copy(),
+                time.time() + self.sky_capture_timeout,
+            )
+
+        # The solve comes from the solver process. Each update() looks for it
+        # once, so the screen and the keys stay live during the wait.
+        exposure_end, raw_array, deadline = self._pending_sky_frame
+        solution = self._solution_at(exposure_end)
+        if solution is None:
+            if time.time() < deadline:
+                return
+            logger.warning("Timed out waiting for matching sky-frame solution")
+            self._pending_sky_frame = None
             if self.current_frame == 0:
                 self.state = CalibrationState.ANALYZING
             return
+        self._pending_sky_frame = None
 
         if raw_array is not None:
-            self.sky_frames_raw.append(raw_array.copy())
+            self.sky_frames_raw.append(raw_array)
             self.sky_solutions.append(solution)
 
         self.current_frame += 1

@@ -1,0 +1,125 @@
+name: ui-fuzz-nightly
+# Runs the UI fuzzer (python/tools/ui_fuzz) for 30 minutes each night. The
+# corpus stays in a cache, so each night starts from the cases that the nights
+# before found. A finding fails the job, and its key scripts are in the
+# "ui-fuzz-findings" artifact. If the repository has issues enabled, each new
+# finding also opens one issue.
+#
+# A scheduled workflow runs only from the default branch. A pull request that
+# changes this file runs a short campaign, to test the workflow itself.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Minutes to fuzz
+        default: "30"
+  pull_request:
+    paths:
+      - .github/workflows/ui-fuzz-nightly.yml
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: ui-fuzz-nightly-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  fuzz:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        # bash by name sets pipefail, so "| tee" keeps the fuzzer's exit code.
+        shell: bash
+        working-directory: ./python
+    env:
+      FUZZ_MINUTES: ${{ github.event_name == 'pull_request' && '3' || inputs.minutes || '30' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync environment
+        run: uv sync --frozen
+      # A cache entry cannot change, so each run saves a new entry and
+      # restores the newest one.
+      - name: Restore the corpus
+        uses: actions/cache/restore@v4
+        with:
+          path: python/fuzz_corpus
+          key: ui-fuzz-corpus-${{ github.run_id }}
+          restore-keys: ui-fuzz-corpus-
+      - name: Fuzz
+        id: fuzz
+        run: |
+          mkdir -p fuzz_corpus
+          uv run python -m tools.ui_fuzz \
+            --minutes "$FUZZ_MINUTES" \
+            --seed "$GITHUB_RUN_NUMBER" \
+            --corpus fuzz_corpus/corpus.jsonl \
+            --out fuzz_findings | tee fuzz.log
+      - name: Save the corpus
+        if: always() && github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: python/fuzz_corpus
+          key: ui-fuzz-corpus-${{ github.run_id }}
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo '## UI fuzzer'
+            echo '```'
+            tail -n 5 fuzz.log
+            echo '```'
+            for script in fuzz_findings/*.pfs; do
+              [ -e "$script" ] || continue
+              echo "### $(basename "$script")"
+              echo '```'
+              grep '^#' "$script" | head -n 40
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the findings
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-fuzz-findings
+          path: python/fuzz_findings
+          if-no-files-found: ignore
+      # One issue per signature: a finding that has an open issue adds none.
+      - name: Open issues
+        if: failure() && github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          if [ "$(gh api "repos/$GITHUB_REPOSITORY" --jq .has_issues)" != "true" ]; then
+            echo "This repository has no issues. The findings are in the artifact."
+            exit 0
+          fi
+          for script in fuzz_findings/*.pfs; do
+            [ -e "$script" ] || continue
+            signature=$(sed -n 's/^# signature: //p' "$script" | head -n 1)
+            title="UI fuzzer: $signature"
+            open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+              --search "in:title \"$title\"" --json title \
+              --jq "map(select(.title == \"$title\")) | length")
+            if [ "$open" != "0" ]; then
+              echo "An open issue exists: $title"
+              continue
+            fi
+            {
+              echo "The nightly UI fuzzer found this failure: $RUN_URL"
+              echo
+              echo "Replay it from \`python/\` with"
+              echo "\`python -m tools.ui_fuzz --replay $(basename "$script")\`."
+              echo
+              echo '```'
+              cat "$script"
+              echo '```'
+            } > issue_body.md
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body-file issue_body.md
+          done

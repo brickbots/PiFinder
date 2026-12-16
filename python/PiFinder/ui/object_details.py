@@ -376,8 +376,14 @@ class UIObjectDetails(UIModule):
                     else:
                         diameter1 = diameter2 = None
 
-                    if diameter1 is None or diameter2 is None:
-                        # No usable object size: pydeepskylog can't compute a
+                    if (
+                        diameter1 is None
+                        or diameter2 is None
+                        or diameter1 <= 0
+                        or diameter2 <= 0
+                    ):
+                        # No usable object size (none, or a size of 0 in the
+                        # catalog): pydeepskylog can't compute a
                         # contrast reserve without diameters — it logs an ERROR
                         # and *returns* (doesn't raise), so the except below
                         # can't suppress it. Skip the call and leave the

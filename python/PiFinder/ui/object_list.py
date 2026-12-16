@@ -12,7 +12,7 @@ from typing import Union, Optional, Tuple
 from pathlib import Path
 import os
 import functools
-from functools import cache
+from functools import cached_property
 import math as math
 import re
 
@@ -46,6 +46,16 @@ if TYPE_CHECKING:
 
     def _(a) -> Any:
         return a
+
+
+def _largest_sequence(items) -> int:
+    """The largest catalog number in a list. An ObjectSequence gives its
+    sequence column, so no catalog object is built: iterating builds one
+    object per listing, which took seconds on a full catalog."""
+    if isinstance(items, ObjectSequence):
+        sequences = items.column("sequence")
+        return int(sequences.max()) if len(sequences) else 0
+    return max((obj.sequence for obj in items), default=0)
 
 
 class DisplayModes(Enum):
@@ -645,7 +655,6 @@ class UIObjectList(UITextMenu):
             line_font = self.fonts.bold
         return line_font, line_color, line_pos
 
-    @cache
     def color_modifier(self, line_number: int, sort_order: SortOrder):
         # Brightness falloff per row, generated for however many rows the
         # display shows (menu_visible_items). Reproduces the legacy 7-row
@@ -660,12 +669,17 @@ class UIObjectList(UITextMenu):
         descending = [1, 0.75, 0.75, 0.5, 0.5, 0.38, 0.38, 0.3, 0.3]
         return descending[min(line_number, len(descending) - 1)]
 
-    @cache
+    @cached_property
+    def _list_layout(self):
+        # On the instance, not in a cache with the instance as key: such a
+        # cache keeps each object list in memory for ever.
+        return list_layout(self.display_class)
+
     def line_position(self, line_number, title_offset=20):
         # Row y-positions derive from the display resolution, title-bar height
         # and font metrics (see ui.layout.list_layout). title_offset is kept for
         # call-site compatibility but the anchor now comes from the layout.
-        return list_layout(self.display_class).rows[line_number].y
+        return self._list_layout.rows[line_number].y
 
     def active(self):
         # trigger refilter
@@ -1001,7 +1015,7 @@ class UIObjectList(UITextMenu):
         if not self.jump_input_display:
             # As many digits as the list's largest number: a Named Stars HIP
             # number or a WDS sequence has six.
-            largest = max((obj.sequence for obj in self._menu_items_sorted), default=0)
+            largest = _largest_sequence(self._menu_items_sorted)
             self.jump_to_number.width = max(4, len(str(largest)))
         self.jump_to_number.append_number(number)
         if not self.jump_to_number.has_number():
