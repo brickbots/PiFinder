@@ -1,0 +1,111 @@
+name: coverage
+# Measures which lines of python/PiFinder each test set runs. coverage.py
+# makes all reports, and no data leaves GitHub.
+#
+# The test sets:
+#   unit         pytest -m unit
+#   ui-modules   tests/test_ui_modules.py (each screen, in each state)
+#   integration  the other integration tests (no web tests)
+#   fuzz         the UI fuzzer (python/tools/ui_fuzz), a fixed number of runs
+#
+# The job summary has the percentage for each test set. The "coverage-html"
+# artifact shows each file line by line, with the test sets that ran each line.
+# The "coverage-record" artifact has the figures of this commit as JSON. On a
+# pull request the summary also has the coverage of the changed lines.
+#
+# The "nox" workflow decides if the tests pass. A test failure here gives a
+# warning and the job continues, because the figures stay useful.
+on:
+  push:
+    branches:
+      - main
+      - nixos
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: coverage-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  coverage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+        working-directory: ./python
+    env:
+      # The same seed and number of runs each time, so the fuzzer figure of
+      # two commits can be compared.
+      FUZZ_RUNS: "3000"
+      FUZZ_SEED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # diff-cover compares with the base branch.
+          fetch-depth: 0
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - name: Sync environment
+        run: uv sync --frozen
+      # A report command joins and deletes data files with the name
+      # ".coverage.*", so each test set has a data file in covdata/.
+      - name: Unit tests
+        run: |
+          mkdir -p covdata
+          uv run coverage run --context=unit --data-file=covdata/unit \
+            -m pytest -q -m unit \
+            || echo "::warning::The unit tests failed during the coverage run."
+      - name: UI module tests
+        run: |
+          uv run coverage run --context=ui-modules --data-file=covdata/ui-modules \
+            -m pytest -q tests/test_ui_modules.py \
+            || echo "::warning::The UI module tests failed during the coverage run."
+      # The web tests need a Selenium grid, which CI does not have.
+      - name: Integration tests
+        run: |
+          uv run coverage run --context=integration --data-file=covdata/integration \
+            -m pytest -q -m integration \
+            --ignore=tests/test_ui_modules.py --ignore-glob='tests/test_web_*' \
+            || echo "::warning::The integration tests failed during the coverage run."
+      - name: UI fuzzer
+        run: |
+          uv run coverage run --context=fuzz --data-file=covdata/fuzz \
+            -m tools.ui_fuzz --runs "$FUZZ_RUNS" --seed "$FUZZ_SEED" \
+            --out fuzz_findings \
+            || echo "::warning::The UI fuzzer had a finding during the coverage run."
+      - name: Reports
+        run: |
+          uv run coverage combine --keep --data-file=covdata/all \
+            covdata/unit covdata/ui-modules covdata/integration covdata/fuzz
+          uv run coverage html --data-file=covdata/all -d htmlcov
+          uv run coverage xml --data-file=covdata/all -o coverage.xml
+          {
+            echo '## Line coverage'
+            uv run python -m tools.coverage_summary \
+              unit=covdata/unit \
+              ui-modules=covdata/ui-modules \
+              integration=covdata/integration \
+              fuzz=covdata/fuzz \
+              all=covdata/all \
+              --commit "$GITHUB_SHA" --record coverage-record.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Coverage of the changed lines
+        if: github.event_name == 'pull_request'
+        run: |
+          uvx diff-cover coverage.xml \
+            --compare-branch "origin/$GITHUB_BASE_REF" \
+            --markdown-report diff-cover.md
+          cat diff-cover.md >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the HTML report
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-html
+          path: python/htmlcov
+      - name: Upload the record
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-record
+          path: python/coverage-record.json
