@@ -404,15 +404,16 @@ class MenuManager:
         pass
 
     def key_long_right(self):
-        # jump to recent objects
+        # jump to the most recent object; recent_list() is newest first
         if self.stack[-1].item_definition.get("label") != "object_details":
             recent_list = self.ui_state.recent_list()
             if len(recent_list) > 0:
                 object_item_definition = {
-                    "name": recent_list[-1].display_name,
+                    "name": recent_list[0].display_name,
                     "class": UIObjectDetails,
                     "object_list": recent_list,
-                    "object": recent_list[-1],
+                    "object": recent_list[0],
+                    "object_index": 0,
                     "label": "object_details",
                 }
                 self.add_to_stack(object_item_definition)
