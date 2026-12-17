@@ -387,8 +387,9 @@ if run_stage full; then
   grep -q "Finished Apply PiFinder custom access point name" "$DIR/full-serial.txt" || die "the access point name was not applied"
   mount_part 2 "$MNT/root" btrfs
   sudo grep -q "^ssid=PiFinderE2E$" "$MNT/root/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection" || die "the access point profile has no PiFinderE2E"
-  # The WiFi network of prepare, as NetworkManager writes it (a '\' is '\\').
-  home=$(sudo grep -rlx 'ssid=E2E#Home' "$MNT/root/etc/NetworkManager/system-connections" | head -n 1 || true)
+  # The WiFi network of prepare, as the repair writes it: the name E2E#Home
+  # as a list of its bytes, and a '\' of the password as '\\'.
+  home=$(sudo grep -rlx 'ssid=69;50;69;35;72;111;109;101;' "$MNT/root/etc/NetworkManager/system-connections" | head -n 1 || true)
   [ -n "$home" ] || die "the WiFi network E2E#Home is not there"
   sudo grep -qxF 'psk=Sterren#2024;x\\y' "$home" || die "the WiFi network E2E#Home has a wrong password"
   sudo grep -qx 'hidden=true' "$home" || die "the WiFi network E2E#Home is not hidden"
