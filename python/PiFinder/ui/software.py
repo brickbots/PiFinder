@@ -45,12 +45,15 @@ MIGRATION_GATE_FLAG = "nixos_migration"
 # stability; the first available entry carrying a migration tarball wins.
 _MIGRATION_CHANNELS = ("stable", "beta", "unstable")
 
-# The manifest keys this version reads. Versions up to 2.6.3 read
-# "migration_url" and "migration_sha256_url" and then write an ext4 root,
-# so the manifest does not carry those keys. Without them, 2.6.3 finds no
-# migration target, also with the 7x square.
-MIGRATION_URL_KEY = "migration_v2_url"
-MIGRATION_SHA256_URL_KEY = "migration_v2_sha256_url"
+# The manifest keys this version reads. An older version reads an older
+# key pair: "migration_url" and "migration_sha256_url" up to 2.6.3, and
+# "migration_v2_url" and "migration_v2_sha256_url" in 2.6.4. The manifest
+# does not carry those keys, so an older version finds no migration target,
+# also with the 7x square. It must update to this version before it can
+# migrate. An entry without the keys of this version is not an error: it is
+# an entry that this version cannot migrate to.
+MIGRATION_URL_KEY = "migration_v3_url"
+MIGRATION_SHA256_URL_KEY = "migration_v3_sha256_url"
 
 
 def _fetch_migration_config() -> Optional[dict]:
@@ -220,6 +223,9 @@ class UISoftware(UIModule):
 
         # Unlock sequence tracking (7x square triggers migration)
         self._key_buffer: list = []
+        # The open gate offers the migration one time for each visit of
+        # this screen. After Cancel the usual update check runs.
+        self._migration_offered = False
 
     def _record_key(self, key_name: str):
         """Record a key press for unlock sequence detection."""
@@ -256,11 +262,12 @@ class UISoftware(UIModule):
         Also checks the remote migration config.
         """
         config = _fetch_migration_config()
-        if _migration_gate_open(config):
+        if _migration_gate_open(config) and not self._migration_offered:
             # Gate is open; the tarball comes from the manifest
             # (stable -> beta -> unstable).
             version_info = _migration_version_info_from_manifest()
             if version_info:
+                self._migration_offered = True
                 self._trigger_migration(version_info)
                 return
 
@@ -645,6 +652,8 @@ class UIMigrationProgress(UIModule):
                     f"{display_class} {version_info['display_resolution']}"
                 )
                 self._status = _("Not supported")
+                self._status_layout.set_text(self._status)
+                self._terminal_failure = True
                 return
             sys_utils.start_nixos_migration(version_info)
         except AttributeError:
@@ -665,11 +674,15 @@ class UIMigrationProgress(UIModule):
 
         # Try to read progress from sys_utils. AttributeError happens when
         # running against sys_utils_fake (no migration support); the helper
-        # itself swallows OS/JSON errors and returns {}.
-        try:
-            progress = sys_utils.get_migration_progress()
-        except AttributeError:
-            progress = None
+        # itself swallows OS/JSON errors and returns {}. Skip when the screen
+        # never started the script so a stale progress file from an earlier
+        # attempt cannot overwrite the failure message.
+        progress = None
+        if not self._terminal_failure:
+            try:
+                progress = sys_utils.get_migration_progress()
+            except AttributeError:
+                progress = None
         if progress:
             try:
                 self._progress = int(progress.get("percent", self._progress))

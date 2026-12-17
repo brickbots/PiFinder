@@ -22,6 +22,13 @@ MIN_RAM_MB = 1800  # 2GB Pi reports ~1849MB due to GPU memory reservation
 # that btrfs-convert writes all need room on the root (ADR 0039). There is
 # no check of the card size: the free space is what the migration needs.
 MIN_FREE_GB = 4.0
+# The tarball of an earlier run and its partial download (TARBALL and PART
+# in nixos_migration.sh). The script uses them again, so their space counts
+# as free.
+KEPT_DOWNLOADS = (
+    "/home/pifinder/pifinder-nixos-migration.tar.zst",
+    "/home/pifinder/pifinder-nixos-migration.tar.zst.part",
+)
 # The boards NixOS boots: the Pi 4 (PiFinder rev 3) and the CM4 (PiFinder
 # v4). The tarball's firmware has the device trees and a [cm4] section for
 # both. Start of /proc/device-tree/model, so the Pi 400 does not match.
@@ -81,6 +88,17 @@ def get_free_space_gb(path: str = "/home/pifinder") -> float:
         return usage.free / (1024**3)
     except OSError:
         return 0.0
+
+
+def get_kept_download_gb(paths=KEPT_DOWNLOADS) -> float:
+    """Size in GB of the download files that an earlier run left."""
+    total = 0
+    for path in paths:
+        try:
+            total += Path(path).stat().st_size
+        except OSError:
+            pass
+    return total / (1024**3)
 
 
 def get_root_source() -> str:
@@ -146,7 +164,7 @@ def check_all(display_class: str = "", display_resolution: str = "") -> dict:
     model = get_model()
     ram_mb = get_ram_mb()
     sd_bytes = get_sd_size_bytes()
-    free_gb = get_free_space_gb()
+    free_gb = get_free_space_gb() + get_kept_download_gb()
     wifi = get_wifi_mode()
     display_class = display_class.strip() or "Unknown"
     display_resolution = normalize_resolution(display_resolution) or "Unknown"

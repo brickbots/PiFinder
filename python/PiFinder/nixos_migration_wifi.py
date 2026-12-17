@@ -26,22 +26,54 @@ HEX_STRING_RE = re.compile(r"^(?:[0-9a-fA-F]{2})+$")
 
 
 class Network:
-    __slots__ = ("ssid", "psk")
+    __slots__ = ("ssid", "psk", "hidden")
 
-    def __init__(self, ssid: str, psk: Optional[str]) -> None:
+    def __init__(self, ssid: str, psk: Optional[str], hidden: bool = False) -> None:
         self.ssid = ssid
         self.psk = psk
+        self.hidden = hidden
 
     def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, Network)
             and self.ssid == other.ssid
             and self.psk == other.psk
+            and self.hidden == other.hidden
         )
 
     def __repr__(self) -> str:
         psk_repr = "None" if self.psk is None else f"<{len(self.psk)}c>"
-        return f"Network(ssid={self.ssid!r}, psk={psk_repr})"
+        return f"Network(ssid={self.ssid!r}, psk={psk_repr}, hidden={self.hidden})"
+
+
+def decode_conf(data: bytes) -> str:
+    """Decode the bytes of wpa_supplicant.conf. This cannot fail.
+
+    A byte order mark at the start is dropped. Bytes that are not UTF-8
+    become surrogates, and the keyfile gets the same bytes back.
+    """
+    if data.startswith(b"\xef\xbb\xbf"):
+        data = data[3:]
+    return data.decode("utf-8", "surrogateescape")
+
+
+def _strip_comment(line: str) -> str:
+    """Remove a comment the way wpa_supplicant does.
+
+    A '#' in a quoted value is part of the value. The comment starts at the
+    first '#' after the last double quote of the line. A line with fewer
+    than 2 double quotes has its comment at the first '#'.
+    """
+    if line.lstrip().startswith("#"):
+        return ""
+    start = 0
+    first = line.find('"')
+    if first != -1:
+        last = line.rfind('"')
+        if last > first:
+            start = last
+    pos = line.find("#", start)
+    return line if pos == -1 else line[:pos]
 
 
 def _unquote(value: str) -> str:
@@ -69,10 +101,11 @@ def _parse_ssid(value: str) -> str:
 def parse_wpa_supplicant_conf(text: str) -> List[Network]:
     """Parse the subset of wpa_supplicant.conf we care about.
 
-    Recognises `network={ ... }` blocks containing `ssid=` and `psk=`.
-    Quoted values get their outer quotes stripped. Unquoted PSKs (the
-    64-hex-char pre-shared-key form) are kept verbatim — NetworkManager
-    accepts both. Networks without an SSID are skipped.
+    Recognises `network={ ... }` blocks containing `ssid=`, `psk=`,
+    `sae_password=` and `scan_ssid=`. Quoted values get their outer quotes
+    stripped. Unquoted PSKs (the 64-hex-char pre-shared-key form) are kept
+    verbatim — NetworkManager accepts both. Networks without an SSID are
+    skipped.
 
     Returns the networks in declaration order.
     """
@@ -80,9 +113,10 @@ def parse_wpa_supplicant_conf(text: str) -> List[Network]:
     in_net = False
     ssid: Optional[str] = None
     psk: Optional[str] = None
+    hidden = False
 
     for raw_line in text.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
+        line = _strip_comment(raw_line).strip()
         if not line:
             continue
 
@@ -90,14 +124,16 @@ def parse_wpa_supplicant_conf(text: str) -> List[Network]:
             in_net = True
             ssid = None
             psk = None
+            hidden = False
             continue
 
         if WPA_NETWORK_CLOSE.match(line):
-            if in_net and ssid is not None:
-                networks.append(Network(ssid=ssid, psk=psk))
+            if in_net and ssid:
+                networks.append(Network(ssid=ssid, psk=psk, hidden=hidden))
             in_net = False
             ssid = None
             psk = None
+            hidden = False
             continue
 
         if not in_net:
@@ -111,6 +147,10 @@ def parse_wpa_supplicant_conf(text: str) -> List[Network]:
             ssid = _parse_ssid(value)
         elif key == "psk":
             psk = _unquote(value)
+        elif key == "sae_password" and psk is None:
+            psk = _unquote(value)
+        elif key == "scan_ssid":
+            hidden = value == "1"
 
     return networks
 
@@ -128,13 +168,22 @@ def ssid_to_bytelist(ssid: str) -> str:
 
 
 def escape_keyfile_value(value: str) -> str:
-    """Escape characters that have meaning in NM keyfile values.
+    """Escape a string value the way NetworkManager reads it back.
 
-    Backslash and semicolon are the only special characters in a plain
-    string value. (The byte-list format uses the semicolon as separator,
-    but we don't use that for the PSK.)
+    NetworkManager reads a keyfile with GLib. In a string value GLib reads
+    `\\\\` as a backslash, and `\\s`, `\\t`, `\\n` and `\\r` as a space, a tab, a
+    newline and a carriage return. It drops the spaces at the start of a
+    value, so a space there is written as `\\s`. A ';' needs no escape:
+    GLib refuses `\\;` in a string value, and the value is then lost.
     """
-    return value.replace("\\", "\\\\").replace(";", "\\;")
+    escaped = (
+        value.replace("\\", "\\\\")
+        .replace("\t", "\\t")
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+    )
+    stripped = escaped.lstrip(" ")
+    return "\\s" * (len(escaped) - len(stripped)) + stripped
 
 
 _SAFE_FN_CHARS = re.compile(r"[^A-Za-z0-9._-]")
@@ -157,16 +206,20 @@ def build_keyfile(
     ssid: str,
     psk: Optional[str],
     connection_uuid: Optional[str] = None,
+    hidden: bool = False,
 ) -> str:
     """Build a NetworkManager keyfile body for a single WiFi connection.
 
     `psk=None` produces an open-network keyfile (no [wifi-security]).
     `connection_uuid=None` generates a fresh v4 UUID.
+    `hidden=True` is for a network that does not send its name.
     """
     if connection_uuid is None:
         connection_uuid = str(uuid.uuid4())
 
-    id_escaped = escape_keyfile_value(ssid)
+    # The id must be valid UTF-8. The ssid line holds the exact bytes.
+    id_text = ssid.encode("utf-8", "surrogateescape").decode("utf-8", "replace")
+    id_escaped = escape_keyfile_value(id_text)
     ssid_encoded = ssid_to_bytelist(ssid)
 
     lines = [
@@ -179,8 +232,10 @@ def build_keyfile(
         "[wifi]",
         "mode=infrastructure",
         f"ssid={ssid_encoded}",
-        "",
     ]
+    if hidden:
+        lines.append("hidden=true")
+    lines.append("")
 
     if psk is not None and psk != "":
         psk_escaped = escape_keyfile_value(psk)
@@ -214,7 +269,8 @@ def emit_keyfiles(
     """Write a keyfile per network into `output_dir`.
 
     Filenames are based on a sanitised SSID; collisions get a numeric
-    suffix. Files are mode 0600. Returns the list of paths written.
+    suffix. Files are mode 0600. A network that cannot be written does not
+    stop the others. Returns the list of paths written.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     written: List[Path] = []
@@ -230,9 +286,17 @@ def emit_keyfiles(
         used.add(name)
 
         path = output_dir / f"{name}.nmconnection"
-        body = build_keyfile(net.ssid, net.psk, connection_uuid=uuid_factory())
-        path.write_text(body)
-        os.chmod(path, 0o600)
+        try:
+            body = build_keyfile(
+                net.ssid, net.psk, connection_uuid=uuid_factory(), hidden=net.hidden
+            )
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as keyfile:
+                keyfile.write(body.encode("utf-8", "surrogateescape"))
+            os.chmod(path, 0o600)
+        except (OSError, ValueError) as exc:
+            print(f"No keyfile for the network {name}: {exc}", file=sys.stderr)
+            continue
         written.append(path)
 
     return written
@@ -248,7 +312,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--wpa-conf",
         required=True,
-        help="Path to the source wpa_supplicant.conf file.",
+        help="Path to the source wpa_supplicant.conf file, or - for stdin.",
     )
     parser.add_argument(
         "--out",
@@ -257,14 +321,18 @@ def _main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    src = Path(args.wpa_conf)
-    if not src.exists():
-        print(f"wpa_supplicant.conf not found at {src}", file=sys.stderr)
-        return 0
+    if args.wpa_conf == "-":
+        data = sys.stdin.buffer.read()
+    else:
+        src = Path(args.wpa_conf)
+        if not src.exists():
+            print(f"wpa_supplicant.conf not found at {src}", file=sys.stderr)
+            return 0
+        data = src.read_bytes()
 
-    networks = parse_wpa_supplicant_conf(src.read_text())
+    networks = parse_wpa_supplicant_conf(decode_conf(data))
     if not networks:
-        print(f"No networks parsed from {src}", file=sys.stderr)
+        print(f"No networks parsed from {args.wpa_conf}", file=sys.stderr)
         return 0
 
     written = emit_keyfiles(networks, Path(args.out))

@@ -1,11 +1,15 @@
+import io
 import re
+import sys
 
 import pytest
 
 from PiFinder.nixos_migration_wifi import (
     Network,
+    _main,
     _parse_ssid,
     build_keyfile,
+    decode_conf,
     emit_keyfiles,
     escape_keyfile_value,
     parse_wpa_supplicant_conf,
@@ -127,6 +131,90 @@ class TestParseWpaSupplicantConf:
         """
         assert parse_wpa_supplicant_conf(conf) == [Network("commented", "pw")]
 
+    def test_hash_in_quoted_value_is_part_of_the_value(self):
+        conf = """
+        network={
+            ssid="Caf#1"
+            psk="Sterren#2024;x"
+        }
+        """
+        assert parse_wpa_supplicant_conf(conf) == [Network("Caf#1", "Sterren#2024;x")]
+
+    def test_comment_after_a_value_with_a_hash(self):
+        conf = """
+        network={
+            ssid="net"
+            psk="pass#word" # the '#' in the password stays
+        }
+        """
+        assert parse_wpa_supplicant_conf(conf) == [Network("net", "pass#word")]
+
+    def test_quote_in_password(self):
+        conf = """
+        network={
+            ssid="net"
+            psk="a"b#c"
+        }
+        """
+        assert parse_wpa_supplicant_conf(conf) == [Network("net", 'a"b#c')]
+
+    def test_hidden_network(self):
+        conf = """
+        network={
+            ssid="hidden"
+            scan_ssid=1
+            psk="password1"
+        }
+        network={
+            ssid="visible"
+            scan_ssid=0
+            psk="password2"
+        }
+        """
+        assert parse_wpa_supplicant_conf(conf) == [
+            Network("hidden", "password1", hidden=True),
+            Network("visible", "password2"),
+        ]
+
+    def test_sae_password(self):
+        conf = """
+        network={
+            ssid="wpa3"
+            key_mgmt=SAE
+            sae_password="password3"
+        }
+        """
+        assert parse_wpa_supplicant_conf(conf) == [Network("wpa3", "password3")]
+
+    def test_empty_ssid_skipped(self):
+        conf = """
+        network={
+            ssid=""
+            psk="password1"
+        }
+        """
+        assert parse_wpa_supplicant_conf(conf) == []
+
+    def test_windows_line_ends(self):
+        conf = 'network={\r\n\tssid="net"\r\n\tpsk="password1"\r\n}\r\n'
+        assert parse_wpa_supplicant_conf(conf) == [Network("net", "password1")]
+
+
+@pytest.mark.unit
+class TestDecodeConf:
+    def test_utf8(self):
+        assert decode_conf('ssid="Café"'.encode()) == 'ssid="Café"'
+
+    def test_byte_order_mark_dropped(self):
+        assert decode_conf(b"\xef\xbb\xbfnetwork={") == "network={"
+
+    def test_bytes_that_are_not_utf8_do_not_fail(self):
+        # "Café" in Latin-1.
+        data = b'network={\n ssid="Caf\xe9"\n psk="password1"\n}\n'
+        nets = parse_wpa_supplicant_conf(decode_conf(data))
+        assert len(nets) == 1
+        assert ssid_to_bytelist(nets[0].ssid) == "67;97;102;233;"
+
 
 @pytest.mark.unit
 class TestSsidToBytelist:
@@ -184,16 +272,24 @@ class TestEscapeKeyfileValue:
     def test_plain(self):
         assert escape_keyfile_value("hunter12") == "hunter12"
 
-    def test_semicolon_escaped(self):
-        assert escape_keyfile_value("a;b") == "a\\;b"
+    def test_semicolon_not_escaped(self):
+        # GLib refuses "\\;" in a string value.
+        assert escape_keyfile_value("a;b") == "a;b"
 
     def test_backslash_escaped(self):
         assert escape_keyfile_value("a\\b") == "a\\\\b"
 
     def test_backslash_before_semicolon(self):
-        # Backslash must be escaped first so we don't double-escape the
-        # semicolon escape sequence we just produced.
-        assert escape_keyfile_value("\\;") == "\\\\\\;"
+        assert escape_keyfile_value("\\;") == "\\\\;"
+
+    def test_hash_not_escaped(self):
+        assert escape_keyfile_value("pass#word") == "pass#word"
+
+    def test_spaces_at_the_start(self):
+        assert escape_keyfile_value("  a b ") == "\\s\\sa b "
+
+    def test_tab_and_line_end(self):
+        assert escape_keyfile_value("a\tb\nc\rd") == "a\\tb\\nc\\rd"
 
 
 @pytest.mark.unit
@@ -254,9 +350,24 @@ class TestBuildKeyfile:
         body = build_keyfile("OpenNet", "", connection_uuid="x")
         assert "[wifi-security]" not in body
 
-    def test_psk_with_semicolon_escaped(self):
-        body = build_keyfile("S", "p;w", connection_uuid="x")
-        assert "psk=p\\;w" in body
+    def test_psk_with_semicolon(self):
+        body = build_keyfile("S", "p;w#1", connection_uuid="x")
+        assert "psk=p;w#1\n" in body
+
+    def test_hidden(self):
+        body = build_keyfile("S", "pw", connection_uuid="x", hidden=True)
+        assert "[wifi]\nmode=infrastructure\nssid=83;\nhidden=true\n" in body
+
+    def test_not_hidden(self):
+        body = build_keyfile("S", "pw", connection_uuid="x")
+        assert "hidden" not in body
+
+    def test_id_is_valid_utf8_for_other_bytes(self):
+        ssid = b"Caf\xe9".decode("utf-8", "surrogateescape")
+        body = build_keyfile(ssid, "pw", connection_uuid="x")
+        assert "id=Caf\ufffd\n" in body
+        assert "ssid=67;97;102;233;\n" in body
+        body.encode("utf-8")
 
     def test_psk_with_backslash_escaped(self):
         body = build_keyfile("S", "p\\w", connection_uuid="x")
@@ -319,3 +430,60 @@ class TestEmitKeyfiles:
         emit_keyfiles(nets, tmp_path, uuid_factory=lambda: "fixed-uuid-1234")
         body = (tmp_path / "a.nmconnection").read_text()
         assert "uuid=fixed-uuid-1234" in body
+
+    def test_password_bytes_that_are_not_utf8(self, tmp_path):
+        psk = b"pass\xe9word".decode("utf-8", "surrogateescape")
+        written = emit_keyfiles([Network("a", psk)], tmp_path)
+        assert b"psk=pass\xe9word\n" in written[0].read_bytes()
+
+    def test_hidden_network(self, tmp_path):
+        written = emit_keyfiles([Network("a", "pw", hidden=True)], tmp_path)
+        assert "hidden=true\n" in written[0].read_text()
+
+    def test_one_bad_network_does_not_stop_the_others(self, tmp_path):
+        # A folder with the name of the first keyfile: that write fails.
+        (tmp_path / "a.nmconnection").mkdir()
+        written = emit_keyfiles([Network("a", "pw"), Network("b", "pw")], tmp_path)
+        assert [p.name for p in written] == ["b.nmconnection"]
+
+
+@pytest.mark.unit
+class TestMain:
+    CONF = (
+        b"\xef\xbb\xbfcountry=BE\n"
+        b'network={\n ssid="Caf\xe9 #1"\n psk="Sterren#2024;x\\y"\n scan_ssid=1\n}\n'
+    )
+
+    def check(self, out):
+        files = list(out.glob("*.nmconnection"))
+        assert len(files) == 1
+        body = files[0].read_bytes()
+        assert b"ssid=67;97;102;233;32;35;49;\n" in body
+        assert b"psk=Sterren#2024;x\\\\y\n" in body
+        assert b"hidden=true\n" in body
+
+    def test_file(self, tmp_path):
+        conf = tmp_path / "wpa_supplicant.conf"
+        conf.write_bytes(self.CONF)
+        out = tmp_path / "out"
+        assert _main(["--wpa-conf", str(conf), "--out", str(out)]) == 0
+        self.check(out)
+
+    def test_stdin(self, tmp_path, monkeypatch):
+        stdin = io.TextIOWrapper(io.BytesIO(self.CONF))
+        monkeypatch.setattr(sys, "stdin", stdin)
+        out = tmp_path / "out"
+        assert _main(["--wpa-conf", "-", "--out", str(out)]) == 0
+        self.check(out)
+
+    def test_no_file(self, tmp_path):
+        out = tmp_path / "out"
+        assert _main(["--wpa-conf", str(tmp_path / "none"), "--out", str(out)]) == 0
+        assert not out.exists()
+
+    def test_no_network(self, tmp_path):
+        conf = tmp_path / "wpa_supplicant.conf"
+        conf.write_text("country=BE\n")
+        out = tmp_path / "out"
+        assert _main(["--wpa-conf", str(conf), "--out", str(out)]) == 0
+        assert not out.exists()
