@@ -1,6 +1,9 @@
 """The mount page of Object Details (ui/mount_page.py)."""
 
+import builtins
+import gettext
 import time
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
@@ -8,10 +11,16 @@ from PIL import Image, ImageDraw
 from PiFinder.displays import get_display
 from PiFinder.mountcontrol_interface import meet_text
 from PiFinder.target_follow import MeetPoint
+from PiFinder.ui.fonts import Fonts
 from PiFinder.types.mount import MountStatus
+from PiFinder.ui import mount_page
+from PiFinder.ui.base import UIModule
 from PiFinder.ui.mount_page import (
     band_texts,
+    ICON_SYNC,
+    PARK_CONFIRM_S,
     PRESS_FLASH_S,
+    SQUARE_KEY,
     MountPageState,
     _fit,
     _progress,
@@ -21,6 +30,8 @@ from PiFinder.ui.mount_page import (
     draw_mount_page,
     is_connected,
     key_labels,
+    keypad_boxes,
+    sync_cell_rows,
 )
 
 pytestmark = pytest.mark.unit
@@ -125,9 +136,78 @@ def test_band_texts_for_each_connection_state():
     assert _status_texts(_status(), NOW)[4] is True
 
 
-def test_key_one_connects_without_a_mount():
-    assert key_labels(True)[1][1] == "Init"
+def test_key_one_syncs_with_a_mount_and_connects_without():
+    assert key_labels(True)[1] == (ICON_SYNC, "Sync")
     assert key_labels(False)[1][1] == "Connect"
+
+
+def test_key_seven_parks_or_unparks():
+    assert key_labels(True)[7][1] == "Park"
+    assert key_labels(True, parked=True)[7][1] == "Unpark"
+
+
+def test_park_confirmation_times_out_and_cancels():
+    state = MountPageState()
+    assert state.confirming(NOW) is None
+    state.ask("park", NOW)
+    assert state.confirming(NOW + PARK_CONFIRM_S - 0.1) == "park"
+    assert state.confirming(NOW + PARK_CONFIRM_S + 0.1) is None
+    state.ask("unpark", NOW)
+    state.cancel()
+    assert state.confirming(NOW) is None
+
+
+def test_square_key_glyph_is_the_one_of_the_other_screens():
+    assert SQUARE_KEY == UIModule._SQUARE_
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize(
+    "command, question", [("park", "PARK MOUNT?"), ("unpark", "UNPARK MOUNT?")]
+)
+def test_the_band_asks_during_the_confirmation(display, command, question, monkeypatch):
+    d = get_display(display)
+    drawn = []
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+
+    def text(xy, value, **kwargs):
+        drawn.append(value)
+        real_text(xy, value, **kwargs)
+
+    monkeypatch.setattr(draw, "text", text)
+    state = MountPageState()
+    state.ask(command, NOW)
+    status = MountStatus(
+        "MOUNT_STOPPED", "Parked", None, 0.25, "SAL-33", NOW, parked=True
+    )
+    draw_mount_page(draw, d, d.fonts, d.colors, status, state, NOW)
+    # The line under the band starts with the rest of the phase, which is
+    # empty here.
+    shown = [value for value in drawn if value]
+    assert shown[0] == question
+    assert shown[1].startswith(SQUARE_KEY)
+    # The second line fits the screen.
+    assert d.fonts.small.width * len(shown[1]) <= d.resX
+    # Key 7 shows inverted: its cell is the one bright filled box.
+    assert _bright_boxes(d, status, state) == 1
+    assert _bright_boxes(d, status, MountPageState()) == 0
+
+
+def _bright_boxes(d, status, state) -> int:
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    boxes = []
+    real_rectangle = draw.rectangle
+
+    def rectangle(box, **kwargs):
+        boxes.append(kwargs.get("fill"))
+        real_rectangle(box, **kwargs)
+
+    draw.rectangle = rectangle
+    draw_mount_page(draw, d, d.fonts, d.colors, status, state, NOW)
+    return boxes.count(d.colors.get(255))
 
 
 def test_key_numbers_show_after_opening():
@@ -245,3 +325,158 @@ def test_small_screen_puts_the_rest_under_the_band(text, band, rest):
     status = _status(FOLLOW, text, 0.001)
     texts = band_texts(draw, d.fonts, d.resX, status, NOW)
     assert texts[:4] == (band, "<1'", rest, ("  " if rest else "") + "step 15.0'")
+
+
+def test_a_long_key_label_is_cut_to_its_cell():
+    d = get_display("headless")
+    drawn = []
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+
+    def text(xy, value, **kwargs):
+        drawn.append(value)
+        real_text(xy, value, **kwargs)
+
+    draw.text = text
+    status = MountStatus("MOUNT_STOPPED", "Parked", None, 0.25, "x", NOW, parked=True)
+    labels = {7: ("", "Desaparcar la montura")}
+    real_labels = mount_page.key_labels
+
+    def long_labels(*args, **kwargs):
+        return {**real_labels(*args, **kwargs), **labels}
+
+    mount_page.key_labels = long_labels
+    try:
+        draw_mount_page(draw, d, d.fonts, d.colors, status, MountPageState(), NOW)
+    finally:
+        mount_page.key_labels = real_labels
+    cut = [t for t in drawn if t.startswith("Desap")]
+    assert cut and cut[0].endswith("…")
+    assert len(cut[0]) * d.fonts.small.width <= (d.resX - 4) // 3
+
+
+def _fonts(d, lang):
+    return Fonts(
+        d.base_font_size,
+        d.bold_font_size,
+        d.small_font_size,
+        d.large_font_size,
+        d.huge_font_size,
+        d.resX,
+        lang=lang,
+    )
+
+
+def _sync_status(offset, parked=False):
+    return MountStatus(
+        "MOUNT_TRACKING",
+        "Tracking",
+        None,
+        0.25,
+        "SAL-33",
+        NOW,
+        parked=parked,
+        sync_offset_deg=offset,
+    )
+
+
+def _draw_sync_cell(d, fonts, status, monkeypatch, word=None):
+    """Draw the mount page, and return the texts drawn in the key 1 cell
+    with their ink boxes, the cell, and their colours."""
+    if word is not None:
+        monkeypatch.setattr(
+            builtins, "_", lambda text: word if text == "Sync" else text
+        )
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+    drawn = []
+
+    def text(xy, value, **kwargs):
+        font = kwargs["font"]
+        anchor = kwargs.get("anchor")
+        drawn.append(
+            (value, draw.textbbox(xy, value, font=font, anchor=anchor), kwargs["fill"])
+        )
+        real_text(xy, value, **kwargs)
+
+    draw.text = text
+    draw_mount_page(draw, d, fonts, d.colors, status, MountPageState(), NOW)
+    box = keypad_boxes(d, fonts)[1]
+    inside = [
+        t for t in drawn if box[0] <= t[1][0] <= box[2] and box[1] <= t[1][1] <= box[3]
+    ]
+    return inside, box
+
+
+LANGUAGES = ["en", "de", "es", "fr", "zh"]
+
+
+def _translated_sync(lang):
+    if lang == "en":
+        return "Sync"
+    locale = Path(mount_page.__file__).parent.parent.parent / "locale"
+    return gettext.translation("messages", str(locale), [lang]).gettext("Sync")
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize("lang", LANGUAGES + ["long"])
+@pytest.mark.parametrize("offset", [9.9, 23.0, 180.0])
+def test_the_sync_cell_stays_inside_its_cell(display, lang, offset, monkeypatch):
+    d = get_display(display)
+    fonts = _fonts(d, "en" if lang == "long" else lang)
+    # A long translated word that fits alone in the smallest cell.
+    word = "Synchr" if lang == "long" else _translated_sync(lang)
+    inside, box = _draw_sync_cell(
+        d, fonts, _sync_status(offset), monkeypatch, word=word
+    )
+    texts = [t[0] for t in inside]
+    # The word is always there, in the base font of the other labels.
+    assert word in texts
+    # The ink stays inside the outline. The right and the bottom of a
+    # Pillow box are exclusive.
+    for _text, (x0, y0, x1, y1), _fill in inside:
+        assert box[0] < x0 and x1 <= box[2], (texts, box)
+        assert box[1] < y0 and y1 <= box[3], (texts, box)
+
+
+def test_the_default_screen_layouts():
+    """On the 128 x 128 screen the offset goes on the row of the word when
+    it is short, below the word when the height allows it, and else only
+    the word shows."""
+    d = get_display("headless")
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    box = keypad_boxes(d, d.fonts)[1]
+    room_w, room_h = box[2] - box[0] - 3, box[3] - box[1] - 1
+
+    def layout(offset):
+        rows = sync_cell_rows(draw, "Sync", offset, d.fonts, room_w, room_h)
+        return [[text for text, _font in row] for row in rows]
+
+    assert layout(2.3) == [["Sync", "2°"]]
+    assert layout(9.9) == [["Sync"], ["9.9°"]]
+    assert layout(23.0) == [["Sync"], ["23°"]]
+    assert layout(180.0) == [["Sync"]]
+
+
+def test_the_sync_cell_is_subdued_below_the_limit(monkeypatch):
+    d = get_display("headless")
+    dim = d.colors.get(96)
+    inside, _box = _draw_sync_cell(
+        d, d.fonts, _sync_status(0.5), monkeypatch, word="Sync"
+    )
+    assert inside and all(fill == dim for _t, _b, fill in inside)
+    assert not any(t[0].endswith("°") for t in inside)
+    inside, _box = _draw_sync_cell(d, d.fonts, _sync_status(None), monkeypatch)
+    assert all(fill == dim for _t, _b, fill in inside)
+    # Parked: subdued, no offset.
+    inside, _box = _draw_sync_cell(
+        d, d.fonts, _sync_status(5.0, parked=True), monkeypatch
+    )
+    assert all(fill == dim for _t, _b, fill in inside)
+    # Off the solve: bright, with the offset.
+    inside, _box = _draw_sync_cell(d, d.fonts, _sync_status(2.3), monkeypatch)
+    assert all(fill == d.colors.get(255) for _t, _b, fill in inside)
+    assert "2°" in [t[0] for t in inside]

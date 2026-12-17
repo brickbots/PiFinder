@@ -25,6 +25,7 @@ from PiFinder.ui.telemetry_list import UITelemetryList
 from PiFinder.ui.lm_entry import UILMEntry
 import PiFinder.ui.callbacks as callbacks
 from PiFinder import indi_drivers, mount_settings, track_rates
+from PiFinder.mount_settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
 import PiFinder.ui.sat_groups as sat_groups
 
 
@@ -167,7 +168,8 @@ _mount_control_menu = {
             "select": "single",
             "config_option": "mount_control_port",
             "post_callback": callbacks.mount_settings_changed,
-            "items": [
+            "items": [{"name": _("Auto"), "value": AUTO_PORT}]
+            + [
                 {"name": port, "value": port}
                 for port in (
                     "/dev/ttyUSB0",
@@ -186,6 +188,35 @@ _mount_control_menu = {
             "items": [
                 {"name": str(baud), "value": baud}
                 for baud in (9600, 19200, 38400, 57600, 115200)
+            ],
+        },
+        {
+            # A new connect, for a mount that does not answer.
+            "name": _("Reconnect"),
+            "callback": callbacks.mount_reconnect,
+        },
+        {
+            # PiFinder refuses a goto or a move down below this altitude.
+            "name": _("Min altitude"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_min_alt",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off") if alt == MIN_ALT_OFF else f"{alt}°", "value": alt}
+                for alt in MIN_ALT_CHOICES
+            ],
+        },
+        {
+            # PiFinder writes the minimum altitude to the limit of the mount.
+            "name": _("Set mount limit"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_limit_override",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off"), "value": False},
+                {"name": _("On"), "value": True},
             ],
         },
     ],

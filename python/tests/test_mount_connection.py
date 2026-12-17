@@ -652,8 +652,11 @@ def test_port_choices_have_the_by_id_links(tmp_path):
     (tmp_path / "usb-Silicon_Labs_CP2102_0001-if00-port0").touch()
     (tmp_path / "bad name; rm").touch()
     choices = mount_settings.usb_port_choices(str(tmp_path))
-    assert choices[: len(mount_settings.USB_PORTS)] == list(mount_settings.USB_PORTS)
-    assert choices[len(mount_settings.USB_PORTS) :] == [
+    # Auto first, then the usual ports, then the links.
+    ports = len(mount_settings.USB_PORTS)
+    assert choices[0] == mount_settings.AUTO_PORT
+    assert choices[1 : ports + 1] == list(mount_settings.USB_PORTS)
+    assert choices[ports + 1 :] == [
         "/dev/serial/by-id/usb-Silicon_Labs_CP2102_0001-if00-port0"
     ]
 
@@ -736,7 +739,9 @@ def test_interrupted_init_clears_unconnected_device():
 
 def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
     """Automatic reconnect after a lost connection reconnects to the driver
-    without unparking or turning tracking on; manual init still does."""
+    without turning tracking on. No init unparks: a manual init of a parked
+    mount leaves it parked with no tracking, and starts tracking only on an
+    unparked mount."""
     client = MotionClient(
         {
             "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
@@ -771,11 +776,20 @@ def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
     assert ("switch", "TELESCOPE_PARK", "UNPARK") not in client.sent
     assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") not in client.sent
 
-    # Explicit manual init still unparks and turns tracking on.
+    # A manual init of a parked mount: still parked, no tracking.
     client.sent.clear()
     mount.on_manual_init()
     assert mount.init_mount()
-    assert ("switch", "TELESCOPE_PARK", "UNPARK") in client.sent
+    assert ("switch", "TELESCOPE_PARK", "UNPARK") not in client.sent
+    assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") not in client.sent
+    assert mount.mount_parked()
+
+    # A manual init of an unparked mount turns tracking on.
+    client.props["TELESCOPE_PARK"].elements = {"PARK": False, "UNPARK": True}
+    client.sent.clear()
+    mount.on_manual_init()
+    assert mount.init_mount()
+    assert ("switch", "TELESCOPE_PARK", "UNPARK") not in client.sent
     assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") in client.sent
 
 
@@ -789,3 +803,378 @@ def test_simulator_and_empty_model_do_not_claim_usb_port():
     assert (
         MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0").usb_port == "/dev/ttyUSB0"
     )
+
+
+# The USB port "auto"
+
+
+def _devices(tmp_path, by_id=(), ttys=()):
+    """A by-id directory with links, and tty files. Each link names a tty
+    as "link-name>ttyUSB0"."""
+    by_id_dir = tmp_path / "by-id"
+    by_id_dir.mkdir()
+    dev = tmp_path / "dev"
+    dev.mkdir()
+    for tty in ttys:
+        (dev / tty).touch()
+    for entry in by_id:
+        name, _sep, tty = entry.partition(">")
+        (by_id_dir / name).symlink_to(dev / tty)
+    globs = (str(dev / "ttyUSB*"), str(dev / "ttyACM*"))
+    return str(by_id_dir), globs
+
+
+def test_a_fixed_port_stays():
+    assert mount_settings.resolve_usb_port("/dev/ttyACM1") == "/dev/ttyACM1"
+
+
+def test_auto_takes_the_only_mount_link_and_skips_gps(tmp_path):
+    by_id, globs = _devices(
+        tmp_path,
+        by_id=[
+            "usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00>ttyACM0",
+            "usb-Silicon_Labs_CP2102_0001-if00-port0>ttyUSB0",
+        ],
+        ttys=["ttyACM0", "ttyUSB0"],
+    )
+    port = mount_settings.resolve_usb_port("auto", by_id, globs)
+    assert port == f"{by_id}/usb-Silicon_Labs_CP2102_0001-if00-port0"
+
+
+def test_auto_with_two_mount_candidates_is_none(tmp_path):
+    by_id, globs = _devices(
+        tmp_path,
+        by_id=["usb-FTDI_A-if00-port0>ttyUSB0", "usb-FTDI_B-if00-port0>ttyUSB1"],
+        ttys=["ttyUSB0", "ttyUSB1"],
+    )
+    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+
+
+def test_auto_with_only_a_gps_is_none(tmp_path):
+    by_id, globs = _devices(
+        tmp_path, by_id=["usb-Prolific_GPS_Mouse-if00>ttyUSB0"], ttys=["ttyUSB0"]
+    )
+    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+
+
+def test_auto_without_links_takes_the_only_tty(tmp_path):
+    by_id, globs = _devices(tmp_path, ttys=["ttyACM0"])
+    assert mount_settings.resolve_usb_port("auto", by_id, globs).endswith("ttyACM0")
+    (tmp_path / "dev" / "ttyUSB3").touch()
+    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+
+
+def test_auto_without_any_device_is_none(tmp_path):
+    by_id, globs = _devices(tmp_path)
+    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+
+
+def test_connect_resolves_the_auto_port(monkeypatch):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="auto")
+    monkeypatch.setattr(
+        mountcontrol_indi, "resolve_usb_port", lambda port: "/dev/ttyUSB1"
+    )
+    assert mount._configure_connection()
+    assert ("text", "DEVICE_PORT", {"PORT": "/dev/ttyUSB1"}) in client.sent
+
+
+def test_connect_without_an_auto_port_fails(monkeypatch):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="auto")
+    monkeypatch.setattr(mountcontrol_indi, "resolve_usb_port", lambda port: None)
+    assert not mount._configure_connection()
+    assert mount.console_queue.get_nowait() == ["WARNING", "Select USB port"]
+    assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
+
+
+def test_auto_is_the_default_port():
+    assert MountSettings().port == "auto"
+    assert Preset("x", "SAL-33", "usb").port == "auto"
+    assert mount_settings.find_preset(FakeConfig(), "OnStep USB").port == "auto"
+    assert MountSettings(True, "SAL-33", "usb").usb_port == "auto"
+
+
+# The altitude limit settings
+
+
+def test_form_limit_fields(drivers):
+    # No limit fields: the defaults, 0° and no override.
+    settings = mount_settings.settings_from_form(_form())
+    assert (settings.min_alt, settings.limit_override) == (0, False)
+    settings = mount_settings.settings_from_form(
+        _form(min_alt="15", limit_override="on")
+    )
+    assert (settings.min_alt, settings.limit_override) == (15, True)
+    off = mount_settings.settings_from_form(_form(min_alt="-90"))
+    assert (off.min_alt, off.limit_override) == (mount_settings.MIN_ALT_OFF, False)
+    assert mount_settings.settings_from_form(_form(port="auto")).port == "auto"
+    assert mount_settings.settings_from_form(_form(port="")).port == "auto"
+
+
+@pytest.mark.parametrize("value", ["7", "-30", "high", ""])
+def test_form_limit_errors(drivers, value):
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form(_form(min_alt=value))
+
+
+def test_limit_defaults_and_config_options():
+    settings = MountSettings()
+    assert (settings.min_alt, settings.limit_override) == (0, False)
+    options = MountSettings(min_alt=10, limit_override=True).options()
+    assert options["mount_control_min_alt"] == 10
+    assert options["mount_control_limit_override"] is True
+
+
+class LimitClient(MotionClient):
+    """A client whose number sends are recorded with their values."""
+
+    def __init__(self, props, numbers):
+        super().__init__(props)
+        for name, elements in numbers.items():
+            self.props[name] = IndiProperty(
+                "Mount", name, "number", elements=dict(elements)
+            )
+
+    def set_number(self, device, name, values):
+        self.sent.append(("number", name, values))
+        return True
+
+
+@pytest.mark.parametrize(
+    "numbers, switches, min_alt, expected",
+    [
+        # OnStep: -30..30.
+        (
+            {"Slew elevation Limit": {"minAlt": -10.0, "maxAlt": 89.0}},
+            {},
+            10,
+            [("number", "Slew elevation Limit", {"minAlt": 10.0})],
+        ),
+        (
+            {"Slew elevation Limit": {"minAlt": -10.0, "maxAlt": 89.0}},
+            {},
+            0,
+            [("number", "Slew elevation Limit", {"minAlt": 0.0})],
+        ),
+        # LX200 classic: MAX_ALT 0 is not above the new minimum.
+        (
+            {"TELESCOPE_ELEVATION_SLEW_LIMIT": {"MIN_ALT": 0.0, "MAX_ALT": 0.0}},
+            {},
+            15,
+            [
+                (
+                    "number",
+                    "TELESCOPE_ELEVATION_SLEW_LIMIT",
+                    {"MIN_ALT": 15.0, "MAX_ALT": 90.0},
+                )
+            ],
+        ),
+        (
+            {"TELESCOPE_ELEVATION_SLEW_LIMIT": {"MIN_ALT": 0.0, "MAX_ALT": 85.0}},
+            {},
+            15,
+            [("number", "TELESCOPE_ELEVATION_SLEW_LIMIT", {"MIN_ALT": 15.0})],
+        ),
+        # ZWO AM5: 0..30, and the limit control goes on first.
+        (
+            {"ALTITUDE_LOWER_LIMIT": {"LOWER_LIMIT": 0.0}},
+            {"ALTITUDE_LIMIT_CONTROL": {"ENABLE": False, "DISABLE": True}},
+            30,
+            [
+                ("switch", "ALTITUDE_LIMIT_CONTROL", "ENABLE"),
+                ("number", "ALTITUDE_LOWER_LIMIT", {"LOWER_LIMIT": 30.0}),
+            ],
+        ),
+        # Pegasus NYX-101: -30..0, so 20° is clamped to 0°.
+        (
+            {
+                "ELEVATION_LIMIT": {
+                    "ELEVATION_OVERHEAD": 90.0,
+                    "ELEVATION_HORIZON": -5.0,
+                }
+            },
+            {},
+            20,
+            [("number", "ELEVATION_LIMIT", {"ELEVATION_HORIZON": 0.0})],
+        ),
+        # A driver without a limit property gets nothing.
+        ({"TELESCOPE_TRACK_RATE": {"TRACK_RATE_RA": 15.0}}, {}, 10, []),
+    ],
+)
+def test_the_limit_goes_to_the_driver(numbers, switches, min_alt, expected):
+    client = LimitClient(switches, numbers)
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(
+        True, "SAL-33", "usb", min_alt=min_alt, limit_override=True
+    )
+    assert mount.write_altitude_limit() == bool(expected)
+    assert client.sent == expected
+
+
+@pytest.mark.parametrize(
+    "min_alt, override", [(10, False), (mount_settings.MIN_ALT_OFF, True)]
+)
+def test_no_limit_to_the_driver_without_override_or_limit(min_alt, override):
+    client = LimitClient({}, {"Slew elevation Limit": {"minAlt": 0.0, "maxAlt": 89.0}})
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(
+        True, "SAL-33", "usb", min_alt=min_alt, limit_override=override
+    )
+    assert not mount.write_altitude_limit()
+    assert client.sent == []
+
+
+def test_the_indi_altitude_limit_follows_the_settings():
+    mount = _mount(FakeClient({}), "usb")
+    mount.settings = MountSettings(True, "SAL-33", "usb", min_alt=15)
+    assert mount.altitude_limit() == 15.0
+    mount.settings = MountSettings(
+        True, "SAL-33", "usb", min_alt=mount_settings.MIN_ALT_OFF
+    )
+    assert mount.altitude_limit() is None
+    mount.settings = MountSettings(False, "SAL-33", "usb", min_alt=15)
+    assert mount.altitude_limit() is None
+
+
+def test_a_change_of_only_the_limit_keeps_the_connection():
+    client = LimitClient(
+        {"CONNECTION": {"CONNECT": True, "DISCONNECT": False}},
+        {"Slew elevation Limit": {"minAlt": 0.0, "maxAlt": 89.0}},
+    )
+    client.is_connected = Mock(return_value=True)
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.disconnect_mount = Mock()
+    new = MountSettings(
+        True, "SAL-33", "usb", "/dev/ttyUSB0", min_alt=20, limit_override=True
+    )
+    mount._load_settings = lambda: new
+    mount.reload_settings()
+    mount.disconnect_mount.assert_not_called()
+    assert mount.settings == new
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+    assert client.sent == [("number", "Slew elevation Limit", {"minAlt": 20.0})]
+    assert mount.console_queue.empty()
+
+
+def test_a_change_of_the_port_still_reconnects(monkeypatch):
+    mount = _mount(MotionClient({}), "usb")
+    mount.settings = MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount.disconnect_mount = Mock(return_value=True)
+    mount.client = Mock(is_connected=Mock(return_value=True))
+    monkeypatch.setattr(mountcontrol_indi.mount_service, "apply", lambda *_a: False)
+    monkeypatch.setattr(mountcontrol_indi, "IndiClient", Mock())
+    mount._load_settings = lambda: MountSettings(
+        True, "SAL-33", "usb", "/dev/ttyUSB1", min_alt=20
+    )
+    mount.reload_settings()
+    mount.disconnect_mount.assert_called_once()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_only_limits_differ():
+    base = MountSettings(True, "SAL-33")
+    assert base.only_limits_differ(MountSettings(True, "SAL-33", min_alt=20))
+    assert base.only_limits_differ(MountSettings(True, "SAL-33", limit_override=True))
+    assert not base.only_limits_differ(base)
+    assert not base.only_limits_differ(MountSettings(True, "SAL-33", baud=19200))
+
+
+# Park over INDI
+
+PARK_DRIVER = {
+    "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
+    "TELESCOPE_PARK": {"PARK": False, "UNPARK": True},
+    "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False},
+    "TELESCOPE_TRACK_STATE": {"TRACK_ON": False, "TRACK_OFF": True},
+    "TELESCOPE_ABORT_MOTION": {"ABORT": False},
+}
+
+
+def _park_mount():
+    client = MotionClient(PARK_DRIVER)
+    client.is_connected = Mock(return_value=True)
+    mount = _mount(client, "usb")
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    return mount, client
+
+
+def test_park_and_unpark_use_telescope_park():
+    mount, client = _park_mount()
+    mount._slewing = True
+    _run(mount, {"type": "park"})
+    assert ("switch", "TELESCOPE_PARK", "PARK") in client.sent
+    assert not mount._slewing
+    assert mount.state == MountControlPhases.MOUNT_STOPPED
+    client.sent.clear()
+    _run(mount, {"type": "unpark"})
+    assert client.sent == [
+        ("switch", "TELESCOPE_PARK", "UNPARK"),
+        ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL"),
+        ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON"),
+    ]
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+
+
+def test_the_park_state_comes_from_the_driver():
+    """A park from the hand controller shows too."""
+    mount, client = _park_mount()
+    assert not mount.mount_parked()
+    client.props["TELESCOPE_PARK"].elements = {"PARK": True, "UNPARK": False}
+    assert mount.mount_parked()
+    assert mount.mount_status().parked
+    assert mount.mount_status().text == "Parked"
+    mount.move_mount_to_target = Mock(return_value=True)
+    _run(mount, {"type": "goto_target", "ra": 1.0, "dec": 2.0})
+    mount.move_mount_to_target.assert_not_called()
+    assert ["WARNING", "Mount parked"] in list(mount.console_queue.queue)
+
+
+def test_a_driver_without_park():
+    client = MotionClient({"CONNECTION": {"CONNECT": True, "DISCONNECT": False}})
+    client.is_connected = Mock(return_value=True)
+    mount = _mount(client, "usb")
+    _run(mount, {"type": "park"})
+    assert client.sent == []
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount has no park"]
+
+
+def test_stop_during_the_park_sends_the_abort():
+    mount, client = _park_mount()
+    _run(mount, {"type": "park"})
+    _run(mount, {"type": "stop_movement"})
+    assert ("switch", "TELESCOPE_ABORT_MOTION", "ABORT") in client.sent
+
+
+def test_reconnect_menu_entry_sends_init():
+    from PiFinder.ui import callbacks
+
+    ui_module = Mock()
+    mount_queue = Queue()
+    ui_module.command_queues = {"mountcontrol": mount_queue}
+    callbacks.mount_reconnect(ui_module)
+    assert mount_queue.get_nowait() == {"type": "init"}
+    ui_module.message.assert_called_once()
+
+
+def test_reconnect_is_in_the_mount_settings_menu():
+    from PiFinder.ui import callbacks, menu_structure
+
+    items = menu_structure._mount_control_menu["items"]
+    entry = next(i for i in items if i["name"] == "Reconnect")
+    assert entry["callback"] is callbacks.mount_reconnect
+    names = [i["name"] for i in items]
+    assert "Min altitude" in names and "Set mount limit" in names
+    port = next(i for i in items if i["name"] == "Port")
+    assert port["items"][0]["value"] == "auto"
+
+
+def test_the_simulator_keeps_its_port_with_auto(monkeypatch):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="auto")
+    mount.settings = MountSettings(True, indi_drivers.SIMULATOR, "usb")
+    monkeypatch.setattr(mountcontrol_indi, "resolve_usb_port", lambda port: None)
+    assert mount._configure_connection()
+    assert not any(c[1] == "DEVICE_PORT" for c in client.sent)

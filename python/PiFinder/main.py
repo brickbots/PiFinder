@@ -524,6 +524,8 @@ def must_stay_awake(menu_manager, snapshot) -> bool:
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5, "CONFIRM": 2.0}
 # Seconds on screen of a console message of three lines or more.
 LONG_MESSAGE_SECONDS = 6.0
+# ui_queue commands of the web server -> mount process command types.
+MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
 
 
 def show_status_message(menu_manager, console, message) -> None:
@@ -1125,6 +1127,9 @@ def main(
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")
+                elif ui_command in MOUNT_UI_COMMANDS:
+                    # Park and unpark from the web page.
+                    mountcontrol_queue.put({"type": MOUNT_UI_COMMANDS[ui_command]})
                 elif ui_command == "reload_config":
                     cfg.load_config()
                     mountcontrol_queue.put({"type": "reload_config"})

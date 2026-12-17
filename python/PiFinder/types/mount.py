@@ -25,6 +25,9 @@ class MountStatus:
     translated by the mount process. ``distance_deg`` is the angle from the
     mount position to the goto target, or None without a target. ``error``
     is the last fault ("Mount not found"), empty after a good init.
+    ``parked`` is True while the mount is parked or parks.
+    ``sync_offset_deg`` is the angle between the mount position and a fresh
+    plate solve while the mount stands still, else None.
     """
 
     phase: str
@@ -34,6 +37,8 @@ class MountStatus:
     model: str
     updated: float
     error: str = ""
+    parked: bool = False
+    sync_offset_deg: Optional[float] = None
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
@@ -61,6 +66,46 @@ def keeps_awake(status: Optional[MountStatus], now: Optional[float] = None) -> b
     return (
         status is not None and not status.is_stale(now) and status.phase in AWAKE_PHASES
     )
+
+
+# The screen offers a sync when the mount position and the plate solve
+# differ by at least this angle (degrees). A smaller difference is the
+# normal pointing error, and each goto corrects it (REFINE).
+SYNC_OFFSET_SHOW_DEG = 1.0
+
+# Phases without a connected mount.
+UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
+
+
+def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
+    """True when the mount process has a connected mount and its status is
+    current."""
+    now = time.time() if now is None else now
+    return (
+        status is not None
+        and not status.is_stale(now)
+        and status.phase not in UNCONNECTED_PHASES
+    )
+
+
+def needs_sync(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
+    """True when a connected mount points SYNC_OFFSET_SHOW_DEG or more away
+    from the plate solve, and is not parked."""
+    return (
+        is_connected(status, now)
+        and status is not None
+        and not status.parked
+        and status.sync_offset_deg is not None
+        and status.sync_offset_deg >= SYNC_OFFSET_SHOW_DEG
+    )
+
+
+def format_offset(offset_deg: float, whole: bool = False) -> str:
+    """A sync offset: one decimal below 10°, whole degrees from 10°, or
+    always whole degrees with ``whole``."""
+    if whole or round(offset_deg, 1) >= 10.0:
+        return f"{offset_deg:.0f}°"
+    return f"{offset_deg:.1f}°"
 
 
 def format_step(step_deg: float) -> str:
