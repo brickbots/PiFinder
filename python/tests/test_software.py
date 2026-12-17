@@ -1,4 +1,6 @@
 import builtins
+import importlib.util
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -423,6 +425,14 @@ class TestMigrationProgressBack:
         assert self._screen("Not supported", terminal=True).key_left() is True
 
 
+def _load_migration_calc():
+    path = Path(__file__).parent.parent / "scripts" / "nixos_migration_calc.py"
+    spec = importlib.util.spec_from_file_location("nixos_migration_calc", path)
+    calc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(calc)
+    return calc
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "model,ok",
@@ -435,11 +445,21 @@ class TestMigrationProgressBack:
     ],
 )
 def test_migration_model_check(model, ok):
-    import importlib.util
-    from pathlib import Path
-
-    path = Path(__file__).parent.parent / "scripts" / "nixos_migration_calc.py"
-    spec = importlib.util.spec_from_file_location("nixos_migration_calc", path)
-    calc = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(calc)
+    calc = _load_migration_calc()
     assert calc.model_supported(model) is ok
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "size_bytes,ok",
+    [
+        (15_931_539_456, True),  # a 16 GB card, 14.8 GiB
+        (14_500_000_000, True),  # a small 16 GB card
+        (31_914_983_424, True),  # a 32 GB card
+        (7_948_206_080, False),  # an 8 GB card
+        (0, False),  # lsblk gave no size
+    ],
+)
+def test_migration_sd_size_check(size_bytes, ok):
+    calc = _load_migration_calc()
+    assert calc.sd_size_ok(size_bytes) is ok
