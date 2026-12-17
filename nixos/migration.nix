@@ -163,10 +163,13 @@
   # ---------------------------------------------------------------------------
   # Complete the migrated WiFi networks (ADR 0039)
   # ---------------------------------------------------------------------------
-  # The migration converts each Pi OS network to a keyfile with its SSID and
-  # password only. This service adds the rest from the Pi OS files: the WiFi
-  # country, hidden networks, WPA3-only networks, no protected management
-  # frames and the priority (pkgs/wifi-repair.nix). The files are in
+  # The converter of Pi OS 2.6.4 writes a keyfile with the SSID and the
+  # password only, and it can get both wrong. This service writes each
+  # network again from the Pi OS files, with the WiFi country, hidden
+  # networks, WPA3-only networks, no protected management frames and the
+  # priority (pkgs/wifi-repair.nix). It uses the Python modules that the
+  # converter of Pi OS 2.6.5 uses (python/PiFinder/pios_wifi.py and
+  # wifi_spec.py), so the two write the same keyfile. The files are in
   # /var/lib/pifinder/migrated-wifi (the migration of Pi OS 2.6.5 and later
   # keeps them there) or in /ext2_saved/image. The script marks itself as
   # done; until then it runs at each boot that still has one of the two

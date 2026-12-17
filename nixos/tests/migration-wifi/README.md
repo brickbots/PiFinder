@@ -3,8 +3,13 @@
 Tests the WiFi of a device after the move from Pi OS. The Pi OS 2.6.4
 converter writes wrong NetworkManager keyfiles for some networks: it cuts a
 password at `#` and escapes `;` and `\` in a way that NetworkManager does not
-read. `pifinder-wifi-repair` (`nixos/pkgs/wifi-repair.nix`) writes the
-networks again from the old `wpa_supplicant.conf`. It reads that file from
+read. `pifinder-wifi-repair` (`nixos/pkgs/wifi-repair.nix`, which runs
+`python/PiFinder/wifi_repair.py`) writes the networks again from the old
+`wpa_supplicant.conf`. The repair and the converter of Pi OS 2.6.5 read that
+file and make each keyfile with one module, `python/PiFinder/pios_wifi.py`.
+The rules for a name and a password are in `python/PiFinder/wifi_spec.py`.
+The unit tests are `python/tests/test_pios_wifi.py`, `test_wifi_repair.py`
+and `test_wifi_spec.py`. The repair reads the Pi OS file from
 the copy that the Pi OS migration keeps in `/var/lib/pifinder/migrated-wifi`
 (2.6.5 and later), else from the old ext4 image `/ext2_saved/image`.
 
