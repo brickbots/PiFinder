@@ -10,8 +10,10 @@ name: coverage
 #
 # The job summary has the percentage for each test set. The "coverage-html"
 # artifact shows each file line by line, with the test sets that ran each line.
-# The "coverage-record" artifact has the figures of this commit as JSON. On a
-# pull request the summary also has the coverage of the changed lines.
+# The "coverage-record" artifact has the figures of this commit as JSON.
+#
+# The job runs for each push to main, thus for each merged pull request. It
+# does not run on a pull request.
 #
 # The "nox" workflow decides if the tests pass. A test failure here gives a
 # warning and the job continues, because the figures stay useful.
@@ -19,8 +21,6 @@ on:
   push:
     branches:
       - main
-      - nixos
-  pull_request:
   workflow_dispatch:
 permissions:
   contents: read
@@ -42,9 +42,6 @@ jobs:
       FUZZ_SEED: "1"
     steps:
       - uses: actions/checkout@v4
-        with:
-          # diff-cover compares with the base branch.
-          fetch-depth: 0
       - uses: astral-sh/setup-uv@v5
         with:
           enable-cache: true
@@ -81,7 +78,6 @@ jobs:
           uv run coverage combine --keep --data-file=covdata/all \
             covdata/unit covdata/ui-modules covdata/integration covdata/fuzz
           uv run coverage html --data-file=covdata/all -d htmlcov
-          uv run coverage xml --data-file=covdata/all -o coverage.xml
           {
             echo '## Line coverage'
             uv run python -m tools.coverage_summary \
@@ -92,13 +88,6 @@ jobs:
               all=covdata/all \
               --commit "$GITHUB_SHA" --record coverage-record.json
           } >> "$GITHUB_STEP_SUMMARY"
-      - name: Coverage of the changed lines
-        if: github.event_name == 'pull_request'
-        run: |
-          uvx diff-cover coverage.xml \
-            --compare-branch "origin/$GITHUB_BASE_REF" \
-            --format markdown:diff-cover.md
-          cat diff-cover.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload the HTML report
         uses: actions/upload-artifact@v4
         with:

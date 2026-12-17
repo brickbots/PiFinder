@@ -9,8 +9,8 @@ name: ui-fuzz-nightly
 # that the campaign ran, and the "ui-fuzz-coverage" artifact has the HTML
 # report and the figures as JSON.
 #
-# A scheduled workflow runs only from the default branch. A pull request that
-# changes this file runs a short campaign, to test the workflow itself.
+# A scheduled workflow runs only from the default branch, which is main. The
+# job does not run on a pull request.
 on:
   schedule:
     - cron: "17 2 * * *"
@@ -19,9 +19,6 @@ on:
       minutes:
         description: Minutes to fuzz
         default: "30"
-  pull_request:
-    paths:
-      - .github/workflows/ui-fuzz-nightly.yml
 permissions:
   contents: read
   issues: write
@@ -38,7 +35,7 @@ jobs:
         shell: bash
         working-directory: ./python
     env:
-      FUZZ_MINUTES: ${{ github.event_name == 'pull_request' && '3' || inputs.minutes || '30' }}
+      FUZZ_MINUTES: ${{ inputs.minutes || '30' }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v5
@@ -65,7 +62,7 @@ jobs:
             --corpus fuzz_corpus/corpus.jsonl \
             --out fuzz_findings | tee fuzz.log
       - name: Save the corpus
-        if: always() && github.event_name != 'pull_request'
+        if: always()
         uses: actions/cache/save@v4
         with:
           path: python/fuzz_corpus
@@ -109,7 +106,7 @@ jobs:
           if-no-files-found: ignore
       # One issue per signature: a finding that has an open issue adds none.
       - name: Open issues
-        if: failure() && github.event_name != 'pull_request'
+        if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
