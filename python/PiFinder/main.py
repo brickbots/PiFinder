@@ -424,7 +424,8 @@ def _build_pygame_keymaps():
     import pygame
     from PiFinder.keyboard_interface import KeyboardInterface
 
-    # +/= and - for PLUS/MINUS, Enter/Space/Z for SQUARE, M for LNG_SQUARE
+    # +/= and - for PLUS/MINUS, Enter/Space/Z for SQUARE, M for LNG_SQUARE,
+    # X for LNG_1 (a long press of key 1)
     key_map = {
         pygame.K_LEFT: KeyboardInterface.LEFT,
         pygame.K_UP: KeyboardInterface.UP,
@@ -440,6 +441,7 @@ def _build_pygame_keymaps():
         pygame.K_SPACE: KeyboardInterface.SQUARE,
         pygame.K_z: KeyboardInterface.SQUARE,
         pygame.K_m: KeyboardInterface.LNG_SQUARE,
+        pygame.K_x: KeyboardInterface.LNG_1,
         pygame.K_0: 0,
         pygame.K_1: 1,
         pygame.K_2: 2,
@@ -1324,6 +1326,13 @@ def main(
                         # Long square is marking menu
                         if keycode == keyboard_base.LNG_SQUARE:
                             menu_manager.key_long_square()
+
+                        # A long press of key 1: HOLD_1 while the key is
+                        # down (keypad), LNG_1 from the other backends.
+                        if keycode == keyboard_base.HOLD_1:
+                            menu_manager.key_long_number(1, held=True)
+                        if keycode == keyboard_base.LNG_1:
+                            menu_manager.key_long_number(1)
 
                         # Power button: jump to / confirm shutdown
                         if keycode == keyboard_base.POWER_BTN:

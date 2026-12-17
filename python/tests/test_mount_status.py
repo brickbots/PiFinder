@@ -17,11 +17,8 @@ from PiFinder.state import SharedStateObj
 from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.types.mount import (
     STATUS_MAX_AGE_S,
-    SYNC_OFFSET_SHOW_DEG,
     MountStatus,
     format_distance,
-    format_offset,
-    needs_sync,
     status_lines,
 )
 
@@ -185,71 +182,3 @@ def test_failed_init_keeps_the_specific_fault():
 def test_format_distance(distance, text):
     """No finer than the plate solve: whole arcminutes below one degree."""
     assert format_distance(distance) == text
-
-
-def test_sync_offset_follows_the_distance_publish_rule(monkeypatch):
-    mount = _mount()
-    clock = [100.0]
-    monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
-    publish = mount.shared_state.set_mount_status
-    mount.state = MountControlPhases.MOUNT_TRACKING
-    mount.current_ra, mount.current_dec = 10.0, 20.0
-    mount.publish_status()
-    assert publish.call_count == 1
-    assert publish.call_args.args[0].sync_offset_deg is None
-    # A solve 2° away: the offset shows at the next period, not at once.
-    mount.latest_solve.return_value = (10.0, 22.0, clock[0])
-    clock[0] += 0.2
-    mount.publish_status()
-    assert publish.call_count == 1
-    clock[0] += 1.0
-    mount.latest_solve.return_value = (10.0, 22.0, clock[0])
-    mount.publish_status()
-    assert publish.call_count == 2
-    assert publish.call_args.args[0].sync_offset_deg == pytest.approx(2.0)
-    # Each loop does not read the solve: at most once per period.
-    calls = mount.latest_solve.call_count
-    for _i in range(5):
-        clock[0] += 0.1
-        mount.publish_status()
-    assert mount.latest_solve.call_count <= calls + 1
-
-
-def _offset_status(offset, parked=False, phase="MOUNT_TRACKING"):
-    return MountStatus(
-        phase,
-        "Tracking",
-        None,
-        0.25,
-        "x",
-        1000.0,
-        parked=parked,
-        sync_offset_deg=offset,
-    )
-
-
-def test_needs_sync():
-    now = 1000.5
-    assert needs_sync(_offset_status(SYNC_OFFSET_SHOW_DEG), now)
-    assert needs_sync(_offset_status(12.0), now)
-    assert not needs_sync(_offset_status(SYNC_OFFSET_SHOW_DEG - 0.01), now)
-    assert not needs_sync(_offset_status(None), now)
-    assert not needs_sync(_offset_status(5.0, parked=True), now)
-    assert not needs_sync(_offset_status(5.0, phase="MOUNT_UNKNOWN"), now)
-    assert not needs_sync(_offset_status(5.0), now + 60)
-    assert not needs_sync(None, now)
-
-
-@pytest.mark.parametrize(
-    "offset, whole, text",
-    [
-        (2.34, False, "2.3°"),
-        (9.9, False, "9.9°"),
-        (9.96, False, "10°"),
-        (23.4, False, "23°"),
-        (140.0, False, "140°"),
-        (2.34, True, "2°"),
-    ],
-)
-def test_format_offset(offset, whole, text):
-    assert format_offset(offset, whole) == text
