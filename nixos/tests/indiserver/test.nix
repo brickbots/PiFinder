@@ -6,7 +6,8 @@
 #   by the pifinder user as PiFinder does, loads the telescope simulator.
 # - USB contention: ModemManager is off, and the udev rule keeps gpsd hotplug
 #   off the tty whose name or link is in /var/lib/pifinder/mount/usb (the
-#   mount port). The test sends real udev events: udevadm test does not run
+#   mount port), or off every USB serial tty except a u-blox GPS with the
+#   port "auto". The test sends real udev events: udevadm test does not run
 #   the helper program of the rule. QEMU emulates only an FTDI bridge, which gpsd does not
 #   claim, so a test rule claims it the way 25-gpsd.rules claims a CP210x.
 #
@@ -114,6 +115,9 @@
     print("by-id:", by_id)
     assert by_id
     mount_port(by_id[0])
+    assert "gpsdctl@" not in wants()
+    # Auto: every USB serial tty except a u-blox GPS is the mount port.
+    mount_port("auto")
     assert "gpsdctl@" not in wants()
     machine.succeed("rm /var/lib/pifinder/mount/usb")
     assert "gpsdctl@ttyUSB0" in wants()

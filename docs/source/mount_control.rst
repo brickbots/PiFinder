@@ -23,8 +23,11 @@ Connect the mount
 
 USB
    Connect a USB cable from the mount controller to the PiFinder.  The port is
-   usually ``/dev/ttyUSB0`` (most USB-serial cables and ESP32 boards) or
-   ``/dev/ttyACM0`` (boards with native USB, such as a Teensy).
+   **Auto** by default: at each connect, the PiFinder uses the one USB-serial
+   device that is not a GPS receiver.  If it finds none, or more than one, it shows
+   **Select USB port**.  Then select the port yourself.  It is usually
+   ``/dev/ttyUSB0`` (most USB-serial cables and ESP32 boards) or ``/dev/ttyACM0``
+   (boards with native USB, such as a Teensy).
 
 WiFi, mount as access point
    The mount makes its own WiFi network.  OnStepX uses ``192.168.0.1``, port
@@ -56,13 +59,22 @@ On the PiFinder
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
      default.  For another address, use the web interface.
-   - **Port** and **Baud Rate**: for USB.  OnStep and most mounts use 9600 baud.
+   - **Port** and **Baud Rate**: for USB.  **Auto** finds the mount port at each
+     connect.  OnStep and most mounts use 9600 baud.
+   - **Min altitude**: the lowest altitude for a goto or a manual move (see
+     **Altitude limit** below).  Default 0°.
+   - **Set mount limit**: On or Off (default).  On: the PiFinder also writes the
+     minimum altitude to the mount's own limit.
+   - **Reconnect**: connect the mount again.  Use it when the PiFinder shows the
+     mount as connected but the mount does not answer.  A parked mount stays parked.
 
 In the web interface
    Open **Mount** in the menu of the web interface.  The page has the same settings
-   except **Arrows**.  It also has a free field for the USB port (for example a
-   ``/dev/serial/by-id/...`` link), a free field for the WiFi address
-   (``host:port``), and the **presets**.
+   except **Arrows**.  The two limit settings are **Minimum altitude** and
+   **PiFinder overrides mount limits**.  The page also has a free field for the USB
+   port (for example a ``/dev/serial/by-id/...`` link), a free field for the WiFi
+   address (``host:port``), the **presets**, and a **Park** button (**Unpark** when
+   the mount is parked).  The browser asks you to confirm a park or an unpark.
 
 Presets
    A preset sets the mount, the connection, the port, the baud rate and the
@@ -78,17 +90,25 @@ Use the mount
 -------------
 
 When mount control is on and the mount is connected, the PiFinder shows **Mount
-ready**.  It has sent the GPS location and the time to the mount, unparked it, and
-started sidereal tracking.
+connected**.  It has sent the GPS location and the time to the mount and started
+sidereal tracking.  A parked mount stays parked, with no tracking: unpark it with **7**
+(see **Park the mount** below).
+
+The PiFinder syncs the mount to the first plate solve after the connect, while the
+mount does not move, and shows **Mount synced**.  Before each goto it syncs the mount
+again to the last plate solve, if that solve is at most 5 seconds old.  You do not need
+to sync the mount yourself.
 
 On an object's detail screen, the number keys control the mount:
 
 ===========  ==================================================================
 Key          Action
 ===========  ==================================================================
-**1**        Init: connect the mount again and sync it to the last plate solve.
+**1**        Sync the mount to the last plate solve.  Without a connected
+             mount: connect the mount.
 **5**        Goto the object on the screen, and open the mount page.
-**7**        Sync the mount to the last plate solve.
+**7**        Park the mount, or unpark a parked mount.  Confirm with the
+             **square** key (see **Park the mount** below).
 **0**        Stop the mount.
 **8** **2**  Move up or down in the view by one step.
 **4** **6**  Move left or right in the view by one step.
@@ -112,7 +132,14 @@ shows, or use the marking menu.  Its top band shows what the mount
 does now, for example **SLEWING 12.4°** with the distance to the object, the step size,
 and a bar that fills while the mount slews.  Below the band is a map of the keypad: each
 function is where its key is, with **GOTO** in the middle, the four directions around it
-and **STOP** across the bottom.  A key flashes when you press it.  On this page the
+and **STOP** across the bottom.  A key flashes when you press it.
+
+Key **1** (**Sync**) is dim while the mount position agrees with the plate solve.  It
+still works.  When the mount position is 1° or more away from a fresh plate solve, and
+the mount stands still, the key is bright and shows the difference, for example **Sync
+2°**.  A smaller difference is the normal pointing error, and each goto corrects it.  On
+a small screen a large difference shows below the word, or not at all.  A parked mount
+gets no sync: the PiFinder shows **Mount parked**.  On this page the
 progress messages do not pop up, because the band shows them; warnings still pop up.
 The **Mount** page of the web interface shows the same status.
 
@@ -126,9 +153,10 @@ directions.
 So **LEFT** moves the mount on this page and does not go back.  To leave the page,
 press the **square** key.
 
-Hold the **square** key on the mount page for its marking menu: **CONNECT** (connect
-the mount again), **SETUP** (the Mount Control settings), **STEP** (the step goes back
-to 20% of the field) and **ARROWS** (switch between the eyepiece view and the compass).
+Hold the **square** key on the mount page for its marking menu: **SETUP** (the Mount
+Control settings), **STEP** (the step goes back to 20% of the field) and **ARROWS**
+(switch between the eyepiece view and the compass).  To connect a connected mount
+again, use **Reconnect** in the Mount Control settings.
 
 When no mount is connected, the mount page is a connection screen instead.  It shows
 why the mount is not connected (for example **Mount not found** or **No INDI
@@ -137,10 +165,11 @@ server**), the mount and the link that are set up, and two actions: **1 Connect*
 because a goto can run while the PiFinder connects.  The other number keys do nothing
 on this screen, and the arrow keys work as on the other pages of the object.
 
-After each command, the PiFinder shows a short message: **Slewing**, **Target
-reached**, **Refining 1/3**, **On target**, **Mount synced**, **Mount stopped**, or
-the step, for example **North 14.6'**.  A fault shows as a warning, for example
-**Mount not found** or **Goto failed!**.
+After each command, the PiFinder shows a short message: **Mount connected**,
+**Slewing**, **Target reached**, **Refining 1/3**, **On target**, **Mount synced**,
+**Mount stopped**, **Parking**, **Unparked**, or the step, for example **North
+14.6'**.  These messages show on every screen except the mount page.  A fault shows as
+a warning, for example **Mount not found** or **Goto failed!**.
 
 After a goto, the PiFinder waits for a plate solve that was taken after the mount
 stopped.  If the object is more than 0.01° from the center, the PiFinder syncs the
@@ -148,6 +177,42 @@ mount and moves again, at most three times.  It then shows **On target** or
 **Refine stopped**.
 After a manual move the band shows **TRACKING** and the distance to the object,
 because the object is no longer in the center.
+
+Park the mount
+   Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band
+   shows **PARK MOUNT?** and key **7** shows inverted.  Press the **square** key to
+   park the mount: it moves to its park position, stops tracking, and the band shows
+   **PARKED**.  Any other key, leaving the page, or 10 seconds without a key cancels
+   the park.  **0** cancels it and stops the mount.  While the mount parks, **0** stops
+   it.
+
+   While the mount is parked, key **7** shows **Unpark**.  Press **7** and then the
+   **square** key (**UNPARK MOUNT?**) to unpark the mount.  It then tracks again.  A
+   parked mount does not goto or move: the PiFinder shows **Mount parked**.  The
+   PiFinder also shows a park that you did with the hand controller.  A mount without
+   a park position shows **Mount has no park**.
+
+Altitude limit
+   The PiFinder does not move the mount below the **Min altitude** (default 0°).  It
+   needs the GPS location and the time for this check.  Without them, there is no
+   check.
+
+   - A goto to an object below the limit does not start.  The PiFinder shows
+     **Target too low**.
+   - A step that goes down to below the limit does not start.  The PiFinder shows
+     **Altitude limit**.  A step up is always possible, so you can move the mount up
+     when it is below the limit.
+   - A held arrow that moves the mount down below the limit stops, with **Altitude
+     limit**.
+
+   This check is in addition to the limits of the mount itself.  With **Set mount
+   limit** On, the PiFinder also writes the minimum altitude to the mount's own
+   limit, after each connect and when you change the setting.  The PiFinder does this
+   for OnStep, LX200 classic, ZWO AM5 and Pegasus NYX-101 mounts.  It uses the
+   nearest value that the mount accepts: OnStep and NYX-101 take at most 30° and 0°,
+   the AM5 from 0° to 30°.  Other mounts keep their own limit.  When you turn the
+   setting Off, or select **Off** as the limit, the PiFinder does not put back the old
+   limit of the mount.  Set it again with the hand controller or the mount's app.
 
 What the PiFinder does to keep the mount safe
    - **0** sends a stop to the mount every time you press it, also when the
@@ -159,8 +224,8 @@ What the PiFinder does to keep the mount safe
    - When the PiFinder loses the connection to the mount software, it shows
      **Mount connection lost** and connects again.
    - When a stop, a goto or a sync fails three times, the PiFinder does not connect
-     again by itself, because a new connection unparks the mount and starts
-     tracking.  Press **1** to connect again.
+     again by itself, because a new connection starts tracking.  Press **1** to
+     connect again.
 
 
 Troubleshooting
@@ -175,8 +240,15 @@ Troubleshooting
    the WiFi model of your mount (for example "AZ-GTi Alt-Az WiFi").
 
 **Mount not connected**
-   You pressed **0**, but no mount is connected.  If the mount moves, use its hand
-   controller or its own stop button.
+   You pressed **0** or **7**, but no mount is connected.  If the mount moves, use its
+   hand controller or its own stop button.
+
+**Select USB port**
+   The port is **Auto**, and the PiFinder found no USB-serial device for the mount, or
+   more than one.  Check the cable, or select the port of the mount.
+
+**Target too low**, **Altitude limit**
+   The goto or the move goes below the **Min altitude**.  See **Altitude limit** above.
 
 **Mount connection lost**
    The mount software restarted, for example after a driver fault.  The PiFinder
@@ -188,7 +260,9 @@ Troubleshooting
    until you plug it in again.
 
 A USB GPS and a USB mount at the same time
-   The GPS software takes every USB-serial port except the mount port.  With two
+   The GPS software takes every USB-serial port except the mount port.  With the port
+   **Auto**, every USB-serial port except a u-blox GPS is a mount port, so a USB GPS of
+   another make does not work.  Then select the port of the mount.  With two
    USB-serial cables, the numbers ``ttyUSB0`` and ``ttyUSB1`` can change when you
    plug them in.  On the **Mount** page of the web interface, set the port to the
    ``/dev/serial/by-id/...`` link of the mount: it does not change.  The built-in GPS

@@ -31,9 +31,11 @@ from PiFinder.ui.ui_utils import (
     draw_pointing_instructions,
 )
 from PiFinder import calc_utils
+from PiFinder.mount_settings import AUTO_PORT
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,
     CONNECT_KEY,
+    PARK_KEY,
     SETTINGS_KEY,
     MountPageState,
     MountSetup,
@@ -184,7 +186,7 @@ class UIObjectDetails(UIModule):
         # On the mount page: quick mount settings. The labels are short, as
         # they sit on the ring of the marking menu.
         self._mount_marking_menu = MarkingMenu(
-            up=MarkingMenuOption(label=_("CONNECT"), callback=self.mm_reconnect),
+            up=MarkingMenuOption(),
             left=MarkingMenuOption(label=_("ARROWS"), callback=self.mm_toggle_arrows),
             right=MarkingMenuOption(label=_("SETUP"), menu_jump="mount_settings"),
             down=MarkingMenuOption(label=_("STEP"), callback=self.mm_reset_step),
@@ -539,8 +541,9 @@ class UIObjectDetails(UIModule):
             self._load_image()
 
     def inactive(self):
-        # Leaving the screen ends a continuous move.
+        # Leaving the screen ends a continuous move and a park confirmation.
         self.arrow_hold_end()
+        self._mount_page_state.cancel()
         super().inactive()
 
     def active(self):
@@ -722,6 +725,7 @@ class UIObjectDetails(UIModule):
                 # Mount control was turned off while the page was open.
                 self.object_display_mode = DM_LOCATE
                 self.marking_menu = self._object_marking_menu
+                self._mount_page_state.cancel()
 
         elif self.object_display_mode == DM_CONTRAST:
             # Display contrast reserve explanation page
@@ -795,6 +799,14 @@ class UIObjectDetails(UIModule):
         for a module.  Invoked when the square
         key is pressed
         """
+        # On the mount page the square key confirms a park or an unpark.
+        confirm = self._mount_page_state.confirming()
+        self._mount_page_state.cancel()
+        if self.object_display_mode == DM_MOUNT and confirm is not None:
+            self._mount_command({"type": confirm})
+            self._mount_page_state.press(PARK_KEY)
+            self.update()
+            return
         # Leaving the mount page ends a continuous move.
         self.arrow_hold_end()
         # Cycle: LOCATE -> POSS -> DESC -> CONTRAST -> (MOUNT) -> LOCATE
@@ -881,8 +893,12 @@ class UIObjectDetails(UIModule):
         return self._arrows_move_mount()
 
     def arrow_hold(self, direction: str) -> None:
-        """A held arrow moves the mount until the release."""
+        """A held arrow moves the mount until the release. During a park
+        confirmation it only cancels the confirmation."""
         if not self._arrows_move_mount():
+            return
+        if self._mount_page_state.confirming() is not None:
+            self._mount_page_state.cancel()
             return
         key = {"up": 8, "down": 2, "left": 4, "right": 6}[direction]
         north, east = self._sky_directions()[key]
@@ -970,7 +986,7 @@ class UIObjectDetails(UIModule):
         return MountSetup(
             model=cfg.get_option("mount_control_model", ""),
             connection=cfg.get_option("mount_control_connection", "usb"),
-            port=cfg.get_option("mount_control_port", "/dev/ttyUSB0"),
+            port=cfg.get_option("mount_control_port", AUTO_PORT),
             baud=cfg.get_option("mount_control_baud", 9600),
             address=cfg.get_option("mount_control_address", ""),
         )
@@ -1028,6 +1044,12 @@ class UIObjectDetails(UIModule):
         """Mount control keys, in every display mode."""
         if not self.mount_control:
             return
+        # During a park confirmation any key cancels it, and does nothing
+        # else. STOP still stops.
+        if self._mount_page_state.confirming() is not None:
+            self._mount_page_state.cancel()
+            if number != 0:
+                return
         # STOP works on every screen, also while the status is not
         # "connected": a goto can still run then.
         if number == 0:
@@ -1046,8 +1068,17 @@ class UIObjectDetails(UIModule):
                 self.jump_to_label("mount_settings")
             return
         if number == 1:
-            self._mount_command({"type": "init"})
-            self._key_feedback(number, _("Init mount"))
+            # A connected mount: sync to the last plate solve (the mount
+            # process refuses it on a parked mount). Else connect. The
+            # Reconnect item of the mount settings connects again.
+            if is_connected(self.snapshot.mount_status()):
+                # Without coordinates the mount process syncs to the last
+                # solve.
+                self._mount_command({"type": "sync"})
+                self._key_feedback(number, _("Sync mount"))
+            else:
+                self._mount_command({"type": "init"})
+                self._key_feedback(number, _("Init mount"))
         elif number == 5:
             # Catalog coordinates are J2000; the mount process converts them.
             self._mount_command(
@@ -1062,10 +1093,8 @@ class UIObjectDetails(UIModule):
             # Watch the slew and correct it on the mount page.
             if self.object_display_mode != DM_MOUNT:
                 self._open_mount_page()
-        elif number == 7:
-            # Without coordinates the mount process syncs to the last solve.
-            self._mount_command({"type": "sync"})
-            self._key_feedback(number, _("Sync mount"))
+        elif number == PARK_KEY:
+            self._ask_park()
         elif number == 3:
             self._mount_command({"type": "reduce_step_size"})
             self._key_feedback(number, "")
@@ -1082,6 +1111,18 @@ class UIObjectDetails(UIModule):
                 }
             )
             self._key_feedback(number, "")
+
+    def _ask_park(self) -> None:
+        """Key 7: open the mount page and ask for the square key, which then
+        parks the mount, or unparks a parked mount."""
+        status = self.snapshot.mount_status()
+        if not is_connected(status):
+            self._key_feedback(PARK_KEY, _("Mount not connected"))
+            return
+        if self.object_display_mode != DM_MOUNT:
+            self._open_mount_page()
+        self._mount_page_state.ask("unpark" if status.parked else "park")
+        self.update()
 
     def _sky_directions(self) -> dict[int, tuple[float, float]]:
         """The sky move of each direction key, from the arrow setting, the
@@ -1116,11 +1157,6 @@ class UIObjectDetails(UIModule):
             _("Step reset") + "\n" + _("{percent} of field").format(percent="20%"),
             1.5,
         )
-        return True
-
-    def mm_reconnect(self, _marking_menu, _menu_item) -> bool:
-        self._mount_command({"type": "init"})
-        self.message(_("Reconnecting"), 1)
         return True
 
     def key_plus(self):

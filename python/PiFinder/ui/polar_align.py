@@ -24,7 +24,9 @@ from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from PiFinder.i18n import N_
 from PiFinder import calc_utils
+from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
 from PiFinder.mountcontrol_interface import (
+    RA_ROTATION_MIN_ALT_DEG,
     local_sidereal_deg,
     plan_ra_rotation,
 )
@@ -238,11 +240,21 @@ class UIPolarAlign(UIModule):
             MOUNT_ROTATION_DEG,
             MAX_POINTS - max(1, len(self.solves)),
             MOUNT_ROTATION_MIN_DEG,
+            self._rotation_min_alt(),
         )
         if self._rotation_step is None:
             self.message(_("Start nearer the meridian"), 3)
             return False
         return True
+
+    def _rotation_min_alt(self) -> float:
+        """The lowest altitude at the ends of a rotation: the rotation
+        limit of the mount process, or the altitude limit of the mount
+        settings when that is higher."""
+        min_alt = MountSettings.from_config(self.config_object).min_alt
+        if min_alt == MIN_ALT_OFF:
+            return RA_ROTATION_MIN_ALT_DEG
+        return max(RA_ROTATION_MIN_ALT_DEG, float(min_alt))
 
     def _rotate_mount(self) -> None:
         if self._rotation_step is None and not self._plan_rotation():
@@ -726,8 +738,12 @@ class UIPolarAlign(UIModule):
     def _capture_or_turn(self) -> None:
         """SQUARE in AIM. In mount mode the first capture needs a safe plan
         for the rotations, and a rotation that did not finish runs again
-        before the next capture."""
+        before the next capture. A parked mount does not turn."""
         if self._mount_mode():
+            status = self._connected_mount()
+            if status is not None and status.parked:
+                self.message(_("Mount parked"), 2)
+                return
             if self._rotation_pending:
                 self._rotate_mount()
                 return

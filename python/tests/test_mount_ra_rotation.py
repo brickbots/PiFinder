@@ -41,6 +41,7 @@ class RotatingMount(MountControlBase):
         shared_state = Mock(spec=SharedStateObj)
         shared_state.datetime.return_value = DT
         shared_state.location.return_value = location
+        shared_state.solution.return_value = None
         super().__init__(Queue(), Queue(), shared_state)
         self.start_motion = Mock(return_value=True)
         self.stop_motion = Mock(return_value=True)
@@ -378,6 +379,42 @@ def test_altaz_mount_is_refused():
     assert mount.warnings() == ["Not equatorial"]
     assert mount.mount_status().altaz is True
     assert mount.mount_status().rotation == ROTATION_REFUSED
+
+
+def test_parked_mount_is_refused():
+    mount = RotatingMount()
+    mount._parked = True
+    rotate(mount, -20.0)
+    mount.start_motion.assert_not_called()
+    assert mount.warnings() == ["Mount parked"]
+    assert mount.mount_status().rotation == ROTATION_REFUSED
+
+
+@pytest.mark.parametrize("limit, turns", [(None, True), (30.0, True), (45.0, False)])
+def test_rotation_keeps_the_altitude_limit(limit, turns):
+    """A turn of 20° to the west and the overshoot end at hour angle 56°,
+    altitude 43.9°. The ends must be above the altitude limit."""
+    mount = RotatingMount()
+    mount.altitude_limit = Mock(return_value=limit)
+    rotate(mount, -20.0)
+    assert mount.start_motion.called is turns
+    if not turns:
+        assert mount.warnings() == ["RA turn not safe"]
+        assert mount.mount_status().rotation == ROTATION_REFUSED
+
+
+def test_room_with_a_higher_altitude_limit():
+    # At declination +30° the altitude is 30° at hour angle 78.1°.
+    _east, west = ra_rotation_room(30.0, 30.0, LAT, min_alt_deg=30.0)
+    assert west == pytest.approx(48.1, abs=0.1)
+
+
+def test_stop_drops_a_waiting_rotation():
+    mount = RotatingMount()
+    mount.mount_queue.put({"type": "rotate_ra", "angle_deg": -20.0, "id": 1})
+    mount.mount_queue.put({"type": "stop_movement"})
+    assert mount._take_urgent() == {"type": "stop_movement"}
+    assert not mount._pending
 
 
 # Item 7: the names of the attributes.
