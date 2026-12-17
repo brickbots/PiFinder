@@ -78,3 +78,9 @@ def test_the_page_has_the_limit_fields(mount_client):
     assert '<option value="0" selected>' in html
     assert 'name="limit_override"' in html
     assert '<option value="auto">' in html
+
+
+def test_the_page_has_the_tracking_checkbox_on_by_default(mount_client):
+    _server, client = mount_client
+    html = client.get("/mount").get_data(as_text=True)
+    assert 'name="tracking" id="tracking" checked' in html

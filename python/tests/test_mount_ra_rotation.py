@@ -442,3 +442,39 @@ def test_attributes_do_not_hide_methods():
         ):
             hidden.append(name)
     assert hidden == []
+
+
+# Tracking off: the RA of a still mount rises at the sidereal rate.
+
+
+def _untracked(mount: RotatingMount) -> RotatingMount:
+    mount.tracking_enabled = Mock(return_value=False)
+    mount.can_set_tracking = Mock(return_value=True)
+    mount.set_tracking = Mock(return_value=True)
+    mount.mount_connected = Mock(return_value=True)
+    return mount
+
+
+def test_a_mount_without_tracking_is_still_while_its_ra_drifts():
+    mount = _untracked(RotatingMount())
+    started = rotate(mount, -20.0)
+    mount.turn(-20.5, started + 1)
+    # Sidereal drift plus 0.007° of report noise: still.
+    rate = mountcontrol_interface.SIDEREAL_DEG_PER_S
+    mount.turn(rate * 1.5 + 0.007, started + 2.5)
+    mount.check_motion_timeout(started + 3.1)
+    assert mount.mount_status().rotation == ROTATION_DONE
+
+
+def test_the_rotation_end_stops_the_tracking_again():
+    mount = _untracked(RotatingMount())
+    mount.slew_active = lambda: mount._rotation is not None
+    started = rotate(mount, -20.0)
+    mount.check_tracking()
+    mount.turn(-20.5, started + 1)
+    mount.turn(mountcontrol_interface.SIDEREAL_DEG_PER_S * 3.0, started + 4)
+    assert mount.mount_status().rotation == ROTATION_DONE
+    mount.set_tracking.assert_not_called()
+    mount.check_tracking()
+    mount.set_tracking.assert_called_once_with(False)
+    assert mount.mount_status().text == "No tracking"

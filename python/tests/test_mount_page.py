@@ -491,3 +491,16 @@ def test_the_goto_hint_fits_128_px_in_each_language(lang):
     draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
     assert draw.textlength(hint, font=fonts.small.font) <= d.resX
     assert draw.textlength(question, font=fonts.bold.font) <= d.resX - 4
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+@pytest.mark.parametrize("distance", ["12.3°", "180.0°"])
+def test_no_tracking_and_a_distance_fit_128_px_in_each_language(lang, distance):
+    d = get_display("headless")
+    fonts = _fonts(d, lang)
+    phase = _translated(lang, "No tracking").upper()
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    # The room of the phase text in draw_mount_page.
+    room = d.resX - (int(draw.textlength(distance, font=fonts.bold.font)) + 2) - 4
+    assert draw.textlength(phase, font=fonts.bold.font) <= room
+    assert _fit(phase, fonts.bold, room) == phase
