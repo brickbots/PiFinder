@@ -1,7 +1,7 @@
 name: ui-fuzz-nightly
-# Runs the UI fuzzer (python/tools/ui_fuzz) for 30 minutes each night. The
-# corpus stays in a cache, so each night starts from the cases that the nights
-# before found. A finding fails the job, and its key scripts are in the
+# Runs the UI fuzzer (python/tools/ui_fuzz) for 30 minutes each night, and for
+# each push to main or nixos. The corpus stays in a cache, so each run starts
+# from the cases that the runs before found. A finding fails the job, and its key scripts are in the
 # "ui-fuzz-findings" artifact. If the repository has issues enabled, each new
 # finding also opens one issue.
 #
@@ -10,8 +10,12 @@ name: ui-fuzz-nightly
 # report and the figures as JSON.
 #
 # A scheduled workflow runs only from the default branch, which is main. The
-# job does not run on a pull request.
+# push trigger gives nixos its runs. The job does not run on a pull request.
 on:
+  push:
+    branches:
+      - main
+      - nixos
   schedule:
     - cron: "17 2 * * *"
   workflow_dispatch:

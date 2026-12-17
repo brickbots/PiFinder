@@ -12,8 +12,8 @@ name: coverage
 # artifact shows each file line by line, with the test sets that ran each line.
 # The "coverage-record" artifact has the figures of this commit as JSON.
 #
-# The job runs for each push to main, thus for each merged pull request. It
-# does not run on a pull request.
+# The job runs for each push to main or nixos, thus for each merged pull
+# request. It does not run on a pull request.
 #
 # The "nox" workflow decides if the tests pass. A test failure here gives a
 # warning and the job continues, because the figures stay useful.
@@ -21,6 +21,7 @@ on:
   push:
     branches:
       - main
+      - nixos
   workflow_dispatch:
 permissions:
   contents: read
