@@ -15,7 +15,7 @@ from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import indi_drivers, mount_settings
 from PiFinder import diagnostics
-from PiFinder.types.mount import status_lines
+from PiFinder.types.mount import is_connected, status_lines
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
@@ -327,6 +327,7 @@ class Server:
             "LNG_DOWN": self.ki.LNG_DOWN,
             "LNG_RIGHT": self.ki.LNG_RIGHT,
             "LNG_SQUARE": self.ki.LNG_SQUARE,
+            "LNG_1": self.ki.LNG_1,
             "POWER_BTN": self.ki.POWER_BTN,
         }
 
@@ -1188,18 +1189,26 @@ class Server:
                 # Show what was typed after an error.
                 values.update({k: form.get(k, "") for k in values})
                 values["enabled"] = form.get("enabled") == "on"
+                values["limit_override"] = form.get("limit_override") == "on"
+                values["recenter"] = form.get("recenter") == "on"
+                values["tracking"] = form.get("tracking") == "on"
             manufacturers: dict[str, list[str]] = {}
             for model in indi_drivers.mount_models():
                 manufacturers.setdefault(model.manufacturer, []).append(model.label)
+            status = self.shared_state.mount_status()
             return app.jinja_env.get_template("mount.html").render(
                 title=_("Mount"),
                 values=values,
                 manufacturers=manufacturers,
                 usb_ports=mount_settings.usb_port_choices(),
                 baud_rates=mount_settings.BAUD_RATES,
+                min_alt_choices=mount_settings.MIN_ALT_CHOICES,
+                min_alt_off=mount_settings.MIN_ALT_OFF,
                 presets=mount_settings.presets(cfg),
                 clients=mount_settings.wifi_clients(),
-                status_lines=status_lines(self.shared_state.mount_status()),
+                status_lines=status_lines(status),
+                connected=is_connected(status),
+                parked=status is not None and status.parked,
                 error_message=error_message,
                 status_message=status_message,
             )
@@ -1249,6 +1258,19 @@ class Server:
                 cfg,
                 status_message=_("Preset {name} applied").format(name=preset.name),
             )
+
+        @app.route("/mount/park", methods=["POST"])
+        @auth_required
+        def mount_park():
+            # The main process sends the command to the mount process.
+            self.ui_queue.put("mount_park")
+            return render_mount(config.Config(), status_message=_("Parking"))
+
+        @app.route("/mount/unpark", methods=["POST"])
+        @auth_required
+        def mount_unpark():
+            self.ui_queue.put("mount_unpark")
+            return render_mount(config.Config(), status_message=_("Unparking"))
 
         @app.route("/mount/preset/delete", methods=["POST"])
         @auth_required

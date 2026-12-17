@@ -54,7 +54,7 @@ ALT_KEYMAP: List[int] = [
 LONG_KEYMAP: List[int] = [
     K.NA, K.NA, K.NA, K.NA, K.LNG_UP,
     K.NA, K.NA, K.NA, K.NA, K.LNG_LEFT,
-    K.NA, K.NA, K.NA, K.NA, K.LNG_DOWN,
+    K.LNG_1, K.NA, K.NA, K.NA, K.LNG_DOWN,
     K.NA, K.NA, K.NA, K.LNG_SQUARE, K.LNG_RIGHT,
     K.LNG_LEFT, K.LNG_UP, K.LNG_DOWN, K.LNG_RIGHT, K.LNG_SQUARE,
 ]
@@ -133,7 +133,15 @@ class HoldTracker:
     the release key. The existing behaviour stays: UP/DOWN repeat and
     LEFT/RIGHT send their long codes after 1 s. A screen that does not use
     holds ignores the hold codes.
+
+    A long press of key 1 (after 1 s, as the other long presses) sends
+    HOLD_1 in place of LNG_1, and the release sends HOLD_END. The screen
+    then knows when the key goes up.
     """
+
+    # Long codes that the scanner sends as a hold code, with HOLD_END at
+    # the release.
+    LONG_HOLD_CODES = {K.LNG_1: K.HOLD_1}
 
     def __init__(self, keymap: List[int]):
         self._hold_code = {
@@ -161,6 +169,16 @@ class HoldTracker:
                 self._holding = keycode
                 return [self._arrow_keycodes[keycode]]
         return []
+
+    def long_press(self, keycode: int, long_code: int) -> int:
+        """The code to send for a long press of keycode: its hold code
+        (LONG_HOLD_CODES), or long_code. After a hold code the release of
+        the key sends HOLD_END."""
+        hold_code = self.LONG_HOLD_CODES.get(long_code)
+        if hold_code is None or self._holding is not None:
+            return long_code
+        self._holding = keycode
+        return hold_code
 
     def release(self, keycode: int) -> List[int]:
         """Codes to send after the normal release key."""

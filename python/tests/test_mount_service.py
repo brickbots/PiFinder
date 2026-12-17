@@ -61,3 +61,19 @@ def test_replug_when_the_rule_changes_for_a_present_port(tmp_path):
     # Neither the old nor the new port is present.
     assert not mount_service.apply(True, str(tmp_path / "ttyACM0"), markers, run)
     assert not mount_service.apply(False, None, markers, run)
+
+
+def test_auto_port_marker_and_replug(tmp_path):
+    markers = tmp_path / "markers"
+    markers.mkdir()
+    run = FakeRun()
+    devices = []
+    # Auto with no USB serial device: nothing to replug.
+    assert not mount_service.apply(True, "auto", markers, run, lambda: devices)
+    assert _markers(markers)["usb"] == "auto\n"
+    # Auto off again, now with a device present: it needs a replug.
+    devices.append("/dev/ttyUSB0")
+    assert mount_service.apply(True, None, markers, run, lambda: devices)
+    assert mount_service.apply(True, "auto", markers, run, lambda: devices)
+    # No change: no replug.
+    assert not mount_service.apply(True, "auto", markers, run, lambda: devices)

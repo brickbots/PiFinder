@@ -18,11 +18,11 @@ class KeyboardLocal(KeyboardInterface):
        0   1   2   3   4   5   6   7   8   9     <-- number keys
         q   w   e   r   .   .   .   i   .   .
          a   s   d   f   g   .   j   k   l
-          z   .   .   .   .   .   m   .   .   .
+          z   x   .   .   .   .   m   .   .   .
          ^   ^    ^^^^^^^^        ^ ^^^^^^- j=LNG_LEFT, i=LNG_UP, k=LNG_DOWN, l=LNG_RIGHT
          |   |    |               + m = LNG_SQUARE
          |   |    + e = ALT+0; d=ALT+LEFT, r=ALT+UP, f=ALT+DOWN, g=ALT+RIGHT
-         |   + w=ALT+PLUS, s=ALT+MINUS
+         |   + w=ALT+PLUS, s=ALT+MINUS, x=LNG_1
          + q=PLUS, a=MINUS, z=SQUARE
 
     Note: ALT_<key> means that SQUARE+<key> is pressed.
@@ -95,6 +95,8 @@ class KeyboardLocal(KeyboardInterface):
             keyboard.set_magickey_on_release("i", self.callback, self.LNG_UP)
             keyboard.set_magickey_on_release("k", self.callback, self.LNG_DOWN)
             keyboard.set_magickey_on_release("l", self.callback, self.LNG_RIGHT)
+            # x, next to z (SQUARE): a long press of key 1.
+            keyboard.set_magickey_on_release("x", self.callback, self.LNG_1)
         except Exception as e:
             logger.error("KeyboardLocal.__init__: {}".format(e))
         # keyboard.logger = True

@@ -1,14 +1,25 @@
 """The mount page of Object Details (ui/mount_page.py)."""
 
+import builtins
+import gettext
 import time
+from pathlib import Path
 
 import pytest
 from PIL import Image, ImageDraw
 
 from PiFinder.displays import get_display
+from PiFinder.ui.fonts import Fonts
 from PiFinder.types.mount import MountStatus
+from PiFinder.ui import mount_page
+from PiFinder.ui.base import UIModule
 from PiFinder.ui.mount_page import (
+    ICON_DOWN,
+    ICON_NEXT,
+    ICON_UP,
+    PARK_CONFIRM_S,
     PRESS_FLASH_S,
+    SQUARE_KEY,
     MountPageState,
     _fit,
     _progress,
@@ -18,6 +29,8 @@ from PiFinder.ui.mount_page import (
     draw_mount_page,
     is_connected,
     key_labels,
+    keypad_boxes,
+    next_cell_rows,
 )
 
 pytestmark = pytest.mark.unit
@@ -122,9 +135,94 @@ def test_band_texts_for_each_connection_state():
     assert _status_texts(_status(), NOW)[4] is True
 
 
-def test_key_one_connects_without_a_mount():
-    assert key_labels(True)[1][1] == "Init"
+def test_key_one_is_next_with_a_mount_and_connects_without():
+    assert key_labels(True)[1] == (ICON_NEXT, "Next")
     assert key_labels(False)[1][1] == "Connect"
+
+
+def test_the_step_detail_shows_the_slew_rate():
+    status = MountStatus(
+        "MOUNT_TRACKING", "Tracking", None, 0.2, "SAL-33", NOW, slew_rate="Centering"
+    )
+    assert _status_texts(status, NOW)[2] == "step 12.0' · Centering"
+    assert _status_texts(_status(), NOW)[2] == "step 15.0'"
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+def test_the_step_and_a_long_rate_name_fit_the_band(display):
+    d = get_display(display)
+    status = MountStatus(
+        "MOUNT_TRACKING", "Tracking", None, 0.2, "SAL-33", NOW, slew_rate="Centering"
+    )
+    detail = _status_texts(status, NOW)[2]
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    assert draw.textlength(detail, font=d.fonts.small.font) <= d.resX
+
+
+def test_key_seven_parks_or_unparks():
+    assert key_labels(True)[7][1] == "Park"
+    assert key_labels(True, parked=True)[7][1] == "Unpark"
+
+
+def test_park_confirmation_times_out_and_cancels():
+    state = MountPageState()
+    assert state.confirming(NOW) is None
+    state.ask("park", NOW)
+    assert state.confirming(NOW + PARK_CONFIRM_S - 0.1) == "park"
+    assert state.confirming(NOW + PARK_CONFIRM_S + 0.1) is None
+    state.ask("unpark", NOW)
+    state.cancel()
+    assert state.confirming(NOW) is None
+
+
+def test_square_key_glyph_is_the_one_of_the_other_screens():
+    assert SQUARE_KEY == UIModule._SQUARE_
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize(
+    "command, question", [("park", "PARK MOUNT?"), ("unpark", "UNPARK MOUNT?")]
+)
+def test_the_band_asks_during_the_confirmation(display, command, question, monkeypatch):
+    d = get_display(display)
+    drawn = []
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+
+    def text(xy, value, **kwargs):
+        drawn.append(value)
+        real_text(xy, value, **kwargs)
+
+    monkeypatch.setattr(draw, "text", text)
+    state = MountPageState()
+    state.ask(command, NOW)
+    status = MountStatus(
+        "MOUNT_STOPPED", "Parked", None, 0.25, "SAL-33", NOW, parked=True
+    )
+    draw_mount_page(draw, d, d.fonts, d.colors, status, state, NOW)
+    assert drawn[0] == question
+    assert drawn[1].startswith(SQUARE_KEY)
+    # The second line fits the screen.
+    assert d.fonts.small.width * len(drawn[1]) <= d.resX
+    # Key 7 shows inverted: its cell is the one bright filled box.
+    assert _bright_boxes(d, status, state) == 1
+    assert _bright_boxes(d, status, MountPageState()) == 0
+
+
+def _bright_boxes(d, status, state) -> int:
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    boxes = []
+    real_rectangle = draw.rectangle
+
+    def rectangle(box, **kwargs):
+        boxes.append(kwargs.get("fill"))
+        real_rectangle(box, **kwargs)
+
+    draw.rectangle = rectangle
+    draw_mount_page(draw, d, d.fonts, d.colors, status, state, NOW)
+    return boxes.count(d.colors.get(255))
 
 
 def test_key_numbers_show_after_opening():
@@ -178,3 +276,231 @@ def test_link_text():
         "WiFi 10.42.0.23:9998"
     )
     assert MountSetup("x", "wifi", "", 9600, "").link_text() == "WiFi driver default"
+
+
+def test_a_long_key_label_is_cut_to_its_cell():
+    d = get_display("headless")
+    drawn = []
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+
+    def text(xy, value, **kwargs):
+        drawn.append(value)
+        real_text(xy, value, **kwargs)
+
+    draw.text = text
+    status = MountStatus("MOUNT_STOPPED", "Parked", None, 0.25, "x", NOW, parked=True)
+    labels = {7: ("", "Desaparcar la montura")}
+    real_labels = mount_page.key_labels
+
+    def long_labels(*args, **kwargs):
+        return {**real_labels(*args, **kwargs), **labels}
+
+    mount_page.key_labels = long_labels
+    try:
+        draw_mount_page(draw, d, d.fonts, d.colors, status, MountPageState(), NOW)
+    finally:
+        mount_page.key_labels = real_labels
+    cut = [t for t in drawn if t.startswith("Desap")]
+    assert cut and cut[0].endswith("…")
+    assert len(cut[0]) * d.fonts.small.width <= (d.resX - 4) // 3
+
+
+def _fonts(d, lang):
+    return Fonts(
+        d.base_font_size,
+        d.bold_font_size,
+        d.small_font_size,
+        d.large_font_size,
+        d.huge_font_size,
+        d.resX,
+        lang=lang,
+    )
+
+
+def _connected():
+    return MountStatus("MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", NOW)
+
+
+def _draw_next_cell(d, fonts, state, monkeypatch, words=None):
+    """Draw the mount page, and return the texts drawn in the key 1 cell
+    with their ink boxes and colours, and the cell."""
+    if words is not None:
+        monkeypatch.setattr(builtins, "_", lambda text: words.get(text, text))
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+    drawn = []
+
+    def text(xy, value, **kwargs):
+        font = kwargs["font"]
+        anchor = kwargs.get("anchor")
+        drawn.append(
+            (value, draw.textbbox(xy, value, font=font, anchor=anchor), kwargs["fill"])
+        )
+        real_text(xy, value, **kwargs)
+
+    draw.text = text
+    draw_mount_page(draw, d, fonts, d.colors, _connected(), state, NOW)
+    box = keypad_boxes(d, fonts)[1]
+    inside = [
+        t for t in drawn if box[0] <= t[1][0] <= box[2] and box[1] <= t[1][1] <= box[3]
+    ]
+    return inside, box
+
+
+LANGUAGES = ["en", "de", "es", "fr", "zh"]
+
+
+def _translated(lang, word):
+    if lang == "en":
+        return word
+    locale = Path(mount_page.__file__).parent.parent.parent / "locale"
+    return gettext.translation("messages", str(locale), [lang]).gettext(word)
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize("lang", LANGUAGES + ["long"])
+def test_the_next_cell_stays_inside_its_cell(display, lang, monkeypatch):
+    d = get_display(display)
+    fonts = _fonts(d, "en" if lang == "long" else lang)
+    if lang == "long":
+        words = {"Next": "Siguiente", "Prev": "Anterior"}
+    else:
+        words = {w: _translated(lang, w) for w in ("Next", "Prev")}
+    inside, box = _draw_next_cell(d, fonts, MountPageState(), monkeypatch, words)
+    texts = [t[0] for t in inside]
+    assert len(texts) == 2, texts
+    # The words, or their cut forms.
+    for text, word in zip(texts, (words["Next"], words["Prev"])):
+        assert text == word or (text.endswith("…") and word.startswith(text[:-1]))
+    # The ink stays inside the outline. The right and the bottom of a
+    # Pillow box are exclusive.
+    for _text, (x0, y0, x1, y1), _fill in inside:
+        assert box[0] < x0 and x1 <= box[2], (texts, box)
+        assert box[1] < y0 and y1 <= box[3], (texts, box)
+
+
+def test_the_default_screen_layouts():
+    """On the 128 x 128 screen "Prev" goes below "Next" in the small font.
+    On the larger screens both words use the base font."""
+    for display, prev_font in (
+        ("headless", "small"),
+        ("headless_176", "base"),
+        ("headless_320", "base"),
+    ):
+        d = get_display(display)
+        draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+        box = keypad_boxes(d, d.fonts)[1]
+        rows = next_cell_rows(
+            draw, "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
+        )
+        words = [[text for text, _font in row] for row in rows]
+        assert words in ([["Next"], ["Prev"]], [["Next", "Prev"]]), display
+        assert rows[0][0][1] is d.fonts.base
+        assert rows[-1][-1][1] is getattr(d.fonts, prev_font), display
+
+
+def test_next_is_bright_and_prev_dim(monkeypatch):
+    d = get_display("headless")
+    inside, _box = _draw_next_cell(d, d.fonts, MountPageState(), monkeypatch)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills == {"Next": d.colors.get(255), "Prev": d.colors.get(96)}
+
+
+def test_a_held_long_press_swaps_the_colours(monkeypatch):
+    d = get_display("headless")
+    state = MountPageState()
+    state.long_press(1, held=True, now=NOW - 5)
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills == {"Next": d.colors.get(96), "Prev": d.colors.get(255)}
+    # The release: the normal colours again.
+    state.release()
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills["Prev"] == d.colors.get(96)
+
+
+def test_a_long_press_without_release_shows_for_the_flash_time():
+    state = MountPageState()
+    state.long_press(1, held=False, now=NOW)
+    assert state.showing_long(1, NOW + 0.1)
+    assert not state.showing_long(1, NOW + PRESS_FLASH_S + 0.01)
+    assert not state.showing_long(5, NOW + 0.1)
+
+
+def test_a_short_press_flashes_the_whole_cell(monkeypatch):
+    d = get_display("headless")
+    state = MountPageState()
+    state.press(1, NOW)
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
+    assert {fill for _t, _b, fill in inside} == {d.colors.get(0)}
+
+
+def _band_texts(d, state, fonts=None):
+    drawn = []
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    real_text = draw.text
+
+    def text(xy, value, **kwargs):
+        drawn.append((value, kwargs["font"]))
+        real_text(xy, value, **kwargs)
+
+    draw.text = text
+    draw_mount_page(draw, d, fonts or d.fonts, d.colors, _connected(), state, NOW)
+    return drawn[0], drawn[1], draw
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+def test_the_band_asks_for_the_goto(display):
+    d = get_display(display)
+    state = MountPageState()
+    state.ask("goto", NOW, name="NGC 7000")
+    (question, font), (hint, small), draw = _band_texts(d, state)
+    assert question == "GOTO NGC 7000?"
+    assert draw.textlength(question, font=font) <= d.resX
+    # The hint has the arrows and the square key, and fits the screen.
+    assert hint == f"{ICON_UP}{ICON_DOWN} list  {SQUARE_KEY} GOTO"
+    assert draw.textlength(hint, font=small) <= d.resX
+    # The GOTO key shows inverted: its cell is the one bright filled box.
+    assert _bright_boxes(d, _connected(), state) == 1
+
+
+def test_a_long_name_asks_for_next_or_prev():
+    d = get_display("headless")
+    state = MountPageState()
+    state.ask("goto", NOW, name="Very Long Object Name")
+    (question, _font), _hint, _draw = _band_texts(d, state)
+    assert question == "GOTO NEXT?"
+    state.ask("goto", NOW, name="Very Long Object Name", back=True)
+    (question, _font), _hint, _draw = _band_texts(d, state)
+    assert question == "GOTO PREV?"
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+def test_the_goto_hint_fits_128_px_in_each_language(lang):
+    d = get_display("headless")
+    fonts = _fonts(d, lang)
+    hint = _translated(lang, "{up}{down} list  {square} GOTO").format(
+        up=ICON_UP, down=ICON_DOWN, square=SQUARE_KEY
+    )
+    question = _translated(lang, "GOTO NEXT?")
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    assert draw.textlength(hint, font=fonts.small.font) <= d.resX
+    assert draw.textlength(question, font=fonts.bold.font) <= d.resX - 4
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+@pytest.mark.parametrize("distance", ["12.3°", "180.0°"])
+def test_no_tracking_and_a_distance_fit_128_px_in_each_language(lang, distance):
+    d = get_display("headless")
+    fonts = _fonts(d, lang)
+    phase = _translated(lang, "No tracking").upper()
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    # The room of the phase text in draw_mount_page.
+    room = d.resX - (int(draw.textlength(distance, font=fonts.bold.font)) + 2) - 4
+    assert draw.textlength(phase, font=fonts.bold.font) <= room
+    assert _fit(phase, fonts.bold, room) == phase

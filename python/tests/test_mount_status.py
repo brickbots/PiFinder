@@ -62,6 +62,8 @@ def test_angular_distance():
 def _mount():
     mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
     mount.notify = Mock()
+    # No plate solve: no sync offset.
+    mount.latest_solve = Mock(return_value=None)
     return mount
 
 

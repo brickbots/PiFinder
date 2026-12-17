@@ -18,12 +18,18 @@ import logging
 import math
 import re
 import time
+from dataclasses import dataclass
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Tuple
 
 from PiFinder import config, indi_drivers, mount_service
 from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
-from PiFinder.mount_settings import MountSettings
+from PiFinder.mount_settings import (
+    AUTO_PORT,
+    MIN_ALT_OFF,
+    MountSettings,
+    resolve_usb_port,
+)
 from PiFinder.mountcontrol_interface import (
     MountControlBase,
     angular_distance,
@@ -31,6 +37,7 @@ from PiFinder.mountcontrol_interface import (
     MountDirections,
     MountDirectionsAltAz,
     MountDirectionsEquatorial,
+    step_rate,
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
@@ -86,6 +93,50 @@ SIDEREAL_DEG_PER_S = 360.98564736629 / 86400.0
 # the correction gain (0.7), and each drift is at least 4 standard errors
 # (DRIFT_SIGNIFICANCE_SE), so this limit must stay below about 1.4.
 DRIFT_GREW_SE = 1.0
+
+
+@dataclass(frozen=True)
+class AltitudeLimitProperty:
+    """The minimum altitude number of a driver, for the limit override.
+
+    ``low`` and ``high`` are the range that the driver accepts. ``enable``
+    is a switch (property, element) that turns the limit on. ``upper`` is
+    the maximum altitude element of the same property, and the value that
+    it gets when its own value is not above the new minimum.
+    """
+
+    name: str
+    element: str
+    low: float
+    high: float
+    enable: Optional[Tuple[str, str]] = None
+    upper: Optional[Tuple[str, float]] = None
+
+
+# The drivers with a simple minimum altitude, from the INDI sources.
+ALTITUDE_LIMIT_PROPERTIES = (
+    # OnStep (lx200_OnStep.cpp).
+    AltitudeLimitProperty("Slew elevation Limit", "minAlt", -30.0, 30.0),
+    # LX200 classic (lx200classic.cpp). The driver does not read the limits
+    # from the mount, and MAX_ALT starts at 0.
+    AltitudeLimitProperty(
+        "TELESCOPE_ELEVATION_SLEW_LIMIT",
+        "MIN_ALT",
+        -90.0,
+        90.0,
+        upper=("MAX_ALT", 90.0),
+    ),
+    # ZWO AM5 (lx200am5.cpp).
+    AltitudeLimitProperty(
+        "ALTITUDE_LOWER_LIMIT",
+        "LOWER_LIMIT",
+        0.0,
+        30.0,
+        enable=("ALTITUDE_LIMIT_CONTROL", "ENABLE"),
+    ),
+    # Pegasus NYX-101 (lx200_pegasus_nyx101.cpp).
+    AltitudeLimitProperty("ELEVATION_LIMIT", "ELEVATION_HORIZON", -30.0, 0.0),
+)
 
 
 class InitInterrupted(Exception):
@@ -163,10 +214,13 @@ class MountControlIndi(MountControlBase):
         # telescope device goes away (see check_connection).
         self._connection_lost = False
         # Set on automatic reconnect after a lost connection so init_mount
-        # does not unpark or start tracking without a user command.
+        # does not start tracking without a user command.
         self._auto_reconnect = False
 
+        # The TELESCOPE_SLEW_RATE elements of the driver, slowest first, and
+        # their labels.
         self.available_slew_rates: List[str] = []
+        self.slew_rate_labels: dict[str, str] = {}
 
         # Location is synced at init and again when it changes.
         self.last_periodic_update: float = 0.0
@@ -223,9 +277,29 @@ class MountControlIndi(MountControlBase):
     def reload_settings(self) -> None:
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
-        is on."""
+        is on. A change of only LIVE_FIELDS (the altitude limit, keep
+        centred, tracking) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
+            return
+        if new.only_live_fields_differ(self.settings):
+            logger.info(
+                "Mount altitude limit: %s, override %s, keep centred %s, "
+                "tracking %s",
+                new.min_alt,
+                new.limit_override,
+                new.recenter,
+                new.tracking,
+            )
+            old, self.settings = self.settings, new
+            limit_changed = (new.min_alt, new.limit_override) != (
+                old.min_alt,
+                old.limit_override,
+            )
+            if limit_changed and self.mount_connected():
+                self.write_altitude_limit()
+            if new.tracking != old.tracking:
+                self.tracking_setting_changed()
             return
         old = self.settings
         logger.info("Mount settings changed: %s", new)
@@ -433,7 +507,9 @@ class MountControlIndi(MountControlBase):
     def _configure_connection(self) -> bool:
         """Set the connection of the driver before CONNECT: the serial port
         and speed for USB, or the network address for WiFi. A driver
-        without these properties keeps its own settings."""
+        without these properties keeps its own settings. The port "auto"
+        becomes the one USB serial device of the mount (resolve_usb_port),
+        at each connect."""
         assert self.device is not None
         # The driver defines its connection properties a moment after
         # DRIVER_INFO. Drivers without a connection plugin have none.
@@ -445,8 +521,17 @@ class MountControlIndi(MountControlBase):
             is not None
         ):
             self._set_switch("CONNECTION_MODE", "CONNECTION_SERIAL")
-        if self._has("DEVICE_PORT"):
-            self.client.set_text(self.device, "DEVICE_PORT", {"PORT": self.port})
+        # The simulator has a port property but no real port: with "auto"
+        # it keeps its own value.
+        simulated = self.settings.usb_port is None
+        if self._has("DEVICE_PORT") and not (simulated and self.port == AUTO_PORT):
+            port = resolve_usb_port(self.port)
+            if port is None:
+                logger.error("No single USB serial device for the port %s", self.port)
+                self.warn(_("Select USB port"))
+                return False
+            logger.info("Mount port: %s", port)
+            self.client.set_text(self.device, "DEVICE_PORT", {"PORT": port})
         baud = str(self.baud)
         if self.client.get_value(self.device, "DEVICE_BAUD_RATE", baud) is not None:
             self._set_switch("DEVICE_BAUD_RATE", baud)
@@ -486,8 +571,10 @@ class MountControlIndi(MountControlBase):
         solve_dec_deg: Optional[float] = None,
     ) -> bool:
         """Start the driver, connect the mount, sync location and time,
-        unpark, track, and sync to the solve if one is given. A STOP, an
-        exit or a settings change ends it early (init_interrupted)."""
+        apply the tracking setting (apply_tracking), and sync to the solve
+        if one is given. A parked mount stays parked, with no tracking and
+        no sync: only the unpark command unparks. A STOP, an exit or a
+        settings change ends it early (init_interrupted)."""
         try:
             ok = self._init_mount(solve_ra_deg, solve_dec_deg)
         except InitInterrupted:
@@ -574,25 +661,108 @@ class MountControlIndi(MountControlBase):
 
         slew_rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
         self.available_slew_rates = list(slew_rates.elements) if slew_rates else []
+        self.slew_rate_labels = dict(slew_rates.element_labels) if slew_rates else {}
+        self.write_altitude_limit()
 
         # The INDI alignment subsystem stays as the driver has it: drivers
         # such as the AZ-GTi driver and the newer telescope simulator do a
         # sync through it.
 
+        if self.mount_parked():
+            logger.info("Mount is parked: it stays parked")
+            return True
         if not self._auto_reconnect:
-            if self._switch_on("TELESCOPE_PARK", "PARK"):
-                logger.info("Mount is parked, unparking")
-                if not self._set_switch("TELESCOPE_PARK", "UNPARK"):
-                    logger.warning("Failed to unpark mount, continuing anyway")
-            if self._has("TELESCOPE_TRACK_MODE"):
-                self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
-            if self._has("TELESCOPE_TRACK_STATE"):
-                self._set_switch("TELESCOPE_TRACK_STATE", "TRACK_ON")
+            self.apply_tracking()
 
         if solve_ra_deg is not None and solve_dec_deg is not None:
             if not self.sync_mount(solve_ra_deg, solve_dec_deg):
                 logger.warning("Failed to sync mount to the solve during init")
         return True
+
+    def tracking_enabled(self) -> bool:
+        return self.settings.tracking
+
+    def can_set_tracking(self) -> bool:
+        return self._has("TELESCOPE_TRACK_STATE")
+
+    def set_tracking(self, on: bool) -> bool:
+        if self.device is None or not self._has("TELESCOPE_TRACK_STATE"):
+            return False
+        return self._set_switch(
+            "TELESCOPE_TRACK_STATE", "TRACK_ON" if on else "TRACK_OFF"
+        )
+
+    def apply_tracking(self) -> bool:
+        """Set the sidereal track mode, then turn tracking on or off as the
+        tracking setting says. The custom rates of drift compensation end.
+        A driver without TELESCOPE_TRACK_STATE keeps its own tracking.
+        Return True if TELESCOPE_TRACK_STATE was sent."""
+        if self._has("TELESCOPE_TRACK_MODE"):
+            self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+        self._custom_tracking = False
+        self._last_drift = None
+        return self.set_tracking(self.settings.tracking)
+
+    def altitude_limit(self) -> Optional[float]:
+        if not self.settings.enabled or self.settings.min_alt == MIN_ALT_OFF:
+            return None
+        return float(self.settings.min_alt)
+
+    def write_altitude_limit(self) -> bool:
+        """Write the altitude limit to the minimum altitude of the driver
+        (ALTITUDE_LIMIT_PROPERTIES), when the override is on. The value is
+        clamped to the range of the driver. A driver without such a
+        property gets nothing. Return True if the limit was sent.
+
+        PiFinder does not keep the old value of the mount: an override that
+        goes off leaves the last value in the mount."""
+        limit = self.altitude_limit()
+        if self.device is None or not self.settings.limit_override or limit is None:
+            return False
+        for spec in ALTITUDE_LIMIT_PROPERTIES:
+            prop = self.client.get_property(self.device, spec.name)
+            if prop is None or spec.element not in prop.elements:
+                continue
+            value = max(spec.low, min(spec.high, limit))
+            values = {spec.element: value}
+            if spec.upper is not None:
+                upper, fallback = spec.upper
+                current = prop.elements.get(upper)
+                if not isinstance(current, float) or current <= value:
+                    values[upper] = fallback
+            if spec.enable is not None and not self._switch_on(*spec.enable):
+                self._set_switch(*spec.enable)
+            ok = self._set_number(spec.name, values)
+            logger.info("Mount altitude limit %s: %s (%s)", spec.name, values, ok)
+            return ok
+        logger.info("Driver of %s has no altitude limit to set", self.device)
+        return False
+
+    def can_park(self) -> bool:
+        return self._has("TELESCOPE_PARK")
+
+    def park_mount(self) -> bool:
+        """Send the mount to its park position with TELESCOPE_PARK."""
+        self._reset_tracking_rate()
+        if not self._set_switch("TELESCOPE_PARK", "PARK"):
+            logger.error("Failed to send park")
+            return False
+        self._slewing = False
+        return True
+
+    def unpark_mount(self) -> bool:
+        """Unpark the mount and apply the tracking setting
+        (apply_tracking)."""
+        if not self._set_switch("TELESCOPE_PARK", "UNPARK"):
+            logger.error("Failed to send unpark")
+            return False
+        self.apply_tracking()
+        return True
+
+    def mount_parked(self) -> bool:
+        """The PARK switch of the driver. It also shows a park from a hand
+        controller."""
+        return self.device is not None and self._switch_on("TELESCOPE_PARK", "PARK")
 
     def _stop_active_motion_switches(self) -> None:
         if self.device is None:
@@ -606,7 +776,8 @@ class MountControlIndi(MountControlBase):
     def sync_mount(
         self, current_position_ra_deg: float, current_position_dec_deg: float
     ) -> bool:
-        """Sync the mount to the position (JNow degrees), then keep tracking."""
+        """Sync the mount to the position (JNow degrees). The tracking
+        stays as the tracking setting says."""
         if self.device is None:
             logger.error("Telescope device not available for sync")
             return False
@@ -620,8 +791,7 @@ class MountControlIndi(MountControlBase):
         self._set_switch("ON_COORD_SET", "TRACK")
         if not ok:
             return False
-        if self._has("TELESCOPE_TRACK_STATE"):
-            self._set_switch("TELESCOPE_TRACK_STATE", "TRACK_ON")
+        self.set_tracking(self.settings.tracking)
         logger.info(
             "Mount synced to RA=%.4f°, Dec=%.4f°",
             current_position_ra_deg,
@@ -658,7 +828,7 @@ class MountControlIndi(MountControlBase):
 
     def check_connection(self) -> None:
         """After a lost connection (indiserver or the driver restarted),
-        connect again without unparking or starting tracking. The status does
+        connect again without starting tracking. The status does
         not show the old phase."""
         if not self._connection_lost:
             return
@@ -858,27 +1028,46 @@ class MountControlIndi(MountControlBase):
     ) -> bool:
         """Move by one step in a sky direction, as a goto from the current
         position. East is +RA; an RA step grows with 1/cos(Dec)."""
-        if self.current_ra is None or self.current_dec is None:
+        target = self.step_target(north, east, step_size_deg)
+        if target is None:
             logger.error("Current mount position unknown, cannot move manually")
             self.warn(_("No position"))
             return False
-        dec = max(-90.0, min(90.0, self.current_dec + north * step_size_deg))
-        cos_dec = max(math.cos(math.radians(self.current_dec)), 1e-3)
-        ra = (self.current_ra + east * step_size_deg / cos_dec) % 360.0
+        ra, dec = target
         logger.info("Move N %+.2f E %+.2f by %.5f°", north, east, step_size_deg)
         self._reset_tracking_rate()
         return self._goto(ra, dec)
 
+    def recenter_enabled(self) -> bool:
+        return self.settings.recenter
+
+    def held_rate_element(self) -> Optional[str]:
+        """The TELESCOPE_SLEW_RATE element for a held arrow at the current
+        step (step_rate over available_slew_rates), or None for a driver
+        without slew rates."""
+        names = self.available_slew_rates
+        if not names:
+            return None
+        return names[round(step_rate(self.step_size) * (len(names) - 1))]
+
+    def held_slew_rate(self) -> str:
+        """The label of held_rate_element. Empty when a held arrow makes
+        steps (an alt-az mount) or the driver has no slew rates."""
+        element = self.held_rate_element()
+        if element is None or self.device is None or not self.continuous_motion():
+            return ""
+        return self.slew_rate_labels.get(element, element)
+
     def start_motion(self, north: float, east: float) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. The slew rate is the middle of the driver's rates."""
+        moves both axes. The slew rate follows the step
+        (held_rate_element)."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
-        rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
-        if rates is not None and rates.elements:
-            names = list(rates.elements)
-            self._set_switch("TELESCOPE_SLEW_RATE", names[len(names) // 2])
+        element = self.held_rate_element()
+        if element is not None:
+            self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
         if abs(north) > MOTION_AXIS_THRESHOLD:
             element = "MOTION_NORTH" if north > 0 else "MOTION_SOUTH"

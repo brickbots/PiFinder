@@ -25,6 +25,9 @@ class MountStatus:
     translated by the mount process. ``distance_deg`` is the angle from the
     mount position to the goto target, or None without a target. ``error``
     is the last fault ("Mount not found"), empty after a good init.
+    ``parked`` is True while the mount is parked or parks.
+    ``slew_rate`` is the name of the driver slew rate that a held arrow
+    uses at the current step, or empty when a held arrow does not use one.
     """
 
     phase: str
@@ -34,6 +37,8 @@ class MountStatus:
     model: str
     updated: float
     error: str = ""
+    parked: bool = False
+    slew_rate: str = ""
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
@@ -48,6 +53,21 @@ DISTANCE_PHASES = (
     "MOUNT_DRIFT_COMPENSATION",
     "MOUNT_TRACKING",
 )
+
+
+# Phases without a connected mount.
+UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
+
+
+def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
+    """True when the mount process has a connected mount and its status is
+    current."""
+    now = time.time() if now is None else now
+    return (
+        status is not None
+        and not status.is_stale(now)
+        and status.phase not in UNCONNECTED_PHASES
+    )
 
 
 def format_step(step_deg: float) -> str:

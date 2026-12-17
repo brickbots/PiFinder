@@ -417,7 +417,8 @@ def _build_pygame_keymaps():
     import pygame
     from PiFinder.keyboard_interface import KeyboardInterface
 
-    # +/= and - for PLUS/MINUS, Enter/Space/Z for SQUARE, M for LNG_SQUARE
+    # +/= and - for PLUS/MINUS, Enter/Space/Z for SQUARE, M for LNG_SQUARE,
+    # X for LNG_1 (a long press of key 1)
     key_map = {
         pygame.K_LEFT: KeyboardInterface.LEFT,
         pygame.K_UP: KeyboardInterface.UP,
@@ -433,6 +434,7 @@ def _build_pygame_keymaps():
         pygame.K_SPACE: KeyboardInterface.SQUARE,
         pygame.K_z: KeyboardInterface.SQUARE,
         pygame.K_m: KeyboardInterface.LNG_SQUARE,
+        pygame.K_x: KeyboardInterface.LNG_1,
         pygame.K_0: 0,
         pygame.K_1: 1,
         pygame.K_2: 2,
@@ -510,6 +512,8 @@ HOLD_DIRECTIONS = {
 
 # Seconds on screen of a [kind, text] console message, by kind.
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
+# ui_queue commands of the web server -> mount process command types.
+MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
 
 
 def show_status_message(menu_manager, console, message) -> None:
@@ -1080,6 +1084,9 @@ def main(
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")
+                elif ui_command in MOUNT_UI_COMMANDS:
+                    # Park and unpark from the web page.
+                    mountcontrol_queue.put({"type": MOUNT_UI_COMMANDS[ui_command]})
                 elif ui_command == "reload_config":
                     cfg.load_config()
                     mountcontrol_queue.put({"type": "reload_config"})
@@ -1221,6 +1228,13 @@ def main(
                         # Long square is marking menu
                         if keycode == keyboard_base.LNG_SQUARE:
                             menu_manager.key_long_square()
+
+                        # A long press of key 1: HOLD_1 while the key is
+                        # down (keypad), LNG_1 from the other backends.
+                        if keycode == keyboard_base.HOLD_1:
+                            menu_manager.key_long_number(1, held=True)
+                        if keycode == keyboard_base.LNG_1:
+                            menu_manager.key_long_number(1)
 
                         # Power button: jump to / confirm shutdown
                         if keycode == keyboard_base.POWER_BTN:
