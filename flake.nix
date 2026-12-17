@@ -567,6 +567,15 @@
     # The WiFi repair with 1000 random networks through the 2.6.4 converter.
     checks.x86_64-linux.migration-wifi-random =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;
+    # The WiFi repair with each source of the Pi OS files, and an old ext4
+    # image that has wrong checksums.
+    checks.x86_64-linux.migration-wifi-sources =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/sources.nix;
+
+    # The Pi OS initramfs script that converts a card, with a power loss at
+    # each step.
+    checks.x86_64-linux.migration-init =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-init/test.nix;
 
     devShells = {
       x86_64-linux.default = mkDevShell "x86_64-linux";

@@ -35,11 +35,11 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 | Artifact | Where | Who reads it |
 | --- | --- | --- |
 | System closure | Attic: `pifinder-release` (stable) or `pifinder` (beta) | Every NixOS device that installs the release. |
-| Manifest entry | `nixos-manifest`, first in the `stable` or `beta` list | The Software screen, and 2.6.4 for the migration target. |
+| Manifest entry | `nixos-manifest`, first in the `stable` or `beta` list | The Software screen, and Pi OS for the migration target. |
 | `pifinder-vX.Y.Z[-beta].img.zst` | Release asset | People who flash a new card (lean image, no data packs). |
 | `PiFinder_X.Y.Z[-beta].img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | The same lean image, for the link in the release notes. |
 | `PiFinder_X.Y.Z[-beta]_full.img.zst` | Image bucket (`software/` or `software/beta/`), with a `.sha256` file | Every stable and beta release (`full_image`, on by default). The image has the data packs, so it is larger than the 2 GiB limit of a release file. |
-| `pifinder-migration-vX.Y.Z[-beta].tar.zst` | Release asset | Pi OS 2.6.4, once. Only when `new_migration_tarball` is on. |
+| `pifinder-migration-vX.Y.Z[-beta].tar.zst` | Release asset | Pi OS 2.6.5, once. Only when `new_migration_tarball` is on. |
 | Git tag `vX.Y.Z[-beta]` | `brickbots/PiFinder`, on the built source commit | The workflow makes it, also for a source in `mrosseel/PiFinder`. Tag by hand only after a `Could not tag` warning. |
 
 ## Release rules
@@ -119,7 +119,7 @@ gh workflow run release.yml -R brickbots/PiFinder --ref main \
   one more `-beta`.
 - A beta goes first in the `beta` list of the manifest. The Software screen
   shows it only on a device that has the beta channel on.
-- While the manifest has only betas, 2.6.4 migrates to the newest beta. Keep
+- While the manifest has only betas, Pi OS migrates to the newest beta. Keep
   one beta that is newer than 90 days, or the migration fails at first boot.
 - The run takes about 15 minutes when Attic already has most paths.
 
@@ -128,7 +128,7 @@ Then check:
 1. The run ends with `success`.
 2. The release has the expected assets and `.sha256` files.
 3. In the live manifest, the entry is first in its list, `available` is
-   `true`, and it has `migration_v2_url` and `migration_v2_sha256_url`:
+   `true`, and it has `migration_v3_url` and `migration_v3_sha256_url`:
 
    ```sh
    curl -s https://raw.githubusercontent.com/brickbots/PiFinder/nixos-manifest/update-manifest.json \
@@ -145,24 +145,31 @@ Then check:
 
 ### Steps
 
-1. **Offer.** 2.6.4 reads `migration_gate.json`. When `nixos_migration` is
-   `true`, the Software screen offers the migration. Seven presses of square
-   offer it also when the gate is closed. When the gate is closed and no one
-   presses square seven times, 2.6.4 shows no version 3 release.
-2. **Target.** 2.6.4 goes through the manifest lists in this order:
+1. **Offer.** Pi OS 2.6.5 reads `migration_gate.json`. When
+   `nixos_migration` is `true`, the Software screen offers the migration.
+   Seven presses of square offer it also when the gate is closed. When the
+   gate is closed and no one presses square seven times, Pi OS shows no
+   version 3 release.
+2. **Target.** Pi OS goes through the manifest lists in this order:
    stable, beta, unstable. In each list it goes from the top. It takes the
-   first entry with `available: true` and both `migration_v2` keys. The
+   first entry with `available: true` and both `migration_v3` keys. The
    order of the list decides, not the version number. Unstable entries have
-   no migration keys.
-3. **Checks.** Pi 4 or CM4, 1800 MB RAM, a 16 GB card, 4 GB free, WiFi in
+   no migration keys. An entry without the keys, or with `null` keys, has no
+   tarball. When no entry has a tarball, Pi OS does not offer the migration.
+3. **Checks.** Pi 4 or CM4, 1800 MB RAM, 4 GB free, WiFi in
    client mode, a supported display, the standard card layout
    (`python/scripts/nixos_migration_calc.py`).
 4. **Prepare (Pi OS).** Download the tarball, check its sha256, make a
    migration initramfs on the boot partition, reboot.
-5. **Convert (initramfs).** `btrfs-convert` changes partition 2 to btrfs in
-   place. The initramfs makes the `PiFinder_data` subvolume, deletes the Pi OS
-   files, extracts the tarball, writes the FAT partition, and keeps WiFi,
-   password, SSH keys, access point name and camera type. Then it reboots.
+5. **Convert (initramfs).** The initramfs checks the tarball (size and
+   sha256) and the ext4. Until here a fault starts Pi OS again. Then
+   `btrfs-convert` changes partition 2 to btrfs in place. The initramfs makes
+   the `PiFinder_data` subvolume, deletes the Pi OS files, extracts the
+   tarball, writes the FAT partition, and keeps WiFi, password, SSH keys,
+   access point name and camera type. Then it reboots. Each step leaves a
+   marker in `/.migration-state` on the btrfs, and the FAT partition is
+   written last. A unit that loses power after the conversion starts the
+   initramfs again and continues after the last marker.
 6. **First boot (minimal system).** It reads the manifest and takes the
    first available `store_path` in stable, then beta, then the `nixos` trunk.
    This is the newest system, not the release of the tarball. It downloads
@@ -173,23 +180,48 @@ Then check:
 All network steps come before the conversion. A failed download leaves Pi OS
 as it was.
 
-### The fixed contract with 2.6.4
+### The fixed contract with Pi OS
 
-When 2.6.4 is released, these items cannot change for 2.6.4 units:
+When a Pi OS release is out, these items cannot change for its units:
 
 - the gate URL and the flag `nixos_migration`;
-- the manifest URL, the keys `migration_v2_url` and `migration_v2_sha256_url`,
-  and the channel order;
+- the manifest URL, the key pair of that release, and the channel order;
 - the tarball format: `tar.zst` with a top-level `boot/` (FAT files) and
   `rootfs/` (the btrfs root, with `nix-path-registration` and
   `boot/extlinux/extlinux.conf`).
 
 For a change to this contract, release a new Pi OS version that reads a new
-key, for example `migration_v3_url`.
+key pair.
 
-Pi OS 2.6.3 and older read `migration_url` and `nixos_for_everyone`. Never
-write `migration_url` to the manifest, and keep `nixos_for_everyone` false.
-2.6.3 would start its old ext4 migration with a btrfs tarball.
+| Pi OS release | Manifest keys it reads | State |
+|---|---|---|
+| 2.6.3 and older | `migration_url`, `migration_sha256_url` | Never write them. 2.6.3 would start its old ext4 migration with a btrfs tarball. Keep `nixos_for_everyone` false. |
+| 2.6.4 | `migration_v2_url`, `migration_v2_sha256_url` | Not written. Remove them from the manifest at the 2.6.5 release. |
+| 2.6.5 | `migration_v3_url`, `migration_v3_sha256_url` | Current. `update_manifest.py release` writes only this pair. |
+
+A release whose key pair is not in the manifest finds no tarball. It offers
+the newest 2.x from `version.txt`, so its user updates Pi OS first. This is
+how 2.6.4 is kept from the migration: its conversion cannot continue after a
+power loss, and it does not keep the WiFi files for the first boot.
+
+To remove a pair from the entries that the manifest has:
+
+```sh
+git fetch origin nixos-manifest && git checkout nixos-manifest
+python3 <path to a checkout>/.github/scripts/update_manifest.py drop-keys \
+  --manifest update-manifest.json \
+  --key migration_v2_url --key migration_v2_sha256_url
+git commit -am "chore: remove the migration keys of 2.6.4" && git push
+```
+
+`drop-keys` accepts only the keys of older releases. A manifest without them
+stays as it is. Remove the pair only after a release with the current pair is
+in the manifest: before that, no Pi OS release can migrate.
+
+The first release after a change of the key pair needs
+`-f new_migration_tarball=true`. With `false`, the run looks for the newest
+entry that has the current pair. When no entry has it, the run gives a
+warning and publishes the release with `null` keys.
 
 ### When a new tarball is needed
 
@@ -235,7 +267,7 @@ and a rev 4 (CM4) before the manifest names it.
   install the beta. A gate with only betas in the manifest fails at first boot
   after that time.
 - **The manifest marks an entry available only when the cache serves its
-  narinfo.** A failed Attic push gives `available: false`, and 2.6.4 skips
+  narinfo.** A failed Attic push gives `available: false`, and Pi OS skips
   that entry.
 - **Read the live manifest.** A local copy of the `nixos-manifest` branch can
   be older than the last release. Use the raw URL in
@@ -281,7 +313,7 @@ To update nixpkgs: `nix flake update nixpkgs`, then steps 5 to 7.
 | Migration simulation | `nixos/tests/migration-e2e/run.sh <PiFinder_2.6.3.img> <Pi OS checkout>` | about 3 hours, needs sudo and 40 GB |
 | Upgrade simulation | `nixos/tests/delta-e2e/run.sh` | see the script header |
 | SD image boot | `nixos/tests/sd-image-e2e/run.sh <image.img.zst> [full]` | about 15 minutes, needs sudo and 40 GB |
-| Hardware | migrate a Pi 4 and a rev 4 from a 2.6.4 card | before the gate opens |
+| Hardware | migrate a Pi 4 and a rev 4 from a 2.6.5 card | before the gate opens |
 
 ## Files
 
@@ -295,4 +327,4 @@ To update nixpkgs: `nix flake update nixpkgs`, then steps 5 to 7.
 | `nixos/device.nix` (`pifinder-first-boot`) | First boot of the minimal system |
 | `nixos/migration.nix` | Migration services in both systems |
 | `python/PiFinder/ui/software.py` | Software screen and manifest reader |
-| Pi OS line: `python/scripts/nixos_migration*.sh`, `nixos_migration_calc.py` | The 2.6.4 side of the migration |
+| Pi OS line: `python/scripts/nixos_migration*.sh`, `nixos_migration_calc.py` | The Pi OS side of the migration |

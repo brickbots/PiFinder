@@ -18,27 +18,138 @@
 #   NetworkManager default is "optional", which some routers refuse.
 # - priority=, which becomes connection.autoconnect-priority.
 #
-# The old ext4 file system is still on the card as /ext2_saved/image until
-# the cleanup deletes it, so this script reads the Pi OS files from there.
+# Where the Pi OS files come from, in this order:
+# 1. /var/lib/pifinder/migrated-wifi, where the migration of Pi OS 2.6.5 and
+#    later keeps a copy of both files. The file "complete" there says that
+#    the copy has all the files that Pi OS had.
+# 2. /ext2_saved/image, the old ext4 file system, which stays on the card
+#    until the cleanup deletes it.
+# 3. A repaired copy of that image. btrfs-convert 5.10 (Pi OS) moves the
+#    ranges of the ext4 where btrfs keeps its superblocks, and it can store
+#    wrong checksums for the moved data. The data on the card is correct, but
+#    each read gives an I/O error, so the image does not mount.
+# When no source can be read, the script does not mark the repair as done,
+# and the next start tries again.
+#
 # It writes the country to /var/lib/pifinder/wifi-country, which the
-# pifinder-wifi-country service applies at each boot.
+# pifinder-wifi-country service applies at each boot. The journal of the
+# migration system is in RAM only, so each message also goes to
+# PiFinder_data/logs/network.log.
 pkgs.writeShellApplication {
   name = "pifinder-wifi-repair";
-  runtimeInputs = with pkgs; [ coreutils gawk gnugrep gnused util-linux networkmanager iw ];
+  runtimeInputs = with pkgs; [
+    coreutils gawk gnugrep gnused util-linux networkmanager iw btrfs-progs e2fsprogs
+  ];
   text = ''
     image=/ext2_saved/image
+    copy=$image.repaired
     state=/var/lib/pifinder
-    mnt=$(mktemp -d)
-    log() { echo "wifi-repair: $*"; }
-
-    mount -t ext4 -o ro,loop,noload "$image" "$mnt" || {
-      log "cannot mount $image"
+    staged=$state/migrated-wifi
+    logdir=/home/pifinder/PiFinder_data/logs
+    mnt=""
+    log() {
+      echo "wifi-repair: $*"
+      mkdir -p "$logdir" 2>/dev/null || return 0
+      echo "$(date -u +%FT%T) wifi-repair: $*" >> "$logdir/network.log" 2>/dev/null || true
+    }
+    # The EXIT trap calls it.
+    # shellcheck disable=SC2329
+    cleanup() {
+      if [ -n "$mnt" ]; then
+        umount "$mnt" 2>/dev/null || true
+        rmdir "$mnt" 2>/dev/null || true
+      fi
+      rm -f "$copy"
+    }
+    trap cleanup EXIT
+    # The repair is done: no later start runs it again. The kept files hold
+    # the WiFi passwords, so they go.
+    finish() {
+      mkdir -p "$state"
+      touch "$state/wifi-repaired"
+      rm -rf "$staged"
       exit 0
     }
-    trap 'umount "$mnt" 2>/dev/null; rmdir "$mnt"' EXIT
 
-    wpa="$mnt/etc/wpa_supplicant/wpa_supplicant.conf"
-    hostapd="$mnt/etc/hostapd/hostapd.conf"
+    # Mounts the ext4 image $1. A file in a range with wrong checksums can
+    # be there and still not be readable, so read both files.
+    mount_image() {
+      local f
+      mnt=$(mktemp -d)
+      if mount -t ext4 -o ro,loop,noload "$1" "$mnt" 2>/dev/null; then
+        for f in "$mnt/etc/wpa_supplicant/wpa_supplicant.conf" "$mnt/etc/hostapd/hostapd.conf"; do
+          [ ! -e "$f" ] || cat "$f" > /dev/null 2>&1 || { f=""; break; }
+        done
+        [ -z "$f" ] || return 0
+        umount "$mnt" 2>/dev/null || true
+      fi
+      rmdir "$mnt" 2>/dev/null || true
+      mnt=""
+      return 1
+    }
+
+    # Makes $copy, a copy of the image that can be read. The image inode is
+    # read-only, also for root, so the copy is a reflink copy (it shares the
+    # data, and needs no space). Each range that btrfs-convert moved is
+    # written into the copy again, read from the card itself, which gives
+    # the range a correct checksum. The ranges are those of the btrfs
+    # superblocks: 1 MiB at 0, and 64 KiB at 64 MiB and at 256 GiB.
+    # filefrag gives the btrfs address of each extent; btrfs-map-logical
+    # gives the place of that address on the card. An extent is in one
+    # piece on the card.
+    repair_copy() {
+      local dev blocks extents range first count lstart pstart len a b phys
+      dev=$(findmnt -no SOURCE -T "$image") || return 1
+      dev=''${dev%%\[*}
+      [ -b "$dev" ] || return 1
+      rm -f "$copy"
+      cp --reflink=always "$image" "$copy" 2>/dev/null || return 1
+      chmod 600 "$copy" || return 1
+      blocks=$(( $(stat -c %s "$copy") / 4096 ))
+      # One line per extent, in blocks of 4 KiB: the place in the file, the
+      # btrfs address, the length.
+      extents=$(filefrag -v -b4096 "$copy" 2>/dev/null \
+        | awk '/^ *[0-9]+:/ { gsub(/\.\.|:/, " "); print $2, $4, $6 }') || return 1
+      [ -n "$extents" ] || return 1
+      for range in "0 256" "16384 16" "67108864 16"; do
+        read -r first count <<< "$range"
+        [ "$first" -lt "$blocks" ] || continue
+        while read -r lstart pstart len; do
+          a=$(( lstart > first ? lstart : first ))
+          b=$(( lstart + len < first + count ? lstart + len : first + count ))
+          [ "$a" -lt "$b" ] || continue
+          phys=$(btrfs-map-logical -l $(( (pstart + a - lstart) * 4096 )) "$dev" 2>/dev/null \
+            | awk '!found && match($0, / physical ([0-9]+) device /, m) { print m[1]; found = 1 }') || return 1
+          if [ -z "$phys" ] || [ $(( phys % 4096 )) -ne 0 ]; then return 1; fi
+          dd if="$dev" of="$copy" bs=4096 skip=$(( phys / 4096 )) seek="$a" \
+            count=$(( b - a )) conv=notrunc status=none || return 1
+        done <<< "$extents"
+      done
+    }
+
+    if [ -e "$staged/complete" ]; then
+      wpa=$staged/wpa_supplicant.conf
+      hostapd=$staged/hostapd.conf
+      log "Pi OS WiFi files: the copy that the migration kept"
+    elif [ -e "$image" ] && mount_image "$image"; then
+      wpa=$mnt/etc/wpa_supplicant/wpa_supplicant.conf
+      hostapd=$mnt/etc/hostapd/hostapd.conf
+      log "Pi OS WiFi files: $image"
+    elif [ -e "$image" ] && repair_copy && mount_image "$copy"; then
+      wpa=$mnt/etc/wpa_supplicant/wpa_supplicant.conf
+      hostapd=$mnt/etc/hostapd/hostapd.conf
+      log "Pi OS WiFi files: a repaired copy of $image, which has wrong checksums"
+    elif [ -d "$staged" ]; then
+      # Not all files were kept, and the image gives none: use what is there.
+      wpa=$staged/wpa_supplicant.conf
+      hostapd=$staged/hostapd.conf
+      log "Pi OS WiFi files: the incomplete copy that the migration kept"
+    elif [ -e "$image" ]; then
+      log "cannot read the Pi OS files in $image; the networks stay as the migration converted them"
+      exit 0
+    else
+      exit 0
+    fi
 
     country=""
     if [ -f "$wpa" ]; then
@@ -55,17 +166,25 @@ pkgs.writeShellApplication {
       log "WiFi country $country"
     fi
 
-    [ -f "$wpa" ] || exit 0
+    [ -f "$wpa" ] || finish
 
     # One line per network, the fields separated by the unit separator
     # (0x1f), which no name or password has:
     #   ssid, ssid as the 2.6.4 converter read it, scan_ssid, key_mgmt,
     #   priority, psk
-    # wpa_supplicant takes a comment only at the start of a line: a '#' in a
-    # quoted value is part of the value. The 2.6.4 converter cut each line at
-    # its first '#', so its SSID can differ from the real one.
+    # A '#' in a quoted value is part of the value. wpa_supplicant takes a
+    # comment from the first '#' after the last quote of a line (with fewer
+    # than 2 quotes: from the first '#'). The 2.6.4 converter cut each line
+    # at its first '#', so its SSID can differ from the real one.
     networks=$(awk '
       function clean(v) { sub(/^[ \t]+/, "", v); sub(/[ \t\r]+$/, "", v); return v }
+      function uncomment(l,   q, i, last, h) {
+        last = 0
+        q = index(l, "\"")
+        if (q) for (i = length(l); i > q; i--) if (substr(l, i, 1) == "\"") { last = i; break }
+        h = index(substr(l, last + 1), "#")
+        return h ? substr(l, 1, last + h - 1) : l
+      }
       /^[ \t]*#/ { next }
       /^[ \t]*network[ \t]*=[ \t]*\{/ { inside = 1; ssid = ""; conv = ""; scan = 0; km = ""; prio = ""; psk = ""; next }
       inside && /^[ \t]*\}[ \t\r]*$/ {
@@ -73,12 +192,12 @@ pkgs.writeShellApplication {
         inside = 0; next
       }
       inside {
-        line = $0
+        line = uncomment($0)
         eq = index(line, "="); if (eq == 0) next
         key = clean(substr(line, 1, eq - 1)); val = clean(substr(line, eq + 1))
         if (key == "ssid") {
           ssid = val
-          cut = line; h = index(cut, "#"); if (h) cut = substr(cut, 1, h - 1)
+          cut = $0; h = index(cut, "#"); if (h) cut = substr(cut, 1, h - 1)
           ceq = index(cut, "=")
           conv = ceq ? clean(substr(cut, ceq + 1)) : ""
         }
@@ -90,11 +209,17 @@ pkgs.writeShellApplication {
       }
     ' "$wpa")
 
-    # NetworkManager must be up to change its connections.
+    # NetworkManager must be up to change its connections. Without its list
+    # of connections, each keyfile on the card would count as not loaded.
+    nm_up=0
     for _ in $(seq 1 30); do
-      nmcli -t general status >/dev/null 2>&1 && break
+      if nmcli -t general status >/dev/null 2>&1; then nm_up=1; break; fi
       sleep 1
     done
+    if [ "$nm_up" = 0 ]; then
+      log "NetworkManager does not answer; the next start tries again"
+      exit 0
+    fi
 
     # wpa_supplicant reads a quoted value up to the last quote on the line.
     # An unquoted ssid is hex; an unquoted psk is the 64-hex key, which
@@ -217,10 +342,25 @@ pkgs.writeShellApplication {
       [ -f "$f" ] || continue
       grep -qx 'type=wifi' "$f" || continue
       grep -qx 'mode=ap' "$f" && continue
-      u=$(sed -n 's/^uuid=//p' "$f" | head -n 1)
+      u=$(awk -F= '!found && $1 == "uuid" { print $2; found = 1 }' "$f")
       [ -n "$u" ] && [ -n "''${LOADED[$u]:-}" ] && continue
       stale+=("$f")
     done
+
+    # Write the new keyfiles first. When not one can be written, the
+    # converted networks stay.
+    written=0
+    for real in "''${!SCAN[@]}"; do
+      body=$(keyfile "$real") || { log "no keyfile for $real"; continue; }
+      u=$(awk -F= '!found && $1 == "uuid" { print $2; found = 1 }' <<< "$body")
+      [ -n "$u" ] || { log "no keyfile for $real"; continue; }
+      (umask 077; printf '%s\n' "$body" > "$dir/$u.nmconnection")
+      written=$((written + 1))
+    done
+    if [ "$written" -eq 0 ] && [ "''${#SCAN[@]}" -gt 0 ]; then
+      log "no keyfile could be written for ''${#SCAN[@]} networks; the converted networks stay"
+      finish
+    fi
 
     if [ "''${#old[@]}" -gt 0 ]; then
       nmcli connection delete "''${old[@]}" >/dev/null || log "could not delete the converted connections"
@@ -228,15 +368,8 @@ pkgs.writeShellApplication {
     if [ "''${#stale[@]}" -gt 0 ]; then
       rm -f "''${stale[@]}"
     fi
-
-    written=0
-    for real in "''${!SCAN[@]}"; do
-      body=$(keyfile "$real") || { log "no keyfile for $real"; continue; }
-      u=$(printf '%s\n' "$body" | sed -n 's/^uuid=//p' | head -n 1)
-      (umask 077; printf '%s\n' "$body" > "$dir/$u.nmconnection")
-      written=$((written + 1))
-    done
     nmcli connection reload
     log "replaced ''${#old[@]} converted connections and ''${#stale[@]} unread keyfiles with $written networks"
+    finish
   '';
 }

@@ -13,7 +13,8 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | --- | --- | --- |
 | [camera-switch](camera-switch/) | `camera-switch` | The camera switch selects the correct boot entry for each camera. |
 | [diagnostics](diagnostics/) | `diagnostics` | Diagnostics records go to the device, the FAT partition and the data folder. |
-| [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
+| [migration-init](migration-init/) | `migration-init` | The Pi OS initramfs script that converts a card: each fault before the conversion starts Pi OS again, and a power loss at each later step continues to a correct card. |
+| [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random`, `migration-wifi-sources` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
 | [packs](packs/) | `packs` | Data packs: download, adoption of kept files, update and delete. |
 | [space-guard](space-guard/) | `space-guard` | The space guard frees space on a full card and keeps the paths in use. |
 

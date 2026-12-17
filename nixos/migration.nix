@@ -164,11 +164,14 @@
   # Complete the migrated WiFi networks (ADR 0039)
   # ---------------------------------------------------------------------------
   # The migration converts each Pi OS network to a keyfile with its SSID and
-  # password only. This service adds the rest from the Pi OS files in
-  # /ext2_saved/image: the WiFi country, hidden networks, WPA3-only networks,
-  # no protected management frames and the priority (pkgs/wifi-repair.nix).
-  # It runs once, before the cleanup can delete /ext2_saved, and before the
-  # migration system needs the network for its download.
+  # password only. This service adds the rest from the Pi OS files: the WiFi
+  # country, hidden networks, WPA3-only networks, no protected management
+  # frames and the priority (pkgs/wifi-repair.nix). The files are in
+  # /var/lib/pifinder/migrated-wifi (the migration of Pi OS 2.6.5 and later
+  # keeps them there) or in /ext2_saved/image. The script marks itself as
+  # done; until then it runs at each boot that still has one of the two
+  # sources. It runs before the cleanup can delete /ext2_saved, and before
+  # the migration system needs the network for its download.
   systemd.services.pifinder-wifi-repair = {
     description = "Complete the WiFi networks migrated from Pi OS";
     after = [ "NetworkManager.service" ];
@@ -180,8 +183,10 @@
       "pifinder-migration-cleanup.service"
     ];
     wantedBy = [ "multi-user.target" ];
+    # A "|" condition is one of a group: one of them must be true.
     unitConfig.ConditionPathExists = [
-      "/ext2_saved/image"
+      "|/ext2_saved/image"
+      "|/var/lib/pifinder/migrated-wifi"
       "!/var/lib/pifinder/wifi-repaired"
     ];
     serviceConfig = {
@@ -190,10 +195,21 @@
     };
     script = ''
       ${import ./pkgs/wifi-repair.nix { inherit pkgs; }}/bin/pifinder-wifi-repair
-      mkdir -p /var/lib/pifinder
-      touch /var/lib/pifinder/wifi-repaired
     '';
   };
+
+  # ---------------------------------------------------------------------------
+  # Work files of the migration initramfs (ADR 0039)
+  # ---------------------------------------------------------------------------
+  # The initramfs deletes its work files before it restarts. A power loss
+  # between the write of the firmware partition and that delete leaves them
+  # on the card. /.migration-state holds the password hash and the SSH keys
+  # of Pi OS, so each boot removes what is there.
+  systemd.tmpfiles.rules = [
+    "R /.migration-state"
+    "R /.fw-staging"
+    "r /.migration.tar.zst"
+  ];
 
   # ---------------------------------------------------------------------------
   # Remove the ext4 rollback image after the migration (ADR 0039)
