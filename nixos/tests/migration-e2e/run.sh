@@ -286,8 +286,14 @@ if run_stage init; then
   [ "$IMAGES" -gt 1000 ] || die "catalog images were not kept"
   [ -f "$MNT/root/home/pifinder/PiFinder_data/observations.db" ] || die "observations.db was not kept"
   [ "$(sudo cat "$MNT/root/var/lib/pifinder/camera-type" 2>/dev/null)" = imx462 ] || die "camera-type is not imx462"
-  [ "$(sudo cat "$MNT/root/var/lib/pifinder/host/name")" = "$(cat "$DIR/hostname.expected")" ] || die "hostname was not kept"
-  [ "$(sudo cat "$MNT/root/var/lib/pifinder/ap/name")" = PiFinderE2E ] || die "access point name was not kept"
+  # The Pi OS migration script writes the names to PiFinder_data (2.6.x) or
+  # to /var/lib/pifinder. pifinder-names-move moves them at the first boot.
+  card_name() { # <name in /var/lib/pifinder> <name in PiFinder_data>
+    sudo cat "$MNT/root/var/lib/pifinder/$1" 2>/dev/null ||
+      sudo cat "$MNT/root/home/pifinder/PiFinder_data/$2" 2>/dev/null
+  }
+  [ "$(card_name host/name hostname)" = "$(cat "$DIR/hostname.expected")" ] || die "hostname was not kept"
+  [ "$(card_name ap/name ap_name)" = PiFinderE2E ] || die "access point name was not kept"
   [ -f "$MNT/root/boot/extlinux/extlinux.conf" ] || die "no extlinux.conf on the btrfs root"
   [ ! -e "$MNT/root/usr/bin/apt" ] || die "Pi OS files are still there"
 
@@ -350,8 +356,12 @@ if run_stage full; then
   sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g' "$DIR/full.log" > "$DIR/full-serial.txt"
   grep -q "Reached target Login Prompts" "$DIR/full-serial.txt" || die "the full system did not reach the login prompts"
   grep -q "Starting PiFinder" "$DIR/full-serial.txt" || die "the full system did not start pifinder.service"
-  grep -q "Finished Apply PiFinder custom access point name" "$DIR/full-serial.txt" || die "the access point name was not applied"
+  grep -q "Finished Apply the PiFinder access point name and passphrase" "$DIR/full-serial.txt" || die "the access point name was not applied"
   mount_part 2 "$MNT/root" btrfs
+  [ "$(sudo cat "$MNT/root/var/lib/pifinder/ap/name")" = PiFinderE2E ] || die "the access point name is not in /var/lib/pifinder/ap/name"
+  [ "$(sudo cat "$MNT/root/var/lib/pifinder/host/name")" = "$(cat "$DIR/hostname.expected")" ] || die "the hostname is not in /var/lib/pifinder/host/name"
+  [ ! -e "$MNT/root/home/pifinder/PiFinder_data/ap_name" ] || die "PiFinder_data/ap_name was not moved"
+  [ ! -e "$MNT/root/home/pifinder/PiFinder_data/hostname" ] || die "PiFinder_data/hostname was not moved"
   sudo grep -q "^ssid=PiFinderE2E$" "$MNT/root/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection" || die "the access point profile has no PiFinderE2E"
   # The WiFi network of prepare, as NetworkManager writes it (a '\' is '\\').
   home=$(sudo grep -rlx 'ssid=E2E#Home' "$MNT/root/etc/NetworkManager/system-connections" | head -n 1)
