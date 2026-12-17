@@ -56,6 +56,7 @@ On the PiFinder
    - **Mount**: select the manufacturer, then the model.
    - **Arrows**: what the direction keys move to, the eyepiece view or the
      compass (see `Use the mount`_).
+   - **Tracking**: On (default) or Off (see **Tracking** below).
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
      default.  For another address, use the web interface.
@@ -91,8 +92,9 @@ Use the mount
 
 When mount control is on and the mount is connected, the PiFinder shows **Mount
 connected**.  It has sent the GPS location and the time to the mount and started
-sidereal tracking.  A parked mount stays parked, with no tracking: unpark it with **7**
-(see **Park the mount** below).
+sidereal tracking.  With **Tracking** Off, it has stopped the tracking instead.  A
+parked mount stays parked, with no tracking: unpark it with **7** (see **Park the
+mount** below).
 
 The PiFinder syncs the mount to the first plate solve after the connect, while the
 mount does not move, and shows **Mount synced**.  Before each goto it syncs the mount
@@ -190,9 +192,10 @@ on this screen, and the arrow keys work as on the other pages of the object.
 
 After each command, the PiFinder shows a short message: **Mount connected**,
 **Slewing**, **Target reached**, **Refining 1/3**, **On target**, **Mount synced**,
-**Mount stopped**, **Parking**, **Unparked**, or the step, for example **North
-14.6'**.  These messages show on every screen except the mount page.  A fault shows as
-a warning, for example **Mount not found** or **Goto failed!**.
+**Mount stopped**, **Parking**, **Unparked**, **Tracking on**, **Tracking off**, or
+the step, for example **North 14.6'**.  These messages show on every screen except the
+mount page.  A fault shows as a warning, for example **Mount not found** or **Goto
+failed!**.
 
 After a goto, the PiFinder waits for a plate solve that was taken after the mount
 stopped.  If the object is more than 0.01° from the center, the PiFinder syncs the
@@ -212,6 +215,20 @@ Keep centred
    Drift compensation works as before; re-centring is in addition.  The default is
    Off.
 
+Tracking
+   With **Tracking** Off (Mount Control settings, or the **Mount** page of the web
+   interface), the mount does not track.  The PiFinder stops the tracking after a
+   connect, an unpark, a sync and each move, because some mounts start tracking at
+   the end of a slew.  The band shows **NO TRACKING** where it shows **TRACKING** or
+   **ON TARGET** with tracking on.  Drift compensation and **Keep centred** do not
+   work while tracking is off, because the object moves away from the center.
+
+   When you change the setting, the mount starts or stops tracking at once and the
+   PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
+   Tracking on uses the sidereal rate.  A parked mount gets the setting when you
+   unpark it.  A mount whose INDI driver has no tracking switch keeps its own
+   tracking: the setting does nothing there.  The default is On.
+
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band
    shows **PARK MOUNT?** and key **7** shows inverted.  Press the **square** key to
@@ -221,10 +238,10 @@ Park the mount
    it.
 
    While the mount is parked, key **7** shows **Unpark**.  Press **7** and then the
-   **square** key (**UNPARK MOUNT?**) to unpark the mount.  It then tracks again.  A
-   parked mount does not goto or move: the PiFinder shows **Mount parked**.  The
-   PiFinder also shows a park that you did with the hand controller.  A mount without
-   a park position shows **Mount has no park**.
+   **square** key (**UNPARK MOUNT?**) to unpark the mount.  It then tracks again, if
+   **Tracking** is On.  A parked mount does not goto or move: the PiFinder shows
+   **Mount parked**.  The PiFinder also shows a park that you did with the hand
+   controller.  A mount without a park position shows **Mount has no park**.
 
 Altitude limit
    The PiFinder does not move the mount below the **Min altitude** (default 0°).  It

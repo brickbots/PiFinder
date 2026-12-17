@@ -4,6 +4,7 @@ the settings and presets, and the Mount web form."""
 import datetime
 import json
 import time
+from dataclasses import replace
 from pathlib import Path
 from queue import Queue
 from unittest.mock import Mock
@@ -151,6 +152,7 @@ def _form(**values):
         "port": "/dev/ttyUSB0",
         "baud": "9600",
         "address": " 192.168.0.1:9999 ",
+        "tracking": "on",
     }
     form.update(values)
     return {k: v for k, v in form.items() if v is not None}
@@ -560,6 +562,41 @@ def test_a_stop_ends_a_slow_connect():
     assert mount.state == MountControlPhases.MOUNT_UNKNOWN
     # The STOP still waits for the loop.
     assert mount._next_command() == {"type": "stop_movement"}
+
+
+def test_a_live_settings_change_during_a_connect_connects_again():
+    """A settings change ends the connect. A change of only live settings
+    keeps the INIT phase, so the next phase run connects again."""
+    mount = _mount(MotionClient({}), "usb")
+    mount._init_mount = Mock(side_effect=mountcontrol_indi.InitInterrupted)
+    mount.mount_queue.put({"type": "reload_config"})
+    mount.interrupt_requested()
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    for _step in mount._process_phase(retry_count=3, delay=0.0):
+        pass
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    mount._load_settings = Mock(
+        return_value=replace(mount.settings, tracking=not mount.settings.tracking)
+    )
+    for _step in mount._process_command(mount._next_command(), 1, 0.0):
+        pass
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    mount._init_mount = Mock(return_value=True)
+    for _step in mount._process_phase(retry_count=3, delay=0.0):
+        pass
+    mount._init_mount.assert_called_once()
+
+
+def test_a_stop_and_a_settings_change_during_a_connect_end_it():
+    mount = _mount(MotionClient({}), "usb")
+    mount._init_mount = Mock(side_effect=mountcontrol_indi.InitInterrupted)
+    mount.mount_queue.put({"type": "reload_config"})
+    mount.mount_queue.put({"type": "stop_movement"})
+    mount.interrupt_requested()
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    for _step in mount._process_phase(retry_count=3, delay=0.0):
+        pass
+    assert mount.state == MountControlPhases.MOUNT_UNKNOWN
 
 
 def test_the_wait_ends_at_its_timeout():

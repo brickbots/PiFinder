@@ -341,6 +341,8 @@ class MountControlBase:
         # The time.time() at which the mount last moved: a goto, a step or
         # a continuous move.
         self._last_motion: float = 0.0
+        # slew_active() at the last check_tracking.
+        self._was_moving = False
         # The last status written to the shared state (publish_status).
         self._status_key: Optional[tuple] = None
         self._status_distance: Optional[float] = None
@@ -563,9 +565,81 @@ class MountControlBase:
         return False
 
     def unpark_mount(self) -> bool:
-        """Unpark the mount and start tracking. Return True if the command
-        was sent. Override in subclasses."""
+        """Unpark the mount and apply the tracking setting (apply_tracking).
+        Return True if the command was sent. Override in subclasses."""
         return False
+
+    def tracking_enabled(self) -> bool:
+        """True when the tracking setting is on. Override in subclasses."""
+        return True
+
+    def can_set_tracking(self) -> bool:
+        """True if the mount can turn its tracking on and off. Override in
+        subclasses."""
+        return False
+
+    def set_tracking(self, on: bool) -> bool:
+        """Turn the tracking of the mount on or off.
+
+        Returns False if the mount cannot do it.
+        """
+        return False
+
+    def apply_tracking(self) -> bool:
+        """Track at the sidereal rate when the tracking setting is on, else
+        stop tracking. Return True if the mount got the command. Override
+        in subclasses."""
+        return False
+
+    def tracking_off(self) -> bool:
+        """True when the tracking setting is off and the mount can turn its
+        tracking off. A mount without a tracking switch keeps its own
+        tracking, so the setting does nothing there."""
+        return not self.tracking_enabled() and self.can_set_tracking()
+
+    def tracking_setting_changed(self) -> None:
+        """Apply a new tracking setting at once.
+
+        A connected mount that is not parked starts or stops tracking now,
+        with a mount message. A parked mount gets the setting at its
+        unpark, a mount that is not connected at its connect. Drift
+        compensation starts a new window. Tracking off ends keep centred
+        for the target.
+        """
+        if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
+            self._start_drift_window()
+        if not self.tracking_enabled():
+            self._end_recenter()
+        if (
+            self.state
+            in (
+                MountControlPhases.MOUNT_UNKNOWN,
+                MountControlPhases.MOUNT_INIT_TELESCOPE,
+            )
+            or not self.mount_connected()
+            or self.mount_parked()
+        ):
+            return
+        if self.apply_tracking():
+            on = self.tracking_enabled()
+            logger.info("Tracking %s", "on" if on else "off")
+            self.notify(_("Tracking on") if on else _("Tracking off"))
+
+    def check_tracking(self) -> None:
+        """With tracking off, stop the tracking again when a move ends: some
+        drivers start tracking at the end of a slew. The main loop calls
+        this."""
+        moving = self.slew_active()
+        ended = self._was_moving and not moving
+        self._was_moving = moving
+        if (
+            ended
+            and self.tracking_off()
+            and self.mount_connected()
+            and not self.mount_parked()
+        ):
+            logger.info("Move ended: tracking stays off")
+            self.set_tracking(False)
 
     def mount_parked(self) -> bool:
         """True while the mount is parked or parks. An init does not change
@@ -678,13 +752,18 @@ class MountControlBase:
     def _recenter_due(self) -> bool:
         """True when the target needs a re-centre.
 
-        That needs keep centred on, an armed target, a mount that stands
-        still and is not parked, RECENTER_OFF_SOLVES fresh solves in a row
-        off centre, and no re-centre in the last RECENTER_MIN_INTERVAL_S. A
-        fresh solve has an exposure that ended refine_settle_s after the
-        last move. A target below the altitude limit ends keep centred.
+        That needs keep centred on, tracking on, an armed target, a mount
+        that stands still and is not parked, RECENTER_OFF_SOLVES fresh
+        solves in a row off centre, and no re-centre in the last
+        RECENTER_MIN_INTERVAL_S. A fresh solve has an exposure that ended
+        refine_settle_s after the last move. A target below the altitude
+        limit ends keep centred.
         """
-        if not self._recenter_armed or not self.recenter_enabled():
+        if (
+            not self._recenter_armed
+            or not self.recenter_enabled()
+            or self.tracking_off()
+        ):
             return False
         if (
             self.slew_active()
@@ -1006,6 +1085,11 @@ class MountControlBase:
             return _("Moving")
         if self.mount_parked():
             return _("Parked")
+        if self.tracking_off() and self.state in (
+            MountControlPhases.MOUNT_TRACKING,
+            MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+        ):
+            return _("No tracking")
         text = texts.get(self.state, str(self.state.name))
         if self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:
             text = f"{text} {self._refine_count + 1}/{self.refine_rounds()}"
@@ -1625,7 +1709,10 @@ class MountControlBase:
                     # A stop, exit or settings change waits: it decides
                     # what comes next.
                     logger.info("Mount connect ended by a command")
-                    if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+                    if (
+                        self.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+                        and not self._settings_change_waits()
+                    ):
                         self.state = MountControlPhases.MOUNT_UNKNOWN
                     return
                 start_time = (
@@ -1750,8 +1837,9 @@ class MountControlBase:
                 self.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
                 # Reset drift compensation data when entering this phase
                 self._reset_drift_compensation_data()
-                # Keep centred watches this target from now on.
-                self._recenter_armed = True
+                # Keep centred watches this target from now on, while the
+                # mount tracks.
+                self._recenter_armed = not self.tracking_off()
                 self._recenter_off = 0
                 self.notify(_("On target"))
                 return
@@ -1848,6 +1936,11 @@ class MountControlBase:
 
             # The frequency, with which we get here is about 10 times per second (determined by the wait in run())
             #
+
+            # Without tracking the target moves away: no drift
+            # compensation and no keep centred.
+            if self.tracking_off():
+                return
 
             # Keep centred: a target that is off centre gets a refine round.
             if self._recenter_due():
@@ -1998,6 +2091,7 @@ class MountControlBase:
                 self.check_motion_timeout()
                 self.check_altitude_limit()
                 self.note_motion()
+                self.check_tracking()
                 self.publish_status()
 
                 #
@@ -2083,6 +2177,13 @@ class MountControlBase:
         example the mount connect, checks this and ends early."""
         self._take_commands()
         return any(c.get("type") in INTERRUPTING_COMMANDS for c in self._pending)
+
+    def _settings_change_waits(self) -> bool:
+        """True if a settings change waits and no stop or exit. The connect
+        then stays in INIT: a change of only live settings keeps it, and
+        other changes start a new connect (reload_settings)."""
+        types = [c.get("type") for c in self._pending]
+        return "reload_config" in types and not any(t in URGENT_COMMANDS for t in types)
 
     def _take_urgent(self) -> Optional[dict]:
         """Take the first STOP or exit from the pending commands. The

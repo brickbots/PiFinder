@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 12:45+0100\n"
+"POT-Creation-Date: 2026-12-17 16:00+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -180,56 +180,56 @@ msgstr ""
 "bei {pct}%"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:175
+#: PiFinder/mount_settings.py:178
 msgid "Preset name must have 1 to 40 characters"
 msgstr "Der Name der Voreinstellung muss 1 bis 40 Zeichen haben"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:296
+#: PiFinder/mount_settings.py:299
 msgid "Address must be a host name or an IP address"
 msgstr "Die Adresse muss ein Hostname oder eine IP-Adresse sein"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:298
+#: PiFinder/mount_settings.py:301
 msgid "Port must be a number from 1 to 65535"
 msgstr "Der Port muss eine Zahl von 1 bis 65535 sein"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:307
+#: PiFinder/mount_settings.py:310
 msgid "Unknown connection"
 msgstr "Unbekannte Verbindung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:310
+#: PiFinder/mount_settings.py:313
 msgid "Unknown mount model"
 msgstr "Unbekanntes Montierungsmodell"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:314
+#: PiFinder/mount_settings.py:317
 msgid "Port must be a USB serial device, for example /dev/ttyUSB0"
 msgstr "Der Port muss ein serielles USB-Gerät sein, zum Beispiel /dev/ttyUSB0"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:321
+#: PiFinder/mount_settings.py:324
 msgid "Unknown baud rate"
 msgstr "Unbekannte Baudrate"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_settings.py:327
+#: PiFinder/mount_settings.py:330
 msgid "Unknown altitude limit"
 msgstr "Unbekannte Höhengrenze"
 
 #: PiFinder/mountcontrol_indi.py:254 PiFinder/ui/menu_structure.py:75
-#: PiFinder/ui/menu_structure.py:163 PiFinder/ui/menu_structure.py:175
-#: PiFinder/ui/menu_structure.py:188 PiFinder/ui/menu_structure.py:493
-#: PiFinder/ui/menu_structure.py:508 PiFinder/ui/menu_structure.py:540
-#: PiFinder/ui/menu_structure.py:564 PiFinder/ui/menu_structure.py:683
-#: PiFinder/ui/menu_structure.py:707 PiFinder/ui/menu_structure.py:731
-#: PiFinder/ui/menu_structure.py:755 PiFinder/ui/menu_structure.py:777
-#: PiFinder/ui/menu_structure.py:804 PiFinder/ui/menu_structure.py:820
-#: PiFinder/ui/menu_structure.py:1063 PiFinder/ui/menu_structure.py:1168
-#: PiFinder/ui/menu_structure.py:1179 PiFinder/ui/menu_structure.py:1189
-#: views/mount.html:100
+#: PiFinder/ui/menu_structure.py:106 PiFinder/ui/menu_structure.py:176
+#: PiFinder/ui/menu_structure.py:188 PiFinder/ui/menu_structure.py:201
+#: PiFinder/ui/menu_structure.py:506 PiFinder/ui/menu_structure.py:521
+#: PiFinder/ui/menu_structure.py:553 PiFinder/ui/menu_structure.py:577
+#: PiFinder/ui/menu_structure.py:696 PiFinder/ui/menu_structure.py:720
+#: PiFinder/ui/menu_structure.py:744 PiFinder/ui/menu_structure.py:768
+#: PiFinder/ui/menu_structure.py:790 PiFinder/ui/menu_structure.py:817
+#: PiFinder/ui/menu_structure.py:833 PiFinder/ui/menu_structure.py:1076
+#: PiFinder/ui/menu_structure.py:1181 PiFinder/ui/menu_structure.py:1192
+#: PiFinder/ui/menu_structure.py:1202 views/mount.html:100
 msgid "Off"
 msgstr "Aus"
 
@@ -239,325 +239,341 @@ msgid "Replug USB device"
 msgstr "USB-Gerät neu einstecken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:328
+#: PiFinder/mountcontrol_indi.py:332
 msgid "Mount settings applied"
 msgstr "Montierung eingestellt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:332
+#: PiFinder/mountcontrol_indi.py:336
 msgid "Mount control off"
 msgstr "Teleskopsteuerung aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:384
+#: PiFinder/mountcontrol_indi.py:388
 msgid "Goto interrupted"
 msgstr "Goto unterbrochen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:389 PiFinder/mountcontrol_interface.py:1444
+#: PiFinder/mountcontrol_indi.py:393 PiFinder/mountcontrol_interface.py:1528
 msgid "Goto failed!"
 msgstr "Goto fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:481
+#: PiFinder/mountcontrol_indi.py:485
 msgid "Mount not found"
 msgstr "Montierung nicht gefunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:527
+#: PiFinder/mountcontrol_indi.py:531
 msgid "Select USB port"
 msgstr "USB-Port wählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:543
+#: PiFinder/mountcontrol_indi.py:547
 msgid "No WiFi in driver"
 msgstr "Treiber ohne WLAN"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:593 views/mount.html:50
+#: PiFinder/mountcontrol_indi.py:597 views/mount.html:50
 msgid "Select a mount"
 msgstr "Montierung wählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:596 PiFinder/mountcontrol_indi.py:604
+#: PiFinder/mountcontrol_indi.py:600 PiFinder/mountcontrol_indi.py:608
 msgid "No INDI server"
 msgstr "Kein INDI-Server"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:625
+#: PiFinder/mountcontrol_indi.py:629
 msgid "Driver failed"
 msgstr "Treiberfehler"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:635
+#: PiFinder/mountcontrol_indi.py:639
 msgid "Mount not ready"
 msgstr "Montierung nicht bereit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:819
+#: PiFinder/mountcontrol_indi.py:842
 msgid "Mount connection lost"
 msgstr "Montierung getrennt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:976 PiFinder/mountcontrol_indi.py:1011
+#: PiFinder/mountcontrol_indi.py:999 PiFinder/mountcontrol_indi.py:1034
 msgid "No position"
 msgstr "Keine Position"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:615
+#: PiFinder/mountcontrol_interface.py:626
+msgid "Tracking on"
+msgstr "Nachführung an"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:626
+msgid "Tracking off"
+msgstr "Nachführung aus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:689
 msgid "Mount parked"
 msgstr "Montierung geparkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:641
-#: PiFinder/mountcontrol_interface.py:769
+#: PiFinder/mountcontrol_interface.py:715
+#: PiFinder/mountcontrol_interface.py:847
 msgid "Altitude limit"
 msgstr "Höhengrenze"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:727
-#: PiFinder/mountcontrol_interface.py:1424
+#: PiFinder/mountcontrol_interface.py:805
+#: PiFinder/mountcontrol_interface.py:1508
 msgid "Target too low"
 msgstr "Ziel zu tief"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:749
+#: PiFinder/mountcontrol_interface.py:827
 msgid "Re-centring"
 msgstr "Nachzentrieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:789
+#: PiFinder/mountcontrol_interface.py:867
 msgid "Move not stopped!"
 msgstr "Bewegung nicht gestoppt!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:802
+#: PiFinder/mountcontrol_interface.py:880
 msgid "Move stopped"
 msgstr "Bewegung gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:997
+#: PiFinder/mountcontrol_interface.py:1075
 msgid "Not connected"
 msgstr "Nicht verbunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:998
+#: PiFinder/mountcontrol_interface.py:1076
 msgid "Connecting"
 msgstr "Verbinde"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:999
+#: PiFinder/mountcontrol_interface.py:1077 PiFinder/ui/menu_structure.py:100
+#: views/mount.html:130
 msgid "Tracking"
 msgstr "Nachführung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1000
+#: PiFinder/mountcontrol_interface.py:1078
 msgid "Stopped"
 msgstr "Gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1001
-#: PiFinder/mountcontrol_interface.py:1168
+#: PiFinder/mountcontrol_interface.py:1079
+#: PiFinder/mountcontrol_interface.py:1252
 msgid "Slewing"
 msgstr "Schwenken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1002
+#: PiFinder/mountcontrol_interface.py:1080
 msgid "Refining"
 msgstr "Verfeinern"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1003
-#: PiFinder/mountcontrol_interface.py:1756
+#: PiFinder/mountcontrol_interface.py:1081
+#: PiFinder/mountcontrol_interface.py:1841
 msgid "On target"
 msgstr "Am Ziel"
 
-#: PiFinder/mountcontrol_interface.py:1004 PiFinder/ui/object_details.py:591
+#: PiFinder/mountcontrol_interface.py:1082 PiFinder/ui/object_details.py:591
 msgid "Searching"
 msgstr "Suche"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1007
+#: PiFinder/mountcontrol_interface.py:1085
 msgid "Moving"
 msgstr "Bewegung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1009
+#: PiFinder/mountcontrol_interface.py:1087
 msgid "Parked"
 msgstr "Geparkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1090
+#: PiFinder/mountcontrol_interface.py:1092
+msgid "No tracking"
+msgstr "Nachf. aus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:1174
 msgid "Mount stopped"
 msgstr "Montierung gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1136
+#: PiFinder/mountcontrol_interface.py:1220
 msgid "North"
 msgstr "Norden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1137
+#: PiFinder/mountcontrol_interface.py:1221
 msgid "South"
 msgstr "Süden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1138
+#: PiFinder/mountcontrol_interface.py:1222
 msgid "East"
 msgstr "Osten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1139
+#: PiFinder/mountcontrol_interface.py:1223
 msgid "West"
 msgstr "Westen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1140
+#: PiFinder/mountcontrol_interface.py:1224
 msgid "Up"
 msgstr "Auf"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1141
+#: PiFinder/mountcontrol_interface.py:1225
 msgid "Down"
 msgstr "Ab"
 
-#: PiFinder/mountcontrol_interface.py:1142 PiFinder/ui/menu_structure.py:919
+#: PiFinder/mountcontrol_interface.py:1226 PiFinder/ui/menu_structure.py:932
 msgid "Left"
 msgstr "Links"
 
-#: PiFinder/mountcontrol_interface.py:1143 PiFinder/ui/menu_structure.py:923
+#: PiFinder/mountcontrol_interface.py:1227 PiFinder/ui/menu_structure.py:936
 msgid "Right"
 msgstr "Rechts"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1260
-#: PiFinder/mountcontrol_interface.py:1399
+#: PiFinder/mountcontrol_interface.py:1344
+#: PiFinder/mountcontrol_interface.py:1483
 msgid "Mount synced"
 msgstr "Synchronisiert"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1263
-#: PiFinder/mountcontrol_interface.py:1390
-#: PiFinder/mountcontrol_interface.py:1784
+#: PiFinder/mountcontrol_interface.py:1347
+#: PiFinder/mountcontrol_interface.py:1474
+#: PiFinder/mountcontrol_interface.py:1886
 msgid "Cannot sync mount!"
 msgstr "Sync fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1322
-#: PiFinder/mountcontrol_interface.py:1328
-#: PiFinder/mountcontrol_interface.py:1471
-#: PiFinder/mountcontrol_interface.py:1486
+#: PiFinder/mountcontrol_interface.py:1406
+#: PiFinder/mountcontrol_interface.py:1412
+#: PiFinder/mountcontrol_interface.py:1555
+#: PiFinder/mountcontrol_interface.py:1570
 msgid "Mount did not move!"
 msgstr "Montierung bewegt sich nicht!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1346
-#: PiFinder/mountcontrol_interface.py:1547
-#: PiFinder/mountcontrol_interface.py:1563 PiFinder/ui/object_details.py:1205
-#: PiFinder/ui/object_details.py:1242
+#: PiFinder/mountcontrol_interface.py:1430
+#: PiFinder/mountcontrol_interface.py:1631
+#: PiFinder/mountcontrol_interface.py:1647 PiFinder/ui/object_details.py:1206
+#: PiFinder/ui/object_details.py:1243
 msgid "Mount not connected"
 msgstr "Montierung nicht verbunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1358
+#: PiFinder/mountcontrol_interface.py:1442
 msgid "Cannot stop mount!"
 msgstr "Montierung stoppt nicht!"
 
-#: PiFinder/mountcontrol_interface.py:1378 PiFinder/ui/object_details.py:571
+#: PiFinder/mountcontrol_interface.py:1462 PiFinder/ui/object_details.py:571
 #: PiFinder/ui/polar_align.py:445
 msgid "No solve"
 msgstr "Bisher keine"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1410
+#: PiFinder/mountcontrol_interface.py:1494
 msgid "No time"
 msgstr "Keine Uhrzeit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1495
+#: PiFinder/mountcontrol_interface.py:1579
 msgid "Step size wrong"
 msgstr "Schrittweite falsch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1509
+#: PiFinder/mountcontrol_interface.py:1593
 msgid "Cannot set step size!"
 msgstr "Schrittweite nicht gesetzt!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1523
-#: PiFinder/mountcontrol_interface.py:1534 PiFinder/types/mount.py:104
+#: PiFinder/mountcontrol_interface.py:1607
+#: PiFinder/mountcontrol_interface.py:1618 PiFinder/types/mount.py:104
 #: PiFinder/ui/mount_page.py:113 PiFinder/ui/mount_page.py:119
 msgid "Step"
 msgstr "Schritt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1549
+#: PiFinder/mountcontrol_interface.py:1633
 msgid "Mount has no park"
 msgstr "Keine Parkposition"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1556 PiFinder/server.py:1266
+#: PiFinder/mountcontrol_interface.py:1640 PiFinder/server.py:1267
 msgid "Parking"
 msgstr "Parken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1558
+#: PiFinder/mountcontrol_interface.py:1642
 msgid "Cannot park"
 msgstr "Parken fehlgeschlagen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1568
+#: PiFinder/mountcontrol_interface.py:1652
 msgid "Unparked"
 msgstr "Entparkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1570
+#: PiFinder/mountcontrol_interface.py:1654
 msgid "Cannot unpark"
 msgstr "Entparken fehlgeschlagen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1640
+#: PiFinder/mountcontrol_interface.py:1724
 msgid "Mount no init!"
 msgstr "Init fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1644
+#: PiFinder/mountcontrol_interface.py:1728
 msgid "Disconnect mount!"
 msgstr "Trennen fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1660
+#: PiFinder/mountcontrol_interface.py:1744
 msgid "Mount connected"
 msgstr "Montierung verbunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1682
+#: PiFinder/mountcontrol_interface.py:1766
 msgid "Target reached"
 msgstr "Ziel erreicht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1726
+#: PiFinder/mountcontrol_interface.py:1810
 msgid "Solve failed!"
 msgstr "Lösung fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1763
+#: PiFinder/mountcontrol_interface.py:1863
 msgid "Refine stopped"
 msgstr "Verfeinern gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1803
+#: PiFinder/mountcontrol_interface.py:1905
 msgid "Cannot move to target!"
 msgstr "Ziel nicht anfahrbar!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1810
+#: PiFinder/mountcontrol_interface.py:1912
 #, python-brace-format
 msgid "Refining {n}/{total}"
 msgstr "Verfeinern {n}/{total}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1940
+#: PiFinder/mountcontrol_interface.py:2047
 msgid "Drift failure!"
 msgstr "Driftkorrektur-Fehler!"
 
@@ -738,7 +754,7 @@ msgstr "Falsches Passwort"
 msgid "Remote"
 msgstr "Fernsteuerung"
 
-#: PiFinder/server.py:487 PiFinder/ui/menu_structure.py:906
+#: PiFinder/server.py:487 PiFinder/ui/menu_structure.py:919
 msgid "Advanced"
 msgstr "Erweitert"
 
@@ -763,7 +779,7 @@ msgid "Longitude"
 msgstr "Länge"
 
 #: PiFinder/server.py:533 PiFinder/server.py:582 PiFinder/server.py:642
-#: PiFinder/ui/menu_structure.py:324 views/locations.html:65
+#: PiFinder/ui/menu_structure.py:337 views/locations.html:65
 msgid "Altitude"
 msgstr "Höhe"
 
@@ -816,8 +832,8 @@ msgstr ""
 " Sie sich dort neu."
 
 #: PiFinder/server.py:769 PiFinder/server.py:778 PiFinder/server.py:782
-#: PiFinder/server.py:786 PiFinder/server.py:1287
-#: PiFinder/ui/menu_structure.py:1089 views/base.html:25 views/base.html:38
+#: PiFinder/server.py:786 PiFinder/server.py:1288
+#: PiFinder/ui/menu_structure.py:1102 views/base.html:25 views/base.html:38
 #: views/tools.html:6
 msgid "Tools"
 msgstr "Werkzeuge"
@@ -842,7 +858,7 @@ msgstr "Neue Passwörter sind unterschiedlich"
 #: PiFinder/server.py:855 PiFinder/server.py:962 PiFinder/server.py:1020
 #: PiFinder/server.py:1026 PiFinder/server.py:1041 PiFinder/server.py:1103
 #: PiFinder/server.py:1109 PiFinder/server.py:1124 PiFinder/ui/equipment.py:15
-#: PiFinder/ui/menu_structure.py:1094 views/base.html:22 views/base.html:35
+#: PiFinder/ui/menu_structure.py:1107 views/base.html:22 views/base.html:35
 #: views/equipment.html:6
 msgid "Equipment"
 msgstr "Ausrüstung"
@@ -922,69 +938,69 @@ msgid "Session Log"
 msgstr "Log speichern"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1199 PiFinder/ui/menu_structure.py:80
-#: PiFinder/ui/mount_page.py:650 views/base.html:23 views/base.html:36
+#: PiFinder/server.py:1200 PiFinder/ui/menu_structure.py:80
+#: PiFinder/ui/mount_page.py:648 views/base.html:23 views/base.html:36
 msgid "Mount"
 msgstr "Montierung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1237
+#: PiFinder/server.py:1238
 #, python-brace-format
 msgid "Preset {name} saved, settings applied"
 msgstr "Voreinstellung {name} gespeichert, Einstellungen übernommen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1241
+#: PiFinder/server.py:1242
 msgid "Settings applied"
 msgstr "Einstellungen übernommen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1253
+#: PiFinder/server.py:1254
 msgid "Unknown preset"
 msgstr "Unbekannte Voreinstellung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1258
+#: PiFinder/server.py:1259
 #, python-brace-format
 msgid "Preset {name} applied"
 msgstr "Voreinstellung {name} übernommen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1272
+#: PiFinder/server.py:1273
 msgid "Unparking"
 msgstr "Entparken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1281
+#: PiFinder/server.py:1282
 #, python-brace-format
 msgid "Preset {name} deleted"
 msgstr "Voreinstellung {name} gelöscht"
 
-#: PiFinder/server.py:1292 PiFinder/server.py:1395 views/base.html:26
+#: PiFinder/server.py:1293 PiFinder/server.py:1396 views/base.html:26
 #: views/base.html:39
 msgid "Logs"
 msgstr "Logs"
 
-#: PiFinder/server.py:1395
+#: PiFinder/server.py:1396
 msgid "Error creating log archive"
 msgstr "Fehler beim zippen der Logs"
 
-#: PiFinder/server.py:1431 views/restart_pifinder.html:6
+#: PiFinder/server.py:1432 views/restart_pifinder.html:6
 msgid "Restarting PiFinder"
 msgstr "PiFinder Neustart..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1472 views/base.html:24 views/base.html:37
+#: PiFinder/server.py:1473 views/base.html:24 views/base.html:37
 #: views/data.html:69
 msgid "Data"
 msgstr "Daten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1516
+#: PiFinder/server.py:1517
 msgid "No file provided"
 msgstr "Keine Datei angegeben"
 
-#: PiFinder/server.py:1612
+#: PiFinder/server.py:1613
 msgid "Restart PiFinder"
 msgstr "PiFinder Neustart..."
 
@@ -1036,12 +1052,12 @@ msgstr "keine Anz."
 msgid "No Solve Yet"
 msgstr "kein Platesolve"
 
-#: PiFinder/ui/align.py:420 PiFinder/ui/object_details.py:872
+#: PiFinder/ui/align.py:420 PiFinder/ui/object_details.py:873
 msgid "Aligning..."
 msgstr "Justage..."
 
 #: PiFinder/ui/align.py:428 PiFinder/ui/align_daytime.py:312
-#: PiFinder/ui/object_details.py:880
+#: PiFinder/ui/object_details.py:881
 msgid "Aligned!"
 msgstr "Justiert!"
 
@@ -1242,8 +1258,8 @@ msgstr ""
 msgid "CHART"
 msgstr "KARTE"
 
-#: PiFinder/ui/chart.py:113 PiFinder/ui/menu_structure.py:436
-#: PiFinder/ui/mount_page.py:672
+#: PiFinder/ui/chart.py:113 PiFinder/ui/menu_structure.py:449
+#: PiFinder/ui/mount_page.py:670
 msgid "Settings"
 msgstr "Einstellungen"
 
@@ -1278,7 +1294,7 @@ msgstr "Aktualisieren"
 #: PiFinder/ui/data_packs.py:84 PiFinder/ui/help/content.py:304
 #: PiFinder/ui/location_list.py:31 views/data.html:118 views/data.html:123
 #: views/data.html:166 views/locations.html:95 views/locations.html:201
-#: views/mount.html:172 views/network_item.html:14 views/network_item.html:18
+#: views/mount.html:181 views/network_item.html:14 views/network_item.html:18
 msgid "Delete"
 msgstr "Löschen"
 
@@ -1288,8 +1304,8 @@ msgid "Retry"
 msgstr "Wiederholen"
 
 #: PiFinder/ui/data_packs.py:86 PiFinder/ui/help/content.py:62
-#: PiFinder/ui/help/content.py:279 PiFinder/ui/menu_structure.py:290
-#: PiFinder/ui/menu_structure.py:1262 PiFinder/ui/menu_structure.py:1275
+#: PiFinder/ui/help/content.py:279 PiFinder/ui/menu_structure.py:303
+#: PiFinder/ui/menu_structure.py:1275 PiFinder/ui/menu_structure.py:1288
 #: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325
 #: views/data.html:124 views/data.html:151 views/edit_eyepiece.html:67
 #: views/edit_instrument.html:113 views/equipment.html:58
@@ -1361,7 +1377,7 @@ msgid "Hold {square} then {right}:"
 msgstr "{square} halten, dann {right}:"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/data_packs.py:166 PiFinder/ui/menu_structure.py:1140
+#: PiFinder/ui/data_packs.py:166 PiFinder/ui/menu_structure.py:1153
 msgid "Data packs"
 msgstr "Datenpakete"
 
@@ -1530,7 +1546,7 @@ msgstr "akkurat"
 msgid "Precise"
 msgstr "präzise"
 
-#: PiFinder/ui/gpsstatus.py:46 views/gps.html:84 views/mount.html:139
+#: PiFinder/ui/gpsstatus.py:46 views/gps.html:84 views/mount.html:148
 #: views/network.html:74
 msgid "Save"
 msgstr "Speichern"
@@ -1585,8 +1601,8 @@ msgstr "schnellen GPS Fix"
 msgid "Lock Type:"
 msgstr "Fix-Typ:"
 
-#: PiFinder/ui/gpsstatus.py:211 PiFinder/ui/menu_structure.py:330
-#: PiFinder/ui/menu_structure.py:362 views/network.html:67
+#: PiFinder/ui/gpsstatus.py:211 PiFinder/ui/menu_structure.py:343
+#: PiFinder/ui/menu_structure.py:375 views/network.html:67
 msgid "None"
 msgstr "Nix"
 
@@ -1648,13 +1664,13 @@ msgstr "Datum:  {date}"
 msgid "From:  {location_source}"
 msgstr "Quelle: {location_source}"
 
-#: PiFinder/ui/location_list.py:18 PiFinder/ui/menu_structure.py:1114
+#: PiFinder/ui/location_list.py:18 PiFinder/ui/menu_structure.py:1127
 #: views/locations.html:86
 msgid "Load Location"
 msgstr "Ort laden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/location_list.py:29 PiFinder/ui/menu_structure.py:1240
+#: PiFinder/ui/location_list.py:29 PiFinder/ui/menu_structure.py:1253
 msgid "Load"
 msgstr "Laden"
 
@@ -1726,11 +1742,11 @@ msgid "󰍴 Delete  󰐕 E/W"
 msgstr "󰍴 Löschen  󰐕 O/W"
 
 #: PiFinder/ui/locationentry.py:312 PiFinder/ui/locationentry.py:324
-#: PiFinder/ui/menu_structure.py:1110
+#: PiFinder/ui/menu_structure.py:1123
 msgid "Enter Coords"
 msgstr "Koord eingeben"
 
-#: PiFinder/ui/log.py:24 PiFinder/ui/object_details.py:1003
+#: PiFinder/ui/log.py:24 PiFinder/ui/object_details.py:1004
 msgid "LOG"
 msgstr "Loggen"
 
@@ -1800,7 +1816,7 @@ msgid "HELP"
 msgstr "HILFE"
 
 #: PiFinder/ui/help/content.py:224 PiFinder/ui/menu_manager.py:77
-#: PiFinder/ui/object_details.py:1228
+#: PiFinder/ui/object_details.py:1229
 msgid "Eyepiece"
 msgstr "Okular"
 
@@ -1839,10 +1855,11 @@ msgstr "Keine INDI-Treiber"
 msgid "Mount Control"
 msgstr "Teleskopsteuerung"
 
-#: PiFinder/ui/menu_structure.py:76 PiFinder/ui/menu_structure.py:176
-#: PiFinder/ui/menu_structure.py:189 PiFinder/ui/menu_structure.py:781
-#: PiFinder/ui/menu_structure.py:800 PiFinder/ui/menu_structure.py:816
-#: PiFinder/ui/menu_structure.py:1169 PiFinder/ui/menu_structure.py:1180
+#: PiFinder/ui/menu_structure.py:76 PiFinder/ui/menu_structure.py:107
+#: PiFinder/ui/menu_structure.py:189 PiFinder/ui/menu_structure.py:202
+#: PiFinder/ui/menu_structure.py:794 PiFinder/ui/menu_structure.py:813
+#: PiFinder/ui/menu_structure.py:829 PiFinder/ui/menu_structure.py:1182
+#: PiFinder/ui/menu_structure.py:1193
 msgid "On"
 msgstr "An"
 
@@ -1857,652 +1874,652 @@ msgid "Eyepiece view"
 msgstr "Okularansicht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:94 PiFinder/ui/object_details.py:1227
+#: PiFinder/ui/menu_structure.py:94 PiFinder/ui/object_details.py:1228
 msgid "Compass"
 msgstr "Kompass"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:98
+#: PiFinder/ui/menu_structure.py:111
 msgid "Connection"
 msgstr "Verbindung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:104 views/mount.html:66 views/mount.html:163
+#: PiFinder/ui/menu_structure.py:117 views/mount.html:66 views/mount.html:172
 msgid "USB"
 msgstr "USB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:105 PiFinder/ui/mount_page.py:252
-#: views/mount.html:70 views/mount.html:163
+#: PiFinder/ui/menu_structure.py:118 PiFinder/ui/mount_page.py:252
+#: views/mount.html:70 views/mount.html:172
 msgid "WiFi"
 msgstr "WLAN"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:111
+#: PiFinder/ui/menu_structure.py:124
 msgid "WiFi Address"
 msgstr "WLAN-Adresse"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:117
+#: PiFinder/ui/menu_structure.py:130
 msgid "Driver default"
 msgstr "Treiber-Standard"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:123
+#: PiFinder/ui/menu_structure.py:136
 msgid "Port"
 msgstr "Port"
 
-#: PiFinder/ui/menu_structure.py:128 PiFinder/ui/menu_structure.py:836
+#: PiFinder/ui/menu_structure.py:141 PiFinder/ui/menu_structure.py:849
 msgid "Auto"
 msgstr "Auto"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:140
+#: PiFinder/ui/menu_structure.py:153
 msgid "Baud Rate"
 msgstr "Baudrate"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:152
+#: PiFinder/ui/menu_structure.py:165
 msgid "Reconnect"
 msgstr "Neu verbinden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:157
+#: PiFinder/ui/menu_structure.py:170
 msgid "Min altitude"
 msgstr "Min. Höhe"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:169
+#: PiFinder/ui/menu_structure.py:182
 msgid "Set mount limit"
 msgstr "Grenze an Montierung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:182 views/mount.html:121
+#: PiFinder/ui/menu_structure.py:195 views/mount.html:121
 msgid "Keep centred"
 msgstr "Zentriert halten"
 
-#: PiFinder/ui/menu_structure.py:203
+#: PiFinder/ui/menu_structure.py:216
 msgid "Start"
 msgstr "Start"
 
-#: PiFinder/ui/menu_structure.py:208
+#: PiFinder/ui/menu_structure.py:221
 msgid "Focus"
 msgstr "Fokus"
 
-#: PiFinder/ui/help/content.py:34 PiFinder/ui/menu_structure.py:212
+#: PiFinder/ui/help/content.py:34 PiFinder/ui/menu_structure.py:225
 msgid "Align"
 msgstr "Justieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:218
+#: PiFinder/ui/menu_structure.py:231
 msgid "Align (Day)"
 msgstr "Justieren (Tag)"
 
-#: PiFinder/ui/menu_structure.py:224 PiFinder/ui/menu_structure.py:1101
+#: PiFinder/ui/menu_structure.py:237 PiFinder/ui/menu_structure.py:1114
 msgid "GPS Status"
 msgstr "GPS Status"
 
-#: PiFinder/ui/menu_structure.py:230
+#: PiFinder/ui/menu_structure.py:243
 msgid "Chart"
 msgstr "Karte"
 
-#: PiFinder/ui/menu_structure.py:236 views/obs_session_log.html:7
+#: PiFinder/ui/menu_structure.py:249 views/obs_session_log.html:7
 #: views/obs_sessions.html:11 views/obs_sessions.html:25
 msgid "Objects"
 msgstr "Objekte"
 
-#: PiFinder/ui/menu_structure.py:241
+#: PiFinder/ui/menu_structure.py:254
 msgid "All Filtered"
 msgstr "Gefilt. Obj"
 
-#: PiFinder/ui/menu_structure.py:246
+#: PiFinder/ui/menu_structure.py:259
 msgid "By Catalog"
 msgstr "nach Katalog"
 
-#: PiFinder/ui/menu_structure.py:257
+#: PiFinder/ui/menu_structure.py:270
 msgid "Recent"
 msgstr "Letzte..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:263 PiFinder/ui/obs_list.py:31
+#: PiFinder/ui/menu_structure.py:276 PiFinder/ui/obs_list.py:31
 #: PiFinder/ui/obs_list.py:56
 msgid "Obs Lists"
 msgstr "Beob.-Listen"
 
-#: PiFinder/ui/menu_structure.py:267
+#: PiFinder/ui/menu_structure.py:280
 msgid "Custom"
 msgstr "RA/Dec"
 
-#: PiFinder/ui/menu_structure.py:272
+#: PiFinder/ui/menu_structure.py:285
 msgid "Name Search"
 msgstr "Namenssuche"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:276
+#: PiFinder/ui/menu_structure.py:289
 msgid "Set Filters"
 msgstr "Filter setzen"
 
-#: PiFinder/ui/menu_structure.py:282
+#: PiFinder/ui/menu_structure.py:295
 msgid "Reset All"
 msgstr "Zurücksetzen"
 
-#: PiFinder/ui/menu_structure.py:287 PiFinder/ui/menu_structure.py:1261
-#: PiFinder/ui/menu_structure.py:1272
+#: PiFinder/ui/menu_structure.py:300 PiFinder/ui/menu_structure.py:1274
+#: PiFinder/ui/menu_structure.py:1285
 msgid "Confirm"
 msgstr "Bestätigen"
 
-#: PiFinder/ui/menu_structure.py:294
+#: PiFinder/ui/menu_structure.py:307
 msgid "Catalogs"
 msgstr "Kataloge"
 
-#: PiFinder/ui/menu_structure.py:310
+#: PiFinder/ui/menu_structure.py:323
 msgid "Type"
 msgstr "Typ"
 
-#: PiFinder/ui/menu_structure.py:356
+#: PiFinder/ui/menu_structure.py:369
 msgid "Magnitude"
 msgstr "Magnitude"
 
-#: PiFinder/ui/menu_structure.py:408 PiFinder/ui/menu_structure.py:418
+#: PiFinder/ui/menu_structure.py:421 PiFinder/ui/menu_structure.py:431
 msgid "Observed"
 msgstr "beobachtet"
 
-#: PiFinder/ui/menu_structure.py:414
+#: PiFinder/ui/menu_structure.py:427
 msgid "Any"
 msgstr "Alle"
 
-#: PiFinder/ui/menu_structure.py:422
+#: PiFinder/ui/menu_structure.py:435
 msgid "Not Observed"
 msgstr "nicht beobachtet"
 
-#: PiFinder/ui/menu_structure.py:441
+#: PiFinder/ui/menu_structure.py:454
 msgid "User Pref..."
 msgstr "Nutzer..."
 
-#: PiFinder/ui/menu_structure.py:446
+#: PiFinder/ui/menu_structure.py:459
 msgid "Key Bright"
 msgstr "Tasten Helligkeit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:487
+#: PiFinder/ui/menu_structure.py:500
 msgid "Volume"
 msgstr "Lautstärke"
 
-#: PiFinder/ui/menu_structure.py:502
+#: PiFinder/ui/menu_structure.py:515
 msgid "Sleep Time"
 msgstr "Ruhezustand"
 
-#: PiFinder/ui/menu_structure.py:534
+#: PiFinder/ui/menu_structure.py:547
 msgid "Menu Anim"
 msgstr "Menu Animation"
 
-#: PiFinder/ui/menu_structure.py:544 PiFinder/ui/menu_structure.py:568
+#: PiFinder/ui/menu_structure.py:557 PiFinder/ui/menu_structure.py:581
 msgid "Fast"
 msgstr "Schnell"
 
-#: PiFinder/ui/menu_structure.py:548 PiFinder/ui/menu_structure.py:572
-#: PiFinder/ui/menu_structure.py:691 PiFinder/ui/menu_structure.py:715
-#: PiFinder/ui/menu_structure.py:739 PiFinder/ui/menu_structure.py:1077
+#: PiFinder/ui/menu_structure.py:561 PiFinder/ui/menu_structure.py:585
+#: PiFinder/ui/menu_structure.py:704 PiFinder/ui/menu_structure.py:728
+#: PiFinder/ui/menu_structure.py:752 PiFinder/ui/menu_structure.py:1090
 msgid "Medium"
 msgstr "Mittel"
 
-#: PiFinder/ui/menu_structure.py:552 PiFinder/ui/menu_structure.py:576
+#: PiFinder/ui/menu_structure.py:565 PiFinder/ui/menu_structure.py:589
 msgid "Slow"
 msgstr "Langsam"
 
-#: PiFinder/ui/menu_structure.py:558
+#: PiFinder/ui/menu_structure.py:571
 msgid "Scroll Speed"
 msgstr "Scrollgeschwindigkeit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:582
+#: PiFinder/ui/menu_structure.py:595
 msgid "Search Input"
 msgstr "Sucheingabe"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:589
+#: PiFinder/ui/menu_structure.py:602
 msgid "Multi-Tap"
 msgstr "Multi-Tap"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:593
+#: PiFinder/ui/menu_structure.py:606
 msgid "T9"
 msgstr "T9"
 
-#: PiFinder/ui/menu_structure.py:599
+#: PiFinder/ui/menu_structure.py:612
 msgid "Az Arrows"
 msgstr "Az Pfeile"
 
-#: PiFinder/ui/menu_structure.py:606
+#: PiFinder/ui/menu_structure.py:619
 msgid "Default"
 msgstr "Standard"
 
-#: PiFinder/ui/menu_structure.py:610
+#: PiFinder/ui/menu_structure.py:623
 msgid "Reverse"
 msgstr "Umgekehrt"
 
-#: PiFinder/ui/menu_structure.py:616
+#: PiFinder/ui/menu_structure.py:629
 msgid "Language"
 msgstr "Sprache"
 
-#: PiFinder/ui/menu_structure.py:623
+#: PiFinder/ui/menu_structure.py:636
 msgid "English"
 msgstr "Englisch"
 
-#: PiFinder/ui/menu_structure.py:627
+#: PiFinder/ui/menu_structure.py:640
 msgid "German"
 msgstr "Deutsch"
 
-#: PiFinder/ui/menu_structure.py:631
+#: PiFinder/ui/menu_structure.py:644
 msgid "French"
 msgstr "Französisch"
 
-#: PiFinder/ui/menu_structure.py:635
+#: PiFinder/ui/menu_structure.py:648
 msgid "Spanish"
 msgstr "Spanisch"
 
-#: PiFinder/ui/menu_structure.py:639
+#: PiFinder/ui/menu_structure.py:652
 msgid "Chinese"
 msgstr "Chinesisch"
 
-#: PiFinder/ui/menu_structure.py:647
+#: PiFinder/ui/menu_structure.py:660
 msgid "Chart..."
 msgstr "Karte..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:653
+#: PiFinder/ui/menu_structure.py:666
 msgid "Coordinate Sys."
 msgstr "Koord.-System"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:659
+#: PiFinder/ui/menu_structure.py:672
 msgid "Horizontal"
 msgstr "Horizontal"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:663
+#: PiFinder/ui/menu_structure.py:676
 msgid "EQ (Auto)"
 msgstr "EQ (Auto)"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:667
+#: PiFinder/ui/menu_structure.py:680
 msgid "EQ (North-up)"
 msgstr "EQ (N oben)"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:671
+#: PiFinder/ui/menu_structure.py:684
 msgid "EQ (South-up)"
 msgstr "EQ (S oben)"
 
-#: PiFinder/ui/menu_structure.py:677
+#: PiFinder/ui/menu_structure.py:690
 msgid "Reticle"
 msgstr "Fadenkreuz"
 
-#: PiFinder/ui/menu_structure.py:687 PiFinder/ui/menu_structure.py:711
-#: PiFinder/ui/menu_structure.py:735 PiFinder/ui/menu_structure.py:1073
+#: PiFinder/ui/menu_structure.py:700 PiFinder/ui/menu_structure.py:724
+#: PiFinder/ui/menu_structure.py:748 PiFinder/ui/menu_structure.py:1086
 msgid "Low"
 msgstr "Niedrig"
 
-#: PiFinder/ui/menu_structure.py:695 PiFinder/ui/menu_structure.py:719
-#: PiFinder/ui/menu_structure.py:743 PiFinder/ui/menu_structure.py:1081
+#: PiFinder/ui/menu_structure.py:708 PiFinder/ui/menu_structure.py:732
+#: PiFinder/ui/menu_structure.py:756 PiFinder/ui/menu_structure.py:1094
 msgid "High"
 msgstr "Hoch"
 
-#: PiFinder/ui/menu_structure.py:701
+#: PiFinder/ui/menu_structure.py:714
 msgid "Constellation"
 msgstr "Sternbilder"
 
-#: PiFinder/ui/menu_structure.py:725
+#: PiFinder/ui/menu_structure.py:738
 msgid "DSO Display"
 msgstr "DSO Anzeige"
 
-#: PiFinder/ui/menu_structure.py:749
+#: PiFinder/ui/menu_structure.py:762
 msgid "RA/DEC Disp."
 msgstr "RA/Dec Anzeige"
 
-#: PiFinder/ui/menu_structure.py:759
+#: PiFinder/ui/menu_structure.py:772
 msgid "HH:MM"
 msgstr "HH:MM"
 
-#: PiFinder/ui/menu_structure.py:763
+#: PiFinder/ui/menu_structure.py:776
 msgid "Degrees"
 msgstr "Grad"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: chart setting — names the object
 #. nearest the middle of the chart
-#: PiFinder/ui/menu_structure.py:771
+#: PiFinder/ui/menu_structure.py:784
 msgid "Center Object"
 msgstr "Zentralobjekt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:789
+#: PiFinder/ui/menu_structure.py:802
 msgid "Image..."
 msgstr "Bild..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:794
+#: PiFinder/ui/menu_structure.py:807
 msgid "NSEW Labels"
 msgstr "NSOW-Label"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:810
+#: PiFinder/ui/menu_structure.py:823
 msgid "Object Size"
 msgstr "Objektgröße"
 
-#: PiFinder/ui/menu_structure.py:828
+#: PiFinder/ui/menu_structure.py:841
 msgid "Camera Exp"
 msgstr "Belichtungsz."
 
-#: PiFinder/ui/menu_structure.py:841
+#: PiFinder/ui/menu_structure.py:854
 msgid "0.025s"
 msgstr "0,025s"
 
-#: PiFinder/ui/menu_structure.py:845
+#: PiFinder/ui/menu_structure.py:858
 msgid "0.05s"
 msgstr "0,05s"
 
-#: PiFinder/ui/menu_structure.py:849
+#: PiFinder/ui/menu_structure.py:862
 msgid "0.1s"
 msgstr "0,1s"
 
-#: PiFinder/ui/menu_structure.py:853
+#: PiFinder/ui/menu_structure.py:866
 msgid "0.2s"
 msgstr "0,2s"
 
-#: PiFinder/ui/menu_structure.py:857
+#: PiFinder/ui/menu_structure.py:870
 msgid "0.4s"
 msgstr "0.4s"
 
-#: PiFinder/ui/menu_structure.py:861
+#: PiFinder/ui/menu_structure.py:874
 msgid "0.8s"
 msgstr "0.8s"
 
-#: PiFinder/ui/menu_structure.py:865
+#: PiFinder/ui/menu_structure.py:878
 msgid "1s"
 msgstr "1s"
 
-#: PiFinder/ui/menu_structure.py:871
+#: PiFinder/ui/menu_structure.py:884
 msgid "WiFi Mode"
 msgstr "WLAN"
 
-#: PiFinder/ui/menu_structure.py:877
+#: PiFinder/ui/menu_structure.py:890
 msgid "Client Mode"
 msgstr "client mode sein"
 
-#: PiFinder/ui/menu_structure.py:882
+#: PiFinder/ui/menu_structure.py:895
 msgid "AP Mode"
 msgstr "Access Point"
 
-#: PiFinder/ui/menu_structure.py:889 views/edit_instrument.html:66
+#: PiFinder/ui/menu_structure.py:902 views/edit_instrument.html:66
 #: views/equipment.html:73
 msgid "Mount Type"
 msgstr "Montierungsart"
 
-#: PiFinder/ui/menu_structure.py:896 views/edit_instrument.html:62
+#: PiFinder/ui/menu_structure.py:909 views/edit_instrument.html:62
 msgid "Alt/Az"
 msgstr "Alt/Az"
 
-#: PiFinder/ui/menu_structure.py:900 views/edit_instrument.html:63
+#: PiFinder/ui/menu_structure.py:913 views/edit_instrument.html:63
 msgid "Equatorial"
 msgstr "Parallaktisch"
 
-#: PiFinder/ui/menu_structure.py:912
+#: PiFinder/ui/menu_structure.py:925
 msgid "PiFinder Type"
 msgstr "PiFinder Art"
 
-#: PiFinder/ui/menu_structure.py:927
+#: PiFinder/ui/menu_structure.py:940
 msgid "Straight"
 msgstr "Gerade"
 
-#: PiFinder/ui/menu_structure.py:931
+#: PiFinder/ui/menu_structure.py:944
 msgid "Flat v3"
 msgstr "Flach v3"
 
-#: PiFinder/ui/menu_structure.py:935
+#: PiFinder/ui/menu_structure.py:948
 msgid "Flat v2"
 msgstr "Flach v2"
 
-#: PiFinder/ui/menu_structure.py:939
+#: PiFinder/ui/menu_structure.py:952
 msgid "AS Bloom"
 msgstr "AS Bloom"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:943
+#: PiFinder/ui/menu_structure.py:956
 msgid "AS Heart"
 msgstr "AS Heart"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:947
+#: PiFinder/ui/menu_structure.py:960
 msgid "Rev4 Left"
 msgstr "Rev4 Links"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:951
+#: PiFinder/ui/menu_structure.py:964
 msgid "Rev4 Right"
 msgstr "Rev4 Rechts"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:955
+#: PiFinder/ui/menu_structure.py:968
 msgid "Rev4 Straight"
 msgstr "Rev4 Gerade"
 
-#: PiFinder/ui/menu_structure.py:961
+#: PiFinder/ui/menu_structure.py:974
 msgid "Camera Type"
 msgstr "Typ Kamera"
 
-#: PiFinder/ui/menu_structure.py:967
+#: PiFinder/ui/menu_structure.py:980
 msgid "v2 - imx477"
 msgstr "v2 - imx477"
 
-#: PiFinder/ui/menu_structure.py:972
+#: PiFinder/ui/menu_structure.py:985
 msgid "v3 - imx296"
 msgstr "v3 - imx296"
 
-#: PiFinder/ui/menu_structure.py:977
+#: PiFinder/ui/menu_structure.py:990
 msgid "v3 - imx462"
 msgstr "v3 - imx462"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:988
+#: PiFinder/ui/menu_structure.py:1001
 msgid "Lens"
 msgstr "Objektiv"
 
-#: PiFinder/ui/menu_structure.py:997
+#: PiFinder/ui/menu_structure.py:1010
 msgid "12mm"
 msgstr "12mm"
 
-#: PiFinder/ui/menu_structure.py:1001
+#: PiFinder/ui/menu_structure.py:1014
 msgid "16mm"
 msgstr "16mm"
 
-#: PiFinder/ui/menu_structure.py:1005
+#: PiFinder/ui/menu_structure.py:1018
 msgid "25mm"
 msgstr "25mm"
 
-#: PiFinder/ui/menu_structure.py:1011 views/gps.html:6
+#: PiFinder/ui/menu_structure.py:1024 views/gps.html:6
 msgid "GPS Settings"
 msgstr "GPS Einstell."
 
-#: PiFinder/ui/menu_structure.py:1016
+#: PiFinder/ui/menu_structure.py:1029
 msgid "GPS Type"
 msgstr "GPS Typ"
 
-#: PiFinder/ui/menu_structure.py:1024
+#: PiFinder/ui/menu_structure.py:1037
 msgid "UBlox"
 msgstr "Ublox"
 
-#: PiFinder/ui/menu_structure.py:1028
+#: PiFinder/ui/menu_structure.py:1041
 msgid "GPSD (generic)"
 msgstr "GPSD (generisch)"
 
-#: PiFinder/ui/menu_structure.py:1034
+#: PiFinder/ui/menu_structure.py:1047
 msgid "GPS Baud Rate"
 msgstr "GPS Baud Rate"
 
-#: PiFinder/ui/menu_structure.py:1042
+#: PiFinder/ui/menu_structure.py:1055
 msgid "9600 (standard)"
 msgstr "9600 (Standard)"
 
-#: PiFinder/ui/menu_structure.py:1046
+#: PiFinder/ui/menu_structure.py:1059
 msgid "115200 (UBlox-10)"
 msgstr "115200 (Ublox-10)"
 
-#: PiFinder/ui/menu_structure.py:1056
+#: PiFinder/ui/menu_structure.py:1069
 msgid "IMU Sensit."
 msgstr "IMU Sensit."
 
-#: PiFinder/ui/menu_structure.py:1068
+#: PiFinder/ui/menu_structure.py:1081
 msgid "Very Low"
 msgstr "Sehr klein"
 
-#: PiFinder/ui/menu_structure.py:1093
+#: PiFinder/ui/menu_structure.py:1106
 msgid "Status"
 msgstr "Status"
 
-#: PiFinder/ui/menu_structure.py:1096
+#: PiFinder/ui/menu_structure.py:1109
 msgid "Place & Time"
 msgstr "Ort & Zeit"
 
-#: PiFinder/ui/menu_structure.py:1105
+#: PiFinder/ui/menu_structure.py:1118
 msgid "Set Location"
 msgstr "Ort setzen"
 
-#: PiFinder/ui/menu_structure.py:1118 views/location_form.html:76
+#: PiFinder/ui/menu_structure.py:1131 views/location_form.html:76
 msgid "Save Location"
 msgstr "Ort speichern"
 
-#: PiFinder/ui/menu_structure.py:1124
+#: PiFinder/ui/menu_structure.py:1137
 msgid "Set Time/Date"
 msgstr "Zeit/Datum setzen"
 
-#: PiFinder/ui/menu_structure.py:1131
+#: PiFinder/ui/menu_structure.py:1144
 msgid "Reset Location"
 msgstr "Ort resetten"
 
-#: PiFinder/ui/menu_structure.py:1133
+#: PiFinder/ui/menu_structure.py:1146
 msgid "Reset Time/Date"
 msgstr "Rest Zeit/Datum"
 
-#: PiFinder/ui/menu_structure.py:1138
+#: PiFinder/ui/menu_structure.py:1151
 msgid "Console"
 msgstr "Konsole"
 
-#: PiFinder/ui/menu_structure.py:1139
+#: PiFinder/ui/menu_structure.py:1152
 msgid "Software Upd"
 msgstr "Update Softw"
 
-#: PiFinder/ui/menu_structure.py:1142
+#: PiFinder/ui/menu_structure.py:1155
 msgid "Test Mode"
 msgstr "Test Modus"
 
-#: PiFinder/ui/menu_structure.py:1147
+#: PiFinder/ui/menu_structure.py:1160
 msgid "Experimental"
 msgstr "Experimentell"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1153
+#: PiFinder/ui/menu_structure.py:1166
 msgid "Polar Align"
 msgstr "Polausricht."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1158
+#: PiFinder/ui/menu_structure.py:1171
 msgid "Dev Tools"
 msgstr "Entw.-Tools"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1163
+#: PiFinder/ui/menu_structure.py:1176
 msgid "Dev Mode"
 msgstr "Entw.-Modus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1173
+#: PiFinder/ui/menu_structure.py:1186
 msgid "Show FPS"
 msgstr "FPS zeigen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1184
+#: PiFinder/ui/menu_structure.py:1197
 msgid "Screen Off"
 msgstr "Display aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1197 PiFinder/ui/telemetry_list.py:28
+#: PiFinder/ui/menu_structure.py:1210 PiFinder/ui/telemetry_list.py:28
 msgid "Telemetry"
 msgstr "Telemetrie"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1202
+#: PiFinder/ui/menu_structure.py:1215
 msgid "Record"
 msgstr "Aufnahme"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1207
+#: PiFinder/ui/menu_structure.py:1220
 msgid "Sections"
 msgstr "Bereiche"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1213
+#: PiFinder/ui/menu_structure.py:1226
 msgid "IMU"
 msgstr "IMU"
 
-#: PiFinder/ui/menu_structure.py:1214 PiFinder/ui/sqm.py:25
+#: PiFinder/ui/menu_structure.py:1227 PiFinder/ui/sqm.py:25
 msgid "SQM"
 msgstr "SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1215
+#: PiFinder/ui/menu_structure.py:1228
 msgid "Solves"
 msgstr "Lösungen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1217
+#: PiFinder/ui/menu_structure.py:1230
 msgid "Targets"
 msgstr "Ziele"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1221
+#: PiFinder/ui/menu_structure.py:1234
 msgid "Images"
 msgstr "Bilder"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1227
+#: PiFinder/ui/menu_structure.py:1240
 msgid "Max Size"
 msgstr "Max. Größe"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1232
+#: PiFinder/ui/menu_structure.py:1245
 msgid "250 MB"
 msgstr "250 MB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1233
+#: PiFinder/ui/menu_structure.py:1246
 msgid "500 MB"
 msgstr "500 MB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1234
+#: PiFinder/ui/menu_structure.py:1247
 msgid "1 GB"
 msgstr "1 GB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1235
+#: PiFinder/ui/menu_structure.py:1248
 msgid "2 GB"
 msgstr "2 GB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1236
+#: PiFinder/ui/menu_structure.py:1249
 msgid "Unlimited"
 msgstr "Unbegrenzt"
 
-#: PiFinder/ui/menu_structure.py:1250
+#: PiFinder/ui/menu_structure.py:1263
 msgid "Power"
 msgstr "Ein/Aus"
 
-#: PiFinder/ui/menu_structure.py:1256
+#: PiFinder/ui/menu_structure.py:1269
 msgid "Shutdown"
 msgstr "Ausschalten"
 
-#: PiFinder/ui/menu_structure.py:1266
+#: PiFinder/ui/menu_structure.py:1279
 msgid "Restart"
 msgstr "Neu starten"
 
@@ -2548,7 +2565,7 @@ msgid "Next"
 msgstr "Weiter"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:117 PiFinder/ui/mount_page.py:671
+#: PiFinder/ui/mount_page.py:117 PiFinder/ui/mount_page.py:669
 msgid "Connect"
 msgstr "Verbinden"
 
@@ -2558,105 +2575,105 @@ msgid "STOP"
 msgstr "STOP"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:252 views/mount.html:163
+#: PiFinder/ui/mount_page.py:252 views/mount.html:172
 msgid "driver default"
 msgstr "Treiber-Standard"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: question on the 128 px mount page; {name} is the object.
-#: PiFinder/ui/mount_page.py:427
+#: PiFinder/ui/mount_page.py:425
 #, python-brace-format
 msgid "GOTO {name}?"
 msgstr "GOTO {name}?"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: question on the 128 px mount page. Keep it short.
-#: PiFinder/ui/mount_page.py:431
+#: PiFinder/ui/mount_page.py:429
 msgid "GOTO PREV?"
 msgstr "GOTO ZURÜCK?"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:431
+#: PiFinder/ui/mount_page.py:429
 msgid "GOTO NEXT?"
 msgstr "GOTO WEITER?"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:439 PiFinder/ui/mount_page.py:626
+#: PiFinder/ui/mount_page.py:437 PiFinder/ui/mount_page.py:624
 msgid "NO STATUS"
 msgstr "KEIN STATUS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:439
+#: PiFinder/ui/mount_page.py:437
 msgid "No answer yet"
 msgstr "Noch keine Antwort"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:441 PiFinder/ui/mount_page.py:642
+#: PiFinder/ui/mount_page.py:439 PiFinder/ui/mount_page.py:640
 msgid "Press 1 to connect"
 msgstr "Taste 1: Verbinden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:442 PiFinder/ui/mount_page.py:624
+#: PiFinder/ui/mount_page.py:440 PiFinder/ui/mount_page.py:622
 msgid "NOT CONNECTED"
 msgstr "NICHT VERBUNDEN"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:444 PiFinder/ui/mount_page.py:622
+#: PiFinder/ui/mount_page.py:442 PiFinder/ui/mount_page.py:620
 msgid "CONNECTING"
 msgstr "VERBINDE"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:448
+#: PiFinder/ui/mount_page.py:446
 msgid "step"
 msgstr "Schritt"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: {up}{down} are the arrow keys that step through the
 #. list, {square} is the square key. Keep it short (128 px).
-#: PiFinder/ui/mount_page.py:499
+#: PiFinder/ui/mount_page.py:497
 #, python-brace-format
 msgid "{up}{down} list  {square} GOTO"
 msgstr "{up}{down} Liste  {square} GOTO"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:504
+#: PiFinder/ui/mount_page.py:502
 msgid "UNPARK MOUNT?"
 msgstr "ENTPARKEN?"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:504
+#: PiFinder/ui/mount_page.py:502
 msgid "PARK MOUNT?"
 msgstr "PARKEN?"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: {square} is the square key. Keep it short (128 px).
-#: PiFinder/ui/mount_page.py:506
+#: PiFinder/ui/mount_page.py:504
 #, python-brace-format
 msgid "{square} yes, other key no"
 msgstr "{square} ja, sonst nein"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:568
+#: PiFinder/ui/mount_page.py:566
 msgid "Prev"
 msgstr "Zurück"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:634
+#: PiFinder/ui/mount_page.py:632
 msgid "Starting the driver and the mount"
 msgstr "Starte Treiber und Montierung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:636
+#: PiFinder/ui/mount_page.py:634
 msgid "Mount control does not answer"
 msgstr "Teleskopsteuerung antwortet nicht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:640
+#: PiFinder/ui/mount_page.py:638
 msgid "No mount selected"
 msgstr "Keine Montierung gewählt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:650
+#: PiFinder/ui/mount_page.py:648
 msgid "Link"
 msgstr "Verb."
 
@@ -2769,52 +2786,52 @@ msgstr "der Himmelshelligkeit"
 msgid "telescope, and EP."
 msgstr "Teleskop, und Okular"
 
-#: PiFinder/ui/object_details.py:882
+#: PiFinder/ui/object_details.py:883
 msgid "Too Far"
 msgstr "zu weit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1107
+#: PiFinder/ui/object_details.py:1108
 msgid "Stop mount"
 msgstr "Montierung stoppen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1129
+#: PiFinder/ui/object_details.py:1130
 msgid "Init mount"
 msgstr "Montierung init."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1175
+#: PiFinder/ui/object_details.py:1176
 msgid "End of list"
 msgstr "Listenende"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1175
+#: PiFinder/ui/object_details.py:1176
 msgid "Start of list"
 msgstr "Listenanfang"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1196
+#: PiFinder/ui/object_details.py:1197
 msgid "Goto"
 msgstr "Goto"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1235
+#: PiFinder/ui/object_details.py:1236
 msgid "Arrows:"
 msgstr "Pfeile:"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1246
+#: PiFinder/ui/object_details.py:1247
 msgid "Sync mount"
 msgstr "Montierung synchr."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1253
+#: PiFinder/ui/object_details.py:1254
 msgid "Step reset"
 msgstr "Schritt zurückgesetzt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1253
+#: PiFinder/ui/object_details.py:1254
 #, python-brace-format
 msgid "{percent} of field"
 msgstr "{percent} des Feldes"
@@ -5068,12 +5085,24 @@ msgstr ""
 "oder ein Sync beendet es bis zum nächsten GoTo."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:129
+#: views/mount.html:132
+msgid ""
+"Off: the mount does not track, also after a connect, an unpark or a goto."
+" Drift compensation and keep centred do not run. A mount without a "
+"tracking switch keeps its own tracking."
+msgstr ""
+"Aus: die Montierung führt nicht nach, auch nicht nach einem Verbinden, "
+"einem Entparken oder einem GoTo. Driftkorrektur und Zentriert halten "
+"laufen nicht. Eine Montierung ohne Nachführungsschalter behält ihre "
+"eigene Nachführung."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:138
 msgid "Devices on the PiFinder WiFi"
 msgstr "Geräte im PiFinder-WLAN"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:138
+#: views/mount.html:147
 msgid ""
 "For a mount access point, join its WiFi network from Network Setup in "
 "client mode. A mount in station mode can join the PiFinder access point; "
@@ -5085,22 +5114,22 @@ msgstr ""
 " in der Liste oben."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:145
+#: views/mount.html:154
 msgid "Preset name"
 msgstr "Name der Voreinstellung"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:148
+#: views/mount.html:157
 msgid "Save as preset"
 msgstr "Als Voreinstellung speichern"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:156
+#: views/mount.html:165
 msgid "Presets"
 msgstr "Voreinstellungen"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:157
+#: views/mount.html:166
 msgid ""
 "A preset sets the mount, the connection and the address. A preset of "
 "yours with the name of a built-in preset overrides it."
@@ -5110,12 +5139,12 @@ msgstr ""
 "ersetzt diese."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:161
+#: views/mount.html:170
 msgid "built-in"
 msgstr "eingebaut"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:167
+#: views/mount.html:176
 msgid "Apply"
 msgstr "Übernehmen"
 

@@ -278,16 +278,18 @@ class MountControlIndi(MountControlBase):
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
         is on. A change of only LIVE_FIELDS (the altitude limit, keep
-        centred) keeps the connection."""
+        centred, tracking) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
             return
         if new.only_live_fields_differ(self.settings):
             logger.info(
-                "Mount altitude limit: %s, override %s, keep centred %s",
+                "Mount altitude limit: %s, override %s, keep centred %s, "
+                "tracking %s",
                 new.min_alt,
                 new.limit_override,
                 new.recenter,
+                new.tracking,
             )
             old, self.settings = self.settings, new
             limit_changed = (new.min_alt, new.limit_override) != (
@@ -296,6 +298,8 @@ class MountControlIndi(MountControlBase):
             )
             if limit_changed and self.mount_connected():
                 self.write_altitude_limit()
+            if new.tracking != old.tracking:
+                self.tracking_setting_changed()
             return
         old = self.settings
         logger.info("Mount settings changed: %s", new)
@@ -567,10 +571,10 @@ class MountControlIndi(MountControlBase):
         solve_dec_deg: Optional[float] = None,
     ) -> bool:
         """Start the driver, connect the mount, sync location and time,
-        track, and sync to the solve if one is given. A parked mount stays
-        parked, with no tracking and no sync: only the unpark command
-        unparks. A STOP, an exit or a settings change ends it early
-        (init_interrupted)."""
+        apply the tracking setting (apply_tracking), and sync to the solve
+        if one is given. A parked mount stays parked, with no tracking and
+        no sync: only the unpark command unparks. A STOP, an exit or a
+        settings change ends it early (init_interrupted)."""
         try:
             ok = self._init_mount(solve_ra_deg, solve_dec_deg)
         except InitInterrupted:
@@ -668,18 +672,36 @@ class MountControlIndi(MountControlBase):
             logger.info("Mount is parked: it stays parked")
             return True
         if not self._auto_reconnect:
-            self._start_tracking()
+            self.apply_tracking()
 
         if solve_ra_deg is not None and solve_dec_deg is not None:
             if not self.sync_mount(solve_ra_deg, solve_dec_deg):
                 logger.warning("Failed to sync mount to the solve during init")
         return True
 
-    def _start_tracking(self) -> None:
+    def tracking_enabled(self) -> bool:
+        return self.settings.tracking
+
+    def can_set_tracking(self) -> bool:
+        return self._has("TELESCOPE_TRACK_STATE")
+
+    def set_tracking(self, on: bool) -> bool:
+        if self.device is None or not self._has("TELESCOPE_TRACK_STATE"):
+            return False
+        return self._set_switch(
+            "TELESCOPE_TRACK_STATE", "TRACK_ON" if on else "TRACK_OFF"
+        )
+
+    def apply_tracking(self) -> bool:
+        """Set the sidereal track mode, then turn tracking on or off as the
+        tracking setting says. The custom rates of drift compensation end.
+        A driver without TELESCOPE_TRACK_STATE keeps its own tracking.
+        Return True if TELESCOPE_TRACK_STATE was sent."""
         if self._has("TELESCOPE_TRACK_MODE"):
             self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
-        if self._has("TELESCOPE_TRACK_STATE"):
-            self._set_switch("TELESCOPE_TRACK_STATE", "TRACK_ON")
+        self._custom_tracking = False
+        self._last_drift = None
+        return self.set_tracking(self.settings.tracking)
 
     def altitude_limit(self) -> Optional[float]:
         if not self.settings.enabled or self.settings.min_alt == MIN_ALT_OFF:
@@ -729,11 +751,12 @@ class MountControlIndi(MountControlBase):
         return True
 
     def unpark_mount(self) -> bool:
-        """Unpark the mount and start sidereal tracking."""
+        """Unpark the mount and apply the tracking setting
+        (apply_tracking)."""
         if not self._set_switch("TELESCOPE_PARK", "UNPARK"):
             logger.error("Failed to send unpark")
             return False
-        self._start_tracking()
+        self.apply_tracking()
         return True
 
     def mount_parked(self) -> bool:
@@ -753,7 +776,8 @@ class MountControlIndi(MountControlBase):
     def sync_mount(
         self, current_position_ra_deg: float, current_position_dec_deg: float
     ) -> bool:
-        """Sync the mount to the position (JNow degrees), then keep tracking."""
+        """Sync the mount to the position (JNow degrees). The tracking
+        stays as the tracking setting says."""
         if self.device is None:
             logger.error("Telescope device not available for sync")
             return False
@@ -767,8 +791,7 @@ class MountControlIndi(MountControlBase):
         self._set_switch("ON_COORD_SET", "TRACK")
         if not ok:
             return False
-        if self._has("TELESCOPE_TRACK_STATE"):
-            self._set_switch("TELESCOPE_TRACK_STATE", "TRACK_ON")
+        self.set_tracking(self.settings.tracking)
         logger.info(
             "Mount synced to RA=%.4f°, Dec=%.4f°",
             current_position_ra_deg,

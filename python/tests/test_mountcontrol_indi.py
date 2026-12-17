@@ -9,6 +9,7 @@ import socket
 import subprocess
 import threading
 import time
+from dataclasses import replace
 from pathlib import Path
 from queue import Queue
 from typing import Callable, Iterator, Optional
@@ -351,6 +352,41 @@ def _simulator_mount(indi: int) -> MountControlIndi:
         SIMULATOR_SETTINGS,
         indi_port=indi,
     )
+
+
+def test_tracking_off_stays_off_after_a_goto(indi: int) -> None:
+    """With the tracking setting off, the connect stops the tracking, and
+    the end of a goto stops it again."""
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        _shared_state(),
+        None,
+        replace(SIMULATOR_SETTINGS, tracking=False),
+        indi_port=indi,
+    )
+
+    def tracking_off() -> bool:
+        return (
+            mount.client.get_value(
+                mount.device or "", "TELESCOPE_TRACK_STATE", "TRACK_OFF"
+            )
+            is True
+        )
+
+    try:
+        assert mount.init_mount()
+        assert _wait(tracking_off, 5)
+        assert mount.move_mount_to_target(30.0, 20.0)
+        mount.check_tracking()
+        assert _wait(lambda: mount.target_reached, 60)
+        mount.check_tracking()
+        assert _wait(tracking_off, 5)
+        mount.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        assert mount.status_text() == "No tracking"
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
 
 
 def test_drift_compensation_uses_custom_tracking(indi: int) -> None:
