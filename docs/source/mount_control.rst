@@ -204,6 +204,13 @@ Altitude limit
      when it is below the limit.
    - A held arrow that moves the mount down below the limit stops, with **Altitude
      limit**.
+   - A satellite follow waits for the satellite at a meet point at 20° altitude.
+     With a limit of 20° or more and a connected mount, the meet point is 1° above
+     the limit, for example 31° for a limit of 30°.  At the start of the follow the
+     PiFinder shows **Meet 31°** and **Altitude limit**, and the mount page shows
+     the meet altitude during the wait.  A pass that does not go that high gets no
+     follow: the PiFinder shows **Target too low**, or the next pass when the
+     satellite is lower than 5°.
 
    This check is in addition to the limits of the mount itself.  With **Set mount
    limit** On, the PiFinder also writes the minimum altitude to the mount's own

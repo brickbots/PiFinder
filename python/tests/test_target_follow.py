@@ -1168,3 +1168,169 @@ def test_max_wait_setting_decides_on_the_meet(monkeypatch):
     assert mount._follow is not None
     assert mount._follow.meet.time == pytest.approx(start + 20 * 60.0)
     mount.move_mount_to_target.assert_called_once()
+
+
+# -- meet altitude and the altitude limit -----------------------------------
+
+
+def limited_follow(limit: Optional[float], connected: bool = True) -> FakeMount:
+    """A mount with this altitude limit that starts a follow of the ISS
+    below the horizon, ten minutes before its high pass."""
+    mount = FakeMount(rates_ok=True)
+    mount.altitude_limit = Mock(return_value=limit)
+    mount.mount_connected = Mock(return_value=connected)
+    mount.now = meet_start()
+    mount.command(follow_command())
+    return mount
+
+
+def confirms(mount: FakeMount) -> list:
+    return [text for kind, text in console_messages(mount) if kind == "CONFIRM"]
+
+
+def test_meet_altitude_from_the_limit():
+    assert target_follow.meet_altitude(None) == target_follow.MEET_ALT_DEG
+    assert target_follow.meet_altitude(15.0) == target_follow.MEET_ALT_DEG
+    assert target_follow.meet_altitude(20.0) == 21.0
+    assert target_follow.meet_altitude(30.0) == 31.0
+
+
+@pytest.mark.parametrize(
+    "limit", [None, 0.0, 15.0], ids=["limit off", "limit 0", "limit below the meet"]
+)
+def test_meet_at_the_normal_altitude(limit):
+    mount = limited_follow(limit)
+    follow = mount._follow
+    assert follow is not None and follow.meet is not None
+    assert follow.meet.alt == pytest.approx(target_follow.MEET_ALT_DEG, abs=0.3)
+    mount.move_mount_to_target.assert_called_once()
+    assert confirms(mount) == []
+
+
+def test_no_connected_mount_keeps_the_normal_meet_altitude():
+    mount = limited_follow(30.0, connected=False)
+    assert mount.meet_altitude() == target_follow.MEET_ALT_DEG
+    # The meet at 20° is below the limit: the goto is refused as without
+    # the raised meet altitude, and no meet message comes.
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert console_messages(mount) == [["WARNING", "Target too low"]]
+
+
+def test_limit_above_the_meet_altitude_raises_it():
+    mount = limited_follow(30.0)
+    follow = mount._follow
+    assert follow is not None and follow.meet is not None
+    # The meet is at the limit plus the margin, so the goto is not refused.
+    assert follow.meet.alt == pytest.approx(31.0, abs=0.3)
+    mount.move_mount_to_target.assert_called_once()
+    aim_ra, aim_dec = mount.move_mount_to_target.call_args.args
+    expected = follow.point(follow.meet.time)
+    assert (aim_ra, aim_dec) == pytest.approx((expected.ra, expected.dec))
+    assert expected.alt > 30.0
+    # One message at the start, in two short lines, on every screen.
+    text = "Meet 31°\nAltitude limit"
+    assert confirms(mount) == [text]
+    assert all(len(line) <= 16 for line in text.split("\n"))
+    menu_manager = Mock()
+    menu_manager.stack = [Mock(shows_mount_status=True)]
+    main.show_status_message(menu_manager, Mock(), ["CONFIRM", text])
+    menu_manager.message.assert_called_once_with(text, 2.0)
+
+    # The wait shows the raised altitude, and no message comes again.
+    follow = wait_at_meet(mount)
+    assert mount.status_text().startswith("Meet ")
+    assert mount.status_text().split(" ")[2].startswith("31°")
+    for _step in range(5):
+        mount.now += 20.0
+        mount.phase()
+    mount.now = follow.meet.time + 0.1
+    mount.phase()
+    assert follow.stage == FollowStage.TRACK
+    assert follow.point(mount.now).alt > 30.0
+    assert mount._follow is follow
+    assert mount.move_mount_to_target.call_count == 1
+    assert confirms(mount) == []
+
+
+def test_limit_20_raises_the_meet_to_21():
+    mount = limited_follow(20.0)
+    follow = mount._follow
+    assert follow is not None and follow.meet is not None
+    assert follow.meet.alt == pytest.approx(21.0, abs=0.3)
+    assert confirms(mount) == ["Meet 21°\nAltitude limit"]
+
+
+def test_pass_lower_than_the_raised_meet_altitude_gets_no_follow(monkeypatch):
+    start = meet_start()
+    searched = []
+
+    def passes(sat, topos, start_dt, hours, min_alt):
+        # The pass reaches 25°: above the normal meet altitude only.
+        searched.append(min_alt)
+        return [fake_pass(start + 300.0)] if min_alt <= 25.0 else []
+
+    monkeypatch.setattr(satellites, "find_passes", passes)
+    mount = limited_follow(30.0)
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert set(searched) == {31.0}
+    assert console_messages(mount) == [["WARNING", "No pass in 24 h"]]
+
+
+def test_satellite_going_down_below_the_raised_meet_altitude_gets_no_follow():
+    # Without a limit this satellite gets a follow at once (see
+    # test_satellite_past_its_meet_point_follows_at_once).
+    mount = FakeMount(rates_ok=True)
+    mount.altitude_limit = Mock(return_value=30.0)
+    mount.now = iss_pass().culmination.timestamp() + 160.0
+    alt = iss_target().point(mount.now).alt
+    assert target_follow.MIN_ALT_DEG < alt < 31.0
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert console_messages(mount) == [["WARNING", "Target too low"]]
+
+
+def test_meet_altitude_follows_the_connection_and_the_limit_now():
+    mount = FakeMount()
+    mount.altitude_limit = Mock(return_value=30.0)
+    mount.mount_connected = Mock(return_value=False)
+    assert mount.meet_altitude() == target_follow.MEET_ALT_DEG
+    # The mount connects: the next follow meets at the raised altitude.
+    mount.mount_connected.return_value = True
+    assert mount.meet_altitude() == 31.0
+    # The limit changes: the next follow uses the new value.
+    mount.altitude_limit.return_value = 20.0
+    assert mount.meet_altitude() == 21.0
+    mount.altitude_limit.return_value = None
+    assert mount.meet_altitude() == target_follow.MEET_ALT_DEG
+    # The mount disconnects: the normal altitude again.
+    mount.altitude_limit.return_value = 30.0
+    mount.mount_connected.return_value = False
+    assert mount.meet_altitude() == target_follow.MEET_ALT_DEG
+
+
+def test_connection_change_during_the_wait_keeps_the_meet_point():
+    mount = limited_follow(30.0)
+    assert confirms(mount) == ["Meet 31°\nAltitude limit"]
+    follow = wait_at_meet(mount)
+    meet = follow.meet
+    for connected in (False, True, False, True):
+        mount.mount_connected.return_value = connected
+        mount.now += 20.0
+        mount.phase()
+        assert mount._follow is follow and follow.meet == meet
+        assert mount.status_text().split(" ")[2].startswith("31°")
+    assert mount.move_mount_to_target.call_count == 1
+    assert confirms(mount) == []
+    # A new follow after a change of the limit meets at the new altitude,
+    # with one new message.
+    mount.command({"type": "stop_movement"})
+    assert mount._follow is None
+    mount.altitude_limit.return_value = 20.0
+    mount.now = meet_start()
+    mount.command(follow_command())
+    assert mount._follow is not None and mount._follow.meet is not None
+    assert mount._follow.meet.alt == pytest.approx(21.0, abs=0.3)
+    assert confirms(mount) == ["Meet 21°\nAltitude limit"]
