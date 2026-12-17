@@ -28,10 +28,11 @@ Slot layout in the block::
 The writer adds 1 to the version on each write. A reader keeps the last
 decoded value per slot and decodes again only when the version changed.
 
-A thread in the manager process writes a heartbeat once a second. A reader
-that finds the heartbeat older than ``HEARTBEAT_TIMEOUT`` raises
-``SharedStateLost``, the same error that a dead manager gives through the
-proxy (see ``state_utils``).
+A read from shared memory does not notice a dead manager, as a proxy call
+does. So the reader asks whether the manager process is alive, and raises
+``SharedStateLost`` when it is not: the same error that a dead manager gives
+through the proxy (see ``state_utils``). The only reader is the main
+process, which started the manager, so it can ask the process directly.
 """
 
 import datetime
@@ -39,11 +40,10 @@ import logging
 import multiprocessing
 import pickle
 import struct
-import threading
 import time
 from dataclasses import dataclass, field
 from multiprocessing import shared_memory
-from typing import Any, Dict, Optional, Protocol, Tuple
+from typing import Any, Callable, Dict, Optional, Protocol, Tuple
 
 import pytz
 
@@ -56,7 +56,6 @@ BLOCK_NAME = "pifinder_state"
 # Maximum pickle size per slot, in bytes. A solution with 30 matched stars
 # pickles to about 2.4 KB; SQM details are a dict with tens of keys.
 SLOT_SIZES: Dict[str, int] = {
-    "heartbeat": 64,
     "power_state": 256,
     "solution": 16384,
     "imu": 4096,
@@ -79,8 +78,6 @@ _HEADER = struct.Struct("<QI")  # version, payload length
 
 # What a reader gets for a slot that was never written (version 0).
 _UNSET = object()
-HEARTBEAT_PERIOD = 1.0
-HEARTBEAT_TIMEOUT = 5.0
 
 
 def _layout() -> Dict[str, Tuple[int, int]]:
@@ -189,24 +186,15 @@ class SnapshotWriter:
             self._buf[start : start + len(payload)] = payload
             _HEADER.pack_into(self._buf, offset, version + 1, len(payload))
 
-    def start_heartbeat(self) -> None:
-        def beat():
-            while True:
-                self.publish("heartbeat", time.monotonic())
-                time.sleep(HEARTBEAT_PERIOD)
-
-        threading.Thread(target=beat, name="SnapshotHeartbeat", daemon=True).start()
-
 
 # The writer of this process, set by attach_writer in the manager process.
 _writer: Optional[SnapshotWriter] = None
 
 
 def attach_writer(spec: SnapshotSpec) -> None:
-    """Manager initializer: open the block for writing and start the heartbeat."""
+    """Manager initializer: open the block for writing."""
     global _writer
     _writer = SnapshotWriter(spec)
-    _writer.start_heartbeat()
 
 
 def publish(slot: str, value: Any) -> None:
@@ -216,10 +204,17 @@ def publish(slot: str, value: Any) -> None:
 
 
 class StateReader:
-    """Reads the block. One reader per process; safe to share between threads."""
+    """Reads the block. One reader per process; safe to share between threads.
 
-    def __init__(self, spec: SnapshotSpec):
+    ``manager_alive`` tells whether the manager process runs. Without it,
+    the reader does not check the manager.
+    """
+
+    def __init__(
+        self, spec: SnapshotSpec, manager_alive: Optional[Callable[[], bool]] = None
+    ):
         self._spec = spec
+        self._manager_alive = manager_alive
         self._shm = shared_memory.SharedMemory(name=spec.name, track=False)
         self._buf = _buffer(self._shm)
         self._cache: Dict[str, Tuple[int, Any]] = {}
@@ -238,13 +233,10 @@ class StateReader:
         return value
 
     def read(self) -> "StateSnapshot":
-        heartbeat = self._read_slot("heartbeat")
-        if heartbeat is not _UNSET and time.monotonic() - heartbeat > HEARTBEAT_TIMEOUT:
-            raise SharedStateLost("the shared-state manager stopped its heartbeat")
+        if self._manager_alive is not None and not self._manager_alive():
+            raise SharedStateLost("the shared-state manager process has ended")
         values = {}
         for slot in SLOT_SIZES:
-            if slot == "heartbeat":
-                continue
             value = self._read_slot(slot)
             if value is not _UNSET:
                 values[slot] = value

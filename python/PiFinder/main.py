@@ -598,7 +598,11 @@ def main(
     manager.start(initializer=attach_writer, initargs=(snapshot_block.spec,))
     with manager:
         shared_state = manager.SharedState()  # type: ignore[attr-defined]
-        state_reader = StateReader(snapshot_block.spec)
+        # BaseManager keeps its process in _process.
+        state_reader = StateReader(
+            snapshot_block.spec,
+            manager_alive=manager._process.is_alive,  # type: ignore[attr-defined]
+        )
         location = shared_state.location()
         ui_state = manager.UIState()  # type: ignore[attr-defined]
         show_fps = show_fps or cfg.get_option("show_fps", False)

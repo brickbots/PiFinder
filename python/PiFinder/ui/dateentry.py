@@ -1,3 +1,4 @@
+import datetime
 from typing import Any, TYPE_CHECKING
 
 from PIL import Image, ImageDraw
@@ -193,6 +194,17 @@ class UIDateEntry(UIModule):
         except ValueError:
             return False
 
+    def _is_complete_date(self) -> bool:
+        """True when the boxes hold a four-digit year and a day that the
+        month has."""
+        if len(self.boxes[0]) != 4 or not all(self.boxes):
+            return False
+        try:
+            datetime.date(*(int(box) for box in self.boxes))
+        except ValueError:
+            return False
+        return True
+
     def key_number(self, number):
         if not self._location_locked():
             return  # gated: no location fix, so ignore digit entry
@@ -222,6 +234,11 @@ class UIDateEntry(UIModule):
         if not self._location_locked():
             return False  # gated: don't confirm the date
         if all(self.boxes) and self.current_box == 2:
+            if not self._is_complete_date():
+                # Stay on the screen, with the cursor on the box to correct.
+                if len(self.boxes[0]) != 4:
+                    self.current_box = 0
+                return False
             self._confirmed = True
             self.remove_from_stack()
             return False

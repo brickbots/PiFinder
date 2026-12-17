@@ -11,7 +11,6 @@ Each one takes the current ui module as an argument
 import logging
 import gettext
 import time
-from datetime import datetime
 
 import pytz
 
@@ -449,37 +448,6 @@ def save_location(ui_module: UIModule) -> None:
     ui_module.add_to_stack(item_definition)
 
 
-def set_time(ui_module: UIModule, time_str: str) -> None:
-    """
-    Sets the time from the time entry UI
-    """
-    logger.info(f"Setting time to: {time_str}")
-
-    # Location.timezone is Optional and pytz.timezone(None) raises, so fall
-    # back rather than crash on commit. set_location already settles the zone
-    # to UTC when it cannot resolve one; this covers a Location built directly.
-    timezone_str = ui_module.snapshot.location().timezone or "UTC"
-
-    # First create a datetime object (using today's date by default)
-    dt = timez.parse(time_str, "%H:%M:%S")
-
-    # Get the timezone object
-    timezone = pytz.timezone(timezone_str)
-
-    # Create a timezone-aware datetime by combining today's date with the time
-    # and localizing it to the specified timezone
-    # OS timezone may be different from target timezone so "now's date" needs
-    # to also be taken in the target timezone!!
-    now = datetime.now(timezone)
-    dt_with_date = timez.naive(
-        now.year, now.month, now.day, dt.hour, dt.minute, dt.second
-    )
-    dt_with_timezone = timezone.localize(dt_with_date)
-
-    ui_module.command_queues["gps"].put(("time_force", {"time": dt_with_timezone}))
-    ui_module.message(_("Time: {time}").format(time=time_str), 2)
-
-
 def set_datetime(ui_module: UIModule, date_str: str) -> None:
     """
     Sets both date and time from the date entry UI.
@@ -488,7 +456,9 @@ def set_datetime(ui_module: UIModule, date_str: str) -> None:
     time_str = ui_module.item_definition.get("time_str", "00:00:00")
     logger.info(f"Setting datetime to: {date_str} {time_str}")
 
-    # See set_time: fall back rather than raise on an unresolved zone.
+    # Location.timezone is Optional and pytz.timezone(None) raises, so fall
+    # back rather than crash on commit. set_location already settles the zone
+    # to UTC when it cannot resolve one; this covers a Location built directly.
     timezone_str = ui_module.snapshot.location().timezone or "UTC"
     timezone = pytz.timezone(timezone_str)
 

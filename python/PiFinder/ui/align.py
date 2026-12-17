@@ -291,6 +291,9 @@ class UIAlign(UIModule):
 
     def plot_no_solve(self):
         """Plot message: Can't plot No solve yet"""
+        # No star field on screen: no star to choose, so no align mode.
+        self.visible_stars = None
+        self.align_mode = False
         self.draw.rectangle(
             [0, 0, self.display_class.resX, self.display_class.resY],
             fill=self.colors.get(0),
@@ -428,7 +431,7 @@ class UIAlign(UIModule):
                     self.message(_("Aligned!"), 1)
                 else:
                     self.message(_("Alignment failed"), 2)
-        else:
+        elif self.visible_stars is not None:
             self.align_mode = True
             # Start from the active telescope's point with no star chosen.
             # A star left over from an earlier alignment would pull the
