@@ -134,7 +134,10 @@ if [ ! -d "/lib/modules/${KVER}" ] && ! btrfs_built_in; then
     fail 1 "Restart the PiFinder, then try again"
 fi
 # The initramfs and the boot configuration go to the FAT boot partition.
-if [ "$(findmnt -n -o FSTYPE "${BOOT_PARTITION}" 2>/dev/null || true)" != "vfat" ]; then
+# findmnt gives one line for each mount on the directory; the last line is
+# the mount that is visible.
+BOOT_FSTYPE=$(findmnt -n -o FSTYPE "${BOOT_PARTITION}" 2>/dev/null | tail -n 1 || true)
+if [ "${BOOT_FSTYPE}" != "vfat" ]; then
     fail 1 "The boot partition is not mounted. Restart the PiFinder"
 fi
 [ -f "${BOOT_PARTITION}/config.txt" ] || fail 1 "config.txt is not on the boot partition"
