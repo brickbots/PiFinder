@@ -420,6 +420,9 @@ Experimental
       Arrows
          Values: Eyepiece view (default), Compass.  What the direction keys and
          the arrows move to on the mount page.
+      Tracking
+         Values: Off, On (default).  Off: the mount does not track, also after
+         a connect, an unpark or a goto.
       Connection
          Values: USB, WiFi.
       WiFi Address

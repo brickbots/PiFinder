@@ -20,7 +20,7 @@ _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binar
 _Avoid_: port (for WiFi, say address).
 
 **Mount settings**:
-`mount_settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
+`mount_settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override, keep centred, tracking. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
 
 **Preset**:
 A named mount setup (model, connection, port, baud, address) that does not change on/off. Built-in presets cover common defaults. A user preset with the same name (case-insensitive) overrides a built-in one.
@@ -33,6 +33,9 @@ A named mount setup (model, connection, port, baud, address) that does not chang
 
 **Re-centre / keep centred**:
 With the `recenter` setting (`mount_control_recenter`), a goto target is **armed** at "On target". Two fresh plate solves in a row more than a quarter of the true field of view off the target (`tfov` of the `set_step_size` command, else 0.1°) start one refine round, with the mount message "Re-centring". At most one per 60 s, never while the mount moves or is parked, never below the altitude limit. A manual move, a held arrow, a sync, a stop, a park, a connect or a new goto disarms it.
+
+**Tracking setting**:
+`tracking` (`mount_control_tracking`, default on). On: a connect and an unpark set the sidereal track mode and `TRACK_ON` (`apply_tracking`), and a sync sends `TRACK_ON`. Off: they send `TRACK_OFF`, and the main loop sends `TRACK_OFF` again at the end of each move (`check_tracking`), because some drivers start tracking at the end of a slew. While it is off, drift compensation and keep centred do not run, and the phase text of `MOUNT_TRACKING` and `MOUNT_DRIFT_COMPENSATION` is "No tracking". A change applies at once without a new connect (a live field), with the mount message "Tracking on" or "Tracking off". Tracking on uses the track rate (`track_rate`). A parked mount gets it at the unpark. A follow controls the tracking itself: it turns tracking on for custom rates and off for a ground-fixed target, and its end sets the tracking of the setting (`_end_follow`). A change during a follow waits for its end, and `check_tracking` does nothing during a follow. A driver without `TELESCOPE_TRACK_STATE` keeps its own tracking, and the setting does nothing (`tracking_off`).
 
 **Next / Prev**:
 Key 1 on Object Details with a connected mount shows the next object of the list, a long press of key 1 the previous one. The mount page then asks for the square key, which starts the goto as key 5 does. The keypad sends `HOLD_1` at the long press and `HOLD_END` at the release; the other key backends send `LNG_1`.
