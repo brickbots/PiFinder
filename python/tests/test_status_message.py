@@ -14,6 +14,10 @@ pytestmark = pytest.mark.unit
     [
         (["WARNING", "Goto failed!"], 3.0),
         (("MOUNT", "Slewing"), 1.5),
+        # Mount progress, for example the end of a goto, shows on every
+        # screen except the mount page.
+        (["MOUNT", "On target"], 1.5),
+        (["MOUNT", "Mount connected"], 1.5),
         (["X", "y"], 2.0),
     ],
 )

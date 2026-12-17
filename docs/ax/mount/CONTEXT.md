@@ -20,7 +20,7 @@ _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binar
 _Avoid_: port (for WiFi, say address).
 
 **Mount settings**:
-`mount_settings.MountSettings`: on/off, model, connection, port, baud, address. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
+`mount_settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override, keep centred, tracking. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
 
 **Preset**:
 A named mount setup (model, connection, port, baud, address) that does not change on/off. Built-in presets cover common defaults. A user preset with the same name (case-insensitive) overrides a built-in one.
@@ -29,7 +29,19 @@ A named mount setup (model, connection, port, baud, address) that does not chang
 `MountControlPhases`: `MOUNT_UNKNOWN` (off or init failed), `MOUNT_INIT_TELESCOPE`, `MOUNT_TRACKING`, `MOUNT_STOPPED`, `MOUNT_TARGET_ACQUISITION_MOVE` (slewing), `MOUNT_TARGET_ACQUISITION_REFINE`, `MOUNT_DRIFT_COMPENSATION`.
 
 **Goto / sync / refine**:
-**Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°.
+**Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. PiFinder syncs by itself once after a connect, and before a goto with a fresh solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°.
+
+**Re-centre / keep centred**:
+With the `recenter` setting (`mount_control_recenter`), a goto target is **armed** at "On target". Two fresh plate solves in a row more than a quarter of the true field of view off the target (`tfov` of the `set_step_size` command, else 0.1°) start one refine round, with the mount message "Re-centring". At most one per 60 s, never while the mount moves or is parked, never below the altitude limit. A manual move, a held arrow, a sync, a stop, a park, a connect or a new goto disarms it.
+
+**Tracking setting**:
+`tracking` (`mount_control_tracking`, default on). On: a connect and an unpark set the sidereal track mode and `TRACK_ON` (`apply_tracking`), and a sync sends `TRACK_ON`. Off: they send `TRACK_OFF`, and the main loop sends `TRACK_OFF` again at the end of each move (`check_tracking`), because some drivers start tracking at the end of a slew. While it is off, drift compensation and keep centred do not run, and the phase text of `MOUNT_TRACKING` and `MOUNT_DRIFT_COMPENSATION` is "No tracking". A change applies at once without a new connect (a live field), with the mount message "Tracking on" or "Tracking off". A parked mount gets it at the unpark. A driver without `TELESCOPE_TRACK_STATE` keeps its own tracking, and the setting does nothing (`tracking_off`).
+
+**Next / Prev**:
+Key 1 on Object Details with a connected mount shows the next object of the list, a long press of key 1 the previous one. The mount page then asks for the square key, which starts the goto as key 5 does. The keypad sends `HOLD_1` at the long press and `HOLD_END` at the release; the other key backends send `LNG_1`.
+
+**Held-arrow slew rate**:
+The `TELESCOPE_SLEW_RATE` element that a held arrow uses. It follows the step (`step_rate`): 1' or less selects the slowest element of `available_slew_rates`, 5° or more the fastest, on a log scale. The status names it (`slew_rate`).
 
 **JNow**:
 Coordinates of the epoch of date, which INDI mounts use (`EQUATORIAL_EOD_COORD`). Catalog positions and plate solves are J2000; the mount process converts them (`calc_utils.j2000_to_jnow`).
@@ -49,4 +61,10 @@ _Avoid_: camera simulator (it makes no frames), replay (that is a telemetry reco
 A USB-serial chip that both GPS dongles and mount controllers use (CP210x, ATEN, Prolific). gpsd hotplug takes it, except the **mount port**.
 
 **Mount port**:
-The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_service.py`, `nixos/indi.nix`).
+The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link, or `auto`: the one USB serial device that is not a GPS, found at each connect. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_service.py`, `nixos/indi.nix`).
+
+**Altitude limit**:
+The minimum altitude of a goto or a manual move (`min_alt`, off at -90). PiFinder checks it itself, in addition to the mount's own limits. With the **limit override**, PiFinder also writes it to the driver's minimum altitude.
+
+**Park**:
+The mount at its park position, not tracking (`TELESCOPE_PARK`). A parked mount refuses a goto and a move until an unpark.

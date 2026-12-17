@@ -40,6 +40,8 @@ def mount_status(
     error: str = "",
     ra_deg: Optional[float] = None,
     dec_deg: Optional[float] = None,
+    parked: bool = False,
+    tracking_off: bool = False,
 ) -> MountStatus:
     return MountStatus(
         phase=phase,
@@ -49,9 +51,19 @@ def mount_status(
         model="Telescope Simulator",
         updated=now,
         error=error,
+        parked=parked,
+        tracking_off=tracking_off,
         ra_deg=ra_deg,
         dec_deg=dec_deg,
     )
+
+
+class FakeConfig:
+    def __init__(self) -> None:
+        self.options: dict = {}
+
+    def set_option(self, option, value) -> None:
+        self.options[option] = value
 
 
 def make_shared_state(phase="MOUNT_STOPPED", solved=True):
@@ -275,6 +287,20 @@ def test_goto_that_fails_shows_alert(device, clock):
 
 
 @pytest.mark.unit
+def test_goto_of_a_parked_mount_is_refused(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", parked=True
+    )
+    answer = goto(device, 5.5, 22.0)
+    assert answer[0].get("state") == "Alert"
+    assert answer[0].get("message") == "Mount parked"
+    # Mount control refuses it too, and shows why on the PiFinder.
+    assert drain(device.mount_queue) == [
+        {"type": "goto_target", "ra": 82.5, "dec": 22.0}
+    ]
+
+
+@pytest.mark.unit
 def test_goto_without_mount_pushes_the_target(clock):
     device = IndiDevice(make_shared_state(phase=None), Queue(), Queue(), clock=clock)
     answer = goto(device, 5.5, 22.0)
@@ -423,6 +449,21 @@ def test_direction_button_without_mount_is_refused(clock):
 
 
 @pytest.mark.unit
+def test_direction_button_of_a_parked_mount_is_refused(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", parked=True
+    )
+    answer = parse(
+        device.handle(
+            new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_NORTH": "On"})
+        )
+    )
+    assert answer[0].get("state") == "Alert"
+    assert answer[0].get("message") == "Mount parked"
+    assert values(answer[0])["MOTION_NORTH"] == "Off"
+
+
+@pytest.mark.unit
 def test_client_location_is_answered_with_pifinder_location(device):
     answer = parse(
         device.handle(
@@ -449,6 +490,107 @@ def test_tracking_state_follows_the_mount(device, clock):
         e for e in parse(device.updates()) if e.get("name") == "TELESCOPE_TRACK_STATE"
     ]
     assert values(tracking[0])["TRACK_ON"] == "Off"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "status, on",
+    [
+        (mount_status("MOUNT_TRACKING"), "On"),
+        (mount_status("MOUNT_TRACKING", tracking_off=True), "Off"),
+        (mount_status("MOUNT_STOPPED", parked=True), "Off"),
+        (mount_status("MOUNT_INIT_TELESCOPE"), "Off"),
+    ],
+)
+def test_tracking_state_follows_the_setting_and_the_park(device, status, on):
+    device.shared_state.mount_status.return_value = status
+    tracking = [
+        e for e in parse(device.updates()) if e.get("name") == "TELESCOPE_TRACK_STATE"
+    ]
+    assert values(tracking[0])["TRACK_ON"] == on
+
+
+def set_tracking(device: IndiDevice, on: bool) -> ET.Element:
+    elements = {"TRACK_ON": "On", "TRACK_OFF": "Off"}
+    if not on:
+        elements = {"TRACK_ON": "Off", "TRACK_OFF": "On"}
+    return parse(
+        device.handle(new_vector("Switch", "TELESCOPE_TRACK_STATE", elements))
+    )[0]
+
+
+@pytest.mark.unit
+def test_client_tracking_sets_the_tracking_setting(clock):
+    cfg = FakeConfig()
+    device = IndiDevice(
+        make_shared_state(), Queue(), Queue(), clock=clock, load_config=lambda: cfg
+    )
+    answer = set_tracking(device, False)
+    assert values(answer)["TRACK_ON"] == "Off"
+    assert cfg.options == {"mount_control_tracking": False}
+    assert drain(device.ui_queue) == ["reload_config"]
+    assert drain(device.mount_queue) == []
+
+    def shown() -> str:
+        device.updates()
+        return (
+            "On"
+            if device.vectors["TELESCOPE_TRACK_STATE"].values["TRACK_ON"]
+            else "Off"
+        )
+
+    # The client sees Off until the mount status shows it, at most
+    # TRACKING_APPLY_S.
+    assert shown() == "Off"
+    clock.now += indi_device.TRACKING_APPLY_S + 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, tracking_off=True
+    )
+    assert shown() == "Off"
+    # A mount without a tracking switch keeps its own tracking.
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    assert shown() == "On"
+    set_tracking(device, False)
+    assert shown() == "Off"
+    clock.now += indi_device.TRACKING_APPLY_S + 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    assert shown() == "On"
+
+
+@pytest.mark.unit
+def test_client_tracking_of_a_parked_mount_applies_at_unpark(clock):
+    cfg = FakeConfig()
+    shared_state = make_shared_state()
+    shared_state.mount_status.return_value = mount_status("MOUNT_STOPPED", parked=True)
+    device = IndiDevice(
+        shared_state, Queue(), Queue(), clock=clock, load_config=lambda: cfg
+    )
+    answer = set_tracking(device, True)
+    assert values(answer)["TRACK_ON"] == "Off"
+    assert "parked" in answer.get("message", "")
+    assert cfg.options == {"mount_control_tracking": True}
+    assert drain(device.ui_queue) == ["reload_config"]
+
+
+@pytest.mark.unit
+def test_client_tracking_without_mount_is_refused(clock):
+    cfg = FakeConfig()
+    device = IndiDevice(
+        make_shared_state(phase=None),
+        Queue(),
+        Queue(),
+        clock=clock,
+        load_config=lambda: cfg,
+    )
+    answer = set_tracking(device, True)
+    assert answer.get("state") == "Alert"
+    assert values(answer)["TRACK_ON"] == "Off"
+    assert cfg.options == {}
+    assert drain(device.ui_queue) == []
 
 
 @pytest.mark.unit

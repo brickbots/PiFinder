@@ -23,10 +23,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from multiprocessing import Queue
 from pathlib import Path
-from typing import Optional, cast
+from typing import Any, Optional, cast
 from xml.sax.saxutils import escape
 
-from PiFinder import calc_utils
+from PiFinder import calc_utils, config
 from PiFinder.indi_client import TELESCOPE_INTERFACE, parse_number, quoteattr
 from PiFinder.mountcontrol_interface import angular_distance
 from PiFinder.multiproclogging import MultiprocLogging
@@ -54,6 +54,11 @@ MOUNT_MOVED_DEG = 0.05
 # object. The object must be near the camera center, else the user aligned
 # on the wrong object. The camera field of view is about 10 degrees.
 ALIGN_MAX_DEG = 5.0
+# A client Tracking change shows at once. The mount status shows it after
+# the main process and the mount process applied the setting, at most this
+# long after the change.
+TRACKING_APPLY_S = 3.0
+TRACKING_OPTION = "mount_control_tracking"
 
 _UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
 _MOVING_PHASES = (
@@ -148,11 +153,16 @@ class IndiDevice:
         mount_queue: Queue,
         ui_queue: Queue,
         clock: Callable[[], float] = time.time,
+        load_config: Callable[[], Any] = config.Config,
     ) -> None:
         self.shared_state = shared_state
         self.mount_queue = mount_queue
         self.ui_queue = ui_queue
         self.clock = clock
+        self.load_config = load_config
+        # The Tracking value that a client set, and the time, until the
+        # mount status shows it (TRACKING_APPLY_S).
+        self._tracking_request: Optional[tuple[bool, float]] = None
         self._goto_time: Optional[float] = None
         self._location_key: Optional[tuple[float, float, float]] = None
         self._tracking_sent: Optional[bool] = None
@@ -378,9 +388,10 @@ class IndiDevice:
             return [self.set_vector(vector)]
         if name in ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE"):
             return self._new_motion(vector, values)
+        if name == "TELESCOPE_TRACK_STATE":
+            return self._new_tracking(vector, values)
         # GEOGRAPHIC_COORD and TIME_UTC come from PiFinder (GPS or manual
-        # entry), TELESCOPE_TRACK_STATE from mount control. A client value is
-        # logged and answered with PiFinder's.
+        # entry). A client value is logged and answered with PiFinder's.
         logger.info("Client sets %s to %s, PiFinder keeps its own", name, values)
         self._refresh()
         vector.state = "Ok"
@@ -410,8 +421,13 @@ class IndiDevice:
             ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(ra_deg, dec_deg, dt)
             push_target(self.ui_queue, ra_j2000, dec_j2000)
         if self._mount_connected():
-            # JNow, the coordinates of date that the mount uses.
+            # JNow, the coordinates of date that the mount uses. Mount control
+            # refuses a goto of a parked mount and a goto below the altitude
+            # limit, and shows why on the PiFinder.
             self._send_mount({"type": "goto_target", "ra": ra_deg, "dec": dec_deg})
+            if self._mount_parked():
+                vector.state = "Alert"
+                return [self.set_vector(vector, "Mount parked")]
             self._goto_time = self.clock()
             vector.state = "Busy"
             return [self.set_vector(vector)]
@@ -472,11 +488,56 @@ class IndiDevice:
                     "rate": self._slew_rate(),
                 }
             )
+            if self._mount_parked():
+                for element in vector.values:
+                    vector.values[element] = False
+                vector.state = "Alert"
+                return [self.set_vector(vector, "Mount parked")]
             vector.state = "Busy"
         else:
             self._send_mount({"type": "motion_stop"})
             vector.state = "Ok"
         return [self.set_vector(vector)]
+
+    def _new_tracking(self, vector: Vector, values: dict) -> list[str]:
+        """A client Tracking On or Off sets the Tracking setting of mount
+        control. The mount process applies it at once, a parked mount at
+        its unpark."""
+        if not self._mount_connected():
+            self._refresh()
+            vector.state = "Alert"
+            return [self.set_vector(vector, "No mount")]
+        self._set_switches(vector, values)
+        on = bool(vector.values["TRACK_ON"])
+        logger.info("Client sets the Tracking setting %s", "on" if on else "off")
+        self.load_config().set_option(TRACKING_OPTION, on)
+        # The main process reloads the config, and the mount process applies
+        # the setting.
+        self.ui_queue.put("reload_config")
+        if self._mount_parked():
+            self._refresh()
+            return [self.set_vector(vector, "Mount parked: tracking follows at unpark")]
+        self._tracking_request = (on, self.clock())
+        self._refresh()
+        return [self.set_vector(vector)]
+
+    def _tracking_shown(self) -> bool:
+        """True when the mount tracks: connected, not parked and the
+        Tracking setting on. A client change shows at once, until the mount
+        status shows it or TRACKING_APPLY_S passed."""
+        status = self._mount_status()
+        on = (
+            status is not None
+            and status.phase not in _UNCONNECTED_PHASES
+            and not status.parked
+            and not status.tracking_off
+        )
+        if self._tracking_request is not None:
+            wanted, since = self._tracking_request
+            if on != wanted and self.clock() - since < TRACKING_APPLY_S:
+                return wanted
+            self._tracking_request = None
+        return on
 
     def _slew_rate(self) -> float:
         """The Slew Rate that the client selected, from 0 (Guide) to 1
@@ -500,6 +561,10 @@ class IndiDevice:
     def _mount_connected(self) -> bool:
         status = self._mount_status()
         return status is not None and status.phase not in _UNCONNECTED_PHASES
+
+    def _mount_parked(self) -> bool:
+        status = self._mount_status()
+        return status is not None and status.parked
 
     def _position_state(self, has_pointing: bool) -> str:
         status = self._mount_status()
@@ -573,7 +638,7 @@ class IndiDevice:
         position.state = self._position_state(shown is not None)
 
         tracking = self.vectors["TELESCOPE_TRACK_STATE"]
-        on = self._mount_connected()
+        on = self._tracking_shown()
         tracking.values["TRACK_ON"] = on
         tracking.values["TRACK_OFF"] = not on
         tracking.state = "Ok" if on else "Idle"

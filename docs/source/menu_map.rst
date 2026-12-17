@@ -404,15 +404,31 @@ Experimental
       Arrows
          Values: Eyepiece view (default), Compass.  What the direction keys and
          the arrows move to on the mount page.
+      Tracking
+         Values: Off, On (default).  Off: the mount does not track, also after
+         a connect, an unpark or a goto.
       Connection
          Values: USB, WiFi.
       WiFi Address
          Values: Driver default, OnStep 192.168.0.1, SkyWatcher 192.168.4.1.
          Other addresses: the Mount page of the web interface.
       Port
-         Values: /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyACM0, /dev/ttyACM1.
+         Values: Auto (default), /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyACM0,
+         /dev/ttyACM1.
       Baud Rate
          Values: 9600, 19200, 38400, 57600, 115200.
+      Reconnect
+         Connect the mount again, for a mount that does not answer.
+      Min altitude
+         Values: Off, 0° (default), 5°, 10°, 15°, 20°, 30°.  No goto or move
+         below this altitude.
+      Set mount limit
+         Values: Off (default), On.  On: the PiFinder writes the minimum
+         altitude to the mount's own limit.
+      Keep centred
+         Values: Off (default), On.  On: after a goto, the PiFinder centres
+         the object again when it drifts more than a quarter of the field
+         of view off centre.
    Polar Align
       For equatorial platforms: capture two or three solves while rotating the
       platform, then use the platform's altitude and azimuth adjusters until the

@@ -122,7 +122,11 @@ class KeyboardPi(KeyboardInterface):
                         if not alt_sent and not hold_sent:
                             keycode = pressed.pop()
                             pressed = set()
-                            self.q.put(self.long_keymap[keycode])
+                            self.q.put(
+                                self.holds.long_press(
+                                    keycode, self.long_keymap[keycode]
+                                )
+                            )
                             hold_counter = 0
                             hold_sent = True
             else:
