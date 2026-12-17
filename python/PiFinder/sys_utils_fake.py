@@ -4,13 +4,14 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import Dict, Optional, Union
+from typing import BinaryIO, Dict, Optional, Union
 
 from PiFinder import utils, wifi_scan
 from PiFinder.sys_utils_base import (
     NetworkBase,
-    BACKUP_NAMES_DIR,
+    BACKUP_SETTINGS_DIR,
     BACKUP_PATH,
+    user_files,
 )
 
 logger = logging.getLogger("SysUtils.Fake")
@@ -96,42 +97,35 @@ class Network(NetworkBase):
         logger.info("SYS: Fake switching to Client")
 
 
-def remove_backup() -> None:
-    Path(BACKUP_PATH).unlink(missing_ok=True)
-
-
-def _backup_files() -> list[Path]:
-    files = [utils.data_dir / "config.json", utils.data_dir / "observations.db"]
-    files.extend(sorted(utils.data_dir.glob("obslists/*")))
-    return [path for path in files if path.is_file()]
+def write_backup(out: BinaryIO) -> None:
+    """Writes the user files of the data dir to the backup zip in `out`."""
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in user_files():
+            zf.write(path, f"{DEVICE_DATA_DIR}/{path.relative_to(utils.data_dir)}")
 
 
 def backup_userdata() -> str:
-    """
-    Writes config.json, observations.db and obslists/* from the data dir to
-    the backup zip. Returns the path of the zip.
-    """
-    remove_backup()
-    with zipfile.ZipFile(BACKUP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
-        for path in _backup_files():
-            zf.write(path, f"{DEVICE_DATA_DIR}/{path.relative_to(utils.data_dir)}")
+    """Writes the backup zip to the data dir. Returns its path."""
+    with open(BACKUP_PATH, "wb") as out:
+        write_backup(out)
     return BACKUP_PATH
 
 
-def restore_userdata(zip_path) -> Dict[str, str]:
+def restore_userdata(backup: Union[str, BinaryIO]) -> Dict[str, str]:
     """
     Compares the backup zip with the data dir and writes nothing, so that a
     test of the restore does not change the data of the development computer.
 
     Raises FileNotFoundError when the zip does not exist. Raises ValueError
     when the zip has no PiFinder data dir, or when a file in the zip is not
-    in the data dir or has different content.
+    in the data dir or has different content. Returns the settings in the
+    zip.
     """
-    if not Path(zip_path).exists():
-        raise FileNotFoundError(f"Backup file not found: {zip_path}")
+    if isinstance(backup, str) and not Path(backup).exists():
+        raise FileNotFoundError(f"Backup file not found: {backup}")
 
     with tempfile.TemporaryDirectory() as temp_dir:
-        with zipfile.ZipFile(zip_path, "r") as zf:
+        with zipfile.ZipFile(backup, "r") as zf:
             zf.extractall(temp_dir)
         backup_dir = Path(temp_dir, DEVICE_DATA_DIR)
         if not backup_dir.is_dir():
@@ -149,15 +143,19 @@ def restore_userdata(zip_path) -> Dict[str, str]:
             if not filecmp.cmp(backup_file, current_file, shallow=False):
                 raise ValueError(f"Backup file {name} differs from current version")
 
-        names = {}
-        for key in ("ap_name", "hostname"):
-            path = Path(temp_dir, BACKUP_NAMES_DIR, key)
-            lines = path.read_text().splitlines() if path.is_file() else []
-            if lines and lines[0]:
-                names[key] = lines[0]
+        settings_dir = Path(temp_dir, BACKUP_SETTINGS_DIR)
+        settings = {
+            path.name: path.read_text()
+            for path in sorted(settings_dir.glob("*"))
+            if path.is_file()
+        }
 
     logger.info("SYS: Restore check passed, the backup matches the current data")
-    return names
+    return settings
+
+
+def apply_settings(network: NetworkBase, settings: Dict[str, str]) -> None:
+    logger.info("SYS: Fake apply of the settings %s", sorted(settings))
 
 
 def shutdown() -> None:

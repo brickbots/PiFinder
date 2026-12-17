@@ -338,6 +338,19 @@ def go_wifi_cli(ui_module: UIModule) -> None:
     restart_system(ui_module)
 
 
+def backup_to_share(ui_module: UIModule) -> None:
+    """Writes the backup zip to PiFinder_data. The user copies it from the
+    Samba share."""
+    ui_module.message(_("Backup..."), 1)
+    try:
+        sys_utils.backup_userdata()
+    except OSError as e:
+        logger.warning("Could not write the backup: %s", e)
+        ui_module.message(_("Backup\nfailed"), 3)
+        return
+    ui_module.message(_("Backup in\nPiFinder_data"), 3)
+
+
 def get_debug_logging(ui_module: UIModule) -> list[str]:
     return ["on" if utils.debug_logging_on() else "off"]
 

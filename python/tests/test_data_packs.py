@@ -5,6 +5,7 @@ CI, the adoption on a migrated card and the app must put each file in the
 same shard, so the rule is pinned with known values.
 """
 
+import json
 from pathlib import PurePosixPath
 
 import pytest
@@ -176,3 +177,36 @@ def test_pack_root_checks_installed_format_version(tmp_path):
         },
     )
     assert data_packs.pack_root("catalog-images", profile_dir=profiles) is None
+
+
+class TestRequestSelections:
+    @pytest.fixture
+    def files(self, tmp_path, monkeypatch):
+        runs = []
+
+        class Done:
+            returncode = 0
+
+        monkeypatch.setattr(
+            data_packs.subprocess, "run", lambda cmd, **_kw: runs.append(cmd) or Done
+        )
+        return tmp_path / "request.json", tmp_path / "selection.json", runs
+
+    def test_several_packs_and_one_restart(self, files):
+        request, selection, runs = files
+        selection.write_text(json.dumps({"poss": True, "gaia": True}))
+        assert data_packs.request_selections(
+            {"gaia": False, "new": True}, request, selection
+        )
+        assert json.loads(request.read_text()) == {
+            "poss": True,
+            "gaia": False,
+            "new": True,
+        }
+        assert len(runs) == 1
+
+    def test_request_selection_is_one_change(self, files):
+        request, selection, runs = files
+        assert data_packs.request_selection("gaia", True, request, selection)
+        assert json.loads(request.read_text()) == {"gaia": True}
+        assert len(runs) == 1

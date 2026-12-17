@@ -35,9 +35,11 @@ from PiFinder.sys_utils_base import (  # noqa: E402
     AP_NAME_FILE,
     BACKUP_PATH,  # noqa: F401
     HOSTNAME_FILE,
-    remove_backup,  # noqa: F401
+    WIFI_COUNTRY_FILE,
     backup_userdata,  # noqa: F401
+    write_backup,  # noqa: F401
     restore_userdata,  # noqa: F401
+    apply_settings,  # noqa: F401
     restart_pifinder,  # noqa: F401
     check_and_sync_gpsd_config,  # noqa: F401
     update_gpsd_config,  # noqa: F401
@@ -50,7 +52,6 @@ AP_PASSPHRASE_FILE = Path("/var/lib/pifinder/ap/passphrase")
 # has the old default password. An empty file: the user set a password.
 PASSWORD_FILE = Path("/var/lib/pifinder/login/password")
 DEFAULT_PASSWORD = "solveit"
-WIFI_COUNTRY_FILE = Path("/var/lib/pifinder/wifi-country")
 
 # Upper limit of main-context iterations for one cache refresh.
 NM_REFRESH_MAX_ITERATIONS = 100

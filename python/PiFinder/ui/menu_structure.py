@@ -996,6 +996,7 @@ pifinder_menu = {
                 {"name": _("Console"), "class": UIConsole},
                 {"name": _("Software Upd"), "class": UISoftware},
                 {"name": _("Data packs"), "class": UIDataPacks, "label": "data_packs"},
+                {"name": _("Backup"), "callback": callbacks.backup_to_share},
                 {
                     "name": _("Diagnostics"),
                     "class": UITextMenu,

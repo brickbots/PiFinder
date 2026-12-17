@@ -5,23 +5,33 @@ Defines the public API contract and shared implementations used by all
 platform backends (Debian, NixOS, fake/testing).
 """
 
+import json
 import logging
+import os
 import socket
 import subprocess
+import tempfile
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Dict, Optional, Union
+from typing import BinaryIO, Callable, Dict, List, Optional, Union
 
-from PiFinder import utils, wifi_scan, wifi_spec
+import pytz
+
+from PiFinder import data_packs, utils, wifi_scan, wifi_spec
+from PiFinder.camera_profiles import CAMERA_PROFILES
 
 BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
 # The names of the device. Not in PiFinder_data: that folder is a guest Samba
 # share, and a boot service reads these files as root (ADR 0055).
 AP_NAME_FILE = Path("/var/lib/pifinder/ap/name")
 HOSTNAME_FILE = Path("/var/lib/pifinder/host/name")
-# In the backup zip, each name is an entry of this folder.
-BACKUP_NAMES_DIR = "pifinder-names"
+WIFI_COUNTRY_FILE = Path("/var/lib/pifinder/wifi-country")
+# In the backup zip, each setting outside PiFinder_data is an entry of this
+# folder.
+BACKUP_SETTINGS_DIR = "pifinder-settings"
+# A setting entry that is larger is not restored.
+SETTING_MAX_BYTES = 64 * 1024
 # The backup zip holds the user files at their paths relative to this folder.
 ROOT = Path("/")
 
@@ -159,49 +169,68 @@ class NetworkBase(ABC):
 # ---------------------------------------------------------------------------
 
 
-def remove_backup() -> None:
-    """Removes backup file."""
-    path = Path(BACKUP_PATH)
-    if path.exists():
-        path.unlink()
+def _setting_files() -> Dict[str, Path]:
+    return {
+        "ap_name": AP_NAME_FILE,
+        "hostname": HOSTNAME_FILE,
+        "wifi_country": WIFI_COUNTRY_FILE,
+        "pack_selection": data_packs.SELECTION_FILE,
+    }
 
 
-def _name_files() -> Dict[str, Path]:
-    return {"ap_name": AP_NAME_FILE, "hostname": HOSTNAME_FILE}
+def _sqm_calibration_names() -> List[str]:
+    return [f"sqm_calibration_{camera}.json" for camera in CAMERA_PROFILES]
+
+
+def user_files() -> List[Path]:
+    """The files of PiFinder_data that the user made: settings, observations,
+    observing lists, WiFi mode and SQM calibrations."""
+    data = utils.data_dir
+    names = ["config.json", "observations.db", "wifi_mode"] + _sqm_calibration_names()
+    files = [data / name for name in names]
+    files.extend(sorted(data.glob("obslists/*")))
+    return [path for path in files if path.is_file() and not path.is_symlink()]
+
+
+def _write_atomic(path: Path, write: Callable[[BinaryIO], object]) -> None:
+    """Writes a new file and then replaces `path` with it. A reader never sees
+    half a file, and a link at `path` is replaced, not followed."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "wb") as out:
+            write(out)
+        os.replace(tmp, path)
+    except BaseException:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def write_backup(out: BinaryIO) -> None:
+    """
+    Writes the backup zip to `out`.
+
+    Holds:
+        the user files (user_files), at their paths on the device
+        the settings outside PiFinder_data that the user set: the AP name,
+        the hostname, the WiFi country and the data pack selection
+    """
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
+        for path in user_files():
+            zf.write(path, path.relative_to(ROOT))
+        for key, path in _setting_files().items():
+            try:
+                text = path.read_text()
+            except (OSError, UnicodeDecodeError):
+                continue
+            if text.strip():
+                zf.writestr(f"{BACKUP_SETTINGS_DIR}/{key}", text)
 
 
 def backup_userdata() -> str:
-    """
-    Back up userdata to a single zip file.
-
-    Backs up:
-        config.json
-        observations.db
-        obslists/*
-        the AP name and the hostname, if the user set them
-    """
-    remove_backup()
-
-    files = [
-        utils.data_dir / "config.json",
-        utils.data_dir / "observations.db",
-    ]
-    for p in utils.data_dir.glob("obslists/*"):
-        files.append(p)
-
-    with zipfile.ZipFile(BACKUP_PATH, "w", zipfile.ZIP_DEFLATED) as zf:
-        for filepath in files:
-            filepath = Path(filepath)
-            if filepath.exists():
-                zf.write(filepath, filepath.relative_to(ROOT))
-        for key, path in _name_files().items():
-            try:
-                name = path.read_text().splitlines()[0]
-            except (OSError, IndexError):
-                continue
-            if name:
-                zf.writestr(f"{BACKUP_NAMES_DIR}/{key}", name + "\n")
-
+    """Writes the backup zip to PiFinder_data, where the user can copy it
+    from the Samba share. Returns its path."""
+    _write_atomic(Path(BACKUP_PATH), write_backup)
     return BACKUP_PATH
 
 
@@ -209,40 +238,67 @@ def _user_file(entry: str) -> Optional[Path]:
     """The device path of a user file in the backup zip. None for any other
     entry, so that a zip cannot write outside the user files."""
     data = utils.data_dir.relative_to(ROOT).as_posix()
-    if entry in (f"{data}/config.json", f"{data}/observations.db"):
-        return ROOT / entry
     folder, _, name = entry.rpartition("/")
+    if folder == data and name in (
+        ["config.json", "observations.db", "wifi_mode"] + _sqm_calibration_names()
+    ):
+        return ROOT / entry
     if folder == f"{data}/obslists" and name not in ("", ".", ".."):
         return ROOT / entry
     return None
 
 
-def restore_userdata(zip_path: str) -> Dict[str, str]:
+def restore_userdata(backup: Union[str, BinaryIO]) -> Dict[str, str]:
     """
-    Restore userdata from a zip backup. OVERWRITES existing data!
+    Restore userdata from a zip backup, a path or an open file. OVERWRITES
+    existing data!
 
-    Writes only the user files. Returns the names of the device in the zip
-    ("ap_name", "hostname"). The caller applies them with the Network
-    methods, which check them.
+    Writes only the user files. Returns the text of each setting in the zip.
+    apply_settings applies them with the Network methods, which check them.
     """
-    names: Dict[str, str] = {}
-    with zipfile.ZipFile(zip_path, "r") as zf:
+    settings: Dict[str, str] = {}
+    with zipfile.ZipFile(backup, "r") as zf:
         for info in zf.infolist():
             if info.is_dir():
                 continue
             folder, _, key = info.filename.rpartition("/")
-            if folder == BACKUP_NAMES_DIR and key in _name_files():
-                lines = zf.read(info).decode("utf-8", "replace").splitlines()
-                if lines and lines[0]:
-                    names[key] = lines[0]
+            if folder == BACKUP_SETTINGS_DIR and key in _setting_files():
+                if info.file_size <= SETTING_MAX_BYTES:
+                    settings[key] = zf.read(info).decode("utf-8", "replace")
                 continue
             path = _user_file(info.filename)
             if path is None:
                 logger.warning("SYS: restore skips %s", info.filename)
                 continue
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_bytes(zf.read(info))
-    return names
+            _write_atomic(path, lambda out: out.write(zf.read(info)))
+    return settings
+
+
+def _first_line(text: str) -> str:
+    lines = text.splitlines()
+    return lines[0] if lines else ""
+
+
+def apply_settings(network: NetworkBase, settings: Dict[str, str]) -> None:
+    """Applies the settings of a backup. Each one goes through the same check
+    as on the web interface. A setting that fails the check is skipped."""
+    hostname = _first_line(settings.get("hostname", ""))
+    if hostname:
+        network.set_host_name(hostname)
+    ap_name = _first_line(settings.get("ap_name", ""))
+    if ap_name and is_valid_ap_name(ap_name):
+        network.set_access_point(ap_name, reactivate=False)
+    country = _first_line(settings.get("wifi_country", "")).strip()
+    if country in pytz.country_names:
+        network.set_wifi_country(country)
+    try:
+        selection = json.loads(settings.get("pack_selection", "{}"))
+    except ValueError:
+        selection = {}
+    if isinstance(selection, dict):
+        packs = {k: v for k, v in selection.items() if isinstance(v, bool)}
+        if packs:
+            data_packs.request_selections(packs)
 
 
 # ---------------------------------------------------------------------------

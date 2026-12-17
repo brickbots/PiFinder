@@ -8,6 +8,7 @@ import argparse
 import tempfile
 import threading
 import sys
+import zipfile
 import multiprocessing
 from datetime import timezone
 
@@ -1633,33 +1634,29 @@ class Server:
         @app.route("/tools/backup")
         @auth_required
         def tools_backup():
-            _backup_file = sys_utils.backup_userdata()
-
-            # Assumes the standard backup location
+            # In memory, so that the zip is not in the guest share.
+            backup = io.BytesIO()
+            sys_utils.write_backup(backup)
+            backup.seek(0)
             return send_file(
-                os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip"),
+                backup,
                 as_attachment=True,
+                download_name="PiFinder_backup.zip",
+                mimetype="application/zip",
             )
 
         @app.route("/tools/restore", methods=["POST"])
         @auth_required
         def tools_restore():
-            sys_utils.remove_backup()
             backup_file = request.files.get("backup_file")
             if backup_file:
-                backup_file.save(
-                    os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
-                )
-
-                names = sys_utils.restore_userdata(
-                    os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
-                )
-                # The names are not in PiFinder_data. The Network methods
-                # check them and write their files.
-                if "hostname" in names:
-                    self.network.set_host_name(names["hostname"])
-                if "ap_name" in names and is_valid_ap_name(names["ap_name"]):
-                    self.network.set_access_point(names["ap_name"], reactivate=False)
+                try:
+                    settings = sys_utils.restore_userdata(backup_file.stream)
+                except zipfile.BadZipFile:
+                    return render_tools(
+                        error_message=_("The file is not a PiFinder backup.")
+                    )
+                sys_utils.apply_settings(self.network, settings)
 
             return app.jinja_env.get_template("restart_pifinder.html").render(
                 title=_("Restart PiFinder")

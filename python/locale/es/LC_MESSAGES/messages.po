@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-16 14:17+0100\n"
+"POT-Creation-Date: 2026-12-17 04:33+0100\n"
 "PO-Revision-Date: 2025-01-22 17:58+0100\n"
 "Last-Translator: Claude Code\n"
 "Language: es\n"
@@ -264,101 +264,101 @@ msgid "Recovery"
 msgstr "Recuperación"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:85 PiFinder/server.py:121 PiFinder/server.py:140
+#: PiFinder/server.py:86 PiFinder/server.py:122 PiFinder/server.py:141
 #, python-format
 msgid "%s is required"
 msgstr "%s es obligatorio"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:89
+#: PiFinder/server.py:90
 #, python-format
 msgid "%s must be a number"
 msgstr "%s debe ser un número"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:107
+#: PiFinder/server.py:108
 #, python-format
 msgid "%(field)s must be between %(minimum)s and %(maximum)s"
 msgstr "%(field)s debe estar entre %(minimum)s y %(maximum)s"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:124
+#: PiFinder/server.py:125
 #, python-format
 msgid "%(field)s must be %(maximum)s characters or fewer"
 msgstr "%(field)s no puede tener más de %(maximum)s caracteres"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:140 PiFinder/server.py:182 views/data.html:102
+#: PiFinder/server.py:141 PiFinder/server.py:183 views/data.html:102
 #: views/edit_eyepiece.html:33 views/equipment.html:69 views/equipment.html:117
 #: views/locations.html:62 views/network.html:116
 msgid "Name"
 msgstr "Nombre"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:181 PiFinder/server.py:222 views/edit_eyepiece.html:26
+#: PiFinder/server.py:182 PiFinder/server.py:223 views/edit_eyepiece.html:26
 #: views/edit_instrument.html:27 views/equipment.html:68
 #: views/equipment.html:116
 msgid "Make"
 msgstr "Marca"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:185 PiFinder/server.py:229
+#: PiFinder/server.py:186 PiFinder/server.py:230
 msgid "Focal length"
 msgstr "Distancia focal"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:189
+#: PiFinder/server.py:190
 msgid "Apparent field of view"
 msgstr "Campo de visión aparente"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:193
+#: PiFinder/server.py:194
 msgid "Field stop"
 msgstr "Diafragma de campo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:219
+#: PiFinder/server.py:220
 #, python-format
 msgid "%s is not a valid mount type"
 msgstr "%s no es un tipo de montura válido"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:223
+#: PiFinder/server.py:224
 msgid "Instrument name"
 msgstr "Nombre del instrumento"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:225 views/equipment.html:70
+#: PiFinder/server.py:226 views/equipment.html:70
 msgid "Aperture"
 msgstr "Apertura"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:234
+#: PiFinder/server.py:235
 msgid "Obstruction"
 msgstr "Obstrucción"
 
-#: PiFinder/server.py:438
+#: PiFinder/server.py:439
 msgid "Locked"
 msgstr "Bloqueado"
 
-#: PiFinder/server.py:438
+#: PiFinder/server.py:439
 msgid "Not Locked"
 msgstr "No Bloqueado"
 
-#: PiFinder/server.py:460 views/base.html:17 views/base.html:29
+#: PiFinder/server.py:461 views/base.html:17 views/base.html:29
 msgid "Home"
 msgstr "Inicio"
 
-#: PiFinder/server.py:493 views/login.html:35
+#: PiFinder/server.py:494 views/login.html:35
 msgid "Login"
 msgstr "Iniciar Sesión"
 
-#: PiFinder/server.py:524
+#: PiFinder/server.py:525
 msgid "Invalid Password"
 msgstr "Contraseña Inválida"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:541 PiFinder/server.py:929
+#: PiFinder/server.py:542 PiFinder/server.py:930
 #, python-brace-format
 msgid "Too many incorrect passwords. Try again in {seconds} seconds."
 msgstr ""
@@ -366,82 +366,82 @@ msgstr ""
 "segundos."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:563
+#: PiFinder/server.py:564
 msgid "This login code is too old. Scan the QR code on the PiFinder again."
 msgstr ""
 "Este código de acceso es demasiado antiguo. Vuelva a escanear el código "
 "QR del PiFinder."
 
-#: PiFinder/server.py:571 views/base.html:18 views/base.html:30
+#: PiFinder/server.py:572 views/base.html:18 views/base.html:30
 msgid "Remote"
 msgstr "Remoto"
 
-#: PiFinder/server.py:577 PiFinder/ui/menu_structure.py:764
+#: PiFinder/server.py:578 PiFinder/ui/menu_structure.py:764
 msgid "Advanced"
 msgstr "Avanzado"
 
-#: PiFinder/server.py:584 PiFinder/ui/wifi_connect.py:111
+#: PiFinder/server.py:585 PiFinder/ui/wifi_connect.py:111
 msgid "Network"
 msgstr "Red"
 
-#: PiFinder/server.py:616 PiFinder/server.py:648
+#: PiFinder/server.py:617 PiFinder/server.py:649
 msgid "GPS"
 msgstr "GPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:633 PiFinder/server.py:682 PiFinder/server.py:742
+#: PiFinder/server.py:634 PiFinder/server.py:683 PiFinder/server.py:743
 #: views/locations.html:63
 msgid "Latitude"
 msgstr "Latitud"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:634 PiFinder/server.py:683 PiFinder/server.py:743
+#: PiFinder/server.py:635 PiFinder/server.py:684 PiFinder/server.py:744
 #: views/locations.html:64
 msgid "Longitude"
 msgstr "Longitud"
 
-#: PiFinder/server.py:635 PiFinder/server.py:684 PiFinder/server.py:744
+#: PiFinder/server.py:636 PiFinder/server.py:685 PiFinder/server.py:745
 #: PiFinder/ui/menu_structure.py:181 views/locations.html:65
 msgid "Altitude"
 msgstr "Altitud"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:643
+#: PiFinder/server.py:644
 msgid "Date and time must be YYYY-MM-DD h:m:s"
 msgstr "La fecha y la hora deben tener el formato YYYY-MM-DD h:m:s"
 
-#: PiFinder/server.py:672 PiFinder/server.py:725 PiFinder/server.py:778
+#: PiFinder/server.py:673 PiFinder/server.py:726 PiFinder/server.py:779
 #: views/base.html:21 views/base.html:33
 msgid "Locations"
 msgstr "Ubicaciones"
 
-#: PiFinder/server.py:686 PiFinder/server.py:746 PiFinder/ui/object_list.py:414
+#: PiFinder/server.py:687 PiFinder/server.py:747 PiFinder/ui/object_list.py:414
 #: views/data.html:173 views/locations.html:66
 msgid "Error"
 msgstr "Error"
 
-#: PiFinder/server.py:692 PiFinder/server.py:752
+#: PiFinder/server.py:693 PiFinder/server.py:753
 msgid "Location name is required"
 msgstr "El nombre de ubicación es requerido"
 
-#: PiFinder/server.py:694 PiFinder/server.py:754
+#: PiFinder/server.py:695 PiFinder/server.py:755
 msgid "Latitude must be between -90 and 90"
 msgstr "La latitud debe estar entre -90 y 90"
 
-#: PiFinder/server.py:696 PiFinder/server.py:756
+#: PiFinder/server.py:697 PiFinder/server.py:757
 msgid "Longitude must be between -180 and 180"
 msgstr "La longitud debe estar entre -180 y 180"
 
-#: PiFinder/server.py:699 PiFinder/server.py:759
+#: PiFinder/server.py:700 PiFinder/server.py:760
 msgid "Altitude must be between -1000 and 10000 meters"
 msgstr "La altitud debe estar entre -1000 y 10000 metros"
 
-#: PiFinder/server.py:702 PiFinder/server.py:762
+#: PiFinder/server.py:703 PiFinder/server.py:763
 msgid "Error must be between 0 and 10000 meters"
 msgstr "El error debe estar entre 0 y 10000 metros"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:830
+#: PiFinder/server.py:831
 msgid ""
 "The WiFi network name must have 1 to 32 bytes. A letter with an accent "
 "uses 2 bytes."
@@ -450,7 +450,7 @@ msgstr ""
 " ocupa 2 bytes."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:835
+#: PiFinder/server.py:836
 msgid ""
 "The WiFi password must have 8 to 63 characters: letters without accents, "
 "digits, spaces and symbols. A key of 64 hexadecimal digits is also "
@@ -461,12 +461,12 @@ msgstr ""
 "también es correcta. Déjela vacía para una red abierta."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:871
+#: PiFinder/server.py:872
 msgid "The AP network name must have 1 to 32 characters."
 msgstr "El nombre de la red AP debe tener de 1 a 32 caracteres."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:874
+#: PiFinder/server.py:875
 msgid ""
 "The AP password must have 8 to 63 characters: letters without accents, "
 "digits, spaces and symbols."
@@ -475,22 +475,22 @@ msgstr ""
 " cifras, espacios y símbolos."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:878
+#: PiFinder/server.py:879
 msgid "Select a WiFi country from the list."
 msgstr "Seleccione un país WiFi de la lista."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:889
+#: PiFinder/server.py:890
 msgid "The access point settings were not saved."
 msgstr "No se guardaron los ajustes del punto de acceso."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:898
+#: PiFinder/server.py:899
 msgid "The WiFi country was not saved."
 msgstr "No se guardó el país WiFi."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:900
+#: PiFinder/server.py:901
 #, python-brace-format
 msgid ""
 "Network settings updated — no restart needed. This device is now "
@@ -502,136 +502,141 @@ msgstr ""
 "nombre de host, la dirección anterior deja de funcionar; vuelva a "
 "conectarse allí."
 
-#: PiFinder/server.py:908 PiFinder/ui/menu_structure.py:947 views/base.html:24
+#: PiFinder/server.py:909 PiFinder/ui/menu_structure.py:947 views/base.html:24
 #: views/base.html:36 views/tools.html:6
 msgid "Tools"
 msgstr "Herramientas"
 
-#: PiFinder/server.py:920
+#: PiFinder/server.py:921
 msgid "You must fill in all password fields"
 msgstr "Debe rellenar todos los campos de contraseña"
 
-#: PiFinder/server.py:937
+#: PiFinder/server.py:938
 msgid "Password Changed"
 msgstr "Contraseña Cambiada"
 
-#: PiFinder/server.py:939
+#: PiFinder/server.py:940
 msgid "Incorrect current password"
 msgstr "Contraseña actual incorrecta"
 
-#: PiFinder/server.py:941
+#: PiFinder/server.py:942
 msgid "New passwords do not match"
 msgstr "Las nuevas contraseñas no coinciden"
 
-#: PiFinder/server.py:965 PiFinder/server.py:975 PiFinder/server.py:990
-#: PiFinder/server.py:1009 PiFinder/server.py:1116 PiFinder/server.py:1174
-#: PiFinder/server.py:1180 PiFinder/server.py:1195 PiFinder/server.py:1257
-#: PiFinder/server.py:1263 PiFinder/server.py:1278 PiFinder/ui/equipment.py:15
+#: PiFinder/server.py:966 PiFinder/server.py:976 PiFinder/server.py:991
+#: PiFinder/server.py:1010 PiFinder/server.py:1117 PiFinder/server.py:1175
+#: PiFinder/server.py:1181 PiFinder/server.py:1196 PiFinder/server.py:1258
+#: PiFinder/server.py:1264 PiFinder/server.py:1279 PiFinder/ui/equipment.py:15
 #: PiFinder/ui/menu_structure.py:952 views/base.html:22 views/base.html:34
 #: views/equipment.html:6
 msgid "Equipment"
 msgstr "Equipo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:985 PiFinder/server.py:1208 PiFinder/server.py:1273
+#: PiFinder/server.py:986 PiFinder/server.py:1209 PiFinder/server.py:1274
 msgid "No such instrument"
 msgstr "No existe ese instrumento"
 
-#: PiFinder/server.py:996
+#: PiFinder/server.py:997
 msgid "set as active instrument."
 msgstr "establecido como instrumento activo."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1004 PiFinder/server.py:1127 PiFinder/server.py:1190
+#: PiFinder/server.py:1005 PiFinder/server.py:1128 PiFinder/server.py:1191
 msgid "No such eyepiece"
 msgstr "No existe ese ocular"
 
-#: PiFinder/server.py:1015
+#: PiFinder/server.py:1016
 msgid "set as active eyepiece."
 msgstr "establecido como ocular activo."
 
-#: PiFinder/server.py:1109
+#: PiFinder/server.py:1110
 msgid "Equipment Imported, restart your PiFinder to use this new data"
 msgstr "Equipo Importado, reinicia tu PiFinder para usar estos nuevos datos"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1113
+#: PiFinder/server.py:1114
 #, python-format
 msgid "%s entries were skipped because DeepskyLog had no usable values for them."
 msgstr ""
 "Se omitieron %s entradas porque DeepskyLog no tenía valores utilizables "
 "para ellas."
 
-#: PiFinder/server.py:1135 PiFinder/server.py:1152
+#: PiFinder/server.py:1136 PiFinder/server.py:1153
 msgid "Edit Eyepiece"
 msgstr "Editar Ocular"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1176
+#: PiFinder/server.py:1177
 #, python-format
 msgid "Could not save eyepiece: %s"
 msgstr "No se pudo guardar el ocular: %s"
 
-#: PiFinder/server.py:1182
+#: PiFinder/server.py:1183
 msgid "Eyepiece added, restart your PiFinder to use"
 msgstr "Ocular añadido, reinicia tu PiFinder para usar"
 
-#: PiFinder/server.py:1198
+#: PiFinder/server.py:1199
 msgid "Eyepiece Deleted, restart your PiFinder to remove from menu"
 msgstr "Ocular Eliminado, reinicia tu PiFinder para quitar del menú"
 
-#: PiFinder/server.py:1216 PiFinder/server.py:1235
+#: PiFinder/server.py:1217 PiFinder/server.py:1236
 msgid "Edit Instrument"
 msgstr "Editar Instrumento"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1259
+#: PiFinder/server.py:1260
 #, python-format
 msgid "Could not save instrument: %s"
 msgstr "No se pudo guardar el instrumento: %s"
 
-#: PiFinder/server.py:1265
+#: PiFinder/server.py:1266
 msgid "Instrument Added, restart your PiFinder to use"
 msgstr "Instrumento Añadido, reinicia tu PiFinder para usar"
 
-#: PiFinder/server.py:1281
+#: PiFinder/server.py:1282
 msgid "Instrument Deleted, restart your PiFinder to remove from menu"
 msgstr "Instrumento Eliminado, reinicia tu PiFinder para quitar del menú"
 
-#: PiFinder/server.py:1308 views/base.html:20 views/base.html:32
+#: PiFinder/server.py:1309 views/base.html:20 views/base.html:32
 msgid "Observations"
 msgstr "Observaciones"
 
-#: PiFinder/server.py:1337
+#: PiFinder/server.py:1338
 msgid "Session Log"
 msgstr "Registro de Sesión"
 
-#: PiFinder/server.py:1349 views/base.html:25 views/base.html:37
+#: PiFinder/server.py:1350 views/base.html:25 views/base.html:37
 msgid "Logs"
 msgstr "Registros"
 
 # AI-TRANSLATED (Gemini): needs human review
-#: PiFinder/server.py:1401
+#: PiFinder/server.py:1402
 msgid "A diagnostics file is already being created. Please wait and try again."
 msgstr "Ya se está creando un archivo de diagnóstico. Espere e inténtelo de nuevo."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1418
+#: PiFinder/server.py:1419
 msgid "Cannot make the diagnostics file"
 msgstr "No se puede crear el archivo de diagnóstico"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1519 views/base.html:23 views/base.html:35
+#: PiFinder/server.py:1520 views/base.html:23 views/base.html:35
 #: views/data.html:69
 msgid "Data"
 msgstr "Datos"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1563
+#: PiFinder/server.py:1564
 msgid "No file provided"
 msgstr "No se envió ningún archivo"
 
-#: PiFinder/server.py:1659
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1657
+msgid "The file is not a PiFinder backup."
+msgstr "El archivo no es una copia de seguridad de PiFinder."
+
+#: PiFinder/server.py:1662
 msgid "Restart PiFinder"
 msgstr "Reiniciar PiFinder"
 
@@ -792,8 +797,31 @@ msgid "WiFi to Client"
 msgstr "WiFi a Cliente"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:344
+msgid "Backup..."
+msgstr "Copia..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:349
+msgid ""
+"Backup\n"
+"failed"
+msgstr ""
+"Copia\n"
+"fallida"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:351
+msgid ""
+"Backup in\n"
+"PiFinder_data"
+msgstr ""
+"Copia en\n"
+"PiFinder_data"
+
+# AI-TRANSLATED (claude): needs human review
 # AI-TRANSLATED (Gemini): needs human review
-#: PiFinder/ui/callbacks.py:351 PiFinder/ui/callbacks.py:364
+#: PiFinder/ui/callbacks.py:364 PiFinder/ui/callbacks.py:377
 msgid ""
 "Debug log\n"
 "failed"
@@ -802,7 +830,7 @@ msgstr ""
 "registro debug"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:355
+#: PiFinder/ui/callbacks.py:368
 msgid ""
 "Debug log on\n"
 "until reboot"
@@ -811,12 +839,12 @@ msgstr ""
 "hasta reinicio"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:367
+#: PiFinder/ui/callbacks.py:380
 msgid "Debug log off"
 msgstr "Debug inactivo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:393
+#: PiFinder/ui/callbacks.py:406
 #, python-brace-format
 msgid ""
 "{lat:.2f}, {lon:.2f}\n"
@@ -826,22 +854,22 @@ msgstr ""
 "{alt}m alt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:400
+#: PiFinder/ui/callbacks.py:413
 msgid "Location Reset"
 msgstr "Restablecer ubicación"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:405
+#: PiFinder/ui/callbacks.py:418
 msgid "Time/Date Reset"
 msgstr "Restablecer hora/fecha"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:412
+#: PiFinder/ui/callbacks.py:425
 msgid "No location lock"
 msgstr "Sin bloqueo de ubicación"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:426
+#: PiFinder/ui/callbacks.py:439
 #, python-brace-format
 msgid ""
 "Saved\n"
@@ -850,24 +878,24 @@ msgstr ""
 "Guardado\n"
 "{name}"
 
-#: PiFinder/ui/callbacks.py:430 PiFinder/ui/gpsstatus.py:79
+#: PiFinder/ui/callbacks.py:443 PiFinder/ui/gpsstatus.py:79
 #: PiFinder/ui/location_list.py:136 views/location_form.html:6
 #: views/locations.html:117
 msgid "Location Name"
 msgstr "Nombre de Ubicación"
 
-#: PiFinder/ui/callbacks.py:433 PiFinder/ui/gpsstatus.py:82
+#: PiFinder/ui/callbacks.py:446 PiFinder/ui/gpsstatus.py:82
 #, python-brace-format
 msgid "Loc {number}"
 msgstr "Ubi {number}"
 
-#: PiFinder/ui/callbacks.py:467
+#: PiFinder/ui/callbacks.py:480
 #, python-brace-format
 msgid "Time: {time}"
 msgstr "Hora: {time}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:486
+#: PiFinder/ui/callbacks.py:499
 #, python-brace-format
 msgid ""
 "{date}\n"
@@ -877,7 +905,7 @@ msgstr ""
 "{time}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:506
+#: PiFinder/ui/callbacks.py:519
 #, python-brace-format
 msgid ""
 "User object created\n"
@@ -887,7 +915,7 @@ msgstr ""
 "{name}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:652
+#: PiFinder/ui/callbacks.py:665
 msgid ""
 "Checking GPS\n"
 "config..."
@@ -896,7 +924,7 @@ msgstr ""
 "config. GPS..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:657
+#: PiFinder/ui/callbacks.py:670
 msgid ""
 "GPS config\n"
 "updated"
@@ -905,7 +933,7 @@ msgstr ""
 "actualizada"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:659
+#: PiFinder/ui/callbacks.py:672
 msgid ""
 "GPS config\n"
 "OK"
@@ -914,7 +942,7 @@ msgstr ""
 "OK"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:662
+#: PiFinder/ui/callbacks.py:675
 msgid ""
 "GPS config\n"
 "failed"
@@ -973,7 +1001,7 @@ msgstr "Reintentar"
 
 #: PiFinder/ui/data_packs.py:86 PiFinder/ui/help/content.py:62
 #: PiFinder/ui/help/content.py:279 PiFinder/ui/menu_structure.py:147
-#: PiFinder/ui/menu_structure.py:1151 PiFinder/ui/menu_structure.py:1164
+#: PiFinder/ui/menu_structure.py:1152 PiFinder/ui/menu_structure.py:1165
 #: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325
 #: views/data.html:124 views/data.html:151 views/edit_eyepiece.html:67
 #: views/edit_instrument.html:113 views/equipment.html:58
@@ -1361,7 +1389,7 @@ msgid "Load Location"
 msgstr "Cargar Ubicación"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/location_list.py:29 PiFinder/ui/menu_structure.py:1129
+#: PiFinder/ui/location_list.py:29 PiFinder/ui/menu_structure.py:1130
 msgid "Load"
 msgstr "Cargar"
 
@@ -1624,8 +1652,8 @@ msgstr "Establecer Filtros"
 msgid "Reset All"
 msgstr "Restablecer Todo"
 
-#: PiFinder/ui/menu_structure.py:144 PiFinder/ui/menu_structure.py:1150
-#: PiFinder/ui/menu_structure.py:1161
+#: PiFinder/ui/menu_structure.py:144 PiFinder/ui/menu_structure.py:1151
+#: PiFinder/ui/menu_structure.py:1162
 msgid "Confirm"
 msgstr "Confirmar"
 
@@ -1672,8 +1700,8 @@ msgstr "Volumen"
 #: PiFinder/ui/menu_structure.py:588 PiFinder/ui/menu_structure.py:612
 #: PiFinder/ui/menu_structure.py:634 PiFinder/ui/menu_structure.py:661
 #: PiFinder/ui/menu_structure.py:677 PiFinder/ui/menu_structure.py:921
-#: PiFinder/ui/menu_structure.py:1023 PiFinder/ui/menu_structure.py:1057
-#: PiFinder/ui/menu_structure.py:1068 PiFinder/ui/menu_structure.py:1078
+#: PiFinder/ui/menu_structure.py:1024 PiFinder/ui/menu_structure.py:1058
+#: PiFinder/ui/menu_structure.py:1069 PiFinder/ui/menu_structure.py:1079
 msgid "Off"
 msgstr "Apagado"
 
@@ -1832,8 +1860,8 @@ msgstr "Objeto Central"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:638 PiFinder/ui/menu_structure.py:657
-#: PiFinder/ui/menu_structure.py:673 PiFinder/ui/menu_structure.py:1018
-#: PiFinder/ui/menu_structure.py:1058 PiFinder/ui/menu_structure.py:1069
+#: PiFinder/ui/menu_structure.py:673 PiFinder/ui/menu_structure.py:1019
+#: PiFinder/ui/menu_structure.py:1059 PiFinder/ui/menu_structure.py:1070
 msgid "On"
 msgstr "Activado"
 
@@ -2081,133 +2109,138 @@ msgid "Software Upd"
 msgstr "Act. Software"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1000 views/tools.html:28
+#: PiFinder/ui/menu_structure.py:999
+msgid "Backup"
+msgstr "Copia"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1001 views/tools.html:28
 msgid "Diagnostics"
 msgstr "Diagnóstico"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1006
+#: PiFinder/ui/menu_structure.py:1007
 msgid "Report"
 msgstr "Informe"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1011
+#: PiFinder/ui/menu_structure.py:1012
 msgid "Debug Log"
 msgstr "Log debug"
 
-#: PiFinder/ui/menu_structure.py:1032
+#: PiFinder/ui/menu_structure.py:1033
 msgid "Test Mode"
 msgstr "Modo de Prueba"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1037
+#: PiFinder/ui/menu_structure.py:1038
 msgid "Experimental"
 msgstr "Experimental"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1042
+#: PiFinder/ui/menu_structure.py:1043
 msgid "Polar Align"
 msgstr "Alin. polar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1047
+#: PiFinder/ui/menu_structure.py:1048
 msgid "Dev Tools"
 msgstr "Herram. dev"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1052
+#: PiFinder/ui/menu_structure.py:1053
 msgid "Dev Mode"
 msgstr "Modo dev"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1062
+#: PiFinder/ui/menu_structure.py:1063
 msgid "Show FPS"
 msgstr "Mostrar FPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1073
+#: PiFinder/ui/menu_structure.py:1074
 msgid "Screen Off"
 msgstr "Apagar pantalla"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1086 PiFinder/ui/telemetry_list.py:28
+#: PiFinder/ui/menu_structure.py:1087 PiFinder/ui/telemetry_list.py:28
 msgid "Telemetry"
 msgstr "Telemetría"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1091
+#: PiFinder/ui/menu_structure.py:1092
 msgid "Record"
 msgstr "Grabar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1096
+#: PiFinder/ui/menu_structure.py:1097
 msgid "Sections"
 msgstr "Secciones"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1102
+#: PiFinder/ui/menu_structure.py:1103
 msgid "IMU"
 msgstr "IMU"
 
-#: PiFinder/ui/menu_structure.py:1103 PiFinder/ui/sqm.py:25
+#: PiFinder/ui/menu_structure.py:1104 PiFinder/ui/sqm.py:25
 msgid "SQM"
 msgstr "SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1104
+#: PiFinder/ui/menu_structure.py:1105
 msgid "Solves"
 msgstr "Resoluciones"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1106
+#: PiFinder/ui/menu_structure.py:1107
 msgid "Targets"
 msgstr "Objetivos"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1110
+#: PiFinder/ui/menu_structure.py:1111
 msgid "Images"
 msgstr "Imágenes"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1116
+#: PiFinder/ui/menu_structure.py:1117
 msgid "Max Size"
 msgstr "Tamaño máx."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1121
+#: PiFinder/ui/menu_structure.py:1122
 msgid "250 MB"
 msgstr "250 MB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1122
+#: PiFinder/ui/menu_structure.py:1123
 msgid "500 MB"
 msgstr "500 MB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1123
+#: PiFinder/ui/menu_structure.py:1124
 msgid "1 GB"
 msgstr "1 GB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1124
+#: PiFinder/ui/menu_structure.py:1125
 msgid "2 GB"
 msgstr "2 GB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1125
+#: PiFinder/ui/menu_structure.py:1126
 msgid "Unlimited"
 msgstr "Ilimitado"
 
-#: PiFinder/ui/menu_structure.py:1139
+#: PiFinder/ui/menu_structure.py:1140
 msgid "Power"
 msgstr "Energía"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1145
+#: PiFinder/ui/menu_structure.py:1146
 msgid "Shutdown"
 msgstr "Apagar"
 
-#: PiFinder/ui/menu_structure.py:1155
+#: PiFinder/ui/menu_structure.py:1156
 msgid "Restart"
 msgstr "Reiniciar"
 

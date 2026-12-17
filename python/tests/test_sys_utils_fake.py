@@ -4,6 +4,7 @@ Tests for the backup and restore of PiFinder.sys_utils_fake.
 Each test uses its own data dir in tmp_path, never ~/PiFinder_data.
 """
 
+import io
 import zipfile
 
 import pytest
@@ -65,12 +66,12 @@ class TestBackupUserdata:
 
         assert zipfile.is_zipfile(sys_utils_fake.backup_userdata())
 
-    def test_remove_backup(self, data_dir):
-        sys_utils_fake.backup_userdata()
-        sys_utils_fake.remove_backup()
+    def test_write_backup_writes_to_an_open_file(self, data_dir):
+        out = io.BytesIO()
+        sys_utils_fake.write_backup(out)
+        with zipfile.ZipFile(out) as zf:
+            assert f"{DEVICE_DATA_DIR}/config.json" in zf.namelist()
         assert not (data_dir / "PiFinder_backup.zip").exists()
-        # A second call with no backup does not raise.
-        sys_utils_fake.remove_backup()
 
 
 class TestRestoreUserdata:
@@ -125,20 +126,26 @@ class TestRestoreUserdata:
             sys_utils_fake.restore_userdata(zip_path)
 
 
-class TestRestoreNames:
-    def test_the_names_of_the_backup_are_returned(self, tmp_path):
+class TestRestoreSettings:
+    def test_the_settings_of_the_backup_are_returned(self, tmp_path):
         zip_path = make_zip(
             tmp_path / "backup.zip",
             {
                 f"{DEVICE_DATA_DIR}/config.json": '{"version": 1}',
-                "pifinder-names/ap_name": " Dob \n",
-                "pifinder-names/hostname": "dob\n",
+                "pifinder-settings/ap_name": " Dob \n",
+                "pifinder-settings/hostname": "dob\n",
             },
         )
         assert sys_utils_fake.restore_userdata(zip_path) == {
-            "ap_name": " Dob ",
-            "hostname": "dob",
+            "ap_name": " Dob \n",
+            "hostname": "dob\n",
         }
 
-    def test_a_backup_without_names(self):
+    def test_restore_reads_an_open_file(self):
+        out = io.BytesIO()
+        sys_utils_fake.write_backup(out)
+        out.seek(0)
+        assert sys_utils_fake.restore_userdata(out) == {}
+
+    def test_a_backup_without_settings(self):
         assert sys_utils_fake.restore_userdata(sys_utils_fake.backup_userdata()) == {}

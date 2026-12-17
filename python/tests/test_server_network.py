@@ -316,32 +316,59 @@ def test_seen_network_click_clears_password_on_ssid_change(web):
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "names, calls",
-    [
-        ({}, []),
-        ({"hostname": "dob"}, [("host", "dob")]),
-        ({"ap_name": "Dob 12"}, [("ap", "Dob 12", None, False)]),
-        ({"ap_name": "x" * 33}, []),
-        (
-            {"ap_name": "Dob", "hostname": "dob"},
-            [("host", "dob"), ("ap", "Dob", None, False)],
-        ),
-    ],
-)
-def test_a_restore_applies_the_names_of_the_backup(web, monkeypatch, names, calls):
+def test_a_restore_reads_the_upload_and_applies_its_settings(web, monkeypatch):
     client, network = web
-    monkeypatch.setattr(server_module.sys_utils, "remove_backup", lambda: None)
+    read = []
+
+    def restore(upload):
+        read.append(upload.read())
+        return {"hostname": "dob\n"}
+
+    monkeypatch.setattr(server_module.sys_utils, "restore_userdata", restore)
+    applied = []
     monkeypatch.setattr(
-        server_module.sys_utils, "restore_userdata", lambda _path: dict(names)
+        server_module.sys_utils,
+        "apply_settings",
+        lambda net, settings: applied.append((net, settings)),
     )
     monkeypatch.setattr(
-        server_module.os.path, "expanduser", lambda _p: "/nonexistent/backup.zip"
+        FileStorage, "save", lambda self, dst: pytest.fail("upload saved to disk")
     )
-    saved = []
     data = {"backup_file": (io.BytesIO(b"zip"), "backup.zip")}
-    monkeypatch.setattr(FileStorage, "save", lambda self, dst: saved.append(dst))
     resp = client.post("/tools/restore", data=data, content_type="multipart/form-data")
     assert resp.status_code == 200
-    assert saved == ["/nonexistent/backup.zip"]
-    assert network.calls == calls
+    assert read == [b"zip"]
+    assert applied == [(network, {"hostname": "dob\n"})]
+
+
+@pytest.mark.unit
+def test_a_restore_of_a_file_that_is_not_a_zip_shows_an_error(web, monkeypatch):
+    client, network = web
+    monkeypatch.setattr(
+        server_module.sys_utils,
+        "apply_settings",
+        lambda net, settings: pytest.fail("settings applied"),
+    )
+    data = {"backup_file": (io.BytesIO(b"not a zip"), "backup.zip")}
+    resp = client.post("/tools/restore", data=data, content_type="multipart/form-data")
+    assert resp.status_code == 200
+    assert "The file is not a PiFinder backup." in resp.get_data(as_text=True)
+    assert network.calls == []
+
+
+@pytest.mark.unit
+def test_the_backup_download_is_made_in_memory(web, monkeypatch):
+    client, _network = web
+    monkeypatch.setattr(
+        server_module.sys_utils, "write_backup", lambda out: out.write(b"zip data")
+    )
+    monkeypatch.setattr(
+        server_module.sys_utils,
+        "backup_userdata",
+        lambda: pytest.fail("backup written to the share"),
+    )
+    resp = client.get("/tools/backup")
+    assert resp.status_code == 200
+    assert resp.data == b"zip data"
+    assert resp.mimetype == "application/zip"
+    assert "PiFinder_backup.zip" in resp.headers["Content-Disposition"]
