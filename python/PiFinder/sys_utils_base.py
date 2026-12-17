@@ -8,6 +8,7 @@ platform backends (Debian, NixOS, fake/testing).
 import json
 import logging
 import os
+import re
 import socket
 import subprocess
 import tempfile
@@ -19,7 +20,6 @@ from typing import BinaryIO, Callable, Dict, List, Optional, Tuple, Union
 import pytz
 
 from PiFinder import data_packs, utils, wifi_scan, wifi_spec
-from PiFinder.camera_profiles import CAMERA_PROFILES
 
 BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
 # The names of the device. Not in PiFinder_data: that folder is a guest Samba
@@ -188,16 +188,23 @@ def _setting_files() -> Dict[str, Path]:
     }
 
 
-def _sqm_calibration_names() -> List[str]:
-    return [f"sqm_calibration_{camera}.json" for camera in CAMERA_PROFILES]
+# The SQM calibration of a camera type. A calibration report has more parts
+# (sqm_calibration_report_<camera>_<time>.json) and is not a setting.
+_SQM_CALIBRATION = re.compile(r"sqm_calibration_[a-z0-9]+\.json")
+# The other files in PiFinder_data that the backup holds.
+_DATA_FILES = ("config.json", "observations.db", "wifi_mode")
+
+
+def _is_data_file(name: str) -> bool:
+    return name in _DATA_FILES or _SQM_CALIBRATION.fullmatch(name) is not None
 
 
 def user_files() -> List[Path]:
     """The files of PiFinder_data that the user made: settings, observations,
     observing lists, WiFi mode and SQM calibrations."""
     data = utils.data_dir
-    names = ["config.json", "observations.db", "wifi_mode"] + _sqm_calibration_names()
-    files = [data / name for name in names]
+    files = [data / name for name in _DATA_FILES]
+    files.extend(sorted(p for p in data.glob("sqm_*") if _is_data_file(p.name)))
     files.extend(sorted(data.glob("obslists/*")))
     return [path for path in files if path.is_file() and not path.is_symlink()]
 
@@ -263,9 +270,7 @@ def _user_file(entry: str) -> Optional[Path]:
     entry, so that a zip cannot write outside the user files."""
     data = utils.data_dir.relative_to(ROOT).as_posix()
     folder, _, name = entry.rpartition("/")
-    if folder == data and name in (
-        ["config.json", "observations.db", "wifi_mode"] + _sqm_calibration_names()
-    ):
+    if folder == data and _is_data_file(name):
         return ROOT / entry
     if folder == f"{data}/obslists" and name not in ("", ".", ".."):
         return ROOT / entry

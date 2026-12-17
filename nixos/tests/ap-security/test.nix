@@ -57,6 +57,7 @@ in
     NAME = "/var/lib/pifinder/ap/name"
     HOSTNAME = "/var/lib/pifinder/host/name"
     OLD_HOSTNAME = "/home/pifinder/PiFinder_data/hostname"
+    OLD_AP_NAME = "/home/pifinder/PiFinder_data/ap_name"
 
     def ready():
         machine.wait_for_unit("multi-user.target", timeout=1800)
@@ -160,13 +161,34 @@ in
         machine.fail(f"test -e {OLD_HOSTNAME}")
         assert machine.succeed("hostname").strip() == "dob-old"
 
+    with subtest("the AP name of a migration moves out of PiFinder_data once"):
+        machine.succeed(f"rm {NAME}")
+        machine.succeed(f"echo PiFinderE2E > {OLD_AP_NAME}")
+        machine.succeed(f"chown pifinder:users {OLD_AP_NAME}")
+        reboot()
+        assert machine.succeed(f"cat {NAME}").strip() == "PiFinderE2E"
+        assert machine.succeed(f"stat -c %U {NAME}").strip() == "pifinder"
+        machine.fail(f"test -e {OLD_AP_NAME}")
+        assert ap_property("802-11-wireless.ssid") == "PiFinderE2E"
+
+    with subtest("an old name does not replace a name in /var/lib/pifinder"):
+        machine.succeed(f"echo Other > {OLD_AP_NAME}")
+        machine.succeed(f"chown pifinder:users {OLD_AP_NAME}")
+        reboot()
+        assert machine.succeed(f"cat {NAME}").strip() == "PiFinderE2E"
+        machine.fail(f"test -e {OLD_AP_NAME}")
+
     with subtest("a link in PiFinder_data gives nothing"):
-        machine.succeed(f"rm {HOSTNAME}")
+        machine.succeed(f"rm {HOSTNAME} {NAME}")
         machine.succeed(f"ln -s /etc/shadow {OLD_HOSTNAME}")
+        machine.succeed(f"ln -s /etc/shadow {OLD_AP_NAME}")
         reboot()
         machine.fail(f"test -e {HOSTNAME}")
+        machine.fail(f"test -e {NAME}")
         machine.fail(f"test -L {OLD_HOSTNAME}")
+        machine.fail(f"test -L {OLD_AP_NAME}")
         assert machine.succeed("hostname").strip() == "pifinder"
+        assert ap_property("802-11-wireless.ssid") == "PiFinderAP"
 
     with subtest("the WiFi country"):
         machine.succeed("pifinder-set-wifi-country BE")

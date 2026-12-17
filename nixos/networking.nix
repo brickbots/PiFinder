@@ -119,15 +119,19 @@
     "d /var/lib/pifinder/host 0755 pifinder users -"
   ];
 
-  # Older versions kept the hostname in PiFinder_data. This moves it once. It
-  # runs as pifinder, so a link in the share gives nothing that pifinder
+  # Older versions, and the migration from Pi OS 2.6.x, keep the names in
+  # PiFinder_data/hostname and PiFinder_data/ap_name. This moves them once.
+  # It runs as pifinder, so a link in the share gives nothing that pifinder
   # cannot read.
-  systemd.services.pifinder-hostname-move = {
-    description = "Move the PiFinder hostname out of PiFinder_data";
+  systemd.services.pifinder-names-move = {
+    description = "Move the PiFinder names out of PiFinder_data";
     after = [ "systemd-tmpfiles-setup.service" ];
-    before = [ "pifinder-hostname.service" ];
+    before = [ "pifinder-hostname.service" "pifinder-ap-profile.service" ];
     wantedBy = [ "multi-user.target" ];
-    unitConfig.ConditionPathExists = "/home/pifinder/PiFinder_data/hostname";
+    unitConfig.ConditionPathExists = [
+      "|/home/pifinder/PiFinder_data/hostname"
+      "|/home/pifinder/PiFinder_data/ap_name"
+    ];
     serviceConfig = {
       Type = "oneshot";
       User = "pifinder";
@@ -135,13 +139,15 @@
     };
     path = [ pkgs.coreutils ];
     script = ''
-      old=/home/pifinder/PiFinder_data/hostname
-      new=/var/lib/pifinder/host/name
-      if [ ! -L "$old" ] && [ ! -e "$new" ]; then
-        head -n 1 "$old" > "$new.tmp"
-        mv -f "$new.tmp" "$new"
-      fi
-      rm -f "$old"
+      move() { # <old> <new>
+        if [ ! -L "$1" ] && [ -f "$1" ] && [ ! -e "$2" ]; then
+          head -n 1 "$1" > "$2.tmp"
+          mv -f "$2.tmp" "$2"
+        fi
+        rm -f "$1"
+      }
+      move /home/pifinder/PiFinder_data/hostname /var/lib/pifinder/host/name
+      move /home/pifinder/PiFinder_data/ap_name /var/lib/pifinder/ap/name
     '';
   };
 
@@ -149,7 +155,7 @@
   # networking.hostName above.
   systemd.services.pifinder-hostname = {
     description = "Apply PiFinder custom hostname";
-    after = [ "avahi-daemon.service" "pifinder-hostname-move.service" ];
+    after = [ "avahi-daemon.service" "pifinder-names-move.service" ];
     wants = [ "avahi-daemon.service" ];
     wantedBy = [ "multi-user.target" ];
     serviceConfig = {
