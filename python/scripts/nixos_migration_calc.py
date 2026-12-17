@@ -18,12 +18,9 @@ import sys
 from pathlib import Path
 
 MIN_RAM_MB = 1800  # 2GB Pi reports ~1849MB due to GPU memory reservation
-# A card sold as 16 GB has at most 16 * 10**9 bytes, and many have fewer.
-# The limit is in bytes and below the smallest 16 GB card, but above an
-# 8 GB card. The free space check covers the room the migration uses.
-MIN_SD_BYTES = 14 * 10**9
 # The tarball download, the extracted NixOS system and the btrfs metadata
-# that btrfs-convert writes all need room on the root (ADR 0039).
+# that btrfs-convert writes all need room on the root (ADR 0039). There is
+# no check of the card size: the free space is what the migration needs.
 MIN_FREE_GB = 4.0
 # The boards NixOS boots: the Pi 4 (PiFinder rev 3) and the CM4 (PiFinder
 # v4). The tarball's firmware has the device trees and a [cm4] section for
@@ -75,11 +72,6 @@ def get_sd_size_bytes() -> int:
     except (OSError, ValueError):
         pass
     return 0
-
-
-def sd_size_ok(size_bytes: int) -> bool:
-    """True for a card of 16 GB or more, as the card label counts it."""
-    return size_bytes >= MIN_SD_BYTES
 
 
 def get_free_space_gb(path: str = "/home/pifinder") -> float:
@@ -177,7 +169,6 @@ def check_all(display_class: str = "", display_resolution: str = "") -> dict:
         "ram_mb": ram_mb,
         "ram_ok": ram_mb >= MIN_RAM_MB,
         "sd_gb": round(sd_bytes / 10**9, 1),
-        "sd_ok": sd_size_ok(sd_bytes),
         "free_gb": round(free_gb, 1),
         "free_ok": free_gb >= MIN_FREE_GB,
         "wifi_mode": wifi,
@@ -195,7 +186,6 @@ def check_all(display_class: str = "", display_resolution: str = "") -> dict:
         [
             checks["is_pi4"],
             checks["ram_ok"],
-            checks["sd_ok"],
             checks["free_ok"],
             checks["wifi_ok"],
             checks["display_ok"],
@@ -231,7 +221,6 @@ def main():
     print(f"RAM:        {checks['ram_mb']} MB")
     print(f"  >= {MIN_RAM_MB}MB: {'OK' if checks['ram_ok'] else 'FAIL'}")
     print(f"SD Card:    {checks['sd_gb']} GB")
-    print(f"  16 GB card: {'OK' if checks['sd_ok'] else 'FAIL'}")
     print(f"Free Space: {checks['free_gb']} GB")
     print(f"  >= {MIN_FREE_GB}GB: {'OK' if checks['free_ok'] else 'FAIL'}")
     print(f"WiFi Mode:  {checks['wifi_mode']}")

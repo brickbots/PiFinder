@@ -451,17 +451,30 @@ def test_migration_model_check(model, ok):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "size_bytes,ok",
+    "free_gib,ok",
     [
-        (15_931_539_456, True),  # a 16 GB card, 14.8 GiB
-        (14_500_000_000, True),  # a small 16 GB card
-        (14_000_000_000, True),  # the limit
-        (13_999_999_999, False),  # 1 byte below the limit
-        (31_914_983_424, True),  # a 32 GB card
-        (7_948_206_080, False),  # an 8 GB card
-        (0, False),  # lsblk gave no size
+        (4.7, True),  # a stock image on a 16 GB card of 15.9 * 10**9 bytes
+        (4.0, True),  # the limit
+        (3.4, False),  # a stock image on a small 16 GB card
     ],
 )
-def test_migration_sd_size_check(size_bytes, ok):
+def test_migration_free_space_decides(free_gib, ok):
+    """A 16 GB card (14.8 GiB) passes when the free space is sufficient."""
     calc = _load_migration_calc()
-    assert calc.sd_size_ok(size_bytes) is ok
+    with (
+        patch.object(calc, "get_model", return_value="Raspberry Pi 4 Model B Rev 1.4"),
+        patch.object(calc, "get_ram_mb", return_value=1849),
+        patch.object(calc, "get_sd_size_bytes", return_value=15_931_539_456),
+        patch.object(calc, "get_free_space_gb", return_value=free_gib),
+        patch.object(calc, "get_wifi_mode", return_value="Client"),
+        patch.object(calc, "get_root_source", return_value=calc.EXPECTED_ROOT),
+        patch.object(
+            calc, "get_partition_count", return_value=calc.EXPECTED_PARTITION_COUNT
+        ),
+        patch.object(Path, "is_block_device", return_value=True),
+    ):
+        checks = calc.check_all("DisplaySSD1351", "128x128")
+    assert checks["free_ok"] is ok
+    assert checks["all_ok"] is ok
+    assert checks["sd_gb"] == 15.9
+    assert "sd_ok" not in checks
