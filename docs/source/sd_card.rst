@@ -28,7 +28,8 @@ When you'd swap the card
 * You'd rather re-image onto a spare card and keep your original as a backup.
 
 Image the new card before you start.  The :ref:`software:prebuilt release image`
-is the quickest way, and it already includes the catalog images.
+is the quickest way.  The image does not include the catalog images.  See
+:ref:`software:catalog image download`.
 
 Before you start
 ----------------
@@ -140,10 +141,8 @@ than usual, because it expands the filesystem to fill the card.  Give it a coupl
 of minutes.
 
 .. important::
-   A freshly imaged card comes set up for a rev4 PiFinder in the right-hand
-   position: **Camera Type** ``v3 - imx462``, **GPS Baud Rate**
-   ``115200 (UBlox-10)``, and **PiFinder Type** ``Rev4 Right``.  If that
-   doesn't describe your PiFinder, correct these settings after the first
-   boot.  :ref:`software:match the settings to your pifinder` covers what to
-   change on each PiFinder.  Re-check your WiFi settings too.  They don't
-   carry over to a freshly imaged card.
+   A new card starts with **PiFinder Type** ``Right`` and **Camera Type**
+   ``v3 - imx462``.  Correct these settings after the first boot.
+   :ref:`software:match the settings to your pifinder` tells you what to
+   change on each PiFinder.  A new card has no saved WiFi networks.  Set up
+   WiFi again, as :ref:`software:set up wifi` tells you.

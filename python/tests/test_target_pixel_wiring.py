@@ -88,7 +88,10 @@ def cfg(tmp_path, monkeypatch):
 
 @pytest.fixture
 def shared_state(cfg, monkeypatch):
-    monkeypatch.setattr("PiFinder.state.TimezoneFinder", _StubTimezoneFinder)
+    monkeypatch.setattr(
+        "PiFinder.state.timezonefinder",
+        SimpleNamespace(TimezoneFinder=_StubTimezoneFinder),
+    )
     state = SharedStateObj()
     state.set_ui_state(UIState())
     return state
@@ -180,6 +183,7 @@ def _align_screen(cfg, shared_state):
         display_class=SimpleNamespace(resX=128, resY=128, centerX=64, centerY=64),
         align_mode=False,
         alignment_star=None,
+        visible_stars=[],  # stars are plotted, so SQUARE starts align mode
         marker_position=(0, 0),
         update=lambda force=False: None,
     )

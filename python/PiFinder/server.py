@@ -4,15 +4,18 @@ import logging
 import time
 import uuid
 import os
+import re
 import argparse
 import sys
 import multiprocessing
 from datetime import timezone
 
 import pydeepskylog as pds
-from PIL import Image
 from PiFinder import utils, calc_utils, config
+from PiFinder import data_browser
+from PiFinder import diagnostics
 from PiFinder import timez
+from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -61,6 +64,10 @@ SESSION_SECRET = str(uuid.uuid4())
 LATITUDE_LIMITS = (-90.0, 90.0)
 LONGITUDE_LIMITS = (-180.0, 180.0)
 ALTITUDE_LIMITS = (-1000.0, 10000.0)
+
+# The log files the download zip takes: the live log and the backups that
+# RotatingFileHandler keeps (pifinder.log.1 to pifinder.log.5).
+LOG_FILE_RE = re.compile(r"^pifinder.*\.log(\.\d+)?$")
 
 
 def parse_coordinate(value, field_name):
@@ -278,8 +285,11 @@ class Server:
         gps_queue=None,
         shared_state=None,
         is_debug=False,
+        display_resolution=(128, 128),
     ):
-        self.version_txt = f"{utils.pifinder_dir}/version.txt"
+        self._software_version = utils.get_version()
+        # Size of the blank screen image before the UI shows a screen
+        self.display_resolution = tuple(display_resolution)
         self.keyboard_queue = keyboard_queue or multiprocessing.Queue()
         self.ui_queue = ui_queue or multiprocessing.Queue()
         self.gps_queue = gps_queue or multiprocessing.Queue()
@@ -385,12 +395,8 @@ class Server:
         def home():
             # logger.debug("/ called")
             # Get version info
-            software_version = "Unknown"
-            try:
-                with open(self.version_txt, "r") as ver_f:
-                    software_version = ver_f.read()
-            except (FileNotFoundError, IOError) as e:
-                logger.warning(f"Could not read version file: {str(e)}")
+
+            software_version = self._software_version
 
             # Try to update GPS state
             try:
@@ -428,7 +434,7 @@ class Server:
                 software_version=software_version,
                 wifi_mode=self.network.wifi_mode(),
                 ip=self.network.local_ip(),
-                network_name=self.network.get_connected_ssid(),
+                network_name=self.network.get_active_label(),
                 gps_icon=gps_icon,
                 gps_text=gps_text,
                 lat_text=lat_text,
@@ -732,7 +738,18 @@ class Server:
             self.network.set_wifi_mode(wifi_mode)
             self.network.set_ap_name(ap_name)
             self.network.set_host_name(host_name)
-            return app.jinja_env.get_template("restart.html").render(title=_("Restart"))
+
+            applied_host = self.network.get_host_name()
+            return app.jinja_env.get_template("network.html").render(
+                title=_("Network"),
+                net=self.network,
+                show_new_form=0,
+                status_message=_(
+                    "Network settings updated — no restart needed. This device is "
+                    "now reachable at http://{host}.local. If you changed the host "
+                    "name, the previous address stops working, so reconnect there."
+                ).format(host=applied_host),
+            )
 
         @app.route("/tools/pwchange", methods=["POST"])
         @auth_required
@@ -1242,11 +1259,16 @@ class Server:
                     # Add all log files
                     log_dir = os.path.expanduser("~/PiFinder_data")
                     for filename in os.listdir(log_dir):
-                        if filename.startswith("pifinder") and filename.endswith(
-                            ".log"
-                        ):
+                        if LOG_FILE_RE.match(filename):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
+                    # The diagnostics records (ADR 0038) and the rollback
+                    # notice.
+                    for record in diagnostics.records():
+                        zipf.write(record.path, f"diagnostics/{record.path.name}")
+                    notice = os.path.join(log_dir, "upgrade_failed.json")
+                    if os.path.isfile(notice):
+                        zipf.write(notice, "upgrade_failed.json")
 
                 # Send the zip file
                 def remove_file(response):
@@ -1272,23 +1294,16 @@ class Server:
         @app.route("/logs/configs")
         @auth_required
         def list_log_configs():
-            """Return all available logconf_*.json files with display names."""
-            import glob
-
+            """Return all available logconf_*.json presets with display names."""
+            active = utils.active_logconf_name()
             configs = []
-            active = (
-                os.path.realpath("pifinder_logconf.json")
-                if os.path.exists("pifinder_logconf.json")
-                else None
-            )
-            for path in sorted(glob.glob("logconf_*.json")):
-                stem = path[len("logconf_") : -len(".json")]
-                display = stem.replace("_", " ").title()
+            for name in utils.available_logconfs():
+                stem = name[len("logconf_") : -len(".json")]
                 configs.append(
                     {
-                        "file": path,
-                        "name": display,
-                        "active": os.path.realpath(path) == active,
+                        "file": name,
+                        "name": stem.replace("_", " ").title(),
+                        "active": name == active,
                     }
                 )
             return jsonify({"configs": configs})
@@ -1296,29 +1311,15 @@ class Server:
         @app.route("/logs/switch_config", methods=["POST"])
         @auth_required
         def switch_log_config():
-            """Atomically repoint pifinder_logconf.json to the chosen config, then restart."""
+            """Persist the chosen log config to the data dir, then restart."""
             logconf_file = request.form.get("logconf_file", "").strip()
-            if (
-                not logconf_file
-                or not logconf_file.startswith("logconf_")
-                or not logconf_file.endswith(".json")
-            ):
+            try:
+                utils.set_active_logconf(logconf_file)
+                logger.info("Switched log config to %s", logconf_file)
+            except (ValueError, FileNotFoundError):
                 return jsonify(
                     {"status": "error", "message": "Invalid log config file name"}
                 )
-            if not os.path.exists(logconf_file):
-                return jsonify(
-                    {
-                        "status": "error",
-                        "message": f"Log config file not found: {logconf_file}",
-                    }
-                )
-            try:
-                link = "pifinder_logconf.json"
-                tmp = link + ".tmp"
-                os.symlink(logconf_file, tmp)
-                os.replace(tmp, link)
-                logger.info("Switched log config to %s", logconf_file)
             except Exception as e:
                 logger.error("Failed to switch log config: %s", e)
                 return jsonify({"status": "error", "message": str(e)})
@@ -1334,8 +1335,8 @@ class Server:
             if not upload:
                 logger.warning("No file provided for log config upload")
                 return jsonify({"status": "error", "message": "No file provided"})
-            filename = upload.filename
-            if not filename.startswith("logconf_") or not filename.endswith(".json"):
+            filename = os.path.basename(upload.filename or "")
+            if not utils.is_logconf_name(filename):
                 logger.warning("Invalid log config file name: %s", filename)
                 return jsonify(
                     {
@@ -1343,7 +1344,7 @@ class Server:
                         "message": "File must be named logconf_<name>.json",
                     }
                 )
-            if os.path.exists(filename):
+            if utils.find_logconf(filename) is not None:
                 logger.warning("Log config file already exists: %s", filename)
                 return jsonify(
                     {
@@ -1352,12 +1353,131 @@ class Server:
                     }
                 )
             try:
-                upload.save(filename)
+                utils.user_logconf_dir.mkdir(parents=True, exist_ok=True)
+                upload.save(str(utils.user_logconf_dir / filename))
                 logger.info("Uploaded log config: %s", filename)
                 return jsonify({"status": "ok", "file": filename})
             except Exception as e:
                 logger.error("Failed to save uploaded log config: %s", e)
                 return jsonify({"status": "error", "message": str(e)})
+
+        @app.route("/data")
+        @auth_required
+        def data_page():
+            return app.jinja_env.get_template("data.html").render(
+                title=_("Data"),
+                start_path=request.args.get("path", ""),
+                start_pattern=request.args.get("pattern", ""),
+            )
+
+        def data_error(exc, status=400):
+            return jsonify({"status": "error", "message": str(exc)}), status
+
+        @app.route("/data/api/list")
+        @auth_required
+        def data_list():
+            try:
+                root = data_browser.data_root()
+                listing = data_browser.list_dir(
+                    root,
+                    request.args.get("path", ""),
+                    request.args.get("pattern", ""),
+                )
+                listing["shortcuts"] = data_browser.shortcuts(root)
+                listing["status"] = "ok"
+                return jsonify(listing)
+            except data_browser.DataPathError as e:
+                return data_error(e, 404)
+
+        @app.route("/data/api/mkdir", methods=["POST"])
+        @auth_required
+        def data_mkdir():
+            body = request.get_json(silent=True) or {}
+            try:
+                new_path = data_browser.make_dir(
+                    data_browser.data_root(),
+                    body.get("path", ""),
+                    body.get("name", ""),
+                )
+                return jsonify({"status": "ok", "path": new_path})
+            except (data_browser.DataPathError, OSError) as e:
+                return data_error(e)
+
+        @app.route("/data/api/upload", methods=["POST"])
+        @auth_required
+        def data_upload():
+            rel_path = request.form.get("path", "")
+            files = request.files.getlist("files")
+            if not files:
+                return data_error(_("No file provided"))
+            saved = []
+            try:
+                for upload in files:
+                    saved.append(
+                        data_browser.save_upload(
+                            data_browser.data_root(),
+                            rel_path,
+                            upload.filename or "",
+                            upload.stream,
+                        )
+                    )
+            except (data_browser.DataPathError, OSError) as e:
+                logger.warning("Data upload failed: %s", e)
+                return data_error(e)
+            logger.info("Data upload: %s", ", ".join(saved))
+            return jsonify({"status": "ok", "saved": saved})
+
+        @app.route("/data/api/delete", methods=["POST"])
+        @auth_required
+        def data_delete():
+            body = request.get_json(silent=True) or {}
+            paths = body.get("paths")
+            if paths is None:
+                paths = [body.get("path", "")]
+            deleted = []
+            try:
+                for rel_path in paths:
+                    data_browser.delete(data_browser.data_root(), rel_path)
+                    deleted.append(rel_path)
+            except (data_browser.DataPathError, OSError) as e:
+                logger.warning("Data delete failed: %s", e)
+                return data_error(e)
+            logger.info("Data delete: %s", ", ".join(deleted))
+            return jsonify({"status": "ok", "deleted": deleted})
+
+        @app.route("/data/api/view")
+        @auth_required
+        def data_view():
+            try:
+                result = data_browser.read_text(
+                    data_browser.data_root(), request.args.get("path", "")
+                )
+                result["status"] = "ok"
+                return jsonify(result)
+            except data_browser.DataPathError as e:
+                return data_error(e, 404)
+
+        @app.route("/data/download")
+        @auth_required
+        def data_download():
+            rel_path = request.args.get("path", "")
+            root = data_browser.data_root()
+            try:
+                target = data_browser.resolve(root, rel_path)
+                if target.is_dir():
+                    zip_file, name = data_browser.zip_dir(root, rel_path)
+                    return send_file(
+                        zip_file,
+                        as_attachment=True,
+                        download_name=name,
+                        mimetype="application/zip",
+                    )
+                file_path = data_browser.file_for_download(root, rel_path)
+                return send_file(
+                    file_path, as_attachment=True, download_name=file_path.name
+                )
+            except data_browser.DataPathError as e:
+                return data_error(e, 404)
 
         @app.route("/tools/backup")
         @auth_required
@@ -1417,22 +1537,9 @@ class Server:
 
         @app.route("/image")
         def serve_pil_image():
-            empty_img = Image.new(
-                "RGB", (60, 30), color=(73, 109, 137)
-            )  # create an image using PIL
-            img = None
-            try:
-                img = self.shared_state.screen()
-            except (BrokenPipeError, EOFError):
-                pass
-
-            if img is None:
-                img = empty_img
-            img_byte_arr = io.BytesIO()
-            img.save(img_byte_arr, format="PNG")  # adjust for your image format
-            img_byte_arr.seek(0)
-
-            return send_file(img_byte_arr, mimetype="image/png")
+            # The same PNG as /api/screen
+            png = screen_png(self.shared_state, self.display_resolution)
+            return send_file(io.BytesIO(png), mimetype="image/png")
 
         # # If you want to see a log of all requests for debugging, you can uncomment this:
         # @app.after_request
@@ -1443,8 +1550,6 @@ class Server:
         #     return response
 
         try:
-            from PiFinder.api_extensions import register_api_routes
-
             register_api_routes(app, self, require_auth=False)
         except Exception:
             logger.exception("Failed to register API extension routes")
@@ -1509,10 +1614,23 @@ class Server:
 
 
 def run_server(
-    keyboard_queue, ui_queue, gps_queue, shared_state, log_queue, verbose=False
+    keyboard_queue,
+    ui_queue,
+    gps_queue,
+    shared_state,
+    log_queue,
+    verbose=False,
+    display_resolution=(128, 128),
 ):
     MultiprocLogging.configurer(log_queue)
-    server = Server(keyboard_queue, ui_queue, gps_queue, shared_state, verbose)
+    server = Server(
+        keyboard_queue,
+        ui_queue,
+        gps_queue,
+        shared_state,
+        verbose,
+        display_resolution=display_resolution,
+    )
     server.run()
 
 

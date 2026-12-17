@@ -4,6 +4,7 @@
 This module handles non-volatile config options
 """
 
+import copy
 import fcntl
 import json
 import os
@@ -70,9 +71,24 @@ class Config:
         if not os.path.exists(self.config_file_path):
             self._config_dict = {}
         else:
-            with open(self.config_file_path, "r") as config_file:
-                logger.info("Loading config from %s", self.config_file_path)
-                self._config_dict = json.load(config_file)
+            try:
+                with open(self.config_file_path, "r") as config_file:
+                    logger.info("Loading config from %s", self.config_file_path)
+                    loaded = json.load(config_file)
+                if isinstance(loaded, dict):
+                    self._config_dict = loaded
+                else:
+                    logger.warning(
+                        "Config file %s is not a JSON object; using defaults",
+                        self.config_file_path,
+                    )
+                    self._config_dict = {}
+            except (OSError, ValueError):
+                logger.exception(
+                    "Could not load config from %s; falling back to defaults",
+                    self.config_file_path,
+                )
+                self._config_dict = {}
 
         # Configs written before the rev4 build variants were renamed
         # (v4_* -> rev4_*) still hold the old values; unknown values crash
@@ -155,7 +171,13 @@ class Config:
         if loc_config is None:
             self.locations = locations.Locations(locations=[])
         else:
-            self.locations = locations.Locations.from_dict(loc_config)
+            try:
+                self.locations = locations.Locations.from_dict(loc_config)
+            except (ValueError, TypeError, KeyError):
+                logger.exception(
+                    "Could not load saved locations; falling back to empty list"
+                )
+                self.locations = locations.Locations(locations=[])
 
     def save_equipment(self):
         """
@@ -272,9 +294,11 @@ class Config:
             if option == "default":
                 return self.locations.default_location
         else:
-            return self._config_dict.get(
-                option, self._default_config_dict.get(option, default)
-            )
+            if option in self._config_dict:
+                return self._config_dict[option]
+            # A copy: a caller that edits a list in place must not change
+            # the defaults that reset_filters goes back to.
+            return copy.deepcopy(self._default_config_dict.get(option, default))
 
     def active_target_pixel(self) -> tuple[float, float]:
         """The alignment point the solver should use now, as (Y, X).
