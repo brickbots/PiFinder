@@ -37,6 +37,7 @@ from PiFinder.mountcontrol_interface import (
     MountDirections,
     MountDirectionsAltAz,
     MountDirectionsEquatorial,
+    step_rate,
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
@@ -222,7 +223,10 @@ class MountControlIndi(MountControlBase):
         # does not start tracking without a user command.
         self._auto_reconnect = False
 
+        # The TELESCOPE_SLEW_RATE elements of the driver, slowest first, and
+        # their labels.
         self.available_slew_rates: List[str] = []
+        self.slew_rate_labels: dict[str, str] = {}
 
         # Location is synced at init and again when it changes.
         self.last_periodic_update: float = 0.0
@@ -279,16 +283,24 @@ class MountControlIndi(MountControlBase):
     def reload_settings(self) -> None:
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
-        is on. A change of only the altitude limit keeps the connection."""
+        is on. A change of only LIVE_FIELDS (the altitude limit, keep
+        centred) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
             return
-        if new.only_limits_differ(self.settings):
+        if new.only_live_fields_differ(self.settings):
             logger.info(
-                "Mount altitude limit: %s, override %s", new.min_alt, new.limit_override
+                "Mount altitude limit: %s, override %s, keep centred %s",
+                new.min_alt,
+                new.limit_override,
+                new.recenter,
             )
-            self.settings = new
-            if self.mount_connected():
+            old, self.settings = self.settings, new
+            limit_changed = (new.min_alt, new.limit_override) != (
+                old.min_alt,
+                old.limit_override,
+            )
+            if limit_changed and self.mount_connected():
                 self.write_altitude_limit()
             return
         old = self.settings
@@ -651,6 +663,7 @@ class MountControlIndi(MountControlBase):
 
         slew_rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
         self.available_slew_rates = list(slew_rates.elements) if slew_rates else []
+        self.slew_rate_labels = dict(slew_rates.element_labels) if slew_rates else {}
         self.write_altitude_limit()
 
         # The INDI alignment subsystem stays as the driver has it: drivers
@@ -1018,19 +1031,39 @@ class MountControlIndi(MountControlBase):
         self._reset_tracking_rate()
         return self._goto(ra, dec)
 
+    def recenter_enabled(self) -> bool:
+        return self.settings.recenter
+
+    def held_rate_element(self) -> Optional[str]:
+        """The TELESCOPE_SLEW_RATE element for a held arrow at the current
+        step (step_rate over available_slew_rates), or None for a driver
+        without slew rates."""
+        names = self.available_slew_rates
+        if not names:
+            return None
+        return names[round(step_rate(self.step_size) * (len(names) - 1))]
+
+    def held_slew_rate(self) -> str:
+        """The label of held_rate_element. Empty when a held arrow makes
+        steps (an alt-az mount) or the driver has no slew rates."""
+        element = self.held_rate_element()
+        if element is None or self.device is None or not self.continuous_motion():
+            return ""
+        return self.slew_rate_labels.get(element, element)
+
     def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. The slew rate is the middle of the driver's rates,
-        or the fastest rate."""
+        moves both axes. The slew rate follows the step (held_rate_element),
+        or is the fastest rate."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
-        rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
-        if rates is not None and rates.elements:
-            names = list(rates.elements)
-            self._set_switch(
-                "TELESCOPE_SLEW_RATE", names[-1] if fastest else names[len(names) // 2]
-            )
+        if fastest and self.available_slew_rates:
+            element: Optional[str] = self.available_slew_rates[-1]
+        else:
+            element = self.held_rate_element()
+        if element is not None:
+            self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
         if abs(north) > MOTION_AXIS_THRESHOLD:
             element = "MOTION_NORTH" if north > 0 else "MOTION_SOUTH"

@@ -32,6 +32,7 @@
     "mount_control_arrows": "eyepiece",
     "mount_control_min_alt": 0,
     "mount_control_limit_override": false,
+    "mount_control_recenter": false,
     "filter.selected_catalogs": [
         "NGC",
         "M",

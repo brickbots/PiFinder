@@ -563,6 +563,11 @@ class UIModule:
     def key_number(self, number):
         pass
 
+    def key_long_number(self, number: int, held: bool = False) -> None:
+        """A long press of a number key. ``held``: the key is still down,
+        and arrow_hold_end comes at the release."""
+        pass
+
     def key_plus(self):
         pass
 
@@ -587,6 +592,7 @@ class UIModule:
         pass
 
     def arrow_hold_end(self) -> None:
+        """The held arrow, or the key of a held long press, was released."""
         pass
 
     def key_up(self):

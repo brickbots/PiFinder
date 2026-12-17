@@ -3,12 +3,18 @@ keypad, with each mount function drawn where its key is.
 
     7 Park   8 N    9 Step+
     4 W      5 GOTO 6 E
-    1 Sync   2 S    3 Step-
+    1 Next   2 S    3 Step-
+      Prev
          0 STOP (full width)
 
 Key 7 parks the mount, or unparks a parked mount, after a confirmation with
-the square key. Key 1 syncs the mount to the plate solve. It is subdued until
-the mount is off the solve by SYNC_OFFSET_SHOW_DEG, and then shows the offset.
+the square key. Key 1 shows the next object of the list, and a long press of
+key 1 the previous one. Then the square key confirms a GOTO to it, as key 5
+does. During that confirmation key 1, its long press and the up and down
+arrows step through the list. The cell of key 1 shows "Next" bright and
+"Prev" dim. During a long press the colours change places. Keys 3 and 9 set
+the step, and with it the slew rate of a held arrow. The marking menu syncs
+the mount to the plate solve (SYNC).
 
 The geometry comes from the display resolution and the font metrics, so the
 page fits the 128, 176 and 320 pixel screens.
@@ -24,10 +30,8 @@ from PiFinder.types.mount import (
     DISTANCE_PHASES,
     MountStatus,
     format_distance,
-    format_offset,
     format_step,
     is_connected,  # noqa: F401 (the screens import it from here)
-    needs_sync,
 )
 
 if TYPE_CHECKING:
@@ -42,7 +46,7 @@ ICON_DOWN = ""
 ICON_LEFT = ""
 ICON_RIGHT = ""
 ICON_GOTO = ""
-ICON_SYNC = "\uf021"
+ICON_NEXT = "\uf051"
 ICON_INIT = ""
 ICON_PLUS = ""
 ICON_MINUS = ""
@@ -58,9 +62,11 @@ CONNECT_KEY = 1
 SETTINGS_KEY = 2
 # Park or unpark.
 PARK_KEY = 7
-# Sync the mount to the last plate solve.
-SYNC_KEY = 1
-# The square key confirms a park or an unpark for this time (seconds).
+# Next object, and with a long press the previous object.
+NEXT_KEY = 1
+GOTO_KEY = 5
+# The square key confirms a park, an unpark or a GOTO for this time
+# (seconds).
 PARK_CONFIRM_S = 10.0
 
 # The direction keys: number key -> screen direction (x right, y down).
@@ -108,7 +114,7 @@ def key_labels(
         4: (ICON_LEFT, letters[4]),
         5: (ICON_GOTO, _("GOTO")),
         6: (ICON_RIGHT, letters[6]),
-        SYNC_KEY: (ICON_SYNC, _("Sync")) if connected else (ICON_INIT, _("Connect")),
+        NEXT_KEY: (ICON_NEXT, _("Next")) if connected else (ICON_INIT, _("Connect")),
         2: (ICON_DOWN, letters[2]),
         3: (ICON_MINUS, _("Step")),
         STOP_KEY: (ICON_STOP, _("STOP")),
@@ -128,10 +134,21 @@ class MountPageState:
     # The largest distance of the current slew, for the progress bar.
     slew_start_distance: Optional[float] = None
     last_phase: str = field(default="")
-    # The command that the square key confirms ("park" or "unpark"), and
-    # until when (time.time()).
+    # The command that the square key confirms ("park", "unpark" or
+    # "goto"), and until when (time.time()). For "goto": the name of the
+    # object, and True when the step went back in the list.
     confirm_command: Optional[str] = None
     confirm_until: float = 0.0
+    confirm_name: str = ""
+    confirm_back: bool = False
+    # A long press of a key: the key, when, and True while the key is still
+    # down (a release event follows).
+    long_key: Optional[int] = None
+    long_at: float = 0.0
+    long_held: bool = False
+    # An arrow held during a GOTO confirmation: it made one step in the
+    # list, and its repeats and release make none.
+    step_held: bool = False
 
     def press(self, key: int, now: Optional[float] = None) -> None:
         self.pressed_key = key
@@ -148,10 +165,19 @@ class MountPageState:
     def showing_numbers(self, now: float) -> bool:
         return now - self.opened_at < KEY_NUMBERS_S
 
-    def ask(self, command: str, now: Optional[float] = None) -> None:
-        """Start the confirmation of a park or an unpark."""
+    def ask(
+        self,
+        command: str,
+        now: Optional[float] = None,
+        name: str = "",
+        back: bool = False,
+    ) -> None:
+        """Start the confirmation of a park, an unpark, or a GOTO to the
+        object ``name``."""
         self.confirm_command = command
         self.confirm_until = (time.time() if now is None else now) + PARK_CONFIRM_S
+        self.confirm_name = name
+        self.confirm_back = back
 
     def confirming(self, now: Optional[float] = None) -> Optional[str]:
         """The command that waits for the square key, or None. The
@@ -163,6 +189,24 @@ class MountPageState:
 
     def cancel(self) -> None:
         self.confirm_command = None
+
+    def long_press(self, key: int, held: bool, now: Optional[float] = None) -> None:
+        """A long press of key. ``held``: the key is still down."""
+        self.long_key = key
+        self.long_at = time.time() if now is None else now
+        self.long_held = held
+
+    def release(self) -> None:
+        """The key of a held long press went up."""
+        self.long_held = False
+
+    def showing_long(self, key: int, now: float) -> bool:
+        """True while the cell of key shows its long press: while the key
+        is down, or for PRESS_FLASH_S after a long press without a release
+        event."""
+        if self.long_key != key:
+            return False
+        return self.long_held or now - self.long_at < PRESS_FLASH_S
 
 
 def sky_directions(
@@ -318,43 +362,71 @@ def _rows_size(draw, rows, gap: int) -> tuple[int, int]:
     return width, height
 
 
-def sync_cell_rows(
-    draw, label: str, offset_deg: float, fonts, room_w: int, room_h: int
+def next_cell_rows(
+    draw, next_word: str, prev_word: str, fonts, room_w: int, room_h: int
 ) -> list[list[tuple[str, Any]]]:
-    """The text of the sync key when the mount is off the plate solve: rows
-    of (text, font) parts. The word stays in the base font, as the labels of
-    the other keys. The offset uses the small font. The first layout whose
-    ink fits in room_w x room_h wins: the word and the offset with one
-    decimal below 10° on one row, the word and whole degrees on one row,
-    the word above the offset, or the word only."""
+    """The text of key 1: rows of (text, font) parts, "Next" first and
+    "Prev" second. "Next" uses the base font, as the labels of the other
+    keys. The first layout whose ink fits in room_w x room_h wins: both
+    words on one row, "Prev" in the small font on that row, the two words
+    on two rows, "Prev" in the small font below, both words in the small
+    font on two rows cut to the width. Else both words in the small font
+    on one row, each cut to half the width."""
     gap = _gap(fonts)
-    word = (label, fonts.base)
-    offsets = (format_offset(offset_deg), format_offset(offset_deg, whole=True))
-    layouts = [[[word, (offset, fonts.small)]] for offset in offsets]
-    layouts += [[[word], [(offset, fonts.small)]] for offset in offsets]
+    next_part = (next_word, fonts.base)
+    layouts = [
+        [[next_part, (prev_word, fonts.base)]],
+        [[next_part, (prev_word, fonts.small)]],
+        [[next_part], [(prev_word, fonts.base)]],
+        [[next_part], [(prev_word, fonts.small)]],
+        [
+            [(_fit(next_word, fonts.small, room_w), fonts.small)],
+            [(_fit(prev_word, fonts.small, room_w), fonts.small)],
+        ],
+    ]
     for rows in layouts:
         width, height = _rows_size(draw, rows, gap)
         if width <= room_w and height <= room_h:
             return rows
-    return [[word]]
+    half = (room_w - gap) // 2
+    return [
+        [
+            (_fit(next_word, fonts.small, half), fonts.small),
+            (_fit(prev_word, fonts.small, half), fonts.small),
+        ]
+    ]
 
 
-def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fill) -> None:
-    """Draw rows of (text, font) parts with their ink centred in the box."""
+def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fills) -> None:
+    """Draw rows of (text, font) parts with their ink centred in the box.
+    ``fills`` has the colour of each part, in reading order."""
     gap = _gap(fonts)
     x0, y0, x1, y1 = box
     inks = [_row_ink(draw, row, gap) for row in rows]
     _width, height = _rows_size(draw, rows, gap)
     top = y0 + (y1 - y0 + 1 - height) // 2
+    colours = iter(fills)
     for row, (left, ink_top, right, ink_bottom) in zip(rows, inks):
         x = x0 + (x1 - x0 + 1 - (right - left)) // 2 - left
         baseline = top - ink_top
         for index, (text, font) in enumerate(row):
             if index:
                 x += gap
+            fill = next(colours)
             draw.text((x, baseline), text, font=font.font, fill=fill, anchor="ls")
             x += draw.textlength(text, font=font.font)
         top += ink_bottom - ink_top + ROW_GAP
+
+
+def goto_question(draw, name: str, back: bool, font, width: int) -> str:
+    """The question of a GOTO confirmation: "GOTO <name>?" when it fits in
+    width pixels, else "GOTO NEXT?" or "GOTO PREV?"."""
+    # TRANSLATORS: question on the 128 px mount page; {name} is the object.
+    question = _("GOTO {name}?").format(name=name)
+    if name and draw.textlength(question, font=font.font) <= width:
+        return question
+    # TRANSLATORS: question on the 128 px mount page. Keep it short.
+    return _("GOTO PREV?") if back else _("GOTO NEXT?")
 
 
 def _status_texts(
@@ -372,6 +444,8 @@ def _status_texts(
     if status.distance_deg is not None and status.phase in DISTANCE_PHASES:
         distance = format_distance(status.distance_deg)
     detail = _("step") + " " + format_step(status.step_deg)
+    if status.slew_rate:
+        detail += " · " + status.slew_rate
     return status.text.upper(), distance, detail, True, True
 
 
@@ -414,7 +488,17 @@ def draw_mount_page(
     # confirmation: the question, and the keys that answer it.
     phase, distance, detail, live, connected = _status_texts(status, now)
     confirm = state.confirming(now)
-    if confirm is not None:
+    if confirm == "goto":
+        phase = goto_question(
+            draw, state.confirm_name, state.confirm_back, fonts.bold, width - 4
+        )
+        # TRANSLATORS: {up}{down} are the arrow keys that step through the
+        # list, {square} is the square key. Keep it short (128 px).
+        detail = _("{up}{down} list  {square} GOTO").format(
+            up=ICON_UP, down=ICON_DOWN, square=SQUARE_KEY
+        )
+        distance = ""
+    elif confirm is not None:
         phase = _("UNPARK MOUNT?") if confirm == "unpark" else _("PARK MOUNT?")
         # TRANSLATORS: {square} is the square key. Keep it short (128 px).
         detail = _("{square} yes, other key no").format(square=SQUARE_KEY)
@@ -452,38 +536,39 @@ def draw_mount_page(
     labels = key_labels(connected, letters, status is not None and status.parked)
     numbers = state.showing_numbers(now)
     # The next step is the highlighted key: GOTO, or Connect without a mount.
-    primary_key = 5 if connected else 1
-    # With a connected mount, the sync key is subdued until the mount is
-    # off the plate solve. Then it shows the offset.
-    sync_needed = connected and needs_sync(status, now)
+    primary_key = GOTO_KEY if connected else NEXT_KEY
+    # The key that a confirmation runs flashes: Park, or GOTO.
+    confirm_key = {None: None, "goto": GOTO_KEY}.get(confirm, PARK_KEY)
 
     def draw_cell(
         key: int, box, primary: bool = False, outline: Optional[tuple] = None
     ) -> None:
         icon, label = labels[key]
-        flash = state.flashing(key, now) or (key == PARK_KEY and confirm is not None)
+        flash = state.flashing(key, now) or key == confirm_key
         filled = primary or flash
         if filled:
             draw.rectangle(box, fill=bright if flash else mid)
         else:
             draw.rectangle(box, outline=outline or faint)
         usable = live and (connected or key not in _MOVE_KEYS)
-        if key == SYNC_KEY and connected and not sync_needed:
-            usable = False
         ink = colors.get(0) if filled else (bright if usable else dim)
         room = box[2] - box[0] - 2
-        if key == SYNC_KEY and sync_needed and not numbers:
-            assert status is not None and status.sync_offset_deg is not None
+        if key == NEXT_KEY and connected and not numbers:
+            # "Next" and "Prev". The word of a long press is bright.
+            long = state.showing_long(key, now)
+            next_ink, prev_ink = (dim, ink) if long else (ink, dim)
+            if filled:
+                next_ink = prev_ink = ink
             # Inside the outline, with one pixel of air at each side.
-            rows = sync_cell_rows(
+            rows = next_cell_rows(
                 draw,
                 label,
-                status.sync_offset_deg,
+                _("Prev"),
                 fonts,
                 box[2] - box[0] - 3,
                 box[3] - box[1] - 1,
             )
-            _draw_rows(draw, box, rows, fonts, ink)
+            _draw_rows(draw, box, rows, fonts, (next_ink, prev_ink))
             return
         # Just after the page opens, the key number takes the icon's place.
         lead = str(key) if numbers else icon

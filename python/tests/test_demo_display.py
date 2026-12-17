@@ -144,3 +144,10 @@ def test_recording_makes_a_video_file(device, tmp_path):
             check=True,
         ).stdout.strip()
         assert 31 <= int(frames) <= 33
+
+
+def test_a_long_click_on_one_is_a_long_press_of_one():
+    assert keycode_for_click("1", long_press=True, alt=False) == (
+        KeyboardInterface.LNG_1
+    )
+    assert keycode_for_click("1", long_press=False, alt=False) == 1
