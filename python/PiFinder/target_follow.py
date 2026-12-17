@@ -19,11 +19,12 @@ when it ends. The follow of a fast target works in stages:
 A slow target (a comet, an asteroid, a planet) has no lead and no WAIT: the
 goto ends on the target, then TRACK or PASS starts.
 
-A satellite that is not yet at MEET_ALT_DEG gets a meet point: the first
-time of its next pass at that altitude or higher, in sunlight against a dark
-sky if the pass has such a part (``find_pass``, ``meet_point``). The first
-AIM goes to the position of the satellite at that time and the WAIT lasts
-until then. The meet point is a fixed RA/Dec, so the sidereal tracking holds
+A satellite that is not yet at the meet altitude gets a meet point: the
+first time of its next pass at that altitude or higher, in sunlight against a
+dark sky if the pass has such a part (``find_pass``, ``meet_point``). The meet
+altitude is MEET_ALT_DEG, or higher with a higher altitude limit of the mount
+(``meet_altitude``). The first AIM goes to the position of the satellite at
+that time and the WAIT lasts until then. The meet point is a fixed RA/Dec, so the sidereal tracking holds
 it during the wait. The user can say "I see it" with an arrow
 (``TargetFollow.see_it``): the satellite is at the meet point now, and the
 difference to the meet time is a time offset of the elements.
@@ -93,6 +94,10 @@ DIRECTION_REUSE_S = 1.0
 # mount_control_max_wait_min, by default this many minutes.
 MEET_ALT_DEG = 20.0
 MEET_SEARCH_MINUTES = 30.0
+# With an altitude limit, the meet altitude is at least the limit plus this
+# margin. The pass search finds the meet time to 0.5 s, so the satellite can
+# be a fraction of a degree below the meet altitude at that time.
+MEET_LIMIT_MARGIN_DEG = 1.0
 # Without a meet point in the wait time, the PiFinder tells the next pass
 # in this many hours.
 NEXT_PASS_HOURS = 24.0
@@ -247,11 +252,24 @@ class SatelliteTarget:
         return float(alt.degrees), float(az.degrees)
 
 
+def meet_altitude(limit: Optional[float]) -> float:
+    """The meet altitude (degrees) with this altitude limit, or with no
+    limit for None: MEET_ALT_DEG, or the limit plus MEET_LIMIT_MARGIN_DEG
+    if that is higher."""
+    if limit is None:
+        return MEET_ALT_DEG
+    return max(MEET_ALT_DEG, limit + MEET_LIMIT_MARGIN_DEG)
+
+
 def find_pass(
-    target: SatelliteTarget, now: float, minutes: float
+    target: SatelliteTarget,
+    now: float,
+    minutes: float,
+    min_alt: float = MEET_ALT_DEG,
 ) -> Optional[satellites.SatPass]:
-    """The next pass in ``minutes`` that reaches MEET_ALT_DEG and has its
-    meet time (``meet_time``) after ``now``, or None."""
+    """The next pass in ``minutes`` that reaches the meet altitude
+    ``min_alt`` and has its meet time (``meet_time``) after ``now``, or
+    None."""
     tracked = satellites.TrackedSatellite(
         target.elements, satellites.DEFAULT_STD_MAG, target.satellite
     )
@@ -260,7 +278,7 @@ def find_pass(
         target.topos,
         datetime.fromtimestamp(now, tz=timezone.utc),
         hours=minutes / 60.0,
-        min_alt=MEET_ALT_DEG,
+        min_alt=min_alt,
     )
     for item in passes:
         if meet_time(item) > now:
@@ -269,10 +287,10 @@ def find_pass(
 
 
 def meet_time(item: satellites.SatPass) -> float:
-    """The meet time of a pass that reaches MEET_ALT_DEG: the first time at
-    MEET_ALT_DEG or higher where the satellite is visible (in sunlight, with
-    the Sun below DARK_SUN_ALT_DEG). A pass without a visible part meets at
-    the time it reaches MEET_ALT_DEG."""
+    """The meet time of a pass that reaches the meet altitude: the first
+    time at that altitude or higher where the satellite is visible (in
+    sunlight, with the Sun below DARK_SUN_ALT_DEG). A pass without a visible
+    part meets at the time it reaches the meet altitude."""
     return (item.visible_start or item.rise).timestamp()
 
 

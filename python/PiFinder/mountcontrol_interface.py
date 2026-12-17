@@ -853,6 +853,13 @@ class MountControlBase:
         None for no limit. Override in subclasses."""
         return None
 
+    def meet_altitude(self) -> float:
+        """The meet altitude of a satellite follow (degrees), from the
+        altitude limit now. Without a connected mount the limit does not
+        count."""
+        limit = self.altitude_limit() if self.mount_connected() else None
+        return target_follow.meet_altitude(limit)
+
     def altitude_deg(self, ra_deg: float, dec_deg: float) -> Optional[float]:
         """The altitude (degrees) of a JNow position now, or None without a
         location lock or a time.
@@ -1480,7 +1487,8 @@ class MountControlBase:
             logger.warning("Bad follow_target command: %s", exc)
             self.warn(_("Bad target data"))
             return
-        if not self._plan_meet(follow, now):
+        meet_alt = self.meet_altitude()
+        if not self._plan_meet(follow, now, meet_alt):
             return
         # The follow and its pointing offset start in the frame of the
         # current location and time. No site change comes during it.
@@ -1496,17 +1504,28 @@ class MountControlBase:
         logger.info("Following %s", follow.name)
         self.notify(_("Follow") + " " + follow.name)
         self._follow_aim(now)
+        if (
+            self._follow is follow
+            and follow.meet is not None
+            and meet_alt > target_follow.MEET_ALT_DEG
+        ):
+            # The altitude limit raised the meet altitude. A CONFIRM shows
+            # on every screen, the mount page too.
+            self.confirm(_("Meet") + f" {follow.meet.alt:.0f}°\n" + _("Altitude limit"))
 
-    def _plan_meet(self, follow: TargetFollow, now: float) -> bool:
-        """Give a satellite below MEET_ALT_DEG its meet point. False, with a
-        warning, for a target that the mount cannot follow now.
+    def _plan_meet(self, follow: TargetFollow, now: float, meet_alt: float) -> bool:
+        """Give a satellite below the meet altitude ``meet_alt`` its meet
+        point. False, with a warning, for a target that the mount cannot
+        follow now.
 
-        A satellite at MEET_ALT_DEG or higher is past its meet point. The
-        meet point must be in ``max_wait_min``. A satellite that is higher
-        than MIN_ALT_DEG but has no meet point, or a meet point closer than
-        the lead, gets the follow without one. A lower satellite without a
-        meet point gets no follow: the PiFinder tells the next pass in
-        NEXT_PASS_HOURS.
+        A satellite at the meet altitude or higher is past its meet point.
+        The meet point must be in ``max_wait_min``. A satellite that is
+        higher than MIN_ALT_DEG but has no meet point, or a meet point closer
+        than the lead, gets the follow without one. A lower satellite without
+        a meet point gets no follow: the PiFinder tells the next pass in
+        NEXT_PASS_HOURS. With a meet altitude above MEET_ALT_DEG (from the
+        altitude limit), a higher satellite without a meet point also gets
+        no follow: "Target too low".
 
         The first search covers only the wait. The search of NEXT_PASS_HOURS
         comes only for the text of the next pass, or for a pass that is not
@@ -1515,20 +1534,17 @@ class MountControlBase:
         alt = follow.point(now).alt
         target = follow.target
         meet = None
-        if (
-            isinstance(target, target_follow.SatelliteTarget)
-            and alt < target_follow.MEET_ALT_DEG
-        ):
+        if isinstance(target, target_follow.SatelliteTarget) and alt < meet_alt:
             long_min = target_follow.NEXT_PASS_HOURS * 60.0
             wait_min = min(self.max_wait_min, long_min)
-            item = target_follow.find_pass(target, now, wait_min)
+            item = target_follow.find_pass(target, now, wait_min, meet_alt)
             searched_min = wait_min
             if (
                 item is not None
                 and wait_min < long_min
                 and item.set.timestamp() >= now + wait_min * 60.0 - 1.0
             ):
-                item = target_follow.find_pass(target, now, long_min)
+                item = target_follow.find_pass(target, now, long_min, meet_alt)
                 searched_min = long_min
             if item is not None and (
                 target_follow.meet_time(item) - now <= self.max_wait_min * 60.0
@@ -1536,8 +1552,11 @@ class MountControlBase:
                 meet = target_follow.meet_point(target, item)
             elif alt < target_follow.MIN_ALT_DEG:
                 if searched_min < long_min:
-                    item = target_follow.find_pass(target, now, long_min)
+                    item = target_follow.find_pass(target, now, long_min, meet_alt)
                 self.warn(self._next_pass_text(item, now))
+                return False
+            elif meet_alt > target_follow.MEET_ALT_DEG:
+                self.warn(_("Target too low"))
                 return False
         if meet is not None and (
             alt < target_follow.MIN_ALT_DEG or meet.time - now > follow.lead_s
