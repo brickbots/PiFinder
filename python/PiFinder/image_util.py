@@ -58,6 +58,23 @@ def subtract_background(image, percent=1):
     return Image.fromarray(image)
 
 
+def stretch_above_noise(image, noise_multiple=10.0, min_range=16.0):
+    """
+    Stretch a background-subtracted image to 8 bit for display.
+
+    The black point is the median. The white point is the brightest pixel,
+    but never less than noise_multiple times the noise above the median, and
+    never less than min_range. A frame without a bright star then stays dark:
+    its noise does not fill the full brightness range.
+    """
+    values = np.asarray(image, dtype=np.float32)
+    black = float(np.median(values))
+    noise = 1.4826 * float(np.median(np.abs(values - black)))
+    white = max(float(values.max()), black + max(min_range, noise_multiple * noise))
+    values = (values - black) * 255.0 / (white - black)
+    return Image.fromarray(np.clip(values, 0, 255).astype(np.uint8))
+
+
 def convert_image_to_mode(image: Image.Image, mode: str):
     if mode == "RGB":
         return Image.fromarray(np.array(image)[:, :, ::-1])
