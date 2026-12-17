@@ -141,7 +141,6 @@ import json
 reasons = {
     "is_pi4": "a Raspberry Pi 4 or CM4 is needed",
     "ram_ok": "2 GB RAM is needed",
-    "sd_ok": "a 16 GB card is needed",
     "free_ok": "4 GB free space is needed",
     "wifi_ok": "WiFi must be in client mode",
     "display_ok": "this display is not supported",

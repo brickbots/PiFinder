@@ -1,4 +1,6 @@
 import builtins
+import importlib.util
+from pathlib import Path
 from unittest.mock import patch, MagicMock
 
 import pytest
@@ -423,6 +425,14 @@ class TestMigrationProgressBack:
         assert self._screen("Not supported", terminal=True).key_left() is True
 
 
+def _load_migration_calc():
+    path = Path(__file__).parent.parent / "scripts" / "nixos_migration_calc.py"
+    spec = importlib.util.spec_from_file_location("nixos_migration_calc", path)
+    calc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(calc)
+    return calc
+
+
 @pytest.mark.unit
 @pytest.mark.parametrize(
     "model,ok",
@@ -435,11 +445,36 @@ class TestMigrationProgressBack:
     ],
 )
 def test_migration_model_check(model, ok):
-    import importlib.util
-    from pathlib import Path
-
-    path = Path(__file__).parent.parent / "scripts" / "nixos_migration_calc.py"
-    spec = importlib.util.spec_from_file_location("nixos_migration_calc", path)
-    calc = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(calc)
+    calc = _load_migration_calc()
     assert calc.model_supported(model) is ok
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "free_gib,ok",
+    [
+        (4.7, True),  # a stock image on a 16 GB card of 15.9 * 10**9 bytes
+        (4.0, True),  # the limit
+        (3.4, False),  # a stock image on a small 16 GB card
+    ],
+)
+def test_migration_free_space_decides(free_gib, ok):
+    """A 16 GB card (14.8 GiB) passes when the free space is sufficient."""
+    calc = _load_migration_calc()
+    with (
+        patch.object(calc, "get_model", return_value="Raspberry Pi 4 Model B Rev 1.4"),
+        patch.object(calc, "get_ram_mb", return_value=1849),
+        patch.object(calc, "get_sd_size_bytes", return_value=15_931_539_456),
+        patch.object(calc, "get_free_space_gb", return_value=free_gib),
+        patch.object(calc, "get_wifi_mode", return_value="Client"),
+        patch.object(calc, "get_root_source", return_value=calc.EXPECTED_ROOT),
+        patch.object(
+            calc, "get_partition_count", return_value=calc.EXPECTED_PARTITION_COUNT
+        ),
+        patch.object(Path, "is_block_device", return_value=True),
+    ):
+        checks = calc.check_all("DisplaySSD1351", "128x128")
+    assert checks["free_ok"] is ok
+    assert checks["all_ok"] is ok
+    assert checks["sd_gb"] == 15.9
+    assert "sd_ok" not in checks

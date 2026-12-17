@@ -18,9 +18,9 @@ import sys
 from pathlib import Path
 
 MIN_RAM_MB = 1800  # 2GB Pi reports ~1849MB due to GPU memory reservation
-MIN_SD_GB = 16
 # The tarball download, the extracted NixOS system and the btrfs metadata
-# that btrfs-convert writes all need room on the root (ADR 0039).
+# that btrfs-convert writes all need room on the root (ADR 0039). There is
+# no check of the card size: the free space is what the migration needs.
 MIN_FREE_GB = 4.0
 # The boards NixOS boots: the Pi 4 (PiFinder rev 3) and the CM4 (PiFinder
 # v4). The tarball's firmware has the device trees and a [cm4] section for
@@ -59,8 +59,8 @@ def get_ram_mb() -> int:
     return 0
 
 
-def get_sd_size_gb() -> float:
-    """Get SD card size in GB (root device)."""
+def get_sd_size_bytes() -> int:
+    """Get SD card size in bytes (root device)."""
     try:
         result = subprocess.run(
             ["lsblk", "-b", "-d", "-n", "-o", "SIZE", "/dev/mmcblk0"],
@@ -68,10 +68,10 @@ def get_sd_size_gb() -> float:
             text=True,
         )
         if result.returncode == 0:
-            return int(result.stdout.strip()) / (1024**3)
+            return int(result.stdout.strip())
     except (OSError, ValueError):
         pass
-    return 0.0
+    return 0
 
 
 def get_free_space_gb(path: str = "/home/pifinder") -> float:
@@ -145,7 +145,7 @@ def check_all(display_class: str = "", display_resolution: str = "") -> dict:
     """Run all pre-flight checks. Returns dict with results."""
     model = get_model()
     ram_mb = get_ram_mb()
-    sd_gb = get_sd_size_gb()
+    sd_bytes = get_sd_size_bytes()
     free_gb = get_free_space_gb()
     wifi = get_wifi_mode()
     display_class = display_class.strip() or "Unknown"
@@ -168,8 +168,7 @@ def check_all(display_class: str = "", display_resolution: str = "") -> dict:
         "is_pi4": model_supported(model),
         "ram_mb": ram_mb,
         "ram_ok": ram_mb >= MIN_RAM_MB,
-        "sd_gb": round(sd_gb, 1),
-        "sd_ok": sd_gb >= MIN_SD_GB,
+        "sd_gb": round(sd_bytes / 10**9, 1),
         "free_gb": round(free_gb, 1),
         "free_ok": free_gb >= MIN_FREE_GB,
         "wifi_mode": wifi,
@@ -187,7 +186,6 @@ def check_all(display_class: str = "", display_resolution: str = "") -> dict:
         [
             checks["is_pi4"],
             checks["ram_ok"],
-            checks["sd_ok"],
             checks["free_ok"],
             checks["wifi_ok"],
             checks["display_ok"],
@@ -223,7 +221,6 @@ def main():
     print(f"RAM:        {checks['ram_mb']} MB")
     print(f"  >= {MIN_RAM_MB}MB: {'OK' if checks['ram_ok'] else 'FAIL'}")
     print(f"SD Card:    {checks['sd_gb']} GB")
-    print(f"  >= {MIN_SD_GB}GB:  {'OK' if checks['sd_ok'] else 'FAIL'}")
     print(f"Free Space: {checks['free_gb']} GB")
     print(f"  >= {MIN_FREE_GB}GB: {'OK' if checks['free_ok'] else 'FAIL'}")
     print(f"WiFi Mode:  {checks['wifi_mode']}")
