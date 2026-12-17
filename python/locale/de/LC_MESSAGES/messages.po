@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 08:24+0100\n"
+"POT-Creation-Date: 2026-12-17 08:38+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -805,19 +805,17 @@ msgstr ""
 "fehlgeschl."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:356
+#: PiFinder/ui/callbacks.py:351
 msgid ""
 "In PiFinder_data\n"
-"without WiFi\n"
-"passwords"
+"no WiFi pwds"
 msgstr ""
 "In PiFinder_data\n"
-"ohne\n"
-"WLAN-Passwörter"
+"ohne WLAN-PW"
 
 # AI-TRANSLATED (claude): needs human review
 # AI-TRANSLATED (Gemini): needs human review
-#: PiFinder/ui/callbacks.py:372 PiFinder/ui/callbacks.py:385
+#: PiFinder/ui/callbacks.py:364 PiFinder/ui/callbacks.py:377
 msgid ""
 "Debug log\n"
 "failed"
@@ -826,7 +824,7 @@ msgstr ""
 "fehlgeschlagen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:376
+#: PiFinder/ui/callbacks.py:368
 msgid ""
 "Debug log on\n"
 "until reboot"
@@ -835,11 +833,11 @@ msgstr ""
 "bis Neustart"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:388
+#: PiFinder/ui/callbacks.py:380
 msgid "Debug log off"
 msgstr "Debug-Log aus"
 
-#: PiFinder/ui/callbacks.py:414
+#: PiFinder/ui/callbacks.py:406
 #, python-brace-format
 msgid ""
 "{lat:.2f}, {lon:.2f}\n"
@@ -849,20 +847,20 @@ msgstr ""
 "{alt}m hoch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:421
+#: PiFinder/ui/callbacks.py:413
 msgid "Location Reset"
 msgstr "Ort zurücksetzen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:426
+#: PiFinder/ui/callbacks.py:418
 msgid "Time/Date Reset"
 msgstr "Zeit/Datum zurücks."
 
-#: PiFinder/ui/callbacks.py:433
+#: PiFinder/ui/callbacks.py:425
 msgid "No location lock"
 msgstr "Ort nicht gesetzt"
 
-#: PiFinder/ui/callbacks.py:447
+#: PiFinder/ui/callbacks.py:439
 #, python-brace-format
 msgid ""
 "Saved\n"
@@ -871,23 +869,23 @@ msgstr ""
 "{name}\n"
 "gespeichert"
 
-#: PiFinder/ui/callbacks.py:451 PiFinder/ui/gpsstatus.py:79
+#: PiFinder/ui/callbacks.py:443 PiFinder/ui/gpsstatus.py:79
 #: PiFinder/ui/location_list.py:136 views/location_form.html:6
 #: views/locations.html:117
 msgid "Location Name"
 msgstr "Ort setzen"
 
-#: PiFinder/ui/callbacks.py:454 PiFinder/ui/gpsstatus.py:82
+#: PiFinder/ui/callbacks.py:446 PiFinder/ui/gpsstatus.py:82
 #, python-brace-format
 msgid "Loc {number}"
 msgstr "Ort {number}"
 
-#: PiFinder/ui/callbacks.py:488
+#: PiFinder/ui/callbacks.py:480
 #, python-brace-format
 msgid "Time: {time}"
 msgstr "Zeit: {time}"
 
-#: PiFinder/ui/callbacks.py:507
+#: PiFinder/ui/callbacks.py:499
 #, python-brace-format
 msgid ""
 "{date}\n"
@@ -897,7 +895,7 @@ msgstr ""
 "{time}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:527
+#: PiFinder/ui/callbacks.py:519
 #, python-brace-format
 msgid ""
 "User object created\n"
@@ -906,7 +904,7 @@ msgstr ""
 "Objekt erstellt\n"
 "{name}"
 
-#: PiFinder/ui/callbacks.py:673
+#: PiFinder/ui/callbacks.py:665
 msgid ""
 "Checking GPS\n"
 "config..."
@@ -914,7 +912,7 @@ msgstr ""
 "Überprüfen GPS\n"
 "Konfiguration..."
 
-#: PiFinder/ui/callbacks.py:678
+#: PiFinder/ui/callbacks.py:670
 msgid ""
 "GPS config\n"
 "updated"
@@ -922,7 +920,7 @@ msgstr ""
 "GPS Konfiguration\n"
 "aktualisiert"
 
-#: PiFinder/ui/callbacks.py:680
+#: PiFinder/ui/callbacks.py:672
 msgid ""
 "GPS config\n"
 "OK"
@@ -930,7 +928,7 @@ msgstr ""
 "GPS Konfiguration\n"
 "Ok"
 
-#: PiFinder/ui/callbacks.py:683
+#: PiFinder/ui/callbacks.py:675
 msgid ""
 "GPS config\n"
 "failed"

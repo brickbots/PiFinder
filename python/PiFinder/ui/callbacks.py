@@ -348,15 +348,7 @@ def backup_to_share(ui_module: UIModule) -> None:
         logger.warning("Could not write the backup: %s", e)
         ui_module.message(_("Backup\nfailed"), 3)
         return
-    # Three lines: the default message box has room for two.
-    res_x, res_y = ui_module.display_class.resX, ui_module.display_class.resY
-    box_h = round(res_y * 60 / 128)
-    y0 = (res_y - box_h) // 2
-    ui_module.message(
-        _("In PiFinder_data\nwithout WiFi\npasswords"),
-        4,
-        size=(5, y0, res_x - 5, y0 + box_h),
-    )
+    ui_module.message(_("In PiFinder_data\nno WiFi pwds"), 4)
 
 
 def get_debug_logging(ui_module: UIModule) -> list[str]:
