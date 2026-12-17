@@ -340,7 +340,7 @@ def go_wifi_cli(ui_module: UIModule) -> None:
 
 def backup_to_share(ui_module: UIModule) -> None:
     """Writes the backup zip to PiFinder_data. The user copies it from the
-    Samba share. The zip has no WiFi secrets, and the message says so."""
+    Samba share. The zip has no WiFi passwords, and the message says so."""
     ui_module.message(_("Backup..."), 1)
     try:
         sys_utils.backup_userdata()
@@ -348,7 +348,15 @@ def backup_to_share(ui_module: UIModule) -> None:
         logger.warning("Could not write the backup: %s", e)
         ui_module.message(_("Backup\nfailed"), 3)
         return
-    ui_module.message(_("In PiFinder_data\nno WiFi secrets"), 4)
+    # Three lines: the default message box has room for two.
+    res_x, res_y = ui_module.display_class.resX, ui_module.display_class.resY
+    box_h = round(res_y * 60 / 128)
+    y0 = (res_y - box_h) // 2
+    ui_module.message(
+        _("In PiFinder_data\nwithout WiFi\npasswords"),
+        4,
+        size=(5, y0, res_x - 5, y0 + box_h),
+    )
 
 
 def get_debug_logging(ui_module: UIModule) -> list[str]:

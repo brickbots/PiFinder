@@ -19,12 +19,15 @@ def _messages(ui_module):
 
 def test_the_backup_goes_to_the_share():
     ui_module = mock.MagicMock()
+    ui_module.display_class.resX = 128
+    ui_module.display_class.resY = 128
     sys_utils = mock.MagicMock()
     with mock.patch.object(callbacks, "sys_utils", sys_utils):
         callbacks.backup_to_share(ui_module)
 
     sys_utils.backup_userdata.assert_called_once_with()
-    assert _messages(ui_module)[-1] == "In PiFinder_data\nno WiFi secrets"
+    assert _messages(ui_module)[-1] == "In PiFinder_data\nwithout WiFi\npasswords"
+    assert ui_module.message.call_args.kwargs["size"] == (5, 34, 123, 94)
 
 
 def test_a_failed_backup_shows_a_message():
