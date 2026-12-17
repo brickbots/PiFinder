@@ -150,17 +150,33 @@ MOVING_COMMANDS = (
 # Before a goto, PiFinder syncs the mount to a plate solve that is not older
 # than this (seconds).
 GOTO_SYNC_MAX_AGE_S = 5.0
-# The sync offset of the status uses a plate solve that is not older than
-# this (seconds).
-SYNC_OFFSET_MAX_AGE_S = 5.0
-# Phases in which the mount stands on a position: the sync offset means
-# something.
-SYNC_OFFSET_PHASES = (
-    MountControlPhases.MOUNT_TRACKING,
-    MountControlPhases.MOUNT_STOPPED,
-    MountControlPhases.MOUNT_DRIFT_COMPENSATION,
-)
 STATUS_HEARTBEAT_S = 2.0
+# Keep centred: the target is off centre when a solve is more than this part
+# of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
+# of view.
+RECENTER_TFOV_PART = 0.25
+RECENTER_DEFAULT_DEG = 0.1
+# This many solves in a row off centre start a re-centre.
+RECENTER_OFF_SOLVES = 2
+# At most one re-centre in this time (seconds).
+RECENTER_MIN_INTERVAL_S = 60.0
+# Commands that end keep centred for the goto target: a manual move, a sync,
+# a new goto, a stop, a park and a connect.
+RECENTER_ENDING_COMMANDS = (
+    "goto_target",
+    "manual_movement",
+    "motion_start",
+    "sync",
+    "stop_movement",
+    "park",
+    "unpark",
+    "init",
+)
+# The slew rate of a held arrow follows the step on a log scale: a step of
+# RATE_STEP_MIN_DEG or less selects the slowest rate of the driver, a step
+# of RATE_STEP_MAX_DEG or more the fastest.
+RATE_STEP_MIN_DEG = 1.0 / 60.0
+RATE_STEP_MAX_DEG = 5.0
 # Drift compensation fits a line when the solves span this part of the
 # drift window.
 DRIFT_WINDOW_FILL = 0.8
@@ -199,6 +215,16 @@ _DIRECTION_VECTORS = {
     MountDirectionsAltAz.RIGHT: (0.0, 1.0),
     MountDirectionsAltAz.LEFT: (0.0, -1.0),
 }
+
+
+def step_rate(step_deg: float) -> float:
+    """The slew rate for a step, from 0 (slowest) to 1 (fastest)."""
+    if step_deg <= RATE_STEP_MIN_DEG:
+        return 0.0
+    rate = math.log(step_deg / RATE_STEP_MIN_DEG) / math.log(
+        RATE_STEP_MAX_DEG / RATE_STEP_MIN_DEG
+    )
+    return min(1.0, rate)
 
 
 def angular_distance(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
@@ -315,11 +341,6 @@ class MountControlBase:
         # The time.time() at which the mount last moved: a goto, a step or
         # a continuous move.
         self._last_motion: float = 0.0
-        # The sync offset for the status and the time.time() of its
-        # computation (see _cached_sync_offset).
-        self._sync_offset: Optional[float] = None
-        self._sync_offset_at: float = -math.inf
-        self._published_sync_offset: Optional[float] = None
         # The last status written to the shared state (publish_status).
         self._status_key: Optional[tuple] = None
         self._status_distance: Optional[float] = None
@@ -347,10 +368,26 @@ class MountControlBase:
         # Sync-and-move rounds in REFINE before PiFinder stops refining.
         self.refine_max_iterations: int = 3
         self._refine_count: int = 0
+        # The rounds of the current REFINE when they differ from
+        # refine_max_iterations: a re-centre has one round.
+        self._refine_rounds: Optional[int] = None
         # True when the location or time of the mount changed during this
         # goto after its last sync. The mount then reports the sky in a new
         # frame, so REFINE syncs again even when the solve is on target.
         self._sync_stale: bool = False
+
+        # Keep centred. The true field of view of the eyepiece (degrees)
+        # from the UI, or None.
+        self.tfov_deg: Optional[float] = None
+        # True from "On target" of a goto until a command of
+        # RECENTER_ENDING_COMMANDS.
+        self._recenter_armed = False
+        # Solves in a row off centre, and the exposure end of the last solve
+        # that counted.
+        self._recenter_off = 0
+        self._recenter_solve: Optional[float] = None
+        # The time.monotonic() of the last re-centre.
+        self._recenter_at: float = -math.inf
 
     #
     # Methods to be overridden by subclasses for controlling the specifics of a mount
@@ -609,49 +646,106 @@ class MountControlBase:
         """Keep the time of the last move. The main loop calls this."""
         if self.slew_active() or self._motion_started is not None:
             self._last_motion = time.time() if now is None else now
-            self._drop_sync_offset()
 
-    def _drop_sync_offset(self) -> None:
-        """The mount moved or got a sync: compute the sync offset again at
-        the next status."""
-        self._sync_offset = None
-        self._sync_offset_at = -math.inf
+    def refine_rounds(self) -> int:
+        """The sync-and-move rounds of the current REFINE."""
+        if self._refine_rounds is not None:
+            return self._refine_rounds
+        return self.refine_max_iterations
 
-    def sync_offset(self, now: Optional[float] = None) -> Optional[float]:
-        """The angle (degrees) between the mount position and the plate
-        solve, or None.
+    def recenter_enabled(self) -> bool:
+        """True when the keep centred setting is on. Override in
+        subclasses."""
+        return False
 
-        The value needs a mount that stands still in TRACKING, STOPPED or
-        DRIFT_COMPENSATION and is not parked, and a solve whose exposure
-        ended refine_settle_s after the last move and at most
-        SYNC_OFFSET_MAX_AGE_S ago."""
-        now = time.time() if now is None else now
+    def held_slew_rate(self) -> str:
+        """The name of the slew rate that a held arrow uses at the current
+        step, or empty. Override in subclasses."""
+        return ""
+
+    def recenter_threshold(self) -> float:
+        """The distance (degrees) from the target at which a solve is off
+        centre: RECENTER_TFOV_PART of the field of view."""
+        if self.tfov_deg:
+            return self.tfov_deg * RECENTER_TFOV_PART
+        return RECENTER_DEFAULT_DEG
+
+    def _end_recenter(self) -> None:
+        """Keep centred stops for this target, until the next goto."""
+        self._recenter_armed = False
+        self._recenter_off = 0
+
+    def _recenter_due(self) -> bool:
+        """True when the target needs a re-centre.
+
+        That needs keep centred on, an armed target, a mount that stands
+        still and is not parked, RECENTER_OFF_SOLVES fresh solves in a row
+        off centre, and no re-centre in the last RECENTER_MIN_INTERVAL_S. A
+        fresh solve has an exposure that ended refine_settle_s after the
+        last move. A target below the altitude limit ends keep centred.
+        """
+        if not self._recenter_armed or not self.recenter_enabled():
+            return False
         if (
-            self.state not in SYNC_OFFSET_PHASES
-            or self.slew_active()
+            self.slew_active()
             or self._motion_started is not None
             or self.mount_parked()
-            or self.current_ra is None
-            or self.current_dec is None
+            or self.target_ra is None
+            or self.target_dec is None
         ):
-            return None
+            return False
         latest = self.latest_solve()
         if latest is None:
-            return None
+            return False
         ra, dec, solve_time = latest
-        if solve_time <= self._last_motion + self.refine_settle_s:
-            return None
-        if now - solve_time > SYNC_OFFSET_MAX_AGE_S:
-            return None
-        return angular_distance(self.current_ra, self.current_dec, ra, dec)
+        if (
+            solve_time == self._recenter_solve
+            or solve_time <= self._last_motion + self.refine_settle_s
+        ):
+            return False
+        self._recenter_solve = solve_time
+        off = angular_distance(ra, dec, self.target_ra, self.target_dec)
+        if off <= self.recenter_threshold():
+            self._recenter_off = 0
+            return False
+        self._recenter_off += 1
+        if (
+            self._recenter_off < RECENTER_OFF_SOLVES
+            or time.monotonic() - self._recenter_at < RECENTER_MIN_INTERVAL_S
+        ):
+            return False
+        limit = self.altitude_limit()
+        if limit is not None:
+            altitude = self.altitude_deg(self.target_ra, self.target_dec)
+            if altitude is not None and altitude < limit:
+                logger.info(
+                    "No re-centre: target altitude %.1f° is below %.0f°",
+                    altitude,
+                    limit,
+                )
+                self.warn(_("Target too low"))
+                self._end_recenter()
+                return False
+        return True
 
-    def _cached_sync_offset(self, now: float) -> Optional[float]:
-        """sync_offset, computed at most once per STATUS_DISTANCE_PERIOD_S:
-        it reads the plate solve and converts it to JNow."""
-        if now - self._sync_offset_at >= STATUS_DISTANCE_PERIOD_S:
-            self._sync_offset = self.sync_offset(now)
-            self._sync_offset_at = now
-        return self._sync_offset
+    def _start_recenter(self) -> None:
+        """Run one refine round on the target with the last solve."""
+        logger.info(
+            "Re-centre: %d solves more than %.3f° off the target",
+            self._recenter_off,
+            self.recenter_threshold(),
+        )
+        self._recenter_at = time.monotonic()
+        self._recenter_off = 0
+        if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
+            self._reset_drift_compensation_data()
+        assert self._recenter_solve is not None
+        self._refine_after = self._recenter_solve
+        self._refine_count = 0
+        self._refine_rounds = 1
+        self._sync_stale = False
+        self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        self.notify(_("Re-centring"))
 
     def check_altitude_limit(self) -> None:
         """Stop a continuous move when the mount is below the altitude limit
@@ -914,7 +1008,7 @@ class MountControlBase:
             return _("Parked")
         text = texts.get(self.state, str(self.state.name))
         if self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:
-            text = f"{text} {self._refine_count + 1}/{self.refine_max_iterations}"
+            text = f"{text} {self._refine_count + 1}/{self.refine_rounds()}"
         return text
 
     def status_model(self) -> str:
@@ -942,7 +1036,7 @@ class MountControlBase:
             updated=now,
             error=self._last_error,
             parked=self.mount_parked(),
-            sync_offset_deg=self._cached_sync_offset(now),
+            slew_rate=self.held_slew_rate(),
         )
 
     def publish_status(self) -> None:
@@ -957,13 +1051,11 @@ class MountControlBase:
             status.model,
             status.error,
             status.parked,
+            status.slew_rate,
         )
         age = now - self._status_written
-        # The distance and the sync offset change at each position update.
-        changed = (status.distance_deg, status.sync_offset_deg) != (
-            self._status_distance,
-            self._published_sync_offset,
-        )
+        # The distance changes at each position update.
+        changed = status.distance_deg != self._status_distance
         if (
             key == self._status_key
             and not (changed and age >= STATUS_DISTANCE_PERIOD_S)
@@ -973,7 +1065,6 @@ class MountControlBase:
         self.shared_state.set_mount_status(status)
         self._status_key = key
         self._status_distance = status.distance_deg
-        self._published_sync_offset = status.sync_offset_deg
         self._status_written = now
 
     def warn(self, text: str) -> None:
@@ -1068,6 +1159,7 @@ class MountControlBase:
             self._last_motion = time.time()
             self.target_reached = False
             self._refine_count = 0
+            self._refine_rounds = None
             self._sync_stale = False
             self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
             logger.debug(
@@ -1165,7 +1257,6 @@ class MountControlBase:
         self.update_site()
         if self.sync_mount(ra, dec):
             logger.info("Synced to the first solve after the connect")
-            self._drop_sync_offset()
             self.notify(_("Mount synced"))
         else:
             logger.warning("Sync to the first solve after the connect failed")
@@ -1210,6 +1301,8 @@ class MountControlBase:
         # Any other command ends a continuous move first.
         if command["type"] not in ("motion_start", "motion_stop"):
             self._stop_motion()
+        if command["type"] in RECENTER_ENDING_COMMANDS:
+            self._end_recenter()
 
         # Process the command based on its type
         if command["type"] == "motion_start":
@@ -1303,7 +1396,6 @@ class MountControlBase:
                     yield
             if retry_count > 0:
                 self._sync_after_init = None
-                self._drop_sync_offset()
                 self.notify(_("Mount synced"))
 
         elif command["type"] == "goto_target":
@@ -1395,6 +1487,9 @@ class MountControlBase:
 
         elif command["type"] == "set_step_size":
             logger.debug("Mount: set_step_size command received")
+            # The field of view of the step, for keep centred.
+            if command.get("tfov"):
+                self.tfov_deg = command["tfov"]
             step_size = command["step_size"]
             if step_size < 1 / 3600 or step_size > 10.0:
                 self.warn(_("Step size wrong"))
@@ -1561,6 +1656,7 @@ class MountControlBase:
             self._last_error = ""
             # The first plate solve after this time syncs the mount.
             self._sync_after_init = time.time()
+            self._end_recenter()
             self.notify(_("Mount connected"))
             return
 
@@ -1569,8 +1665,11 @@ class MountControlBase:
             or self.state == MountControlPhases.MOUNT_TRACKING
         ):
             # Sync once to the first solve after the connect. Then wait for
-            # a user command, for example a goto.
+            # a user command, for example a goto. A tracking mount can still
+            # keep a goto target centred.
             self._sync_first_solve()
+            if self.state == MountControlPhases.MOUNT_TRACKING and self._recenter_due():
+                self._start_recenter()
             return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE:
@@ -1651,15 +1750,35 @@ class MountControlBase:
                 self.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
                 # Reset drift compensation data when entering this phase
                 self._reset_drift_compensation_data()
+                # Keep centred watches this target from now on.
+                self._recenter_armed = True
+                self._recenter_off = 0
                 self.notify(_("On target"))
                 return
-            elif self._refine_count >= self.refine_max_iterations:
+            elif (
+                self._refine_count >= self.refine_rounds()
+                and self._refine_rounds is not None
+                and angular_distance(
+                    solve_ra, solve_dec, self.target_ra, self.target_dec
+                )
+                <= self.recenter_threshold()
+            ):
+                # A re-centre round that ends inside the threshold: the
+                # target is centred again, and keep centred goes on.
+                logger.info("Phase REFINE: re-centred")
+                self.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+                self._reset_drift_compensation_data()
+                self._recenter_off = 0
+                return
+            elif self._refine_count >= self.refine_rounds():
                 logger.warning(
                     "Phase REFINE: still off target after %d refinements.",
                     self._refine_count,
                 )
                 self.warn(_("Refine stopped"))
                 self.state = MountControlPhases.MOUNT_TRACKING
+                # A target that the refine cannot reach gets no re-centre.
+                self._end_recenter()
                 return
             else:
                 # We are off by more than 0.01 degrees in at least one axis, so we need to sync the mount and move again.
@@ -1706,7 +1825,7 @@ class MountControlBase:
                 self._refine_count += 1
                 self.notify(
                     _("Refining {n}/{total}").format(
-                        n=self._refine_count, total=self.refine_max_iterations
+                        n=self._refine_count, total=self.refine_rounds()
                     )
                 )
                 self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
@@ -1729,6 +1848,11 @@ class MountControlBase:
 
             # The frequency, with which we get here is about 10 times per second (determined by the wait in run())
             #
+
+            # Keep centred: a target that is off centre gets a refine round.
+            if self._recenter_due():
+                self._start_recenter()
+                return
 
             # Check if we have a solution available
             latest = self.latest_solve()

@@ -114,6 +114,15 @@
           <p class="grey-text">{{ _('PiFinder refuses a goto below the minimum altitude, and a move that goes down below it. With the override on, PiFinder also writes the minimum altitude to the mount (OnStep, LX200 classic, ZWO AM5, Pegasus NYX-101).') }}</p>
         </div>
       </div>
+      <div class="row">
+        <div class="col s12">
+          <label>
+            <input type="checkbox" name="recenter" id="recenter" {% if values.recenter %}checked{% endif %}/>
+            <span>{{ _('Keep centred') }}</span>
+          </label>
+          <p class="grey-text">{{ _('After a goto, PiFinder centres the target again when two plate solves in a row show it more than a quarter of the field of view off centre. At most once a minute. A manual move or a sync ends it until the next goto.') }}</p>
+        </div>
+      </div>
       {% if clients %}
       <div class="row">
         <div class="col s12">

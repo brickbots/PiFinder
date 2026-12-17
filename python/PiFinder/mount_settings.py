@@ -45,10 +45,12 @@ OPTIONS = {
     "address": "mount_control_address",
     "min_alt": "mount_control_min_alt",
     "limit_override": "mount_control_limit_override",
+    "recenter": "mount_control_recenter",
 }
-# The fields that a change of the altitude limit touches. A change of only
-# these fields keeps the mount connected.
-LIMIT_FIELDS = ("min_alt", "limit_override")
+# The fields that the mount process applies without a new connect: the
+# altitude limit and keep centred. A change of only these fields keeps the
+# mount connected.
+LIVE_FIELDS = ("min_alt", "limit_override", "recenter")
 PRESETS_OPTION = "mount_control_presets"
 
 
@@ -59,7 +61,9 @@ class MountSettings:
     ``min_alt`` is the lowest altitude (degrees) of a goto or a manual
     move, or MIN_ALT_OFF. PiFinder checks it in addition to the limits of
     the mount. With ``limit_override``, PiFinder also writes it to the
-    limit of the mount (mountcontrol_indi).
+    limit of the mount (mountcontrol_indi). With ``recenter``, PiFinder
+    keeps a goto target centred: a target that drifts off centre gets a
+    refine round.
     """
 
     enabled: bool = False
@@ -70,6 +74,7 @@ class MountSettings:
     address: str = ""
     min_alt: int = 0
     limit_override: bool = False
+    recenter: bool = False
 
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
@@ -92,10 +97,9 @@ class MountSettings:
             return None
         return self.port
 
-    def only_limits_differ(self, other: "MountSettings") -> bool:
-        """True when the two settings differ only in the altitude limit
-        fields (LIMIT_FIELDS)."""
-        keep = {field: getattr(self, field) for field in LIMIT_FIELDS}
+    def only_live_fields_differ(self, other: "MountSettings") -> bool:
+        """True when the two settings differ only in LIVE_FIELDS."""
+        keep = {field: getattr(self, field) for field in LIVE_FIELDS}
         return self != other and replace(other, **keep) == self
 
     def as_dict(self) -> dict:
@@ -330,4 +334,5 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         address=check_address(form.get("address", "")),
         min_alt=min_alt,
         limit_override=form.get("limit_override") == "on",
+        recenter=form.get("recenter") == "on",
     )

@@ -97,22 +97,26 @@ sidereal tracking.  A parked mount stays parked, with no tracking: unpark it wit
 The PiFinder syncs the mount to the first plate solve after the connect, while the
 mount does not move, and shows **Mount synced**.  Before each goto it syncs the mount
 again to the last plate solve, if that solve is at most 5 seconds old.  You do not need
-to sync the mount yourself.
+to sync the mount yourself.  To sync it by hand, use **SYNC** in the marking menu of
+the mount page.
 
 On an object's detail screen, the number keys control the mount:
 
 ===========  ==================================================================
 Key          Action
 ===========  ==================================================================
-**1**        Sync the mount to the last plate solve.  Without a connected
-             mount: connect the mount.
+**1**        Next: show the next object of the list, and ask for the
+             **square** key that starts the goto to it (see **Next and
+             Prev** below).  Hold **1** for Prev: the previous object.
+             Without a connected mount: connect the mount.
 **5**        Goto the object on the screen, and open the mount page.
 **7**        Park the mount, or unpark a parked mount.  Confirm with the
              **square** key (see **Park the mount** below).
 **0**        Stop the mount.
 **8** **2**  Move up or down in the view by one step.
 **4** **6**  Move left or right in the view by one step.
-**3** **9**  Make the step smaller or larger.
+**3** **9**  Make the step smaller or larger.  This also sets the speed of a
+             held arrow.
 ===========  ==================================================================
 
 The first step is 20% of the eyepiece field of view.  One press moves the telescope by
@@ -134,29 +138,48 @@ and a bar that fills while the mount slews.  Below the band is a map of the keyp
 function is where its key is, with **GOTO** in the middle, the four directions around it
 and **STOP** across the bottom.  A key flashes when you press it.
 
-Key **1** (**Sync**) is dim while the mount position agrees with the plate solve.  It
-still works.  When the mount position is 1° or more away from a fresh plate solve, and
-the mount stands still, the key is bright and shows the difference, for example **Sync
-2°**.  A smaller difference is the normal pointing error, and each goto corrects it.  On
-a small screen a large difference shows below the word, or not at all.  A parked mount
-gets no sync: the PiFinder shows **Mount parked**.  On this page the
-progress messages do not pop up, because the band shows them; warnings still pop up.
-The **Mount** page of the web interface shows the same status.
+Key **1** shows **Next** bright and **Prev** dim.  On this page the progress messages
+do not pop up, because the band shows them; warnings still pop up.  The **Mount** page
+of the web interface shows the same status.
+
+Next and Prev
+   Press **1** to see the next object of the list.  Hold **1** for about a second to
+   see the previous object: while you hold it, **Prev** is bright and **Next** dim.
+   The mount does not move yet.  The mount page opens, and for 10 seconds its band
+   asks, for example **GOTO NGC 7000?** (or **GOTO NEXT?** when the name is too long),
+   and key **5** shows inverted.  Press the **square** key to start the goto, as with
+   **5**.
+
+   During this question, **1**, a long press of **1**, and the **down** and **up**
+   arrows step on through the list.  Each step shows the new object and starts the 10
+   seconds again, so you can skip objects.  A held arrow makes one step.  **Left** and
+   **right** do nothing.  Another number key, leaving the page, or 10 seconds without
+   a key cancels.  **0** cancels and stops the mount.  At the end or the start of the
+   list the PiFinder shows **End of list** or **Start of list**.
+
+   On the keypad, Prev comes when you have held **1** for about a second, and the
+   release does not also give Next.  On the web remote, press **Long** and then **1**.
+   On a computer keyboard (``--keyboard local``) and in the window of a desktop
+   display, **x** is Prev.
 
 On the mount page the arrow keys (and the rev 4 joystick) move the mount like **8**,
 **2**, **4** and **6**: a short press moves one step.  Hold an arrow to move the mount
-continuously at a medium slew speed; it stops when you let go, and after 30 seconds at
-the latest.  The key shows inverted while you hold it, and the band shows **MOVING**.
-On an alt-az mount (for example the AZ-GTi in alt-az mode), holding an arrow moves one
-step, because INDI moves these mounts in altitude and azimuth, not in sky
-directions.
-So **LEFT** moves the mount on this page and does not go back.  To leave the page,
-press the **square** key.
+continuously; it stops when you let go, and after 30 seconds at the latest.  The key
+shows inverted while you hold it, and the band shows **MOVING**.  The speed of a held
+arrow follows the step: a small step selects a slow slew rate of the mount, a large
+step a fast one.  The band shows the rate next to the step, for example **step 12.0' ·
+Centering**.  A step of 1' or less uses the slowest rate, a step of 5° or more the
+fastest.  A mount without slew rates moves at its own speed.  On an alt-az mount (for
+example the AZ-GTi in alt-az mode), holding an arrow moves one step, because INDI
+moves these mounts in altitude and azimuth, not in sky directions.  So **LEFT** moves
+the mount on this page and does not go back.  To leave the page, press the **square**
+key.
 
-Hold the **square** key on the mount page for its marking menu: **SETUP** (the Mount
-Control settings), **STEP** (the step goes back to 20% of the field) and **ARROWS**
-(switch between the eyepiece view and the compass).  To connect a connected mount
-again, use **Reconnect** in the Mount Control settings.
+Hold the **square** key on the mount page for its marking menu: **SYNC** (sync the
+mount to the last plate solve), **SETUP** (the Mount Control settings), **STEP** (the
+step goes back to 20% of the field) and **ARROWS** (switch between the eyepiece view
+and the compass).  A parked mount gets no sync: the PiFinder shows **Mount parked**.
+To connect a connected mount again, use **Reconnect** in the Mount Control settings.
 
 When no mount is connected, the mount page is a connection screen instead.  It shows
 why the mount is not connected (for example **Mount not found** or **No INDI
@@ -177,6 +200,17 @@ mount and moves again, at most three times.  It then shows **On target** or
 **Refine stopped**.
 After a manual move the band shows **TRACKING** and the distance to the object,
 because the object is no longer in the center.
+
+Keep centred
+   With **Keep centred** On (Mount Control settings, or the **Mount** page of the web
+   interface), the PiFinder keeps watching the object after **On target**.  When two
+   plate solves in a row show the object more than a quarter of the eyepiece field of
+   view from the center (0.1° without an eyepiece), the PiFinder shows **Re-centring**,
+   syncs the mount and moves it back to the object once.  It does this at most once a
+   minute, not while the mount moves or is parked, and not below the altitude limit.
+   A manual move, a held arrow or a sync ends it for this object, until the next goto.
+   Drift compensation works as before; re-centring is in addition.  The default is
+   Off.
 
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band

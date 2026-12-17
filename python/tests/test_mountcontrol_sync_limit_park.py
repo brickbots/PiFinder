@@ -10,7 +10,6 @@ import pytest
 
 from PiFinder.mountcontrol_interface import (
     GOTO_SYNC_MAX_AGE_S,
-    SYNC_OFFSET_MAX_AGE_S,
     MOVING_COMMANDS,
     MountControlBase,
     MountControlPhases,
@@ -374,88 +373,7 @@ class TestPark:
         assert mount.shared_state.set_mount_status.call_args.args[0].parked
 
 
-class TestSyncOffset:
-    def _standing(self, now=1000.0):
-        mount = _mount((10.0, 22.0, now - 1.0))
-        mount.state = MountControlPhases.MOUNT_TRACKING
-        mount.current_ra, mount.current_dec = 10.0, 20.0
-        return mount
-
-    def test_offset_of_a_standing_mount(self):
-        assert self._standing().sync_offset(1000.0) == pytest.approx(2.0)
-
-    @pytest.mark.parametrize(
-        "phase",
-        [
-            MountControlPhases.MOUNT_TRACKING,
-            MountControlPhases.MOUNT_STOPPED,
-            MountControlPhases.MOUNT_DRIFT_COMPENSATION,
-        ],
-    )
-    def test_phases_with_an_offset(self, phase):
-        mount = self._standing()
-        mount.state = phase
-        assert mount.sync_offset(1000.0) is not None
-
-    @pytest.mark.parametrize(
-        "phase",
-        [
-            MountControlPhases.MOUNT_UNKNOWN,
-            MountControlPhases.MOUNT_INIT_TELESCOPE,
-            MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
-            MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE,
-        ],
-    )
-    def test_no_offset_in_other_phases(self, phase):
-        mount = self._standing()
-        mount.state = phase
-        assert mount.sync_offset(1000.0) is None
-
-    def test_no_offset_while_a_slew_runs(self):
-        mount = self._standing()
-        mount.slew_active = Mock(return_value=True)
-        assert mount.sync_offset(1000.0) is None
-
-    def test_no_offset_during_a_continuous_move(self):
-        mount = self._standing()
-        mount._motion_started = time.monotonic()
-        assert mount.sync_offset(1000.0) is None
-
-    def test_no_offset_while_parked(self):
-        mount = self._standing()
-        mount._parked = True
-        assert mount.sync_offset(1000.0) is None
-
-    def test_no_offset_without_a_position_or_a_solve(self):
-        mount = self._standing()
-        mount.latest_solve.return_value = None
-        assert mount.sync_offset(1000.0) is None
-        mount = self._standing()
-        mount.current_ra = None
-        assert mount.sync_offset(1000.0) is None
-
-    def test_no_offset_from_a_solve_before_the_mount_settled(self):
-        mount = self._standing()
-        # The solve ended 1 s before; the move ended 1.5 s before: the
-        # solve is within the settle time.
-        mount.slew_active = Mock(return_value=True)
-        mount.note_motion(now=998.5)
-        mount.slew_active.return_value = False
-        assert mount.sync_offset(1000.0) is None
-        # A later solve counts.
-        mount.latest_solve.return_value = (10.0, 22.0, 999.9)
-        assert mount.sync_offset(1000.0) == pytest.approx(2.0)
-
-    def test_no_offset_from_an_old_solve(self):
-        mount = self._standing()
-        # The solve ended at 999.0: it counts for SYNC_OFFSET_MAX_AGE_S.
-        assert mount.sync_offset(999.0 + SYNC_OFFSET_MAX_AGE_S - 0.1) is not None
-        assert mount.sync_offset(999.0 + SYNC_OFFSET_MAX_AGE_S + 0.1) is None
-
-    def test_the_status_has_the_offset(self):
-        mount = self._standing(now=time.time())
-        assert mount.mount_status().sync_offset_deg == pytest.approx(2.0)
-
+class TestSyncCommand:
     def test_a_parked_mount_gets_no_sync(self):
         mount = _mount((10.0, 22.0, time.time()))
         _run(mount._process_command({"type": "park"}))

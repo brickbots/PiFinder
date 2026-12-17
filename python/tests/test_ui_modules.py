@@ -80,7 +80,8 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SolveSource,
 )
-from PiFinder.ui import callbacks, menu_structure
+from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder.ui import callbacks, menu_structure, mount_page, object_details
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager
 
@@ -559,7 +560,7 @@ def _exercise_one(module: UIModule) -> None:
         method = getattr(module, name)
         if not callable(method):
             continue
-        if name == "key_number":
+        if name in ("key_number", "key_long_number"):
             for digit in range(10):
                 method(digit)
                 module.update()
@@ -753,8 +754,6 @@ def test_object_details_mount_keys(
 ):
     """With mount control on, the number keys send mount commands, and the
     square key reaches the mount key page."""
-    from PiFinder.ui import object_details
-
     # The test sets the class snapshot: restore it after the test.
     monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
     # English labels, whatever language an earlier test installed.
@@ -868,10 +867,12 @@ def test_object_details_mount_keys(
     module.message.assert_not_called()
     assert module.shows_mount_status
 
-    # With a connected mount, 1 syncs to the last solve.
+    # With a connected mount, 1 is Next: it sends no command before the
+    # square key confirms (test_object_details_next_and_prev).
     mount_queue.queue.clear()
     module.key_number(1)
-    assert mount_queue.get_nowait() == {"type": "sync"}
+    assert mount_queue.empty()
+    module._mount_page_state.cancel()
 
     # 7 asks for the square key, which then parks the mount.
     module.key_number(7)
@@ -960,9 +961,14 @@ def test_object_details_mount_keys(
     fake_manager.remove_from_stack.assert_not_called()
 
     # The mount page has its own marking menu with the quick settings. Up
-    # is empty: key 1 syncs.
+    # syncs the mount to the last solve.
     assert module.marking_menu.right.menu_jump == "mount_settings"
-    assert module.marking_menu.up.label == ""
+    up = module.marking_menu.up
+    assert up.label == "SYNC"
+    mount_queue.queue.clear()
+    up.callback(module.marking_menu, up)
+    assert mount_queue.get_nowait() == {"type": "sync"}
+    module.message.assert_called_with("Sync mount", 0.5)
     left = module.marking_menu.left
     before = cfg.get_option("mount_control_arrows", "eyepiece")
     left.callback(module.marking_menu, left)
@@ -973,6 +979,219 @@ def test_object_details_mount_keys(
     cfg.set_option("mount_control", False)
     module.update()
     assert module.object_display_mode == object_details.DM_LOCATE
+
+
+def _next_prev_module(display, camera_image, catalogs, monkeypatch):
+    """Object details on M 31 of [M 31, M 32, M 33], mount control on, a
+    connected mount, and the mount page open."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    objects = [catalogs.get_object("M", n) for n in (31, 32, 33)]
+    if any(o is None for o in objects):
+        pytest.skip("M 31, M 32 or M 33 missing from the catalog DB")
+    cfg = Config()
+    cfg.set_option("mount_control", True)
+    command_queues = _make_command_queues()
+    module = UIObjectDetails(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        command_queues,
+        cfg,
+        catalogs,
+        item_definition={
+            "name": objects[0].display_name,
+            "class": UIObjectDetails,
+            "object": objects[0],
+            "object_list": objects,
+            "label": "object_details",
+        },
+    )
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+    module.message = Mock()
+    mount_queue = command_queues["mountcontrol"]
+    mount_queue.queue.clear()
+    assert module.object_display_mode != object_details.DM_MOUNT
+    return module, objects, mount_queue
+
+
+def _gotos(mount_queue) -> list:
+    return [
+        (c["ra"], c["dec"])
+        for c in list(mount_queue.queue)
+        if c["type"] == "goto_target"
+    ]
+
+
+@pytest.mark.integration
+def test_object_details_next_and_prev(display, camera_image, catalogs, monkeypatch):
+    """Key 1 shows the next object and asks for the square key, which runs
+    one GOTO to the object on the screen, as key 5 does."""
+
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    module.key_number(1)
+    assert module.object is objects[1]
+    # The mount page asks; nothing moves yet.
+    assert module.object_display_mode == object_details.DM_MOUNT
+    assert state.confirming() == "goto"
+    assert state.confirm_name == objects[1].display_name
+    assert _gotos(mount_queue) == []
+    module.update()
+    # Square: one GOTO to the object on the screen.
+    module.cycle_display_mode()
+    assert _gotos(mount_queue) == [(objects[1].ra, objects[1].dec)]
+    assert state.confirming() is None
+    assert module.object_display_mode == object_details.DM_MOUNT
+
+    # Skip two objects with key 1 and the long press, then confirm.
+    mount_queue.queue.clear()
+    module.key_long_number(1)
+    assert module.object is objects[0]
+    assert state.confirm_back
+    module.key_number(1)
+    module.key_number(1)
+    assert module.object is objects[2]
+    assert state.confirming() == "goto"
+    module.cycle_display_mode()
+    assert _gotos(mount_queue) == [(objects[2].ra, objects[2].dec)]
+
+    # The end of the list: a message and no confirmation.
+    module.key_number(1)
+    assert module.object is objects[2]
+    assert state.confirming() is None
+    module.message.assert_called_with("End of list", 1)
+    module.key_long_number(1)
+    module.key_long_number(1)
+    module.key_long_number(1)
+    assert module.object is objects[0]
+    module.message.assert_called_with("Start of list", 1)
+    assert state.confirming() is None
+
+
+@pytest.mark.integration
+def test_object_details_next_confirmation_cancels(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    # Another number key cancels, and does nothing else.
+    module.key_number(1)
+    module.key_number(5)
+    assert state.confirming() is None
+    assert _gotos(mount_queue) == []
+    # STOP cancels and still stops.
+    module.key_number(1)
+    mount_queue.queue.clear()
+    module.key_number(0)
+    assert list(mount_queue.queue) == [{"type": "stop_movement"}]
+    assert state.confirming() is None
+    # The plus and minus keys cancel.
+    module.key_number(1)
+    module.key_plus()
+    assert state.confirming() is None
+    # Leaving the screen cancels.
+    module.key_long_number(1)
+    module.inactive()
+    assert state.confirming() is None
+    # The timeout cancels.
+    module.key_number(1)
+    later = time.time() + mount_page.PARK_CONFIRM_S + 1
+    assert state.confirming(later) is None
+    assert _gotos(mount_queue) == []
+    # Without a connected mount 1 connects, and a long press does nothing.
+    UIModule.snapshot = StateSnapshot()
+    mount_queue.queue.clear()
+    at = module.object
+    module.key_long_number(1)
+    assert module.object is at
+    module.key_number(1)
+    assert list(mount_queue.queue) == [{"type": "init"}]
+    assert module.object is at
+
+
+@pytest.mark.integration
+def test_object_details_arrows_step_during_the_goto_confirmation(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    module.key_number(1)
+    assert module.object is objects[1]
+    # Down is the next object, up the previous one; each restarts the time.
+    state.confirm_until = 0.0 + time.time() + 1.0
+    module.key_down()
+    assert module.object is objects[2]
+    assert state.confirm_until > time.time() + 5
+    module.key_up()
+    module.key_up()
+    assert module.object is objects[0]
+    assert state.confirming() == "goto"
+    assert state.confirm_back
+    # Left and right do nothing: no move, no cancel, LEFT stays here.
+    assert module.key_left() is False
+    module.key_right()
+    assert state.confirming() == "goto"
+    assert module.object is objects[0]
+    # A held arrow makes one step and no continuous move; its repeats and
+    # its release key make none.
+    module.arrow_hold("down")
+    module.key_down()
+    module.key_down()
+    module.arrow_hold_end()
+    assert module.object is objects[1]
+    module.arrow_hold("left")
+    module.arrow_hold_end()
+    assert [c["type"] for c in mount_queue.queue] == []
+    # Square: the GOTO goes to the object on the screen.
+    module.cycle_display_mode()
+    assert _gotos(mount_queue) == [(objects[1].ra, objects[1].dec)]
+    # Without a confirmation the arrows move the mount again.
+    mount_queue.queue.clear()
+    module.key_up()
+    assert [c["type"] for c in mount_queue.queue] == ["manual_movement"]
+
+
+@pytest.mark.integration
+def test_object_details_long_press_one_runs_only_prev(
+    display, camera_image, catalogs, monkeypatch
+):
+    """The keypad sends HOLD_1 at the long press and HOLD_END at the
+    release, and no key 1: only Prev runs. The cell shows "Prev" until the
+    release."""
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.key_number(1)
+    module.key_number(1)
+    assert module.object is objects[2]
+    manager = MenuManager.__new__(MenuManager)
+    manager.stack = [module]
+    manager.help_images = None
+    manager.marking_menu_stack = []
+    # The main loop: HOLD_1 -> key_long_number(1, held=True).
+    assert KeyboardInterface.HOLD_1 != KeyboardInterface.LNG_1
+    manager.key_long_number(1, held=True)
+    assert module.object is objects[1]
+    state = module._mount_page_state
+    assert state.showing_long(1, time.time() + 30)
+    manager.arrow_hold_end()
+    assert not state.showing_long(1, time.time() + 30)
+    assert module.object is objects[1]
+    assert state.confirming() == "goto"
+    assert _gotos(mount_queue) == []
 
 
 @pytest.mark.integration
