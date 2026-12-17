@@ -18,7 +18,7 @@ import numpy as np
 import pytest
 
 from PiFinder import indi_drivers, mountcontrol_indi
-from PiFinder.mount_settings import MountSettings
+from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
 from PiFinder.mountcontrol_indi import POSITION, MountControlIndi
 from PiFinder.mountcontrol_interface import MountControlPhases
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
@@ -34,6 +34,13 @@ pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(shutil.which("indiserver") is None, reason="needs INDI"),
 ]
+
+
+# The tests goto fixed RA/Dec positions at the time of the run, so the
+# altitude limit is off: a target can be below the horizon.
+SIMULATOR_SETTINGS = MountSettings(
+    enabled=True, model=indi_drivers.SIMULATOR, min_alt=MIN_ALT_OFF
+)
 
 
 def _free_port() -> int:
@@ -175,7 +182,7 @@ def test_init_goto_sync_stop_with_simulator(indi: int) -> None:
         Queue(),
         _shared_state(),
         None,
-        MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
+        SIMULATOR_SETTINGS,
         indi_port=indi,
     )
     try:
@@ -302,7 +309,7 @@ def test_wifi_mount_driver_connects_to_the_address(indi: int) -> None:
 def test_reload_switches_model_and_turns_off(indi: int) -> None:
     """reload_config applies new settings at once: off stops the driver,
     on with another model starts that driver."""
-    settings = [MountSettings(enabled=True, model=indi_drivers.SIMULATOR)]
+    settings = [SIMULATOR_SETTINGS]
     console: Queue = Queue()
     mount = MountControlIndi(
         Queue(),
@@ -325,7 +332,7 @@ def test_reload_switches_model_and_turns_off(indi: int) -> None:
         assert not running.exists()
         assert not mount.init_mount()
 
-        settings[0] = MountSettings(enabled=True, model=indi_drivers.SIMULATOR)
+        settings[0] = SIMULATOR_SETTINGS
         mount.reload_settings()
         assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
         assert mount.init_mount()
@@ -341,7 +348,7 @@ def _simulator_mount(indi: int) -> MountControlIndi:
         Queue(),
         _shared_state(),
         None,
-        MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
+        SIMULATOR_SETTINGS,
         indi_port=indi,
     )
 
@@ -500,7 +507,7 @@ def test_status_follows_a_goto(indi: int) -> None:
         Queue(),
         shared_state,
         None,
-        MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
+        SIMULATOR_SETTINGS,
         indi_port=indi,
     )
     try:
@@ -563,7 +570,7 @@ def _closed_loop_goto(
         Queue(),
         shared_state,
         None,
-        MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
+        SIMULATOR_SETTINGS,
         indi_port=indi,
     )
     if on_sync is not None:
@@ -836,7 +843,7 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
         Queue(),
         shared_state,
         None,
-        MountSettings(enabled=True, model=indi_drivers.SIMULATOR),
+        SIMULATOR_SETTINGS,
         indi_port=indi,
     )
     mount.drift_compensation_window = 4.0

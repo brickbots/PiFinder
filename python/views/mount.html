@@ -6,6 +6,17 @@
     <h5 class="grey-text">{{ _('Mount Control') }}</h5>
     <p class="grey-text">{{ _('Experimental. PiFinder controls the mount through INDI. Saved settings apply at once.') }}</p>
     {% if status_lines %}<p class="white-text" id="mount_live_status"><b>{{ status_lines | join(' · ') }}</b></p>{% endif %}
+    {% if connected %}
+    {% if parked %}
+    <form action="/mount/unpark" method="post" id="mount_unpark_form" onsubmit='return confirm({{ _('Unpark the mount?') | tojson }});'>
+      <button type="submit" class="btn" id="mount_unpark">{{ _('Unpark') }}</button>
+    </form>
+    {% else %}
+    <form action="/mount/park" method="post" id="mount_park_form" onsubmit='return confirm({{ _('Park the mount?') | tojson }});'>
+      <button type="submit" class="btn" id="mount_park">{{ _('Park') }}</button>
+    </form>
+    {% endif %}
+    {% endif %}
   </div>
 </div>
 {% if status_message %}
@@ -80,6 +91,27 @@
         <div class="input-field col s12">
           <input type="text" name="address" id="address" value="{{ values.address }}" placeholder="192.168.0.1:9999"/>
           <label for="address" class="active">{{ _('WiFi address (host:port, empty for the driver default)') }}</label>
+        </div>
+      </div>
+      <div class="row">
+        <div class="input-field col s6">
+          <select name="min_alt" id="min_alt" class="browser-default">
+            {% for alt in min_alt_choices %}
+            <option value="{{ alt }}" {% if alt|string == values.min_alt|string %}selected{% endif %}>{% if alt == min_alt_off %}{{ _('Off') }}{% else %}{{ alt }}°{% endif %}</option>
+            {% endfor %}
+          </select>
+          <label for="min_alt" class="active">{{ _('Minimum altitude') }}</label>
+        </div>
+        <div class="col s6">
+          <label>
+            <input type="checkbox" name="limit_override" id="limit_override" {% if values.limit_override %}checked{% endif %}/>
+            <span>{{ _('PiFinder overrides mount limits') }}</span>
+          </label>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col s12">
+          <p class="grey-text">{{ _('PiFinder refuses a goto below the minimum altitude, and a move that goes down below it. With the override on, PiFinder also writes the minimum altitude to the mount (OnStep, LX200 classic, ZWO AM5, Pegasus NYX-101).') }}</p>
         </div>
       </div>
       {% if clients %}

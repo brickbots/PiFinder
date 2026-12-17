@@ -2,6 +2,7 @@
 check, and the devices on the PiFinder access point."""
 
 import glob
+import os
 import re
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
@@ -19,9 +20,21 @@ if TYPE_CHECKING:
 CONNECTIONS = ("usb", "wifi")
 BAUD_RATES = (9600, 19200, 38400, 57600, 115200)
 USB_PORTS = ("/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyACM0", "/dev/ttyACM1")
+# The port value "auto": PiFinder finds the USB serial device of the mount at
+# each connect (resolve_usb_port).
+AUTO_PORT = "auto"
 # Links with the serial number of each plugged-in USB-serial device. They do
 # not change when two devices get their ttyUSB numbers in another order.
 BY_ID_DIR = "/dev/serial/by-id"
+# The USB serial devices, for a system without the by-id links.
+DEV_GLOBS = ("/dev/ttyUSB*", "/dev/ttyACM*")
+# A by-id link with one of these words in its name is a GPS receiver, not a
+# mount (lower case).
+GPS_WORDS = ("u-blox", "gps", "gnss")
+# The min_alt value for no altitude limit.
+MIN_ALT_OFF = -90
+# The altitude limits (degrees) that the menu and the web page offer.
+MIN_ALT_CHOICES = (MIN_ALT_OFF, 0, 5, 10, 15, 20, 30)
 # Config option of each MountSettings field.
 OPTIONS = {
     "enabled": "mount_control",
@@ -30,18 +43,33 @@ OPTIONS = {
     "port": "mount_control_port",
     "baud": "mount_control_baud",
     "address": "mount_control_address",
+    "min_alt": "mount_control_min_alt",
+    "limit_override": "mount_control_limit_override",
 }
+# The fields that a change of the altitude limit touches. A change of only
+# these fields keeps the mount connected.
+LIMIT_FIELDS = ("min_alt", "limit_override")
 PRESETS_OPTION = "mount_control_presets"
 
 
 @dataclass(frozen=True)
 class MountSettings:
+    """The mount control settings.
+
+    ``min_alt`` is the lowest altitude (degrees) of a goto or a manual
+    move, or MIN_ALT_OFF. PiFinder checks it in addition to the limits of
+    the mount. With ``limit_override``, PiFinder also writes it to the
+    limit of the mount (mountcontrol_indi).
+    """
+
     enabled: bool = False
     model: str = ""
     connection: str = "usb"
-    port: str = "/dev/ttyUSB0"
+    port: str = AUTO_PORT
     baud: int = 9600
     address: str = ""
+    min_alt: int = 0
+    limit_override: bool = False
 
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
@@ -64,6 +92,12 @@ class MountSettings:
             return None
         return self.port
 
+    def only_limits_differ(self, other: "MountSettings") -> bool:
+        """True when the two settings differ only in the altitude limit
+        fields (LIMIT_FIELDS)."""
+        keep = {field: getattr(self, field) for field in LIMIT_FIELDS}
+        return self != other and replace(other, **keep) == self
+
     def as_dict(self) -> dict:
         return asdict(self)
 
@@ -78,7 +112,7 @@ class Preset:
     name: str
     model: str
     connection: str
-    port: str = "/dev/ttyUSB0"
+    port: str = AUTO_PORT
     baud: int = 9600
     address: str = ""
     builtin: bool = False
@@ -99,7 +133,7 @@ BUILTIN_PRESETS = (
     Preset(
         "OnStep WiFi", "LX200 OnStep", "wifi", address="192.168.0.1:9999", builtin=True
     ),
-    Preset("OnStep USB", "LX200 OnStep", "usb", port="/dev/ttyUSB0", builtin=True),
+    Preset("OnStep USB", "LX200 OnStep", "usb", port=AUTO_PORT, builtin=True),
     Preset(
         "AZ-GTi WiFi",
         "AZ-GTi Alt-Az WiFi",
@@ -197,10 +231,52 @@ def wifi_clients(lease_glob: str = LEASE_GLOB) -> list[WifiClient]:
 
 
 def usb_port_choices(by_id_dir: str = BY_ID_DIR) -> list[str]:
-    """The usual USB ports, and the by-id link of each plugged-in device."""
+    """Auto, the usual USB ports, and the by-id link of each plugged-in
+    device."""
     names = sorted(Path(path).name for path in glob.glob(f"{by_id_dir}/*"))
     links = [f"{BY_ID_DIR}/{name}" for name in names]
-    return list(USB_PORTS) + [link for link in links if _PORT_RE.match(link)]
+    return [AUTO_PORT, *USB_PORTS] + [link for link in links if _PORT_RE.match(link)]
+
+
+def _is_gps(name: str) -> bool:
+    return any(word in name.lower() for word in GPS_WORDS)
+
+
+def auto_port_candidates(
+    by_id_dir: str = BY_ID_DIR, dev_globs: tuple[str, ...] = DEV_GLOBS
+) -> list[str]:
+    """The USB serial devices that can be the mount, for the port "auto".
+
+    These are the by-id links without the GPS receivers (GPS_WORDS). If
+    there is no such link, they are the ttyUSB and ttyACM devices without
+    the devices of the GPS links.
+    """
+    links = sorted(glob.glob(f"{by_id_dir}/*"))
+    usable = [
+        link
+        for link in links
+        if _PORT_RE.match(f"{BY_ID_DIR}/{Path(link).name}")
+        and not _is_gps(Path(link).name)
+    ]
+    if usable:
+        return usable
+    gps_devices = {os.path.realpath(link) for link in links if _is_gps(Path(link).name)}
+    devices = sorted(path for pattern in dev_globs for path in glob.glob(pattern))
+    return [path for path in devices if os.path.realpath(path) not in gps_devices]
+
+
+def resolve_usb_port(
+    port: str,
+    by_id_dir: str = BY_ID_DIR,
+    dev_globs: tuple[str, ...] = DEV_GLOBS,
+) -> Optional[str]:
+    """The serial port for a connect. A fixed port stays as it is. For
+    "auto", the only candidate of auto_port_candidates, or None when there
+    is no candidate or more than one."""
+    if port != AUTO_PORT:
+        return port
+    candidates = auto_port_candidates(by_id_dir, dev_globs)
+    return candidates[0] if len(candidates) == 1 else None
 
 
 def check_address(address: str) -> str:
@@ -228,8 +304,8 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
     model = form.get("model", "")
     if model and indi_drivers.find_model(model) is None:
         raise ValueError(_("Unknown mount model"))
-    port = form.get("port", "").strip() or USB_PORTS[0]
-    if not _PORT_RE.match(port):
+    port = form.get("port", "").strip() or AUTO_PORT
+    if port != AUTO_PORT and not _PORT_RE.match(port):
         raise ValueError(
             _("Port must be a USB serial device, for example /dev/ttyUSB0")
         )
@@ -239,6 +315,12 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         baud = 0
     if baud not in BAUD_RATES:
         raise ValueError(_("Unknown baud rate"))
+    try:
+        min_alt = int(form.get("min_alt", str(MountSettings.min_alt)))
+    except ValueError:
+        min_alt = MIN_ALT_OFF - 1
+    if min_alt not in MIN_ALT_CHOICES:
+        raise ValueError(_("Unknown altitude limit"))
     return MountSettings(
         enabled=form.get("enabled") == "on",
         model=model,
@@ -246,4 +328,6 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         port=port,
         baud=baud,
         address=check_address(form.get("address", "")),
+        min_alt=min_alt,
+        limit_override=form.get("limit_override") == "on",
     )

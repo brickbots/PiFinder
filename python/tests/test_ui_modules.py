@@ -798,7 +798,8 @@ def test_object_details_mount_keys(
         "dec": sample_object.dec,
         "epoch": "J2000",
     }
-    assert by_type["sync"] == {"type": "sync"}
+    # No connected mount: 1 connects, and 7 (park) sends nothing.
+    assert "sync" not in by_type and "park" not in by_type
     assert {"init", "stop_movement", "reduce_step_size", "increase_step_size"} <= set(
         by_type
     )
@@ -867,6 +868,72 @@ def test_object_details_mount_keys(
     module.message.assert_not_called()
     assert module.shows_mount_status
 
+    # With a connected mount, 1 syncs to the last solve.
+    mount_queue.queue.clear()
+    module.key_number(1)
+    assert mount_queue.get_nowait() == {"type": "sync"}
+
+    # 7 asks for the square key, which then parks the mount.
+    module.key_number(7)
+    assert mount_queue.empty()
+    assert module._mount_page_state.confirming() == "park"
+    module.update()
+    module.cycle_display_mode()
+    assert mount_queue.get_nowait() == {"type": "park"}
+    assert module.object_display_mode == object_details.DM_MOUNT
+    assert module._mount_page_state.confirming() is None
+    # Any other key cancels: no park, and the key does nothing else.
+    module.key_number(7)
+    module.key_number(5)
+    assert module._mount_page_state.confirming() is None
+    assert mount_queue.empty()
+    # An arrow cancels too.
+    module.key_number(7)
+    module.key_up()
+    assert module._mount_page_state.confirming() is None
+    assert mount_queue.empty()
+    # STOP cancels and still stops.
+    module.key_number(7)
+    module.key_number(0)
+    assert mount_queue.get_nowait() == {"type": "stop_movement"}
+    assert module._mount_page_state.confirming() is None
+    # Leaving the screen cancels.
+    module.key_number(7)
+    module.inactive()
+    assert module._mount_page_state.confirming() is None
+    # From another page, 7 opens the mount page for the confirmation.
+    module.object_display_mode = object_details.DM_LOCATE
+    module.key_number(7)
+    assert module.object_display_mode == object_details.DM_MOUNT
+    assert module._mount_page_state.confirming() == "park"
+    module._mount_page_state.cancel()
+    # A parked mount: 7 asks to unpark.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_STOPPED",
+                "Parked",
+                None,
+                0.25,
+                "SAL-33",
+                time.time(),
+                parked=True,
+            )
+        }
+    )
+    module.key_number(7)
+    assert module._mount_page_state.confirming() == "unpark"
+    module.update()
+    module.cycle_display_mode()
+    assert mount_queue.get_nowait() == {"type": "unpark"}
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+
     # On the mount page the arrows move the mount; LEFT does not go back.
     mount_queue.queue.clear()
     module.key_up()
@@ -892,8 +959,10 @@ def test_object_details_mount_keys(
     MenuManager.key_long_right(fake_manager)
     fake_manager.remove_from_stack.assert_not_called()
 
-    # The mount page has its own marking menu with the quick settings.
+    # The mount page has its own marking menu with the quick settings. Up
+    # is empty: key 1 syncs.
     assert module.marking_menu.right.menu_jump == "mount_settings"
+    assert module.marking_menu.up.label == ""
     left = module.marking_menu.left
     before = cfg.get_option("mount_control_arrows", "eyepiece")
     left.callback(module.marking_menu, left)
