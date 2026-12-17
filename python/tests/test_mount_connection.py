@@ -450,6 +450,7 @@ class MotionClient(FakeClient):
 def test_continuous_move_uses_the_motion_switches():
     client = MotionClient(MOTION_DRIVER)
     mount = _mount(client, "usb")
+    mount.available_slew_rates = list(MOTION_DRIVER["TELESCOPE_SLEW_RATE"])
     assert mount.start_motion(1.0, 0.0)
     assert ("switch", "TELESCOPE_MOTION_NS", "MOTION_NORTH") in client.sent
     assert ("switch", "TELESCOPE_SLEW_RATE", "3x") in client.sent
@@ -1074,12 +1075,127 @@ def test_a_change_of_the_port_still_reconnects(monkeypatch):
     assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
 
 
-def test_only_limits_differ():
+def test_only_live_fields_differ():
     base = MountSettings(True, "SAL-33")
-    assert base.only_limits_differ(MountSettings(True, "SAL-33", min_alt=20))
-    assert base.only_limits_differ(MountSettings(True, "SAL-33", limit_override=True))
-    assert not base.only_limits_differ(base)
-    assert not base.only_limits_differ(MountSettings(True, "SAL-33", baud=19200))
+    assert base.only_live_fields_differ(MountSettings(True, "SAL-33", min_alt=20))
+    assert base.only_live_fields_differ(
+        MountSettings(True, "SAL-33", limit_override=True)
+    )
+    assert base.only_live_fields_differ(MountSettings(True, "SAL-33", recenter=True))
+    assert not base.only_live_fields_differ(base)
+    assert not base.only_live_fields_differ(MountSettings(True, "SAL-33", baud=19200))
+
+
+def test_keep_centred_is_off_by_default():
+    assert MountSettings().recenter is False
+    defaults = json.loads((VIEWS.parent.parent / "default_config.json").read_text())
+    assert defaults["mount_control_recenter"] is False
+    assert MountSettings(recenter=True).options()["mount_control_recenter"] is True
+    mount = _mount(MotionClient({}), "usb")
+    assert not mount.recenter_enabled()
+    mount.settings = MountSettings(True, "SAL-33", recenter=True)
+    assert mount.recenter_enabled()
+
+
+def test_form_keep_centred(drivers):
+    assert not mount_settings.settings_from_form(_form()).recenter
+    assert mount_settings.settings_from_form(_form(recenter="on")).recenter
+
+
+def test_a_change_of_only_keep_centred_keeps_the_connection():
+    client = LimitClient(
+        {"CONNECTION": {"CONNECT": True, "DISCONNECT": False}},
+        {"Slew elevation Limit": {"minAlt": 0.0, "maxAlt": 89.0}},
+    )
+    client.is_connected = Mock(return_value=True)
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+    mount.disconnect_mount = Mock()
+    new = MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0", recenter=True)
+    mount._load_settings = lambda: new
+    mount.reload_settings()
+    mount.disconnect_mount.assert_not_called()
+    assert mount.settings == new
+    assert mount.recenter_enabled()
+    assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+    # The altitude limit did not change: nothing goes to the driver.
+    assert client.sent == []
+    assert mount.console_queue.empty()
+
+
+# The slew rate of a held arrow
+
+
+def test_the_held_arrow_rate_follows_the_step():
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    mount.available_slew_rates = ["1x", "2x", "3x", "4x"]
+    expected = {
+        1 / 3600: "1x",
+        1 / 60: "1x",
+        0.1: "2x",
+        0.5: "3x",
+        1.0: "3x",
+        5.0: "4x",
+        10.0: "4x",
+    }
+    for step, name in expected.items():
+        mount.step_size = step
+        assert mount.held_rate_element() == name, step
+    # A smaller step never selects a faster rate.
+    names = []
+    step = 10.0
+    while step > 1 / 3600:
+        mount.step_size = step
+        names.append(mount.available_slew_rates.index(mount.held_rate_element()))
+        step /= 2
+    assert names == sorted(names, reverse=True)
+
+
+def test_a_held_arrow_uses_the_rate_of_the_step():
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    mount.available_slew_rates = ["1x", "2x", "3x", "4x"]
+    mount.step_size = 1 / 60
+    assert mount.start_motion(1.0, 0.0)
+    assert ("switch", "TELESCOPE_SLEW_RATE", "1x") in client.sent
+    client.sent.clear()
+    mount.step_size = 5.0
+    assert mount.start_motion(1.0, 0.0)
+    assert ("switch", "TELESCOPE_SLEW_RATE", "4x") in client.sent
+
+
+def test_the_status_names_the_rate_by_its_label():
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    mount.available_slew_rates = ["1x", "2x", "3x", "4x"]
+    mount.slew_rate_labels = {"2x": "Centering"}
+    mount.step_size = 0.1
+    assert mount.mount_status().slew_rate == "Centering"
+    mount.step_size = 1.0
+    assert mount.mount_status().slew_rate == "3x"
+
+
+def test_a_mount_without_slew_rates_keeps_the_rate():
+    driver = {k: v for k, v in MOTION_DRIVER.items() if k != "TELESCOPE_SLEW_RATE"}
+    client = MotionClient(driver)
+    mount = _mount(client, "usb")
+    assert mount.held_rate_element() is None
+    assert mount.start_motion(1.0, 0.0)
+    assert not any(c[1] == "TELESCOPE_SLEW_RATE" for c in client.sent)
+    assert ("switch", "TELESCOPE_MOTION_NS", "MOTION_NORTH") in client.sent
+    assert mount.mount_status().slew_rate == ""
+
+
+def test_an_alt_az_mount_shows_no_rate():
+    """A held arrow makes steps there: no slew rate."""
+    client = MotionClient(
+        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
+    )
+    mount = _mount(client, "usb")
+    mount.available_slew_rates = ["1x", "2x", "3x", "4x"]
+    assert mount.mount_status().slew_rate == ""
 
 
 # Park over INDI

@@ -330,6 +330,7 @@ class Server:
             "LNG_DOWN": self.ki.LNG_DOWN,
             "LNG_RIGHT": self.ki.LNG_RIGHT,
             "LNG_SQUARE": self.ki.LNG_SQUARE,
+            "LNG_1": self.ki.LNG_1,
             "POWER_BTN": self.ki.POWER_BTN,
         }
 
@@ -1457,6 +1458,7 @@ class Server:
                 values.update({k: form.get(k, "") for k in values})
                 values["enabled"] = form.get("enabled") == "on"
                 values["limit_override"] = form.get("limit_override") == "on"
+                values["recenter"] = form.get("recenter") == "on"
             manufacturers: dict[str, list[str]] = {}
             for model in indi_drivers.mount_models():
                 manufacturers.setdefault(model.manufacturer, []).append(model.label)

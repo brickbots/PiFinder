@@ -16,8 +16,10 @@ from PiFinder.types.mount import MountStatus
 from PiFinder.ui import mount_page
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.mount_page import (
+    ICON_DOWN,
+    ICON_NEXT,
+    ICON_UP,
     band_texts,
-    ICON_SYNC,
     PARK_CONFIRM_S,
     PRESS_FLASH_S,
     SQUARE_KEY,
@@ -31,7 +33,7 @@ from PiFinder.ui.mount_page import (
     is_connected,
     key_labels,
     keypad_boxes,
-    sync_cell_rows,
+    next_cell_rows,
 )
 
 pytestmark = pytest.mark.unit
@@ -136,9 +138,28 @@ def test_band_texts_for_each_connection_state():
     assert _status_texts(_status(), NOW)[4] is True
 
 
-def test_key_one_syncs_with_a_mount_and_connects_without():
-    assert key_labels(True)[1] == (ICON_SYNC, "Sync")
+def test_key_one_is_next_with_a_mount_and_connects_without():
+    assert key_labels(True)[1] == (ICON_NEXT, "Next")
     assert key_labels(False)[1][1] == "Connect"
+
+
+def test_the_step_detail_shows_the_slew_rate():
+    status = MountStatus(
+        "MOUNT_TRACKING", "Tracking", None, 0.2, "SAL-33", NOW, slew_rate="Centering"
+    )
+    assert _status_texts(status, NOW)[2] == "step 12.0' · Centering"
+    assert _status_texts(_status(), NOW)[2] == "step 15.0'"
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+def test_the_step_and_a_long_rate_name_fit_the_band(display):
+    d = get_display(display)
+    status = MountStatus(
+        "MOUNT_TRACKING", "Tracking", None, 0.2, "SAL-33", NOW, slew_rate="Centering"
+    )
+    detail = _status_texts(status, NOW)[2]
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    assert draw.textlength(detail, font=d.fonts.small.font) <= d.resX
 
 
 def test_key_seven_parks_or_unparks():
@@ -368,26 +389,15 @@ def _fonts(d, lang):
     )
 
 
-def _sync_status(offset, parked=False):
-    return MountStatus(
-        "MOUNT_TRACKING",
-        "Tracking",
-        None,
-        0.25,
-        "SAL-33",
-        NOW,
-        parked=parked,
-        sync_offset_deg=offset,
-    )
+def _connected():
+    return MountStatus("MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", NOW)
 
 
-def _draw_sync_cell(d, fonts, status, monkeypatch, word=None):
+def _draw_next_cell(d, fonts, state, monkeypatch, words=None):
     """Draw the mount page, and return the texts drawn in the key 1 cell
-    with their ink boxes, the cell, and their colours."""
-    if word is not None:
-        monkeypatch.setattr(
-            builtins, "_", lambda text: word if text == "Sync" else text
-        )
+    with their ink boxes and colours, and the cell."""
+    if words is not None:
+        monkeypatch.setattr(builtins, "_", lambda text: words.get(text, text))
     image = Image.new("RGB", (d.resX, d.resY))
     draw = ImageDraw.Draw(image)
     real_text = draw.text
@@ -402,7 +412,7 @@ def _draw_sync_cell(d, fonts, status, monkeypatch, word=None):
         real_text(xy, value, **kwargs)
 
     draw.text = text
-    draw_mount_page(draw, d, fonts, d.colors, status, MountPageState(), NOW)
+    draw_mount_page(draw, d, fonts, d.colors, _connected(), state, NOW)
     box = keypad_boxes(d, fonts)[1]
     inside = [
         t for t in drawn if box[0] <= t[1][0] <= box[2] and box[1] <= t[1][1] <= box[3]
@@ -413,27 +423,28 @@ def _draw_sync_cell(d, fonts, status, monkeypatch, word=None):
 LANGUAGES = ["en", "de", "es", "fr", "zh"]
 
 
-def _translated_sync(lang):
+def _translated(lang, word):
     if lang == "en":
-        return "Sync"
+        return word
     locale = Path(mount_page.__file__).parent.parent.parent / "locale"
-    return gettext.translation("messages", str(locale), [lang]).gettext("Sync")
+    return gettext.translation("messages", str(locale), [lang]).gettext(word)
 
 
 @pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
 @pytest.mark.parametrize("lang", LANGUAGES + ["long"])
-@pytest.mark.parametrize("offset", [9.9, 23.0, 180.0])
-def test_the_sync_cell_stays_inside_its_cell(display, lang, offset, monkeypatch):
+def test_the_next_cell_stays_inside_its_cell(display, lang, monkeypatch):
     d = get_display(display)
     fonts = _fonts(d, "en" if lang == "long" else lang)
-    # A long translated word that fits alone in the smallest cell.
-    word = "Synchr" if lang == "long" else _translated_sync(lang)
-    inside, box = _draw_sync_cell(
-        d, fonts, _sync_status(offset), monkeypatch, word=word
-    )
+    if lang == "long":
+        words = {"Next": "Siguiente", "Prev": "Anterior"}
+    else:
+        words = {w: _translated(lang, w) for w in ("Next", "Prev")}
+    inside, box = _draw_next_cell(d, fonts, MountPageState(), monkeypatch, words)
     texts = [t[0] for t in inside]
-    # The word is always there, in the base font of the other labels.
-    assert word in texts
+    assert len(texts) == 2, texts
+    # The words, or their cut forms.
+    for text, word in zip(texts, (words["Next"], words["Prev"])):
+        assert text == word or (text.endswith("…") and word.startswith(text[:-1]))
     # The ink stays inside the outline. The right and the bottom of a
     # Pillow box are exclusive.
     for _text, (x0, y0, x1, y1), _fill in inside:
@@ -442,41 +453,113 @@ def test_the_sync_cell_stays_inside_its_cell(display, lang, offset, monkeypatch)
 
 
 def test_the_default_screen_layouts():
-    """On the 128 x 128 screen the offset goes on the row of the word when
-    it is short, below the word when the height allows it, and else only
-    the word shows."""
+    """On the 128 x 128 screen "Prev" goes below "Next" in the small font.
+    On the larger screens both words use the base font."""
+    for display, prev_font in (
+        ("headless", "small"),
+        ("headless_176", "base"),
+        ("headless_320", "base"),
+    ):
+        d = get_display(display)
+        draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+        box = keypad_boxes(d, d.fonts)[1]
+        rows = next_cell_rows(
+            draw, "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
+        )
+        words = [[text for text, _font in row] for row in rows]
+        assert words in ([["Next"], ["Prev"]], [["Next", "Prev"]]), display
+        assert rows[0][0][1] is d.fonts.base
+        assert rows[-1][-1][1] is getattr(d.fonts, prev_font), display
+
+
+def test_next_is_bright_and_prev_dim(monkeypatch):
     d = get_display("headless")
+    inside, _box = _draw_next_cell(d, d.fonts, MountPageState(), monkeypatch)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills == {"Next": d.colors.get(255), "Prev": d.colors.get(96)}
+
+
+def test_a_held_long_press_swaps_the_colours(monkeypatch):
+    d = get_display("headless")
+    state = MountPageState()
+    state.long_press(1, held=True, now=NOW - 5)
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills == {"Next": d.colors.get(96), "Prev": d.colors.get(255)}
+    # The release: the normal colours again.
+    state.release()
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills["Prev"] == d.colors.get(96)
+
+
+def test_a_long_press_without_release_shows_for_the_flash_time():
+    state = MountPageState()
+    state.long_press(1, held=False, now=NOW)
+    assert state.showing_long(1, NOW + 0.1)
+    assert not state.showing_long(1, NOW + PRESS_FLASH_S + 0.01)
+    assert not state.showing_long(5, NOW + 0.1)
+
+
+def test_a_short_press_flashes_the_whole_cell(monkeypatch):
+    d = get_display("headless")
+    state = MountPageState()
+    state.press(1, NOW)
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
+    assert {fill for _t, _b, fill in inside} == {d.colors.get(0)}
+
+
+def _band_texts(d, state, fonts=None):
+    drawn = []
     image = Image.new("RGB", (d.resX, d.resY))
     draw = ImageDraw.Draw(image)
-    box = keypad_boxes(d, d.fonts)[1]
-    room_w, room_h = box[2] - box[0] - 3, box[3] - box[1] - 1
+    real_text = draw.text
 
-    def layout(offset):
-        rows = sync_cell_rows(draw, "Sync", offset, d.fonts, room_w, room_h)
-        return [[text for text, _font in row] for row in rows]
+    def text(xy, value, **kwargs):
+        drawn.append((value, kwargs["font"]))
+        real_text(xy, value, **kwargs)
 
-    assert layout(2.3) == [["Sync", "2°"]]
-    assert layout(9.9) == [["Sync"], ["9.9°"]]
-    assert layout(23.0) == [["Sync"], ["23°"]]
-    assert layout(180.0) == [["Sync"]]
+    draw.text = text
+    draw_mount_page(draw, d, fonts or d.fonts, d.colors, _connected(), state, NOW)
+    # The band draws the rest of the phase before the detail: empty here.
+    drawn = [part for part in drawn if part[0]]
+    return drawn[0], drawn[1], draw
 
 
-def test_the_sync_cell_is_subdued_below_the_limit(monkeypatch):
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+def test_the_band_asks_for_the_goto(display):
+    d = get_display(display)
+    state = MountPageState()
+    state.ask("goto", NOW, name="NGC 7000")
+    (question, font), (hint, small), draw = _band_texts(d, state)
+    assert question == "GOTO NGC 7000?"
+    assert draw.textlength(question, font=font) <= d.resX
+    # The hint has the arrows and the square key, and fits the screen.
+    assert hint == f"{ICON_UP}{ICON_DOWN} list  {SQUARE_KEY} GOTO"
+    assert draw.textlength(hint, font=small) <= d.resX
+    # The GOTO key shows inverted: its cell is the one bright filled box.
+    assert _bright_boxes(d, _connected(), state) == 1
+
+
+def test_a_long_name_asks_for_next_or_prev():
     d = get_display("headless")
-    dim = d.colors.get(96)
-    inside, _box = _draw_sync_cell(
-        d, d.fonts, _sync_status(0.5), monkeypatch, word="Sync"
+    state = MountPageState()
+    state.ask("goto", NOW, name="Very Long Object Name")
+    (question, _font), _hint, _draw = _band_texts(d, state)
+    assert question == "GOTO NEXT?"
+    state.ask("goto", NOW, name="Very Long Object Name", back=True)
+    (question, _font), _hint, _draw = _band_texts(d, state)
+    assert question == "GOTO PREV?"
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+def test_the_goto_hint_fits_128_px_in_each_language(lang):
+    d = get_display("headless")
+    fonts = _fonts(d, lang)
+    hint = _translated(lang, "{up}{down} list  {square} GOTO").format(
+        up=ICON_UP, down=ICON_DOWN, square=SQUARE_KEY
     )
-    assert inside and all(fill == dim for _t, _b, fill in inside)
-    assert not any(t[0].endswith("°") for t in inside)
-    inside, _box = _draw_sync_cell(d, d.fonts, _sync_status(None), monkeypatch)
-    assert all(fill == dim for _t, _b, fill in inside)
-    # Parked: subdued, no offset.
-    inside, _box = _draw_sync_cell(
-        d, d.fonts, _sync_status(5.0, parked=True), monkeypatch
-    )
-    assert all(fill == dim for _t, _b, fill in inside)
-    # Off the solve: bright, with the offset.
-    inside, _box = _draw_sync_cell(d, d.fonts, _sync_status(2.3), monkeypatch)
-    assert all(fill == d.colors.get(255) for _t, _b, fill in inside)
-    assert "2°" in [t[0] for t in inside]
+    question = _translated(lang, "GOTO NEXT?")
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    assert draw.textlength(hint, font=fonts.small.font) <= d.resX
+    assert draw.textlength(question, font=fonts.bold.font) <= d.resX - 4

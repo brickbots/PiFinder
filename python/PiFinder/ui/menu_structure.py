@@ -219,6 +219,19 @@ _mount_control_menu = {
                 {"name": _("On"), "value": True},
             ],
         },
+        {
+            # After "On target", a goto target that drifts off centre gets
+            # a refine round.
+            "name": _("Keep centred"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_recenter",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off"), "value": False},
+                {"name": _("On"), "value": True},
+            ],
+        },
     ],
 }
 

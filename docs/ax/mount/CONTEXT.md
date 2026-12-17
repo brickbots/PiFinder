@@ -31,6 +31,15 @@ A named mount setup (model, connection, port, baud, address) that does not chang
 **Goto / sync / refine**:
 **Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. PiFinder syncs by itself once after a connect, and before a goto with a fresh solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°.
 
+**Re-centre / keep centred**:
+With the `recenter` setting (`mount_control_recenter`), a goto target is **armed** at "On target". Two fresh plate solves in a row more than a quarter of the true field of view off the target (`tfov` of the `set_step_size` command, else 0.1°) start one refine round, with the mount message "Re-centring". At most one per 60 s, never while the mount moves or is parked, never below the altitude limit. A manual move, a held arrow, a sync, a stop, a park, a connect or a new goto disarms it.
+
+**Next / Prev**:
+Key 1 on Object Details with a connected mount shows the next object of the list, a long press of key 1 the previous one. The mount page then asks for the square key, which starts the goto as key 5 does. The keypad sends `HOLD_1` at the long press and `HOLD_END` at the release; the other key backends send `LNG_1`.
+
+**Held-arrow slew rate**:
+The `TELESCOPE_SLEW_RATE` element that a held arrow uses. It follows the step (`step_rate`): 1' or less selects the slowest element of `available_slew_rates`, 5° or more the fastest, on a log scale. The status names it (`slew_rate`).
+
 **JNow**:
 Coordinates of the epoch of date, which INDI mounts use (`EQUATORIAL_EOD_COORD`). Catalog positions and plate solves are J2000; the mount process converts them (`calc_utils.j2000_to_jnow`).
 _Avoid_: current coordinates (ambiguous with the mount position).

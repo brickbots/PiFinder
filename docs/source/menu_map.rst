@@ -426,6 +426,10 @@ Experimental
       Set mount limit
          Values: Off (default), On.  On: the PiFinder writes the minimum
          altitude to the mount's own limit.
+      Keep centred
+         Values: Off (default), On.  On: after a goto, the PiFinder centres
+         the object again when it drifts more than a quarter of the field
+         of view off centre.
    Polar Align
       For equatorial platforms: capture two or three solves while rotating the
       platform, then use the platform's altitude and azimuth adjusters until the

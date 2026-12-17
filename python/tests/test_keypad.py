@@ -18,6 +18,7 @@ only be imported on a Pi, so the extraction test stubs both.
 
 import sys
 import types
+from queue import Queue
 
 import pytest
 
@@ -287,3 +288,78 @@ def test_left_release_at_long_press_tick_still_sends_hold_end(
     assert K.LNG_LEFT in events
     assert K.HOLD_END in events
     assert kb.holds._holding is None
+
+
+@pytest.mark.unit
+def test_long_press_of_key_one_holds_until_the_release():
+    tracker = keypad.HoldTracker(keypad.KEYMAP)
+    one = keypad.KEYMAP.index(1)
+    assert keypad.LONG_KEYMAP[one] == K.LNG_1
+    assert tracker.long_press(one, K.LNG_1) == K.HOLD_1
+    assert tracker.release(one) == [K.HOLD_END]
+    assert tracker.release(one) == []
+    # Other long codes stay as they are, with no HOLD_END.
+    five = keypad.KEYMAP.index(5)
+    assert tracker.long_press(five, K.NA) == K.NA
+    assert tracker.release(five) == []
+
+
+def _scan_key(keyboard_pi_module, monkeypatch, key, release_tick):
+    """Run the matrix scanner with ``key`` down until release_tick (60 ticks
+    a second), and return the codes it sends."""
+    q: Queue = Queue()
+    kb = keyboard_pi_module.KeyboardPi(q)
+    kb.get_keyboard_key = lambda: 0
+    row, col = divmod(keypad.KEYMAP.index(key), len(keypad.MATRIX_COLS))
+    active_row = [None]
+    tick = [0]
+
+    class _StopScan(Exception):
+        pass
+
+    gpio = keyboard_pi_module.GPIO
+    gpio.BCM, gpio.IN, gpio.OUT, gpio.PUD_UP, gpio.LOW, gpio.HIGH = 11, 1, 0, 22, 0, 1
+    gpio.setmode = lambda _m: None
+
+    def setup(pin, mode, **_kwargs):
+        if mode == gpio.OUT and pin in keypad.MATRIX_ROWS:
+            active_row[0] = keypad.MATRIX_ROWS.index(pin)
+        elif mode == gpio.IN and pin in keypad.MATRIX_ROWS:
+            active_row[0] = None
+
+    def read_pin(pin):
+        if pin == keypad.POWER_GPIO:
+            return gpio.HIGH
+        down = tick[0] < release_tick and active_row[0] == row
+        return gpio.LOW if down and pin == keypad.MATRIX_COLS[col] else gpio.HIGH
+
+    def fake_sleep(_s):
+        tick[0] += 1
+        if tick[0] > release_tick + 5:
+            raise _StopScan
+
+    gpio.setup = setup
+    gpio.input = read_pin
+    monkeypatch.setattr(keyboard_pi_module, "sleep", fake_sleep)
+    monkeypatch.setattr(keyboard_pi_module, "time", lambda: tick[0] / 60.0)
+    monkeypatch.setattr(
+        keyboard_pi_module.MultiprocLogging, "configurer", lambda _q: None
+    )
+    with pytest.raises(_StopScan):
+        kb.run_keyboard(None)
+    events = []
+    while not q.empty():
+        events.append(q.get_nowait())
+    return events
+
+
+@pytest.mark.unit
+def test_a_short_press_of_one_sends_one(keyboard_pi_module, monkeypatch):
+    assert _scan_key(keyboard_pi_module, monkeypatch, 1, 20) == [1]
+
+
+@pytest.mark.unit
+def test_a_long_press_of_one_sends_only_the_hold(keyboard_pi_module, monkeypatch):
+    """HOLD_1 while the key is down, HOLD_END at the release, and no 1."""
+    events = _scan_key(keyboard_pi_module, monkeypatch, 1, 120)
+    assert events == [K.HOLD_1, K.HOLD_END]

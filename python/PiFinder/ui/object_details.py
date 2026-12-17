@@ -42,6 +42,8 @@ from PiFinder.mount_settings import AUTO_PORT
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,
     CONNECT_KEY,
+    GOTO_KEY,
+    NEXT_KEY,
     PARK_KEY,
     SETTINGS_KEY,
     MountPageState,
@@ -268,10 +270,10 @@ class UIObjectDetails(UIModule):
                 ),
             ),
         )
-        # On the mount page: quick mount settings. The labels are short, as
-        # they sit on the ring of the marking menu.
+        # On the mount page: a sync and quick mount settings. The labels are
+        # short, as they sit on the ring of the marking menu.
         self._mount_marking_menu = MarkingMenu(
-            up=MarkingMenuOption(),
+            up=MarkingMenuOption(label=_("SYNC"), callback=self.mm_sync),
             left=MarkingMenuOption(label=_("ARROWS"), callback=self.mm_toggle_arrows),
             right=MarkingMenuOption(label=_("SETUP"), menu_jump="mount_settings"),
             down=MarkingMenuOption(label=_("STEP"), callback=self.mm_reset_step),
@@ -1541,9 +1543,14 @@ class UIObjectDetails(UIModule):
         for a module.  Invoked when the square
         key is pressed
         """
-        # On the mount page the square key confirms a park or an unpark.
+        # On the mount page the square key confirms a park, an unpark or a
+        # GOTO.
         confirm = self._mount_page_state.confirming()
         self._mount_page_state.cancel()
+        if self.object_display_mode == DM_MOUNT and confirm == "goto":
+            self._goto_object()
+            self.update()
+            return
         if self.object_display_mode == DM_MOUNT and confirm is not None:
             self._mount_command({"type": confirm})
             self._mount_page_state.press(PARK_KEY)
@@ -1666,10 +1673,24 @@ class UIObjectDetails(UIModule):
         mount page a held arrow moves the mount."""
         return self._arrows_move_mount()
 
+    def _confirming_goto(self) -> bool:
+        """True during the GOTO confirmation after Next or Prev."""
+        return (
+            self.object_display_mode == DM_MOUNT
+            and self._mount_page_state.confirming() == "goto"
+        )
+
     def arrow_hold(self, direction: str) -> None:
         """A held arrow moves the mount until the release. During a park
-        confirmation it only cancels the confirmation."""
+        confirmation it only cancels the confirmation. During a GOTO
+        confirmation it makes one step in the list (up and down) or
+        nothing (left and right)."""
         if not self._arrows_move_mount():
+            return
+        if self._confirming_goto():
+            self._mount_page_state.step_held = True
+            if direction in ("up", "down"):
+                self._step_list(1 if direction == "down" else -1)
             return
         if self._mount_page_state.confirming() is not None:
             self._mount_page_state.cancel()
@@ -1680,18 +1701,35 @@ class UIObjectDetails(UIModule):
         self._mount_page_state.held_key = key
 
     def arrow_hold_end(self) -> None:
-        if self._mount_page_state.held_key is None:
+        """A held arrow or a held long press ended."""
+        state = self._mount_page_state
+        state.release()
+        state.step_held = False
+        if state.held_key is None:
             return
         self._mount_command({"type": "motion_stop"})
-        self._mount_page_state.held_key = None
+        state.held_key = None
 
     def _holding(self) -> bool:
         # The scanner repeats UP/DOWN and sends a release key during a hold;
         # those are not steps.
-        return self._mount_page_state.held_key is not None
+        state = self._mount_page_state
+        return state.held_key is not None or state.step_held
+
+    def _arrow_in_confirmation(self, direction: int) -> bool:
+        """During a GOTO confirmation: up and down (direction -1 and 1)
+        step through the list, left and right (0) do nothing. Return True
+        when the arrow was used here."""
+        if not self._confirming_goto():
+            return False
+        if direction:
+            self._step_list(direction)
+        return True
 
     def key_down(self):
         if self._holding():
+            return
+        if self._arrow_in_confirmation(1):
             return
         if self._arrows_move_mount():
             self.key_number(2)
@@ -1702,6 +1740,8 @@ class UIObjectDetails(UIModule):
     def key_up(self):
         if self._holding():
             return
+        if self._arrow_in_confirmation(-1):
+            return
         if self._arrows_move_mount():
             self.key_number(8)
             return
@@ -1710,6 +1750,8 @@ class UIObjectDetails(UIModule):
 
     def key_left(self):
         if self._holding():
+            return False
+        if self._arrow_in_confirmation(0):
             return False
         if self._arrows_move_mount():
             self.key_number(4)
@@ -1728,6 +1770,8 @@ class UIObjectDetails(UIModule):
             return True
 
         if self._holding():
+            return
+        if self._arrow_in_confirmation(0):
             return
         if self._arrows_move_mount():
             self.key_number(6)
@@ -1821,8 +1865,13 @@ class UIObjectDetails(UIModule):
         """Set the manual move step from the true field of view."""
         tfov = self.config_object.equipment.calc_tfov()
         if tfov:
+            # The field of view also sets the keep centred limit.
             self._mount_command(
-                {"type": "set_step_size", "step_size": tfov * MOUNT_STEP_OF_TFOV}
+                {
+                    "type": "set_step_size",
+                    "step_size": tfov * MOUNT_STEP_OF_TFOV,
+                    "tfov": tfov,
+                }
             )
 
     def key_number(self, number):
@@ -1835,11 +1884,13 @@ class UIObjectDetails(UIModule):
         """Mount control keys."""
         if not self.mount_control:
             return
-        # During a park confirmation any key cancels it, and does nothing
-        # else. STOP still stops.
-        if self._mount_page_state.confirming() is not None:
+        # During a confirmation any key cancels it, and does nothing else.
+        # STOP still stops. During a GOTO confirmation key 1 steps on in
+        # the list.
+        confirm = self._mount_page_state.confirming()
+        if confirm is not None:
             self._mount_page_state.cancel()
-            if number != 0:
+            if number != 0 and not (confirm == "goto" and number == NEXT_KEY):
                 return
         # STOP works on every screen, also while the status is not
         # "connected": a goto can still run then.
@@ -1858,45 +1909,18 @@ class UIObjectDetails(UIModule):
                 self._mount_page_state.press(number)
                 self.jump_to_label("mount_settings")
             return
-        if number == 1:
-            # A connected mount: sync to the last plate solve (the mount
-            # process refuses it on a parked mount). Else connect. The
-            # Reconnect item of the mount settings connects again.
+        if number == NEXT_KEY:
+            # A connected mount: the next object, and a GOTO to it after a
+            # confirmation. Else connect. The Reconnect item of the mount
+            # settings connects again.
             if is_connected(self.snapshot.mount_status()):
-                # Without coordinates the mount process syncs to the last
-                # solve.
-                self._mount_command({"type": "sync"})
-                self._key_feedback(number, _("Sync mount"))
+                self._mount_page_state.press(number)
+                self._step_list(1)
             else:
                 self._mount_command({"type": "init"})
                 self._key_feedback(number, _("Init mount"))
-        elif number == 5:
-            follow = follow_command(self.object, self.snapshot.datetime())
-            if follow is not None:
-                # The mount process computes the position of a moving
-                # target itself, ten times a second.
-                self._mount_command(follow)
-                self._key_feedback(number, _("Follow"))
-            else:
-                # Catalog coordinates are J2000; the mount process converts them.
-                self._mount_command(
-                    {
-                        "type": "goto_target",
-                        "ra": self.object.ra,
-                        "dec": self.object.dec,
-                        "epoch": "J2000",
-                        "track_rate": track_rates.rate_for_object(
-                            self.config_object.get_option(
-                                track_rates.OPTION, track_rates.AUTO
-                            ),
-                            self.object,
-                        ),
-                    }
-                )
-                self._key_feedback(number, _("Goto"))
-            # Watch the slew and correct it on the mount page.
-            if self.object_display_mode != DM_MOUNT:
-                self._open_mount_page()
+        elif number == GOTO_KEY:
+            self._goto_object()
         elif number == PARK_KEY:
             self._ask_park()
         elif number == 3:
@@ -1915,6 +1939,68 @@ class UIObjectDetails(UIModule):
                 }
             )
             self._key_feedback(number, "")
+
+    def key_long_number(self, number: int, held: bool = False) -> None:
+        """A long press of key 1 with a connected mount: the previous
+        object, and a GOTO to it after a confirmation. ``held``: the key is
+        still down, and its cell shows "Prev" bright until the release."""
+        if number != NEXT_KEY or not self.mount_control:
+            return
+        confirm = self._mount_page_state.confirming()
+        if confirm is not None and confirm != "goto":
+            # Any key cancels a park confirmation.
+            self._mount_page_state.cancel()
+            return
+        if not is_connected(self.snapshot.mount_status()):
+            return
+        self._mount_page_state.long_press(number, held)
+        self._step_list(-1)
+
+    def _step_list(self, direction: int) -> None:
+        """Show the next (1) or the previous (-1) object of the list, and
+        ask for the square key that starts the GOTO to it. At an end of the
+        list: a message, and no confirmation."""
+        state = self._mount_page_state
+        index = _listing_index(self.object_list, self.object, self.object_index)
+        if index is None or not 0 <= index + direction < len(self.object_list):
+            state.cancel()
+            self.message(_("End of list") if direction > 0 else _("Start of list"), 1)
+            return
+        self.maybe_add_to_recents()
+        if self.object_display_mode != DM_MOUNT:
+            self._open_mount_page()
+        self.scroll_object(direction)
+        state.ask("goto", name=self.object.display_name, back=direction < 0)
+        self.update()
+
+    def _goto_object(self) -> None:
+        """GOTO the object on the screen, or follow it when it moves (a
+        satellite), and watch the slew and correct it on the mount page."""
+        follow = follow_command(self.object, self.snapshot.datetime())
+        if follow is not None:
+            # The mount process computes the position of a moving target
+            # itself, ten times a second.
+            self._mount_command(follow)
+            self._key_feedback(GOTO_KEY, _("Follow"))
+        else:
+            # Catalog coordinates are J2000; the mount process converts them.
+            self._mount_command(
+                {
+                    "type": "goto_target",
+                    "ra": self.object.ra,
+                    "dec": self.object.dec,
+                    "epoch": "J2000",
+                    "track_rate": track_rates.rate_for_object(
+                        self.config_object.get_option(
+                            track_rates.OPTION, track_rates.AUTO
+                        ),
+                        self.object,
+                    ),
+                }
+            )
+            self._key_feedback(GOTO_KEY, _("Goto"))
+        if self.object_display_mode != DM_MOUNT:
+            self._open_mount_page()
 
     def _ask_park(self) -> None:
         """Key 7: open the mount page and ask for the square key, which then
@@ -1954,6 +2040,17 @@ class UIObjectDetails(UIModule):
         self.message(_("Arrows:") + "\n" + self._arrows_label(), 1.5)
         return True
 
+    def mm_sync(self, _marking_menu, _menu_item) -> bool:
+        """Sync the mount to the last plate solve (the mount process refuses
+        it on a parked mount)."""
+        if not is_connected(self.snapshot.mount_status()):
+            self.message(_("Mount not connected"), 1)
+            return True
+        # Without coordinates the mount process syncs to the last solve.
+        self._mount_command({"type": "sync"})
+        self.message(_("Sync mount"), 0.5)
+        return True
+
     def mm_reset_step(self, _marking_menu, _menu_item) -> bool:
         self.set_mount_step_from_fov()
         # No "%" in the msgid: Babel reads "% o" as a placeholder.
@@ -1964,6 +2061,8 @@ class UIObjectDetails(UIModule):
         return True
 
     def key_plus(self):
+        # Any key cancels a confirmation.
+        self._mount_page_state.cancel()
         if self.object_display_mode == DM_DESC:
             self.descTextLayout.next()
             typeconst = self.texts.get("type-const")
@@ -1973,6 +2072,8 @@ class UIObjectDetails(UIModule):
             self.change_fov(1)
 
     def key_minus(self):
+        # Any key cancels a confirmation.
+        self._mount_page_state.cancel()
         if self.object_display_mode == DM_DESC:
             self.descTextLayout.previous()
             typeconst = self.texts.get("type-const")
