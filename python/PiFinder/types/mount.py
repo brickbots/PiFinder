@@ -25,6 +25,8 @@ class MountStatus:
     translated by the mount process. ``distance_deg`` is the angle from the
     mount position to the goto target, or None without a target. ``error``
     is the last fault ("Mount not found"), empty after a good init.
+    ``error_count`` counts the faults, so a new fault with the same text is
+    different from the last one.
     ``parked`` is True while the mount is parked or parks.
     ``slew_rate`` is the name of the driver slew rate that a held arrow
     uses at the current step, or empty when a held arrow does not use one.
@@ -42,6 +44,7 @@ class MountStatus:
     model: str
     updated: float
     error: str = ""
+    error_count: int = 0
     parked: bool = False
     slew_rate: str = ""
     tracking_off: bool = False

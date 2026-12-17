@@ -164,6 +164,8 @@ class IndiDevice:
         # mount status shows it (TRACKING_APPLY_S).
         self._tracking_request: Optional[tuple[bool, float]] = None
         self._goto_time: Optional[float] = None
+        # The error_count of the mount status when the goto started.
+        self._goto_errors = 0
         self._location_key: Optional[tuple[float, float, float]] = None
         self._tracking_sent: Optional[bool] = None
         self._position_sent: Optional[tuple] = None
@@ -429,6 +431,8 @@ class IndiDevice:
                 vector.state = "Alert"
                 return [self.set_vector(vector, "Mount parked")]
             self._goto_time = self.clock()
+            status = self._mount_status()
+            self._goto_errors = status.error_count if status is not None else 0
             vector.state = "Busy"
             return [self.set_vector(vector)]
         if dt is None:
@@ -574,7 +578,9 @@ class IndiDevice:
             if moving or now - self._goto_time < GOTO_BUSY_MIN_S:
                 return "Busy"
             self._goto_time = None
-            if status is not None and status.error:
+            # Only a fault after the start of this goto: an older fault
+            # stays in the status until the next good connect.
+            if status is not None and status.error_count != self._goto_errors:
                 return "Alert"
         return "Ok" if has_pointing else "Idle"
 

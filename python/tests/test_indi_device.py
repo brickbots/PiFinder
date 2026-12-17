@@ -38,6 +38,7 @@ def mount_status(
     phase: str,
     now: float = NOW,
     error: str = "",
+    error_count: int = 0,
     ra_deg: Optional[float] = None,
     dec_deg: Optional[float] = None,
     parked: bool = False,
@@ -51,6 +52,7 @@ def mount_status(
         model="Telescope Simulator",
         updated=now,
         error=error,
+        error_count=error_count,
         parked=parked,
         tracking_off=tracking_off,
         ra_deg=ra_deg,
@@ -281,7 +283,32 @@ def test_goto_that_fails_shows_alert(device, clock):
     goto(device, 5.5, 22.0)
     clock.now += 10
     device.shared_state.mount_status.return_value = mount_status(
-        "MOUNT_STOPPED", clock.now, error="Goto failed!"
+        "MOUNT_STOPPED", clock.now, error="Goto failed!", error_count=1
+    )
+    assert parse(device.updates())[0].get("state") == "Alert"
+
+
+@pytest.mark.unit
+def test_an_old_fault_does_not_fail_a_new_goto(device, clock):
+    """A fault stays in the status until the next good connect. A goto
+    after it that ends well is Ok."""
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, error="Cannot sync mount!", error_count=3
+    )
+    goto(device, 5.5, 22.0)
+    clock.now += 10
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_DRIFT_COMPENSATION",
+        clock.now,
+        error="Cannot sync mount!",
+        error_count=3,
+    )
+    assert parse(device.updates())[0].get("state") == "Ok"
+    # The same fault again during the next goto: Alert.
+    goto(device, 5.5, 22.0)
+    clock.now += 10
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", clock.now, error="Cannot sync mount!", error_count=4
     )
     assert parse(device.updates())[0].get("state") == "Alert"
 

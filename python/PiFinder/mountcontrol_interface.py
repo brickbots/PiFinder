@@ -333,6 +333,8 @@ class MountControlBase:
 
         # The last fault, for the status (cleared by a good init).
         self._last_error = ""
+        # The number of faults (warn) since the start.
+        self._error_count = 0
         # When the running continuous move started (time.monotonic()), or
         # None.
         self._motion_started: Optional[float] = None
@@ -1134,6 +1136,7 @@ class MountControlBase:
             model=self.status_model(),
             updated=now,
             error=self._last_error,
+            error_count=self._error_count,
             parked=self.mount_parked(),
             slew_rate=self.held_slew_rate(),
             tracking_off=self.tracking_off(),
@@ -1152,6 +1155,7 @@ class MountControlBase:
             status.step_deg,
             status.model,
             status.error,
+            status.error_count,
             status.parked,
             status.slew_rate,
             status.tracking_off,
@@ -1177,6 +1181,7 @@ class MountControlBase:
     def warn(self, text: str) -> None:
         """Show a fault on the screen and keep it for the status."""
         self._last_error = text
+        self._error_count += 1
         self.console_queue.put(["WARNING", text])
 
     def notify(self, text: str) -> None:
