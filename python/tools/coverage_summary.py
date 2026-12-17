@@ -4,7 +4,8 @@ Each argument is ``name=data_file``, for example ``unit=covdata/unit``. The
 script prints one Markdown table: the percentage of lines that each test set
 ran, for the PiFinder package and for the ``PiFinder/ui`` folder alone. With
 ``--record`` it also writes the figures to a JSON file, one record for one
-commit.
+commit. The record also has, for each source file, the number of lines that
+each test set ran.
 
 Run it from ``python/``::
 
@@ -39,15 +40,19 @@ def _percent(covered: int, statements: int) -> float:
     return round(100.0 * covered / statements, 1) if statements else 0.0
 
 
-def measure(data_file: str) -> Dict[str, float]:
-    """Returns the coverage figures of one data file."""
+def load_report(data_file: str) -> dict:
+    """Returns the JSON report that coverage.py makes from one data file."""
     cov = coverage.Coverage(data_file=data_file)
     cov.load()
     with tempfile.TemporaryDirectory() as folder:
         outfile = os.path.join(folder, "report.json")
         cov.json_report(outfile=outfile, ignore_errors=True)
         with open(outfile) as handle:
-            report = json.load(handle)
+            return json.load(handle)
+
+
+def measure(report: dict) -> Dict[str, float]:
+    """Returns the coverage figures of one report."""
     covered, statements = _counts(report)
     ui_covered, ui_statements = _counts(report, UI_FOLDER)
     return {
@@ -58,6 +63,19 @@ def measure(data_file: str) -> Dict[str, float]:
         "ui_covered": ui_covered,
         "ui_percent": _percent(ui_covered, ui_statements),
     }
+
+
+def file_figures(reports: Dict[str, dict]) -> Dict[str, dict]:
+    """Returns, for each source file, its lines and the lines each set ran."""
+    files: Dict[str, dict] = {}
+    for name, report in reports.items():
+        for path, data in report["files"].items():
+            entry = files.setdefault(
+                path.replace(os.sep, "/"),
+                {"lines": data["summary"]["num_statements"], "covered": {}},
+            )
+            entry["covered"][name] = data["summary"]["covered_lines"]
+    return dict(sorted(files.items()))
 
 
 def table(sets: Dict[str, Dict[str, float]]) -> str:
@@ -77,12 +95,13 @@ def main() -> None:
     parser.add_argument("--commit", default="", help="commit id for the record")
     args = parser.parse_args()
 
-    sets: Dict[str, Dict[str, float]] = {}
+    reports: Dict[str, dict] = {}
     for item in args.sets:
         name, _, data_file = item.partition("=")
         if not data_file:
             parser.error(f"{item!r} is not name=data_file")
-        sets[name] = measure(data_file)
+        reports[name] = load_report(data_file)
+    sets = {name: measure(report) for name, report in reports.items()}
 
     print(table(sets))
     if args.record:
@@ -92,6 +111,7 @@ def main() -> None:
                 timespec="seconds"
             ),
             "sets": sets,
+            "files": file_figures(reports),
         }
         with open(args.record, "w") as handle:
             json.dump(record, handle, indent=2)
