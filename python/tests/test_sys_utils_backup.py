@@ -108,6 +108,31 @@ class TestBackup:
         assert zipfile.is_zipfile(path)
         assert not (data / "backup.zip").is_symlink()
 
+    def test_the_web_backup_has_the_wifi_secrets(self, device):
+        network = FakeNetwork(
+            passphrase="ap-pass-word",
+            secrets=[
+                {"ssid_hex": "486f6d65", "key_mgmt": "WPA-PSK", "psk": "pw-12345"}
+            ],
+        )
+        out = io.BytesIO()
+        sys_utils_base.write_backup(out, network)
+        backup = entries(out)
+        assert backup["pifinder-settings/ap_passphrase"] == b"ap-pass-word\n"
+        assert json.loads(backup["pifinder-settings/wifi_networks"]) == network.secrets
+
+    def test_an_open_ap_gives_no_passphrase_entry(self, device):
+        out = io.BytesIO()
+        sys_utils_base.write_backup(out, FakeNetwork())
+        backup = entries(out)
+        assert "pifinder-settings/ap_passphrase" not in backup
+        assert backup["pifinder-settings/wifi_networks"] == b"[]"
+
+    def test_the_backup_in_the_share_has_no_secrets(self, device):
+        names = set(entries(sys_utils_base.backup_userdata()))
+        assert "pifinder-settings/ap_passphrase" not in names
+        assert "pifinder-settings/wifi_networks" not in names
+
     def test_write_backup_writes_to_an_open_file(self, device):
         _root, data, _var = device
         out = io.BytesIO()
@@ -207,8 +232,22 @@ class TestRestore:
 
 
 class FakeNetwork:
-    def __init__(self):
+    def __init__(self, passphrase=None, secrets=()):
         self.calls = []
+        self.passphrase = passphrase
+        self.secrets = list(secrets)
+
+    def get_ap_name(self):
+        return "PiFinderAP"
+
+    def get_ap_passphrase(self):
+        return self.passphrase
+
+    def get_wifi_secrets(self):
+        return self.secrets
+
+    def add_wifi_network(self, ssid, key_mgmt, psk=None, activate=True):
+        self.calls.append(("add", ssid, key_mgmt, psk, activate))
 
     def set_host_name(self, hostname):
         self.calls.append(("host", hostname))
@@ -253,6 +292,78 @@ class TestApplySettings:
         sys_utils_base.apply_settings(network, settings)
         assert network.calls == calls
         assert packs == []
+
+    def test_the_ap_passphrase_keeps_the_ap_name(self, packs):
+        network = FakeNetwork()
+        sys_utils_base.apply_settings(network, {"ap_passphrase": "ap-pass-word\n"})
+        assert network.calls == [("ap", "PiFinderAP", "ap-pass-word", False)]
+
+    def test_the_ap_name_and_the_passphrase_in_one_change(self, packs):
+        network = FakeNetwork()
+        sys_utils_base.apply_settings(
+            network, {"ap_name": "Dob\n", "ap_passphrase": "ap-pass-word\n"}
+        )
+        assert network.calls == [("ap", "Dob", "ap-pass-word", False)]
+
+    @pytest.mark.parametrize("passphrase", ["short", "x" * 64, "pass\x07word", ""])
+    def test_a_passphrase_that_is_not_valid_is_skipped(self, packs, passphrase):
+        network = FakeNetwork()
+        sys_utils_base.apply_settings(network, {"ap_passphrase": passphrase})
+        assert network.calls == []
+
+    @pytest.mark.parametrize(
+        "entry, call",
+        [
+            (
+                {"ssid_hex": b"Home".hex(), "key_mgmt": "WPA-PSK", "psk": "pw-12345"},
+                ("add", b"Home", "WPA-PSK", "pw-12345", False),
+            ),
+            (
+                {"ssid_hex": b"Caf\xe9".hex(), "key_mgmt": "WPA-PSK", "psk": "a" * 64},
+                ("add", b"Caf\xe9", "WPA-PSK", "a" * 64, False),
+            ),
+            (
+                {"ssid_hex": b"Open".hex(), "key_mgmt": "NONE", "psk": ""},
+                ("add", b"Open", "NONE", None, False),
+            ),
+            ({"ssid_hex": b"Home".hex(), "key_mgmt": "WPA-PSK", "psk": "short"}, None),
+            ({"ssid_hex": b"Home".hex(), "key_mgmt": "WPA-PSK"}, None),
+            (
+                {"ssid_hex": b"Home".hex(), "key_mgmt": "WPA-EAP", "psk": "pw-12345"},
+                None,
+            ),
+            ({"ssid_hex": (b"x" * 33).hex(), "key_mgmt": "NONE"}, None),
+            ({"ssid_hex": "0000", "key_mgmt": "NONE"}, None),
+            ({"ssid_hex": "", "key_mgmt": "NONE"}, None),
+            ({"ssid_hex": "zz", "key_mgmt": "NONE"}, None),
+            ({"ssid_hex": 12, "key_mgmt": "NONE"}, None),
+            ("Home", None),
+        ],
+    )
+    def test_the_saved_networks(self, packs, entry, call):
+        network = FakeNetwork()
+        sys_utils_base.apply_settings(network, {"wifi_networks": json.dumps([entry])})
+        assert network.calls == ([call] if call else [])
+
+    @pytest.mark.parametrize("text", ["not json", '{"a": 1}', "null"])
+    def test_a_network_list_that_is_not_valid_is_skipped(self, packs, text):
+        network = FakeNetwork()
+        sys_utils_base.apply_settings(network, {"wifi_networks": text})
+        assert network.calls == []
+
+    def test_a_web_backup_and_an_apply_give_the_same_secrets(self, device, packs):
+        secrets = [
+            {"ssid_hex": b"Home".hex(), "key_mgmt": "WPA-PSK", "psk": "pw-12345"}
+        ]
+        out = io.BytesIO()
+        sys_utils_base.write_backup(out, FakeNetwork("ap-pass-word", secrets))
+        out.seek(0)
+        network = FakeNetwork()
+        sys_utils_base.apply_settings(network, sys_utils_base.restore_userdata(out))
+        assert network.calls == [
+            ("ap", "PiFinderAP", "ap-pass-word", False),
+            ("add", b"Home", "WPA-PSK", "pw-12345", False),
+        ]
 
     @pytest.mark.parametrize(
         "text, requests",

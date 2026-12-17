@@ -19,7 +19,7 @@ import logging
 
 from PiFinder import generations, timez, wifi_spec
 from pathlib import Path
-from typing import Iterator, List, Optional, Tuple, Union
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 import dbus
 import pam
@@ -235,6 +235,30 @@ class Network(NetworkBase):
             )
             network_id += 1
 
+    def get_wifi_secrets(self) -> List[Dict[str, str]]:
+        """The saved client networks with their passwords. A network with a
+        security that is not WPA-PSK, or whose password NetworkManager does
+        not give, is not in the list."""
+        section = NM.SETTING_WIRELESS_SECURITY_SETTING_NAME
+        secrets = []
+        for conn, ssid in self._wifi_profiles():
+            if not wifi_spec.is_valid_ssid(ssid) or wifi_spec.is_hidden_ssid(ssid):
+                continue
+            s_wsec = conn.get_setting_wireless_security()
+            if s_wsec is None:
+                secrets.append({"ssid_hex": ssid.hex(), "key_mgmt": "NONE", "psk": ""})
+                continue
+            if s_wsec.get_key_mgmt() != "wpa-psk":
+                continue
+            try:
+                result = _nm_run_async(conn.get_secrets_async, section, None)
+                psk = result.unpack()[section]["psk"]
+            except Exception as e:
+                logger.error("Failed to read the password of a network: %s", e)
+                continue
+            secrets.append({"ssid_hex": ssid.hex(), "key_mgmt": "WPA-PSK", "psk": psk})
+        return secrets
+
     def get_wifi_networks(self):
         """Return the saved networks, re-queried live from NetworkManager.
 
@@ -290,8 +314,11 @@ class Network(NetworkBase):
                 logger.error("Failed to delete connection '%s': %s", entry["ssid"], e)
         self.populate_wifi_networks()
 
-    def add_wifi_network(self, ssid: Union[str, bytes], key_mgmt, psk=None):
-        """Add and connect to a WiFi network. A str SSID is saved as UTF-8."""
+    def add_wifi_network(
+        self, ssid: Union[str, bytes], key_mgmt, psk=None, activate: bool = True
+    ):
+        """Add a WiFi network, and connect to it if `activate`. A str SSID is
+        saved as UTF-8."""
         ssid_bytes = ssid if isinstance(ssid, bytes) else ssid.encode("utf-8")
         ssid = wifi_spec.ssid_text(ssid_bytes)
         profile = NM.SimpleConnection.new()
@@ -348,6 +375,9 @@ class Network(NetworkBase):
         # saved profile when the unit goes to Client mode.
         if self.wifi_mode() != "Client":
             logger.info("Saved '%s'. AP mode is active, so it is not activated.", ssid)
+            self.populate_wifi_networks()
+            return
+        if not activate:
             self.populate_wifi_networks()
             return
 

@@ -288,6 +288,10 @@ class TestAddWifiNetwork:
         assert conn.get_id() == "new"
         assert device is client.wlan0
 
+    def test_client_mode_without_activate_only_saves(self, net, client, calls):
+        net.add_wifi_network("Home", "WPA-PSK", "password123", activate=False)
+        assert _names(calls) == ["add_connection_async"]
+
     def test_failed_save_does_not_activate(self, sys_utils, net, monkeypatch):
         names = []
 
@@ -404,6 +408,64 @@ class TestSsidBytes:
         ap = FakeWifiConnection(AP, LATIN1)
         client.connections = [ap]
         assert net.get_ap_name() == "Café"
+
+
+class FakeSecureWifiConnection(FakeWifiConnection):
+    """A saved WiFi client profile with a password, or an open one."""
+
+    def __init__(self, conn_id, ssid, key_mgmt="wpa-psk", psk="password123"):
+        super().__init__(conn_id, ssid)
+        self.psk = psk
+        if key_mgmt is None:
+            self.security = None
+        else:
+            self.security = MagicMock(name="SettingWirelessSecurity")
+            self.security.get_key_mgmt.return_value = key_mgmt
+
+    def get_setting_wireless_security(self):
+        return self.security
+
+    def get_secrets_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
+
+
+@pytest.mark.unit
+class TestWifiSecrets:
+    @pytest.fixture
+    def secrets_run(self, sys_utils, monkeypatch):
+        section = sys_utils.NM.SETTING_WIRELESS_SECURITY_SETTING_NAME
+
+        def fake_run(async_fn, *args):
+            conn = async_fn.__self__
+            if conn.psk is None:
+                raise RuntimeError("no secrets")
+            result = MagicMock(name="Variant")
+            result.unpack.return_value = {section: {"psk": conn.psk}}
+            return result
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", fake_run)
+
+    def test_the_saved_networks_with_their_passwords(self, net, client, secrets_run):
+        client.connections = [
+            FakeConnection(AP),
+            FakeSecureWifiConnection("Home", b"Home", psk="home-pass-1"),
+            FakeSecureWifiConnection("Caf\xe9", b"Caf\xe9", psk="a" * 64),
+            FakeSecureWifiConnection("Open", b"Open", key_mgmt=None),
+        ]
+        assert net.get_wifi_secrets() == [
+            {"ssid_hex": b"Home".hex(), "key_mgmt": "WPA-PSK", "psk": "home-pass-1"},
+            {"ssid_hex": b"Caf\xe9".hex(), "key_mgmt": "WPA-PSK", "psk": "a" * 64},
+            {"ssid_hex": b"Open".hex(), "key_mgmt": "NONE", "psk": ""},
+        ]
+
+    def test_other_networks_are_not_in_the_list(self, net, client, secrets_run):
+        client.connections = [
+            FakeSecureWifiConnection("Work", b"Work", key_mgmt="wpa-eap"),
+            FakeSecureWifiConnection("NoSecret", b"NoSecret", psk=None),
+            FakeSecureWifiConnection("Hidden", b"\0\0"),
+            FakeSecureWifiConnection("Long", b"x" * 33),
+        ]
+        assert net.get_wifi_secrets() == []
 
 
 class FakeApConnection(FakeConnection):

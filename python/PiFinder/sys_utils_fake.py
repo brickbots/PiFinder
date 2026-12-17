@@ -4,7 +4,7 @@ import tempfile
 import time
 import zipfile
 from pathlib import Path
-from typing import BinaryIO, Dict, Optional, Union
+from typing import BinaryIO, Dict, List, Optional, Union
 
 from PiFinder import utils, wifi_scan
 from PiFinder.sys_utils_base import (
@@ -36,8 +36,13 @@ class Network(NetworkBase):
     def delete_wifi_network(self, network_id) -> None:
         pass
 
-    def add_wifi_network(self, ssid: Union[str, bytes], key_mgmt, psk=None) -> None:
+    def add_wifi_network(
+        self, ssid: Union[str, bytes], key_mgmt, psk=None, activate: bool = True
+    ) -> None:
         pass
+
+    def get_wifi_secrets(self) -> List[Dict[str, str]]:
+        return []
 
     def get_last_scan(self) -> Optional[wifi_scan.Scan]:
         return wifi_scan.Scan(
@@ -97,8 +102,9 @@ class Network(NetworkBase):
         logger.info("SYS: Fake switching to Client")
 
 
-def write_backup(out: BinaryIO) -> None:
-    """Writes the user files of the data dir to the backup zip in `out`."""
+def write_backup(out: BinaryIO, network: Optional[NetworkBase] = None) -> None:
+    """Writes the user files of the data dir to the backup zip in `out`. A
+    development computer has no WiFi secrets for the backup."""
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in user_files():
             zf.write(path, f"{DEVICE_DATA_DIR}/{path.relative_to(utils.data_dir)}")

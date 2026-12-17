@@ -24,7 +24,7 @@ def test_the_backup_goes_to_the_share():
         callbacks.backup_to_share(ui_module)
 
     sys_utils.backup_userdata.assert_called_once_with()
-    assert _messages(ui_module)[-1] == "Backup in\nPiFinder_data"
+    assert _messages(ui_module)[-1] == "In PiFinder_data\nno WiFi secrets"
 
 
 def test_a_failed_backup_shows_a_message():

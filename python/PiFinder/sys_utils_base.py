@@ -14,7 +14,7 @@ import tempfile
 import zipfile
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import BinaryIO, Callable, Dict, List, Optional, Union
+from typing import BinaryIO, Callable, Dict, List, Optional, Tuple, Union
 
 import pytz
 
@@ -30,6 +30,9 @@ WIFI_COUNTRY_FILE = Path("/var/lib/pifinder/wifi-country")
 # In the backup zip, each setting outside PiFinder_data is an entry of this
 # folder.
 BACKUP_SETTINGS_DIR = "pifinder-settings"
+# The secrets of the WiFi, in the same folder. Only the web download has
+# them, because a backup that the PiFinder starts goes to the guest share.
+BACKUP_SECRET_KEYS = ("ap_passphrase", "wifi_networks")
 # A setting entry that is larger is not restored.
 SETTING_MAX_BYTES = 64 * 1024
 # The backup zip holds the user files at their paths relative to this folder.
@@ -125,7 +128,14 @@ class NetworkBase(ABC):
     def delete_wifi_network(self, network_id) -> None: ...
 
     @abstractmethod
-    def add_wifi_network(self, ssid: Union[str, bytes], key_mgmt, psk=None) -> None: ...
+    def add_wifi_network(
+        self, ssid: Union[str, bytes], key_mgmt, psk=None, activate: bool = True
+    ) -> None: ...
+
+    @abstractmethod
+    def get_wifi_secrets(self) -> List[Dict[str, str]]:
+        """The saved client networks with their passwords, for the backup:
+        "ssid_hex", "key_mgmt" ("WPA-PSK" or "NONE") and "psk"."""
 
     def get_last_scan(self) -> Optional[wifi_scan.Scan]:
         """The networks that the PiFinder saw in its last WiFi scan."""
@@ -206,7 +216,15 @@ def _write_atomic(path: Path, write: Callable[[BinaryIO], object]) -> None:
         raise
 
 
-def write_backup(out: BinaryIO) -> None:
+def _secrets(network: NetworkBase) -> Dict[str, str]:
+    secrets = {"wifi_networks": json.dumps(network.get_wifi_secrets())}
+    passphrase = network.get_ap_passphrase()
+    if passphrase:
+        secrets["ap_passphrase"] = passphrase + "\n"
+    return secrets
+
+
+def write_backup(out: BinaryIO, network: Optional[NetworkBase] = None) -> None:
     """
     Writes the backup zip to `out`.
 
@@ -214,7 +232,10 @@ def write_backup(out: BinaryIO) -> None:
         the user files (user_files), at their paths on the device
         the settings outside PiFinder_data that the user set: the AP name,
         the hostname, the WiFi country and the data pack selection
+        with `network`: the AP passphrase and the saved WiFi networks with
+        their passwords
     """
+    secrets = _secrets(network) if network is not None else {}
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zf:
         for path in user_files():
             zf.write(path, path.relative_to(ROOT))
@@ -225,11 +246,14 @@ def write_backup(out: BinaryIO) -> None:
                 continue
             if text.strip():
                 zf.writestr(f"{BACKUP_SETTINGS_DIR}/{key}", text)
+        for key, text in secrets.items():
+            zf.writestr(f"{BACKUP_SETTINGS_DIR}/{key}", text)
 
 
 def backup_userdata() -> str:
     """Writes the backup zip to PiFinder_data, where the user can copy it
-    from the Samba share. Returns its path."""
+    from the Samba share. Returns its path. Every guest can read the share,
+    so the zip has no secrets."""
     _write_atomic(Path(BACKUP_PATH), write_backup)
     return BACKUP_PATH
 
@@ -262,7 +286,9 @@ def restore_userdata(backup: Union[str, BinaryIO]) -> Dict[str, str]:
             if info.is_dir():
                 continue
             folder, _, key = info.filename.rpartition("/")
-            if folder == BACKUP_SETTINGS_DIR and key in _setting_files():
+            if folder == BACKUP_SETTINGS_DIR and (
+                key in _setting_files() or key in BACKUP_SECRET_KEYS
+            ):
                 if info.file_size <= SETTING_MAX_BYTES:
                     settings[key] = zf.read(info).decode("utf-8", "replace")
                 continue
@@ -279,6 +305,34 @@ def _first_line(text: str) -> str:
     return lines[0] if lines else ""
 
 
+def _wifi_networks(text: str) -> List[Tuple[bytes, str, Optional[str]]]:
+    """The saved networks of a backup that pass the IEEE 802.11 checks."""
+    try:
+        entries = json.loads(text)
+    except ValueError:
+        return []
+    networks: List[Tuple[bytes, str, Optional[str]]] = []
+    for entry in entries if isinstance(entries, list) else []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("ssid_hex"), str):
+            continue
+        try:
+            ssid = bytes.fromhex(entry["ssid_hex"])
+        except ValueError:
+            continue
+        if not wifi_spec.is_valid_ssid(ssid) or wifi_spec.is_hidden_ssid(ssid):
+            continue
+        psk = entry.get("psk")
+        if entry.get("key_mgmt") == "NONE":
+            networks.append((ssid, "NONE", None))
+        elif (
+            entry.get("key_mgmt") == "WPA-PSK"
+            and isinstance(psk, str)
+            and (wifi_spec.is_valid_passphrase(psk) or wifi_spec.is_valid_psk(psk))
+        ):
+            networks.append((ssid, "WPA-PSK", psk))
+    return networks
+
+
 def apply_settings(network: NetworkBase, settings: Dict[str, str]) -> None:
     """Applies the settings of a backup. Each one goes through the same check
     as on the web interface. A setting that fails the check is skipped."""
@@ -286,8 +340,17 @@ def apply_settings(network: NetworkBase, settings: Dict[str, str]) -> None:
     if hostname:
         network.set_host_name(hostname)
     ap_name = _first_line(settings.get("ap_name", ""))
-    if ap_name and is_valid_ap_name(ap_name):
-        network.set_access_point(ap_name, reactivate=False)
+    if not is_valid_ap_name(ap_name):
+        ap_name = ""
+    passphrase: Optional[str] = _first_line(settings.get("ap_passphrase", ""))
+    if not is_valid_ap_passphrase(passphrase or ""):
+        passphrase = None
+    if ap_name or passphrase is not None:
+        network.set_access_point(
+            ap_name or network.get_ap_name(), passphrase, reactivate=False
+        )
+    for ssid, key_mgmt, psk in _wifi_networks(settings.get("wifi_networks", "[]")):
+        network.add_wifi_network(ssid, key_mgmt, psk, activate=False)
     country = _first_line(settings.get("wifi_country", "")).strip()
     if country in pytz.country_names:
         network.set_wifi_country(country)

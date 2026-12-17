@@ -1634,9 +1634,10 @@ class Server:
         @app.route("/tools/backup")
         @auth_required
         def tools_backup():
-            # In memory, so that the zip is not in the guest share.
+            # In memory, so that the zip is not in the guest share. Only this
+            # backup has the WiFi secrets: the user logged in for it.
             backup = io.BytesIO()
-            sys_utils.write_backup(backup)
+            sys_utils.write_backup(backup, self.network)
             backup.seek(0)
             return send_file(
                 backup,

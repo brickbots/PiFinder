@@ -41,7 +41,7 @@ class RecordingNetwork(sys_utils_fake.Network):
     def set_host_name(self, hostname):
         self.calls.append(("host", hostname))
 
-    def add_wifi_network(self, ssid, key_mgmt, psk=None):
+    def add_wifi_network(self, ssid, key_mgmt, psk=None, activate=True):
         self.calls.append(("add", ssid, key_mgmt, psk))
 
 
@@ -359,9 +359,13 @@ def test_a_restore_of_a_file_that_is_not_a_zip_shows_an_error(web, monkeypatch):
 @pytest.mark.unit
 def test_the_backup_download_is_made_in_memory(web, monkeypatch):
     client, _network = web
-    monkeypatch.setattr(
-        server_module.sys_utils, "write_backup", lambda out: out.write(b"zip data")
-    )
+    networks = []
+
+    def write_backup(out, network):
+        networks.append(network)
+        out.write(b"zip data")
+
+    monkeypatch.setattr(server_module.sys_utils, "write_backup", write_backup)
     monkeypatch.setattr(
         server_module.sys_utils,
         "backup_userdata",
@@ -372,3 +376,12 @@ def test_the_backup_download_is_made_in_memory(web, monkeypatch):
     assert resp.data == b"zip data"
     assert resp.mimetype == "application/zip"
     assert "PiFinder_backup.zip" in resp.headers["Content-Disposition"]
+    # The network gives the WiFi secrets: only this backup has them.
+    assert networks == [_network]
+
+
+@pytest.mark.unit
+def test_the_tools_page_warns_that_the_backup_has_the_wifi_passwords(web):
+    client, _network = web
+    page = client.get("/tools").get_data(as_text=True)
+    assert "The backup file holds your WiFi passwords" in page

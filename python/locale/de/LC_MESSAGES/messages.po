@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-17 04:33+0100\n"
+"POT-Creation-Date: 2026-12-17 08:16+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -629,11 +629,11 @@ msgid "No file provided"
 msgstr "Keine Datei angegeben"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1657
+#: PiFinder/server.py:1658
 msgid "The file is not a PiFinder backup."
 msgstr "Die Datei ist keine PiFinder-Sicherung."
 
-#: PiFinder/server.py:1662
+#: PiFinder/server.py:1663
 msgid "Restart PiFinder"
 msgstr "PiFinder Neustart..."
 
@@ -807,11 +807,11 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py:351
 msgid ""
-"Backup in\n"
-"PiFinder_data"
+"In PiFinder_data\n"
+"no WiFi secrets"
 msgstr ""
-"Sicherung in\n"
-"PiFinder_data"
+"In PiFinder_data\n"
+"ohne WLAN-PW"
 
 # AI-TRANSLATED (claude): needs human review
 # AI-TRANSLATED (Gemini): needs human review
@@ -993,7 +993,7 @@ msgstr "Wiederholen"
 #: views/edit_instrument.html:113 views/equipment.html:58
 #: views/location_form.html:77 views/locations.html:187
 #: views/locations.html:200 views/network.html:131 views/network_item.html:19
-#: views/tools.html:110
+#: views/tools.html:114
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -4999,34 +4999,52 @@ msgid "Download Backup File"
 msgstr "Backup-Datei herunterladen"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:82
+#: views/tools.html:79
+msgid ""
+"The backup file holds your WiFi passwords and the passphrase of the "
+"PiFinder access point. Keep it in a safe place."
+msgstr ""
+"Die Sicherungsdatei enthält Ihre WLAN-Passwörter und die Passphrase des "
+"PiFinder-Zugangspunkts. Bewahren Sie sie sicher auf."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:80
+msgid ""
+"Tools > Backup on the PiFinder writes a backup to the PiFinder_data "
+"share. That backup has no WiFi passwords."
+msgstr ""
+"Werkzeuge > Sicherung auf dem PiFinder schreibt eine Sicherung in die "
+"Freigabe PiFinder_data. Diese Sicherung enthält keine WLAN-Passwörter."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:86
 msgid "To restore a previously downloaded backup, upload it below"
 msgstr ""
 "Um ein zuvor heruntergeladenes Backup wiederherzustellen, lade es unten "
 "hoch"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:86
+#: views/tools.html:90
 msgid "Choose file"
 msgstr "Datei wählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:91
+#: views/tools.html:95
 msgid "Select backup file to restore"
 msgstr "Backup-Datei zum Wiederherstellen wählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:98
+#: views/tools.html:102
 msgid "Upload and Restore"
 msgstr "Hochladen und wiederherstellen"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:105
+#: views/tools.html:109
 msgid "Restore User Data"
 msgstr "Benutzerdaten wiederherstellen"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:106
+#: views/tools.html:110
 msgid ""
 "This will use the provided file to restore your user data. This will "
 "overwrite any existing preference and observations. Are you sure?"
@@ -5036,7 +5054,7 @@ msgstr ""
 "Beobachtungen überschrieben. Bist du sicher?"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:109
+#: views/tools.html:113
 msgid "Do It"
 msgstr "Ausführen"
 
@@ -5293,4 +5311,12 @@ msgstr "Ausführen"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Total lines:"
 #~ msgstr "Zeilen gesamt:"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid ""
+#~ "Backup in\n"
+#~ "PiFinder_data"
+#~ msgstr ""
+#~ "Sicherung in\n"
+#~ "PiFinder_data"
 
