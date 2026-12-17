@@ -109,6 +109,19 @@ _mount_control_menu = {
             ],
         },
         {
+            # Off: the mount does not track, also after a connect, an
+            # unpark or a goto.
+            "name": _("Tracking"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_tracking",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off"), "value": False},
+                {"name": _("On"), "value": True},
+            ],
+        },
+        {
             # Auto: the lunar rate for the Moon, sidereal for the rest.
             "name": _("Track Rate"),
             "class": UITextMenu,

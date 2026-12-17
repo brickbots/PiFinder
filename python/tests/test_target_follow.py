@@ -14,7 +14,7 @@ import pytest
 from skyfield.api import wgs84
 
 import PiFinder.satellites as satellites
-from PiFinder import main, target_follow
+from PiFinder import main, target_follow, track_rates
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.mountcontrol_interface import (
     MountControlBase,
@@ -714,6 +714,90 @@ def test_comet_follow_without_custom_rates_keeps_tracking():
     mount.phase()
     mount.phase()
     mount.set_tracking.assert_not_called()
+
+
+def untracked(mount: FakeMount) -> FakeMount:
+    """The mount with the tracking setting off and a tracking switch."""
+    mount.tracking_enabled = Mock(return_value=False)
+    mount.can_set_tracking = Mock(return_value=True)
+    mount.set_tracking = Mock(return_value=True)
+    return mount
+
+
+def test_a_follow_with_tracking_off_tracks_and_restores_the_setting():
+    now = high_time(80.0, 30.0)
+    mount = untracked(FakeMount(rates_ok=True))
+    mount.now = now
+    mount.command(samples_command("C/2026 A1", comet_samples(now)))
+    assert mount._follow is not None
+    # Custom rates need tracking on.
+    mount.set_tracking.assert_called_once_with(True)
+    mount.command({"type": "stop_movement"})
+    assert mount._follow is None
+    assert mount.set_tracking.call_args_list[-1].args == (False,)
+
+
+def test_a_ground_fixed_follow_ends_with_the_tracking_setting():
+    now = high_time(80.0, 5.0)
+    mount = untracked(FakeMount(rates_ok=False))
+    mount.now = now
+    mount.command(samples_command("ASTRA 1KR", geostationary_samples(now)))
+    mount.target_reached = True
+    mount.phase()
+    mount.phase()
+    assert [c.args for c in mount.set_tracking.call_args_list] == [(True,), (False,)]
+    mount.command({"type": "stop_movement"})
+    assert mount.set_tracking.call_args_list[-1].args == (False,)
+    # With the setting on, the end turns tracking on again.
+    mount = start_follow(
+        now,
+        rates_ok=False,
+        command=samples_command("ASTRA 1KR", geostationary_samples(now)),
+    )
+    mount.set_tracking = Mock(return_value=True)
+    mount.target_reached = True
+    mount.phase()
+    mount.phase()
+    mount.command({"type": "stop_movement"})
+    assert mount.set_tracking.call_args_list[-1].args == (True,)
+
+
+def test_a_tracking_change_during_a_follow_waits_for_its_end():
+    mount = start_comet_follow(rates_ok=True)
+    mount.set_tracking = Mock(return_value=True)
+    mount.apply_tracking = Mock(return_value=True)
+    mount.tracking_enabled = Mock(return_value=False)
+    mount.can_set_tracking = Mock(return_value=True)
+    mount.tracking_setting_changed()
+    mount.apply_tracking.assert_not_called()
+    mount.set_tracking.assert_not_called()
+    mount.command({"type": "stop_movement"})
+    mount.set_tracking.assert_called_once_with(False)
+
+
+def test_no_track_switch_at_the_slew_ends_of_a_follow():
+    mount = untracked(start_comet_follow(rates_ok=False))
+    mount.slew_active = Mock(return_value=True)
+    mount.check_tracking()
+    mount.slew_active.return_value = False
+    mount.check_tracking()
+    mount.set_tracking.assert_not_called()
+
+
+def test_tracking_on_applies_the_track_rate():
+    mount = FakeMount()
+    mount.apply_tracking = Mock(return_value=True)
+    mount.track_rate = track_rates.LUNAR
+    mount.tracking_setting_changed()
+    mount.apply_track_rate.assert_called_once_with(track_rates.LUNAR)
+    assert mount.track_rate == track_rates.LUNAR
+    mount.notify.assert_called_with("Tracking on")
+    # Off: no track rate.
+    mount.apply_track_rate.reset_mock()
+    mount.tracking_enabled = Mock(return_value=False)
+    mount.tracking_setting_changed()
+    mount.apply_track_rate.assert_not_called()
+    mount.notify.assert_called_with("Tracking off")
 
 
 def test_bad_follow_command_is_refused():
