@@ -455,6 +455,8 @@ def test_migration_model_check(model, ok):
     [
         (15_931_539_456, True),  # a 16 GB card, 14.8 GiB
         (14_500_000_000, True),  # a small 16 GB card
+        (14_000_000_000, True),  # the limit
+        (13_999_999_999, False),  # 1 byte below the limit
         (31_914_983_424, True),  # a 32 GB card
         (7_948_206_080, False),  # an 8 GB card
         (0, False),  # lsblk gave no size
