@@ -226,7 +226,12 @@ if run_stage prepare; then
 
   # The migration scripts under test.
   sudo cp "$PIOS_SRC"/python/scripts/nixos_migration.sh "$PIOS_SRC"/python/scripts/nixos_migration_init.sh "$R/home/pifinder/PiFinder/python/scripts/"
-  sudo cp "$PIOS_SRC"/python/PiFinder/nixos_migration_wifi.py "$R/home/pifinder/PiFinder/python/PiFinder/"
+  # The WiFi converter and the modules that it imports. A source tree of
+  # release 2.6.4 has the converter only.
+  for module in nixos_migration_wifi.py pios_wifi.py wifi_spec.py; do
+    [ -f "$PIOS_SRC/python/PiFinder/$module" ] || continue
+    sudo cp "$PIOS_SRC/python/PiFinder/$module" "$R/home/pifinder/PiFinder/python/PiFinder/"
+  done
   sudo cp "$TARBALL" "$R/home/pifinder/pifinder-nixos-migration.tar.zst"
   # A user who renamed the access point: the migration must carry the name.
   sudo sed -i 's/^ssid=.*/ssid=PiFinderE2E/' "$R/etc/hostapd/hostapd.conf"
