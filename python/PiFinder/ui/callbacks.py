@@ -236,6 +236,15 @@ def mount_network_changed(ui_module: UIModule) -> None:
     )
 
 
+def mount_reconnect(ui_module: UIModule) -> None:
+    """Connect the mount again, for a mount that shows as connected but
+    does not answer. A parked mount stays parked."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None:
+        mount_queue.put({"type": "init"})
+    ui_module.message(_("Reconnecting"), 1)
+
+
 def restart_pifinder(ui_module: UIModule) -> None:
     """
     Uses systemctl to restart the PiFinder

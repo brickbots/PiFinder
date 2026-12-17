@@ -261,6 +261,57 @@ def test_follow_ends_when_the_satellite_sets_or_on_another_command():
     assert mount._follow is None
 
 
+def test_parked_mount_does_not_follow():
+    mount = FakeMount()
+    mount._parked = True
+    mount.now = iss_pass().culmination.timestamp()
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert ["WARNING", "Mount parked"] in console_messages(mount)
+
+
+def test_follow_goto_below_the_altitude_limit_is_refused():
+    pass_ = iss_pass()
+    mount = FakeMount()
+    mount.altitude_limit = Mock(return_value=pass_.max_alt + 1.0)
+    mount.now = pass_.culmination.timestamp()
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert ["WARNING", "Target too low"] in console_messages(mount)
+
+
+def test_follow_ends_below_the_altitude_limit():
+    """A satellite that goes down below the limit, but not yet below
+    MIN_ALT_DEG, ends the follow and stops the mount."""
+    pass_ = iss_pass()
+    limit = 30.0
+    mount = FakeMount()
+    mount.altitude_limit = Mock(return_value=limit)
+    mount.now = pass_.culmination.timestamp()
+    mount.command(follow_command())
+    follow = mount._follow
+    assert follow is not None
+    low = mount.now
+    while follow.point(low).alt >= limit:
+        low += 5.0
+    assert follow.point(low).alt > target_follow.MIN_ALT_DEG
+    mount.now = low
+    mount.phase()
+    assert mount._follow is None
+    mount.stop_mount.assert_called()
+    assert ["WARNING", "Altitude limit"] in console_messages(mount)
+
+
+def test_stop_drops_a_waiting_follow():
+    mount = FakeMount()
+    mount.mount_queue.put(follow_command())
+    mount.mount_queue.put({"type": "stop_movement"})
+    assert mount._take_urgent() == {"type": "stop_movement"}
+    assert not mount._pending
+
+
 def test_follow_without_a_meet_in_the_wait_tells_the_next_pass():
     mount = start_follow(iss_pass().set.timestamp() + 300.0)
     assert mount._follow is None

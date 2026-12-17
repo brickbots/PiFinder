@@ -20,7 +20,7 @@ _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binar
 _Avoid_: port (for WiFi, say address).
 
 **Mount settings**:
-`mount_settings.MountSettings`: on/off, model, connection, port, baud, address. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
+`mount_settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
 
 **Preset**:
 A named mount setup (model, connection, port, baud, address) that does not change on/off. Built-in presets cover common defaults. A user preset with the same name (case-insensitive) overrides a built-in one.
@@ -29,7 +29,7 @@ A named mount setup (model, connection, port, baud, address) that does not chang
 `MountControlPhases`: `MOUNT_UNKNOWN` (off or init failed), `MOUNT_INIT_TELESCOPE`, `MOUNT_TRACKING`, `MOUNT_STOPPED`, `MOUNT_TARGET_ACQUISITION_MOVE` (slewing), `MOUNT_TARGET_ACQUISITION_REFINE`, `MOUNT_DRIFT_COMPENSATION`.
 
 **Goto / sync / refine**:
-**Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°.
+**Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. PiFinder syncs by itself once after a connect, and before a goto with a fresh solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°.
 
 **JNow**:
 Coordinates of the epoch of date, which INDI mounts use (`EQUATORIAL_EOD_COORD`). Catalog positions and plate solves are J2000; the mount process converts them (`calc_utils.j2000_to_jnow`).
@@ -49,4 +49,10 @@ _Avoid_: camera simulator (it makes no frames), replay (that is a telemetry reco
 A USB-serial chip that both GPS dongles and mount controllers use (CP210x, ATEN, Prolific). gpsd hotplug takes it, except the **mount port**.
 
 **Mount port**:
-The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_service.py`, `nixos/indi.nix`).
+The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link, or `auto`: the one USB serial device that is not a GPS, found at each connect. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_service.py`, `nixos/indi.nix`).
+
+**Altitude limit**:
+The minimum altitude of a goto or a manual move (`min_alt`, off at -90). PiFinder checks it itself, in addition to the mount's own limits. With the **limit override**, PiFinder also writes it to the driver's minimum altitude.
+
+**Park**:
+The mount at its park position, not tracking (`TELESCOPE_PARK`). A parked mount refuses a goto and a move until an unpark.

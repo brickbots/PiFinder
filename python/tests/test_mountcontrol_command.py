@@ -61,6 +61,8 @@ class TestMountControl:
         )
 
         self.mount_control.disconnect_mount = Mock(return_value=True)
+        # No plate solve: a goto sends no sync first.
+        self.mount_control.latest_solve = Mock(return_value=None)
 
     def _execute_command_generator(self, command):
         """Helper to execute a command generator fully."""
@@ -751,6 +753,7 @@ def test_failed_goto_retries_the_stop():
     retry waits."""
     mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
     mount.notify = Mock()
+    mount.latest_solve = Mock(return_value=None)
     mount.move_mount_to_target = Mock(return_value=False)
     mount.stop_mount = Mock(return_value=False)
     mount.state = MountControlPhases.MOUNT_TRACKING

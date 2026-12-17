@@ -426,9 +426,18 @@ Experimental
          Values: Driver default, OnStep 192.168.0.1, SkyWatcher 192.168.4.1.
          Other addresses: the Mount page of the web interface.
       Port
-         Values: /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyACM0, /dev/ttyACM1.
+         Values: Auto (default), /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyACM0,
+         /dev/ttyACM1.
       Baud Rate
          Values: 9600, 19200, 38400, 57600, 115200.
+      Reconnect
+         Connect the mount again, for a mount that does not answer.
+      Min altitude
+         Values: Off, 0° (default), 5°, 10°, 15°, 20°, 30°.  No goto or move
+         below this altitude.
+      Set mount limit
+         Values: Off (default), On.  On: the PiFinder writes the minimum
+         altitude to the mount's own limit.
    Polar Align
       For equatorial platforms: capture two or three solves while rotating the
       platform, then use the platform's altitude and azimuth adjusters until the

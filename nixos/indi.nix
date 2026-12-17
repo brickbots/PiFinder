@@ -1,11 +1,21 @@
 { pkgs, ... }:
 let
   indi = import ./pkgs/indi.nix { inherit pkgs; };
-  # udev helper: prints PIFINDER_MOUNT_PORT=1 when the tty (its device node
-  # or one of its links, relative to /dev) is the mount port in the file.
+  # udev helper: prints PIFINDER_MOUNT_PORT=1 when the tty is the mount port
+  # in the file. The first argument is "vendor=" and the USB vendor id of
+  # the tty. The other arguments are its device node and its links,
+  # relative to /dev. With "auto" in the file, every USB serial tty is the
+  # mount port, except a u-blox GPS (USB vendor id 1546).
   mountPort = pkgs.writeShellScript "pifinder-mount-port" ''
+    vendor=''${1#vendor=}
+    shift
     port=$(${pkgs.coreutils}/bin/head -n 1 /var/lib/pifinder/mount/usb 2>/dev/null) || exit 0
     [ -n "$port" ] || exit 0
+    if [ "$port" = auto ]; then
+      [ "$vendor" = 1546 ] && exit 0
+      echo PIFINDER_MOUNT_PORT=1
+      exit 0
+    fi
     for name in "$@"; do
       case "$name" in
         /dev/*) path=$name ;;
@@ -90,11 +100,13 @@ in
     #   port to /var/lib/pifinder/mount/usb, for example /dev/ttyUSB0 or a
     #   /dev/serial/by-id link. This rule keeps gpsd off the tty with that
     #   name or link, so gpsd never probes the mount. A GPS on any other
-    #   port still goes to gpsd. The file persists, so the rule also holds
+    #   port still goes to gpsd. With the port "auto", PiFinder finds the
+    #   mount at each connect, so the rule keeps gpsd off every USB serial
+    #   tty except a u-blox GPS. The file persists, so the rule also holds
     #   at boot, before PiFinder starts.
     networking.modemmanager.enable = false;
     services.udev.extraRules = ''
-      ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyUSB*|ttyACM*", TEST=="/var/lib/pifinder/mount/usb", IMPORT{program}="${mountPort} $devnode $links"
+      ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyUSB*|ttyACM*", TEST=="/var/lib/pifinder/mount/usb", IMPORT{program}="${mountPort} vendor=$env{ID_VENDOR_ID} $devnode $links"
       ACTION=="add|change", SUBSYSTEM=="tty", ENV{PIFINDER_MOUNT_PORT}=="1", ENV{SYSTEMD_WANTS}=""
     '';
     systemd.tmpfiles.rules = [
