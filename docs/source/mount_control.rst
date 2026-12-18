@@ -238,10 +238,11 @@ Next and Prev
    Press **1** to see the next object of the list.  Press and hold **1** for about a
    second to see the previous object.  While you hold it, **Prev** is bright and
    **Next** dim.  The mount does not move yet.  The mount page opens, and for 10
-   seconds its band asks, for example **GOTO M 31?** (or **GOTO NEXT?** when the name
-   is too long).  The line below says that the arrows step through the list and that
-   **SQUARE** starts the goto.  Key **5** shows inverted.  Press **SQUARE** to start
-   the goto, as with **5**.
+   seconds a popup box asks, for example **GoTo M 31? 43°**.  The number is the
+   altitude of the object.  It shows when the PiFinder knows the location and the
+   time.  A long name is cut.  The line below says that **SQUARE** starts the goto
+   and that the arrows step through the list.  The band above the box shows the
+   status of the mount.  Press **SQUARE** to start the goto, as with **5**.
 
    .. image:: images/mount_control/goto_question.png
       :width: 45%
@@ -442,8 +443,8 @@ Follow a moving object
    setting do not end it.
 
 Park the mount
-   Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band
-   shows **PARK MOUNT?** and key **7** shows inverted.  Press **SQUARE** to park the
+   Press **7** with a connected mount.  The mount page opens.  For 10 seconds a popup
+   box asks **Park mount?**, and key **7** shows inverted.  Press **SQUARE** to park the
    mount.  It moves to its park position, stops tracking, and the band shows
    **PARKED**.  Any other key, leaving the page, or 10 seconds without a key cancels
    the park.  **0** cancels it and stops the mount.  While the mount parks, **0** stops
@@ -455,7 +456,7 @@ Park the mount
       :width: 45%
 
    While the mount is parked, key **7** shows **Unpark**.  Press **7** and then
-   **SQUARE** (**UNPARK MOUNT?**) to unpark the mount.  It then tracks again, if
+   **SQUARE** (**Unpark mount?**) to unpark the mount.  It then tracks again, if
    **Tracking** is On.  A parked mount does not goto or move: the PiFinder shows
    **Mount parked**.  The PiFinder also shows a park that you did with the hand
    controller.  A mount without a park position shows **Mount has no park**.
