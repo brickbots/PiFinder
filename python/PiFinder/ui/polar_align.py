@@ -349,6 +349,18 @@ class UIPolarAlign(UIModule):
         step = abs(self._rotation_step)
         return min(step, len(self.solves) * step - turned)
 
+    def _pending_options(self) -> Optional[Tuple[bool, bool]]:
+        """Mount mode, after a turn that did not finish: (capture, turn).
+        capture is True when the mount is MOUNT_ROTATION_MIN_DEG or more
+        from the last point, so that a capture here is far enough. turn is
+        True when the rest of the turn is MOUNT_REST_MIN_DEG or more. None
+        without the hour angle."""
+        rest = self._rest_of_turn()
+        since = self._turned_since(-1)
+        if rest is None or since is None:
+            return None
+        return since >= MOUNT_ROTATION_MIN_DEG, rest >= MOUNT_REST_MIN_DEG
+
     def _plan_rotation(self) -> bool:
         """Choose the direction and the angle of the remaining rotations
         one time. Show a message and return False if the mount cannot do
@@ -715,19 +727,41 @@ class UIPolarAlign(UIModule):
         y += self.fonts.bold.height + 6
 
         mount = self._mount_mode()
-        turn = mount and self._rotation_pending
+        pending = mount and self._rotation_pending
+        options = self._pending_options() if pending else None
+        capture_here, turn = options if options is not None else (False, pending)
+        # The second hint line: the number keys.
+        number_hints = []
         if self._mount_lost():
             guidance = [
                 _("Mount lost."),
                 _("Connect it, then"),
                 _("try again."),
             ]
+        elif capture_here:
+            since = self._turned_since(-1) or 0.0
+            guidance = [
+                # TRANSLATORS: {angle} is the turn in degrees since the last
+                # point.
+                _("Turned {angle}°.").format(angle=f"{since:.0f}"),
+            ]
+            if turn:
+                guidance += [_("Capture here, or"), _("turn the rest.")]
+                number_hints.append(_("5 TURN"))
+            else:
+                guidance.append(_("Capture here."))
         elif turn:
             guidance = [
                 _("The mount did"),
                 _("not finish the"),
                 _("RA turn."),
             ]
+        elif pending:
+            guidance = [_("No room to turn.")]
+            if point_number > 2:
+                guidance += [_("Solve with the"), _("points so far.")]
+            else:
+                guidance += [_("Cancel and"), _("start again.")]
         elif point_number == 1:
             guidance = [
                 _("Aim away from"),
@@ -768,14 +802,19 @@ class UIPolarAlign(UIModule):
             square=self._SQUARE_,
             minus=self._MINUS_,
         )
-        if turn:
+        if pending and turn and not capture_here:
             # TRANSLATORS: hint bar; {square} is the SQUARE button glyph,
             # {minus} is the MINUS button glyph.
             capture_hint = _("{square} TURN  {minus} CANCEL").format(
                 square=self._SQUARE_,
                 minus=self._MINUS_,
             )
-        self._draw_hints(capture_hint, _("0 SOLVE NOW") if point_number > 2 else None)
+        elif pending and options is not None and not turn and not capture_here:
+            # TRANSLATORS: hint bar; {minus} is the MINUS button glyph
+            capture_hint = _("{minus} CANCEL").format(minus=self._MINUS_)
+        if point_number > 2:
+            number_hints.append(_("0 SOLVE NOW"))
+        self._draw_hints(capture_hint, "  ".join(number_hints) or None)
 
     def _draw_rotate(self):
         y = self.display_class.titlebar_height + 6
@@ -944,32 +983,57 @@ class UIPolarAlign(UIModule):
             self._start()
         self.update(force=True)
 
+    def _mount_ready(self) -> bool:
+        """Mount mode: True when the mount is connected and not parked.
+        Else show the cause and return False."""
+        status = self._connected_mount()
+        if status is None:
+            self.message(_("Mount lost"), 2)
+            return False
+        if status.parked:
+            self.message(_("Mount parked"), 2)
+            return False
+        return True
+
     def _capture_or_turn(self) -> None:
         """SQUARE in AIM. In mount mode the first capture needs a safe plan
-        for the rotations, and a rotation that did not finish runs again
-        before the next capture. A parked mount does not turn."""
+        for the rotations. After a rotation that did not finish, SQUARE
+        captures here when the mount is far enough from the last point
+        (_pending_options), else it turns the rest. A parked mount does
+        not turn."""
         if self._mount_mode():
-            status = self._connected_mount()
-            if status is None:
-                self.message(_("Mount lost"), 2)
-                return
-            if status.parked:
-                self.message(_("Mount parked"), 2)
+            if not self._mount_ready():
                 return
             if self._rotation_pending:
-                rest = self._rest_of_turn()
-                if rest is None:
+                options = self._pending_options()
+                if options is None:
                     self.message(_("Need GPS lock"), 2)
                     return
-                if rest >= MOUNT_REST_MIN_DEG:
-                    self._rotate_mount()
+                capture_here, turn = options
+                if not capture_here:
+                    if turn:
+                        self._rotate_mount()
+                    elif len(self.solves) >= 2:
+                        self.message(_("No room: press 0 to solve"), 2)
+                    else:
+                        self.message(_("No room: press - to cancel"), 2)
                     return
-                # The mount is at the end of the plan: capture here.
                 self._rotation_pending = False
             if not self.solves and not self._plan_rotation():
                 return
         self.capture_request_time = time.time()
         self.state = PAState.WAIT_SOLVE
+
+    def _turn_rest(self) -> None:
+        """Key 5 in AIM, after a rotation that did not finish: turn the
+        rest of the turn, also when a capture here is possible."""
+        if not (self._mount_mode() and self._rotation_pending):
+            return
+        if not self._mount_ready():
+            return
+        options = self._pending_options()
+        if options is not None and options[1]:
+            self._rotate_mount()
 
     def key_minus(self):
         if self.state == PAState.ROTATE:
@@ -991,8 +1055,13 @@ class UIPolarAlign(UIModule):
         self.update(force=True)
 
     def key_number(self, number):
-        if number == 0 and self.state == PAState.AIM and len(self.solves) >= 2:
+        if self.state != PAState.AIM:
+            return
+        if number == 0 and len(self.solves) >= 2:
             self._compute()
+            self.update(force=True)
+        elif number == 5:
+            self._turn_rest()
             self.update(force=True)
 
     # ── Marking-menu actions ──────────────────────────────────────────────────

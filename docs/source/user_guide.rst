@@ -1281,8 +1281,12 @@ the meridian.  If that turn has no room, the screen shows **Counterweight up: go
 On most mounts, a goto to an object near your aim brings the counterweight down.
 
 Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
-**SQUARE** to turn the rest of the turn, or **-** to cancel.  The turns together never go
-past the planned sweep.  If a turn went too far, the next turn is shorter.  The same applies when the screen shows **Mount
+**SQUARE** to turn the rest of the turn, or **-** to cancel.  If the mount turned 11° or more
+since the last point, the screen shows the angle, for example **Turned 26°**.  Then press
+**SQUARE** to capture the point there, or **5** to turn the rest.  The turns together never
+go past the planned sweep.  If a turn went too far, the next turn is shorter.  If no room is
+left for the third point, the screen shows **No room to turn**.  Press **0** to solve with
+the points so far.  The same applies when the screen shows **Mount
 lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  In both cases
 the PiFinder sends a stop to the mount.  Thus the mount does not turn by itself when it
 answers again.

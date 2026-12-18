@@ -2302,7 +2302,8 @@ def test_polar_align_turns_only_the_rest_after_a_stop(polar_rig, monkeypatch):
     assert module.state == PAState.AIM and module._rotation_pending
 
     polar_rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=first["id"], fresh=False)
-    module.key_square()
+    # 25.6° is far enough for a capture here: key 5 turns the rest.
+    module.key_number(5)
     rest = polar_rig.sent()
     assert rest["type"] == "rotate_ra"
     assert rest["angle_deg"] == pytest.approx(-4.4, abs=0.01)
@@ -2348,3 +2349,79 @@ def test_polar_align_late_stop_does_not_add_to_the_plan(polar_rig, monkeypatch):
     assert module.state == PAState.AIM
     assert module._rest_of_turn() == pytest.approx(-31.0, abs=0.01)
     assert polar_rig.mount_queue.empty()
+
+
+def _stop_turn_at(rig: "_PolarRig", ra: float, turned: float) -> float:
+    """The first turn (to the west) stops after `turned` degrees. Return
+    the RA there."""
+    first = rig.sent()
+    assert first["type"] == "rotate_ra"
+    ra -= turned
+    rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=first["id"], fresh=False)
+    assert rig.module.state == PAState.AIM and rig.module._rotation_pending
+    return ra
+
+
+@pytest.mark.integration
+def test_polar_align_captures_here_after_a_stop(polar_rig, monkeypatch):
+    """After a stop at 25.6°, SQUARE captures at that position. The next
+    turn is one step, so the sweep stays inside the plan."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _stop_turn_at(polar_rig, _start_mount_mode(polar_rig), 25.6)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "Turned 26°." in texts
+    assert "Capture here, or" in texts and "5 TURN" in texts
+    assert any("CAPTURE" in text for text in texts)
+
+    module.key_square()
+    assert module.state == PAState.WAIT_SOLVE
+    assert polar_rig.mount_queue.empty()
+    polar_rig.show(ra)
+    assert len(module.solves) == 2
+    assert module.state == PAState.ROTATE
+    second = polar_rig.sent()
+    assert second["angle_deg"] == pytest.approx(-30.0, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_turns_the_rest_after_a_short_turn(polar_rig):
+    """After a stop at 8°, a capture is too near point 1: SQUARE turns the
+    rest."""
+    module = polar_rig.module
+    ra = _stop_turn_at(polar_rig, _start_mount_mode(polar_rig), 8.0)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "The mount did" in texts and "Capture here, or" not in texts
+    module.key_square()
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(-22.0, abs=0.01)
+    assert module.state == PAState.ROTATE
+
+
+@pytest.mark.integration
+def test_polar_align_after_a_late_stop_solves_with_two_points(polar_rig, monkeypatch):
+    """A late stop takes the mount to 61°, past the plan of 60°. SQUARE
+    captures point 2 there. The wizard sends no third turn and offers
+    the result with two points."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _stop_turn_at(polar_rig, _start_mount_mode(polar_rig), 61.0)
+    module.key_square()
+    polar_rig.show(ra)
+    assert len(module.solves) == 2
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._pending_options() == (False, False)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "No room to turn." in texts and "0 SOLVE NOW" in texts
+
+    module.key_square()
+    module.message.assert_called_with("No room: press 0 to solve", 2)
+    module.key_number(5)
+    assert polar_rig.mount_queue.empty()
+    module.key_number(0)
+    assert module.state == PAState.ADJUST
+    assert abs(module.result["sweep"]) == pytest.approx(61.0, abs=0.1)
