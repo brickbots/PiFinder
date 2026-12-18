@@ -1236,8 +1236,27 @@ class UIObjectDetails(UIModule):
         if self.object_display_mode != DM_MOUNT:
             self._open_mount_page()
         self.scroll_object(direction)
-        state.ask("goto", name=self.object.display_name, back=direction < 0)
+        state.ask(
+            "goto",
+            name=self.object.display_name,
+            back=direction < 0,
+            altitude=self._object_altitude(),
+        )
         self.update()
+
+    def _object_altitude(self) -> Optional[float]:
+        """The altitude of the object on the screen (degrees), or None while
+        the location or the time is not known."""
+        if not self.snapshot.altaz_ready():
+            return None
+        location = self.snapshot.location()
+        altaz = calc_utils.FastAltAz(
+            location.lat, location.lon, self.snapshot.datetime()
+        )
+        altitude, _az = altaz.radec_to_altaz(
+            self.object.ra, self.object.dec, alt_only=True
+        )
+        return altitude
 
     def _goto_object(self) -> None:
         """GOTO the object on the screen, and watch the slew and correct it
