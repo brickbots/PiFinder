@@ -52,11 +52,12 @@ from PiFinder.lazy_import import lazy_module
 scipy_transform = lazy_module("scipy.spatial.transform")
 scipy_optimize = lazy_module("scipy.optimize")
 
-# Minimum angular sweep between the first and last solve for a valid result.
-# If the recovered sweep is below this threshold, the solves are too close
-# together to reliably determine the axis direction, and (nan, nan) is
-# returned for the axis quantities.  The sweep itself is still returned so
-# the caller can report it to the user and ask for more platform rotation.
+# The default minimum sweep between two neighbour solves (in time order),
+# and between the first and the last solve.  If one sweep is below the
+# minimum, the solves are too close together to determine the axis
+# direction, and get_platform_adjustments returns nan for the axis
+# quantities.  It still returns the sweep from the first to the last solve,
+# so the caller can tell the user to rotate more.
 MIN_SWEEP_DEG = 3.0
 
 
@@ -582,6 +583,27 @@ def _two_solve_axis(solve_a, solve_b):
     return axis, sweep_deg
 
 
+def _step_sweeps(solves):
+    """The sweep in degrees between each two neighbour solves of an
+    epoch-aligned list (see _epoch_align_solves)."""
+    return [abs(_two_solve_axis(a, b)[1]) for a, b in zip(solves, solves[1:])]
+
+
+def step_sweeps(solves):
+    """
+    The sweep in degrees between each two neighbour solves, in time order.
+
+    solves : iterable of (ra, dec, roll, timestamp) tuples, as for
+             get_platform_adjustments.  The sweep is the mechanical rotation
+             between the two solves, with the same sidereal drift correction
+             as get_platform_adjustments.  Precession does not change the
+             angle of a rotation, so J2000 and JNOW solves give the same
+             result.
+    """
+    solves = sorted(solves, key=lambda s: s[3])
+    return _step_sweeps(_epoch_align_solves(solves, None))
+
+
 def _ignore_roll_axis(solves, sweep_deg, sigma_roll):
     """
     RA/Dec-only axis: the pole of the arc defined by the boresight directions
@@ -646,6 +668,7 @@ def get_platform_adjustments(
     sigma_roll=11.4592 / 60,
     ignore_roll=False,
     observation_jyear=None,
+    min_step_deg=MIN_SWEEP_DEG,
 ):
     """
     Calculate polar-axis misalignment from two or three plate solves.
@@ -701,6 +724,10 @@ def get_platform_adjustments(
                                 If None (default), coordinates are used as-is (JNOW).
                                 WARNING: most plate solvers output J2000 — omitting
                                 this with J2000 input gives results wrong by ~500".
+    min_step_deg      : float   The minimum sweep between two neighbour solves
+                                (in time order), and between the first and the
+                                last solve.  A smaller sweep gives nan for the
+                                axis quantities.  Default MIN_SWEEP_DEG.
 
     Returns
     -------
@@ -716,7 +743,8 @@ def get_platform_adjustments(
     sweep_deg : float  Signed mechanical rotation swept between first and last solve.
                        + = platform rotated following the stars.
                        - = platform rotated against the stars.
-                       If |sweep_deg| < MIN_SWEEP_DEG the solves are too close
+                       If |sweep_deg|, or the sweep between two neighbour
+                       solves, is below min_step_deg, the solves are too close
                        together; dAlt, dAz, axis_ra, axis_dec are all nan.
     axis_ra   : float  Right Ascension of the computed polar axis (degrees, JNOW).
     axis_dec  : float  Declination of the computed polar axis (degrees, JNOW).
@@ -761,8 +789,9 @@ def get_platform_adjustments(
     if axis is None:
         # No measurable rotation between the solves.
         return nan, nan, 0.0, nan, nan, nan
-    if abs(sweep_deg) < MIN_SWEEP_DEG:
-        # Same sign convention as the full-result sweep below.
+    if abs(sweep_deg) < min_step_deg or min(_step_sweeps(solves)) < min_step_deg:
+        # Two solves are too close together. Same sign convention as the
+        # full-result sweep below.
         return nan, nan, -sweep_deg, nan, nan, nan
 
     axis_dec = np.degrees(np.arcsin(np.clip(axis[2], -1.0, 1.0)))

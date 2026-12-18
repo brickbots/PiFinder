@@ -39,6 +39,7 @@ from PiFinder.mountcontrol_interface import (
 from PiFinder.polar_alignment import (
     correction_target,
     get_platform_adjustments,
+    step_sweeps,
 )
 from PiFinder.types.mount import ROTATION_DONE, ROTATION_TURNING, MountStatus
 from PiFinder.ui.base import UIModule
@@ -55,11 +56,16 @@ if TYPE_CHECKING:
 MAX_POINTS = 3
 # A camera solve older than this is considered stale for capture/guidance
 SOLVE_FRESH_SECS = 5.0
+# The minimum sweep between two neighbour points. A capture closer to the
+# point before it is dropped, and the user must rotate more.
+MIN_STEP_DEG = 10.0
 # Mount mode: the RA rotation between two captures. The wizard uses a
 # smaller angle when the limits of the mount need that, but not less than
-# the minimum.
+# the minimum. The minimum is 1° more than MIN_STEP_DEG: tracking turns the
+# RA axis a little between two captures, and the sweep of the fit includes
+# that turn.
 MOUNT_ROTATION_DEG = 30.0
-MOUNT_ROTATION_MIN_DEG = 10.0
+MOUNT_ROTATION_MIN_DEG = MIN_STEP_DEG + 1.0
 # Mount mode: the capture waits this long after the mount reports that it
 # is still, for a sharp frame.
 MOUNT_SETTLE_SECS = 2.0
@@ -221,12 +227,25 @@ class UIPolarAlign(UIModule):
         if solve_time > self.capture_request_time:
             self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_time))
             self._mount_ras.append(self._mount_ra())
-            if len(self.solves) >= MAX_POINTS:
+            if self._last_step_too_small():
+                # The point is too near the point before it.
+                self._drop_last_point()
+                self._rotation_pending = self._mount_mode()
+                self.message(_("Rotate more"), 2)
+                self.state = PAState.AIM
+            elif len(self.solves) >= MAX_POINTS:
                 self._compute()
             elif self._mount_mode():
                 self._rotate_mount()
             else:
                 self.state = PAState.AIM
+
+    def _last_step_too_small(self) -> bool:
+        """True when the last point is less than MIN_STEP_DEG from the
+        point before it."""
+        if len(self.solves) < 2:
+            return False
+        return step_sweeps(self.solves[-2:])[0] < MIN_STEP_DEG
 
     def _connected_mount(self) -> Optional[MountStatus]:
         """The status of the connected mount, or None when mount control
@@ -397,6 +416,7 @@ class UIPolarAlign(UIModule):
             lst_deg,
             ignore_roll=self.ignore_roll,
             observation_jyear=jyear,
+            min_step_deg=MIN_STEP_DEG,
         )
 
         if math.isnan(axis_ra):
@@ -640,11 +660,13 @@ class UIPolarAlign(UIModule):
         elif point_number == 2:
             guidance = [
                 _("Rotate platform"),
-                _("10° or more."),
+                # TRANSLATORS: {step} is the minimum rotation in degrees
+                _("{step}° or more.").format(step=f"{MIN_STEP_DEG:.0f}"),
             ]
         else:
             guidance = [
-                _("Rotate further"),
+                # TRANSLATORS: {step} is the minimum rotation in degrees
+                _("Rotate {step}° more").format(step=f"{MIN_STEP_DEG:.0f}"),
                 _("or solve now."),
             ]
         y = self._draw_lines(y, guidance)

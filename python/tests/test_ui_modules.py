@@ -1910,6 +1910,7 @@ def test_polar_align_lost_mount_after_a_capture(polar_rig, monkeypatch):
     module.key_square()
     polar_rig.show(ra)
     first = polar_rig.sent()
+    ra += first["angle_deg"]
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
     assert module.state == PAState.WAIT_SOLVE
     polar_rig.show(ra, phase="MOUNT_UNKNOWN")
@@ -2195,3 +2196,53 @@ def test_polar_align_target_is_fixed_to_the_ground_without_a_mount(
     fixed = module._current_offset()
     assert fixed[0] == pytest.approx(start[0], abs=0.03)
     assert fixed[1] == pytest.approx(start[1], abs=0.03)
+
+
+@pytest.fixture
+def platform_rig(display, camera_image, catalogs):
+    rig = _PolarRig(display, camera_image, catalogs, mount_control=False)
+    yield rig
+    rig.close()
+
+
+def _capture_by_hand(rig: "_PolarRig", ra: float) -> None:
+    """Platform mode: turn to ra, press SQUARE and give a fresh solve."""
+    rig.show(ra, fresh=False)
+    rig.module.key_square()
+    rig.show(ra)
+
+
+@pytest.mark.integration
+def test_polar_align_drops_a_point_too_near_the_point_before(platform_rig):
+    """Platform mode: each point must be MIN_STEP_DEG from the point
+    before it. A nearer capture is dropped with "Rotate more"."""
+    module = platform_rig.module
+    module.message = Mock()
+    ra = (platform_rig.lst_deg - 30.0) % 360.0
+    platform_rig.show(ra, fresh=False)
+    module.key_square()  # intro -> aim
+    assert not module._mount_mode()
+    _capture_by_hand(platform_rig, ra)
+    assert len(module.solves) == 1
+
+    _capture_by_hand(platform_rig, ra + 5.0)
+    assert len(module.solves) == 1
+    assert module.state == PAState.AIM
+    module.message.assert_called_with("Rotate more", 2)
+
+    _capture_by_hand(platform_rig, ra + 12.0)
+    assert len(module.solves) == 2
+    texts = _drawn_texts(module)
+    platform_rig.show(ra + 12.0, fresh=False)
+    assert "Rotate 10° more" in texts
+
+    # Point 3 at 5° from point 2: dropped, although it is 17° from point 1.
+    module.message.reset_mock()
+    _capture_by_hand(platform_rig, ra + 17.0)
+    assert len(module.solves) == 2
+    module.message.assert_called_with("Rotate more", 2)
+
+    _capture_by_hand(platform_rig, ra + 24.0)
+    assert len(module.solves) == 3
+    assert module.state == PAState.ADJUST
+    assert abs(module.result["sweep"]) == pytest.approx(24.0, abs=0.1)

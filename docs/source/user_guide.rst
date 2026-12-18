@@ -1247,14 +1247,15 @@ then:
    best aim and sweep for each mount.
 2. Rotate around the axis by at least about 10°, turning the platform or slewing in right
    ascension only.  Wait for a fresh solve, then press **SQUARE** for the second point.
-3. For a stronger result, rotate farther and capture a third point.  Three points let the
-   PiFinder check how well the captures agree.  To stop at two points instead, press **0**
-   to solve now.
+3. For a stronger result, rotate at least 10° farther and capture a third point.  Three
+   points let the PiFinder check how well the captures agree.  To stop at two points
+   instead, press **0** to solve now.
 
 .. image:: images/user_guide/polar_align_aim_docs.png
 
-If the screen says 'Rotate more', the captures were too close together to pin down the axis.
-Rotate farther and capture again.
+Each point must be at least 10° from the point before it.  If the screen says 'Rotate more',
+the last capture was too close to the point before it, and the PiFinder dropped it.  Rotate
+farther and capture again.
 
 To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
 then:
@@ -1267,7 +1268,7 @@ then:
 3. The mount turns again in the same direction and by the same angle.  The PiFinder then
    captures the third point.
 
-Each turn is 30° or less, and at least 10°.  Both turns go in one direction, so your aim is
+Each turn is 30° or less, and at least 11°.  Both turns go in one direction, so your aim is
 one end of the sweep.  The PiFinder chooses the direction before the first turn.  When both directions have room, it
 turns toward the meridian, because the telescope points higher there.  The turns stay 3°
 away from the meridian, and the telescope stays above 15° altitude, or above the altitude

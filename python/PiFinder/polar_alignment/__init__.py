@@ -17,6 +17,7 @@ from PiFinder.polar_alignment.polar_alignment import (  # noqa: F401
     extract_plate_solve,
     get_platform_adjustments,
     make_solve_2,
+    step_sweeps,
     _SKYFIELD_TETE_FRAME,
     _precession_matrix,
 )
