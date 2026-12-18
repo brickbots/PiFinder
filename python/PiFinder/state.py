@@ -380,6 +380,7 @@ class SharedStateObj:
         self.__current_ui_state = None
         self.__test_mode = False
         self.__mount_status = None
+        self.__mount_info = None
         self.__publish_all()
 
     def __publish_all(self):
@@ -403,6 +404,7 @@ class SharedStateObj:
         publish("optical_train_known", self.__optical_train_known)
         publish("test_mode", self.__test_mode)
         publish("mount_status", self.__mount_status)
+        publish("mount_info", self.__mount_info)
 
     def __publish_datetime(self):
         # The stored time and when it was stored: a reader adds the time
@@ -873,3 +875,11 @@ class SharedStateObj:
     def set_mount_status(self, v):
         self.__mount_status = v
         state_snapshot.publish("mount_status", v)
+
+    def mount_info(self):
+        """The MountInfo from the mount process, or None."""
+        return self.__mount_info
+
+    def set_mount_info(self, v):
+        self.__mount_info = v
+        state_snapshot.publish("mount_info", v)

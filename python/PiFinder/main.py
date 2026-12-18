@@ -422,7 +422,8 @@ def _build_pygame_keymaps():
     from PiFinder.keyboard_interface import KeyboardInterface
 
     # +/= and - for PLUS/MINUS, Enter/Space/Z for SQUARE, M for LNG_SQUARE,
-    # X for LNG_1 (a long press of key 1)
+    # and LONG_NUMBER_LETTERS for the long presses of the number keys (X for
+    # key 1, U for key 7)
     key_map = {
         pygame.K_LEFT: KeyboardInterface.LEFT,
         pygame.K_UP: KeyboardInterface.UP,
@@ -438,7 +439,6 @@ def _build_pygame_keymaps():
         pygame.K_SPACE: KeyboardInterface.SQUARE,
         pygame.K_z: KeyboardInterface.SQUARE,
         pygame.K_m: KeyboardInterface.LNG_SQUARE,
-        pygame.K_x: KeyboardInterface.LNG_1,
         pygame.K_0: 0,
         pygame.K_1: 1,
         pygame.K_2: 2,
@@ -450,6 +450,9 @@ def _build_pygame_keymaps():
         pygame.K_8: 8,
         pygame.K_9: 9,
     }
+    for number, letter in KeyboardInterface.LONG_NUMBER_LETTERS.items():
+        long_code, _hold_code = KeyboardInterface.LONG_NUMBER_KEYS[number]
+        key_map[getattr(pygame, f"K_{letter}")] = long_code
 
     ctrl_key_map = {
         pygame.K_EQUALS: KeyboardInterface.ALT_PLUS,
@@ -512,6 +515,16 @@ HOLD_DIRECTIONS = {
     keyboard_interface.KeyboardInterface.HOLD_DOWN: "down",
     keyboard_interface.KeyboardInterface.HOLD_LEFT: "left",
     keyboard_interface.KeyboardInterface.HOLD_RIGHT: "right",
+}
+
+# Long press codes of the number keys -> (number, held). A HOLD_ code comes
+# while the key is down (keypad), and HOLD_END follows at the release.
+LONG_NUMBER_CODES = {
+    code: (number, held)
+    for number, (long_code, hold_code) in (
+        keyboard_interface.KeyboardInterface.LONG_NUMBER_KEYS.items()
+    )
+    for code, held in ((long_code, False), (hold_code, True))
 }
 
 # Seconds on screen of a [kind, text] console message, by kind.
@@ -1279,12 +1292,12 @@ def main(
                         if keycode == keyboard_base.LNG_SQUARE:
                             menu_manager.key_long_square()
 
-                        # A long press of key 1: HOLD_1 while the key is
-                        # down (keypad), LNG_1 from the other backends.
-                        if keycode == keyboard_base.HOLD_1:
-                            menu_manager.key_long_number(1, held=True)
-                        if keycode == keyboard_base.LNG_1:
-                            menu_manager.key_long_number(1)
+                        # A long press of a number key: HOLD_<n> while
+                        # the key is down (keypad), LNG_<n> from the other
+                        # backends.
+                        if keycode in LONG_NUMBER_CODES:
+                            number, held = LONG_NUMBER_CODES[keycode]
+                            menu_manager.key_long_number(number, held=held)
 
                         # Power button: jump to / confirm shutdown
                         if keycode == keyboard_base.POWER_BTN:

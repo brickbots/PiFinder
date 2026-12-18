@@ -66,10 +66,13 @@ any USB port works as usual.
 On the PiFinder
    Open **Tools > Experimental > Mount Control**:
 
+   - **Mount status**: the status page of the mount (see **Mount status**
+     below).
    - **Mount Control**: On or Off.
    - **Mount**: select the manufacturer, then the model.
    - **Arrows**: what the direction keys move to, the eyepiece view or the
      compass (see `Use the mount`_).
+   - **Reset step**: the step goes back to 20% of the eyepiece field of view.
    - **Tracking**: On (default) or Off (see **Tracking** below).
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
@@ -149,7 +152,8 @@ Key          Action
              Without a connected mount: connect the mount.
 **5**        Goto the object on the screen, and open the mount page.
 **7**        Park the mount, or unpark a parked mount.  Confirm with the
-             **square** key (see **Park the mount** below).
+             **square** key (see **Park the mount** below).  Hold **7**
+             to turn tracking on or off (see **Tracking** below).
 **0**        Stop the mount.
 **8** **2**  Move up or down in the view by one step.
 **4** **6**  Move left or right in the view by one step.
@@ -176,7 +180,9 @@ and a bar that fills while the mount slews.  Below the band is a map of the keyp
 function is where its key is, with **GOTO** in the middle, the four directions around it
 and **STOP** across the bottom.  A key flashes when you press it.
 
-Key **1** shows **Next** bright and **Prev** dim.  On this page the progress messages
+Key **1** shows **Next** bright and **Prev** dim.  Key **7** shows **Park** (or
+**Unpark**) bright and **Track** dim.  The dim word is what a long press does.  On
+this page the progress messages
 do not pop up, because the band shows them; warnings still pop up.  The **Mount** page
 of the web interface shows the same status.
 
@@ -198,7 +204,9 @@ Next and Prev
    On the keypad, Prev comes when you have held **1** for about a second, and the
    release does not also give Next.  On the web remote, press **Long** and then **1**.
    On a computer keyboard (``--keyboard local``) and in the window of a desktop
-   display, **x** is Prev.
+   display, **x** is Prev.  The long press of **7** works the same way: hold **7** on
+   the keypad, press **Long** and then **7** on the web remote, or press **u** on a
+   computer keyboard.
 
 On the mount page the arrow keys (and the rev 4 joystick) move the mount like **8**,
 **2**, **4** and **6**: a short press moves one step.  Hold an arrow to move the mount
@@ -213,11 +221,41 @@ moves these mounts in altitude and azimuth, not in sky directions.  So **LEFT** 
 the mount on this page and does not go back.  To leave the page, press the **square**
 key.
 
-Hold the **square** key on the mount page for its marking menu: **SYNC** (sync the
-mount to the last plate solve), **SETUP** (the Mount Control settings), **STEP** (the
-step goes back to 20% of the field) and **ARROWS** (switch between the eyepiece view
-and the compass).  A parked mount gets no sync: the PiFinder shows **Mount parked**.
+Hold the **square** key on the mount page for its marking menu:
+
+- **SYNC** (up): sync the mount to the last plate solve.  A parked mount gets no
+  sync: the PiFinder shows **Mount parked**.
+- **SETUP** (right): the Mount Control settings.  **Arrows** and **Reset step** are
+  there.
+- **STATUS** (down): the mount status page (see **Mount status** below).
+- **HELP** (left): the help of the mount page.  It shows the keys and the marking
+  menu.  **Up** and **down** page through the help, and the other keys close it.
+
 To connect a connected mount again, use **Reconnect** in the Mount Control settings.
+
+Mount status
+   The status page shows what the PiFinder knows about the mount.  Open it with
+   **STATUS** in the marking menu of the mount page, or with **Mount status** in
+   the Mount Control settings.  **Up** and **down** scroll.  Each line has one value,
+   in groups:
+
+   - **Connection**: the state (**Connected**, **Not connected**, **Connecting** or
+     **Parked**), the time since the connect, the mount, the USB port or the network
+     address, and the baud rate of a USB mount.
+   - **Driver**: the INDI driver and its version, the firmware name, number and date
+     (OnStep), and the mount type (alt-az or equatorial).
+   - **Tracking**: tracking on or off as the mount reports it, the track mode
+     (sidereal, lunar, solar or a custom rate) and the pier side.
+   - **Position**: the RA and Dec of the mount (of date), the altitude and the
+     azimuth, the distance to the goto target, and the time and the age of the last
+     sync.
+   - **Settings**: the minimum altitude, the mount limit, keep centred and the slew
+     rate of a held arrow.
+   - **Faults**: the last fault and its time.
+
+   A value that the mount driver does not give has no line.  With mount control off,
+   the page shows only **Mount control off**.  The **Mount** page of the web interface
+   shows the same values in a table.
 
 When no mount is connected, the mount page is a connection screen instead.  It shows
 why the mount is not connected (for example **Mount not found** or **No INDI
@@ -258,6 +296,13 @@ Tracking
    the end of a slew.  The band shows **NO TRACKING** where it shows **TRACKING** or
    **ON TARGET** with tracking on.  Drift compensation and **Keep centred** do not
    work while tracking is off, because the object moves away from the center.
+
+   Hold **7** on an object's detail screen to turn the setting on or off with no
+   confirmation.  While you hold it, **Track** is bright.  A short press of **7**
+   still parks.  The long press does not park, and during a park or a goto question
+   it only cancels the question.  Without a connected mount it does nothing and the
+   PiFinder shows **Mount not connected**.  A parked mount gets the setting when you
+   unpark it: the PiFinder shows, for example, **Tracking off** and **After unpark**.
 
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.

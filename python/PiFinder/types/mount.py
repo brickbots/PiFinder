@@ -62,6 +62,45 @@ class MountStatus:
         return now - self.updated > STATUS_MAX_AGE_S
 
 
+@dataclass(frozen=True)
+class MountInfo:
+    """Details of the mount for the mount status page, from the mount
+    process. They change seldom, so the mount process writes them only
+    when one changes. The INDI values are as the driver reports them, and
+    empty (or None) when the driver does not have them.
+
+    ``connected_at`` is the time.time() of the last good connect, None
+    while no mount is connected. ``connection`` is "serial" or "tcp".
+    ``port`` is the serial port or the network address ("host:port"),
+    ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
+    DRIVER_INFO, the ``firmware_*`` fields from the "Firmware Info"
+    property of OnStep and LX200 drivers. ``mount_type`` is "altaz" or
+    "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
+    ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
+    example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
+    ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
+    time.time() of the last sync, ``fault_at`` the time of the last fault
+    (MountStatus.error).
+    """
+
+    connected_at: Optional[float] = None
+    connection: str = ""
+    port: str = ""
+    baud: str = ""
+    driver: str = ""
+    driver_version: str = ""
+    firmware_name: str = ""
+    firmware_number: str = ""
+    firmware_date: str = ""
+    mount_type: str = ""
+    tracking: Optional[bool] = None
+    track_mode: str = ""
+    track_mode_label: str = ""
+    pier_side: str = ""
+    synced_at: Optional[float] = None
+    fault_at: Optional[float] = None
+
+
 # Phases in which the distance to the target means something. In TRACKING
 # it tells how far a manual move took the mount from the goto target.
 DISTANCE_PHASES = (
