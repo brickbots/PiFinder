@@ -1487,6 +1487,8 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
     assert module.state == PAState.WAIT_SOLVE
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"])
+    # The last capture ends the tracking for the rotations.
+    assert rig.sent() == {"type": "end_rotation_tracking"}
     assert rig.mount_queue.empty()
     return ra
 
@@ -1555,6 +1557,36 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     # A mount that goes away ends the wait.
     polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
     assert module.state == PAState.AIM
+
+
+@pytest.mark.integration
+def test_polar_align_ends_the_rotation_tracking_at_a_cancel_and_an_exit(polar_rig):
+    """The tracking for the rotations stays on between the rotations and
+    ends when the wizard is cancelled or left."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_REFUSED, rotation_id=first["id"])
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    module.key_minus()
+    assert module.state == PAState.INTRO
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    # Once.
+    module.inactive()
+    assert polar_rig.mount_queue.empty()
+
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    assert polar_rig.sent()["type"] == "rotate_ra"
+    module.inactive()
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    assert polar_rig.mount_queue.empty()
 
 
 @pytest.mark.integration

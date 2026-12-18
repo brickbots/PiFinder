@@ -226,8 +226,9 @@ Tracking
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
    Tracking on uses the sidereal rate.  A parked mount gets the setting when you
-   unpark it.  A mount whose INDI driver has no tracking switch keeps its own
-   tracking: the setting does nothing there.  The default is On.
+   unpark it.  The polar alignment turns tracking on for its RA turns and captures
+   (see :ref:`user_guide:polar alignment`).  A mount whose INDI driver has no tracking
+   switch keeps its own tracking: the setting does nothing there.  The default is On.
 
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band

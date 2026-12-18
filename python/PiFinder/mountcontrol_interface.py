@@ -220,15 +220,12 @@ RA_ROTATION_STALE_S = 3.0
 # A rotation stops when the RA moved this much against the direction.
 RA_ROTATION_WRONG_WAY_DEG = 2.0
 # After the stop, the mount is still when its RA changed less than
-# RA_ROTATION_STILL_DEG for RA_ROTATION_STILL_S. With tracking off, the
-# change is counted without the sidereal drift. The wait ends after
+# RA_ROTATION_STILL_DEG for RA_ROTATION_STILL_S. The mount tracks during
+# the rotation (_start_rotation_tracking). The wait ends after
 # RA_ROTATION_STILL_TIMEOUT_S.
 RA_ROTATION_STILL_DEG = 0.01
 RA_ROTATION_STILL_S = 2.0
 RA_ROTATION_STILL_TIMEOUT_S = 15.0
-# The RA of a mount that stands still and does not track rises at this rate
-# (degrees per second).
-SIDEREAL_DEG_PER_S = 360.98564736629 / 86400.0
 # While no axis has a significant drift, the drift window grows to this
 # length (seconds). Then the data is cleared and a new window starts.
 DRIFT_WINDOW_MAX_S = 60.0
@@ -533,6 +530,9 @@ class MountControlBase:
         # The id and the result (ROTATION_*) of the last rotate_ra command.
         self._rotation_id: int = 0
         self._rotation_result: str = ""
+        # True while PiFinder keeps tracking on for the RA rotations of the
+        # polar alignment, with the tracking setting off.
+        self._rotation_tracking = False
 
         # Keep centred. The true field of view of the eyepiece (degrees)
         # from the UI, or None.
@@ -769,8 +769,10 @@ class MountControlBase:
         with a mount message. A parked mount gets the setting at its
         unpark, a mount that is not connected at its connect. Drift
         compensation starts a new window. Tracking off ends keep centred
-        for the target.
+        for the target. The tracking for the RA rotations of the polar
+        alignment ends: the new setting applies.
         """
+        self._rotation_tracking = False
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._start_drift_window()
         if not self.tracking_enabled():
@@ -792,14 +794,22 @@ class MountControlBase:
 
     def check_tracking(self) -> None:
         """With tracking off, stop the tracking again when a move ends: some
-        drivers start tracking at the end of a slew. The main loop calls
-        this."""
+        drivers start tracking at the end of a slew. Not while tracking is
+        on for the RA rotations of the polar alignment. A disconnect or a
+        park ends that tracking: the connect and the unpark apply the
+        tracking setting. The main loop calls this."""
+        if self._rotation_tracking and (
+            not self.mount_connected() or self.mount_parked()
+        ):
+            logger.info("Tracking for the RA rotations ends")
+            self._rotation_tracking = False
         moving = self.slew_active()
         ended = self._was_moving and not moving
         self._was_moving = moving
         if (
             ended
             and self.tracking_off()
+            and not self._rotation_tracking
             and self.mount_connected()
             and not self.mount_parked()
         ):
@@ -1259,9 +1269,14 @@ class MountControlBase:
             return _("Moving")
         if self.mount_parked():
             return _("Parked")
-        if self.tracking_off() and self.state in (
-            MountControlPhases.MOUNT_TRACKING,
-            MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+        if (
+            self.tracking_off()
+            and not self._rotation_tracking
+            and self.state
+            in (
+                MountControlPhases.MOUNT_TRACKING,
+                MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+            )
         ):
             return _("No tracking")
         text = texts.get(self.state, str(self.state.name))
@@ -1502,6 +1517,7 @@ class MountControlBase:
             self.warn(fault)
             return
         assert self.current_ra is not None
+        self._start_rotation_tracking()
         if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, fastest=True):
             self._rotation_result = ROTATION_FAILED
             self.warn(_("Mount did not move!"))
@@ -1512,6 +1528,31 @@ class MountControlBase:
         self._reset_drift_compensation_data()
         self.state = MountControlPhases.MOUNT_RA_ROTATION
         logger.info("RA rotation %+.1f° (positive is east)", angle_deg)
+
+    def _start_rotation_tracking(self) -> None:
+        """With the tracking setting off, turn tracking on for the RA
+        rotations: the sky then stays still in the frame during the
+        captures between them. Tracking stays on until the polar alignment
+        sends end_rotation_tracking, or until a STOP, a park, a disconnect,
+        a connect or a change of the tracking setting."""
+        if self._rotation_tracking or not self.tracking_off():
+            return
+        if not self.set_tracking(True):
+            logger.warning("Tracking for the RA rotations not sent")
+            return
+        self._rotation_tracking = True
+        logger.info("Tracking on for the RA rotations")
+        self.notify(_("Tracking on"))
+
+    def _end_rotation_tracking(self) -> None:
+        """End the tracking of _start_rotation_tracking. A connected mount
+        that is not parked gets the tracking setting again."""
+        if not self._rotation_tracking:
+            return
+        self._rotation_tracking = False
+        if self.mount_connected() and not self.mount_parked():
+            logger.info("Tracking for the RA rotations ends")
+            self.set_tracking(self.tracking_enabled())
 
     def _end_rotation(self, result: str) -> None:
         """End the rotation with a result. Stop the motion if it still
@@ -1551,14 +1592,7 @@ class MountControlBase:
             self.warn(_("No mount position"))
             return
         if rotation.stopped_at is not None:
-            # Without tracking, the RA of a still mount rises at the
-            # sidereal rate.
-            drift = (
-                SIDEREAL_DEG_PER_S * (now - rotation.still_since)
-                if self.tracking_off()
-                else 0.0
-            )
-            if abs(wrap180(self.current_ra - rotation.still_ra) - drift) > (
+            if abs(wrap180(self.current_ra - rotation.still_ra)) > (
                 RA_ROTATION_STILL_DEG
             ):
                 rotation.still_ra = self.current_ra
@@ -1792,6 +1826,8 @@ class MountControlBase:
                         "Retrying to stop mount. Attempts left: %d", retry_count
                     )
                     yield
+            # A STOP ends the tracking for the RA rotations.
+            self._end_rotation_tracking()
 
         elif command["type"] == "sync":
             logger.debug("Mount: sync command received")
@@ -1830,6 +1866,9 @@ class MountControlBase:
 
         elif command["type"] == "rotate_ra":
             self._start_rotation(float(command["angle_deg"]), int(command.get("id", 0)))
+
+        elif command["type"] == "end_rotation_tracking":
+            self._end_rotation_tracking()
 
         elif command["type"] == "goto_target":
             logger.debug("Mount: goto_target command received")
@@ -1982,6 +2021,8 @@ class MountControlBase:
                 self.warn(_("Mount has no park"))
             elif self.park_mount():
                 logger.info("Mount parks")
+                # The unpark applies the tracking setting.
+                self._rotation_tracking = False
                 self._reset_drift_compensation_data()
                 self._parked = True
                 self._sync_after_init = None
@@ -2050,6 +2091,8 @@ class MountControlBase:
             # Do nothing, until we receive a command to initialize the mount.
             return
         if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+            # The connect applies the tracking setting.
+            self._rotation_tracking = False
             self.init_interrupted = False
             while retry_count > 0 and not self.init_mount(
                 solve_ra_deg=self.init_solve_ra, solve_dec_deg=self.init_solve_dec
