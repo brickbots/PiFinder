@@ -1092,6 +1092,9 @@ class UIObjectDetails(UIModule):
     def key_number(self, number):
         """Mount control keys, in every display mode."""
         if not self.mount_control:
+            # The goto and park keys say why they do nothing.
+            if number in (GOTO_KEY, PARK_KEY):
+                self.message(_("Mount control off"), 1)
             return
         # During a confirmation any key cancels it, and does nothing else.
         # STOP still stops. During a GOTO confirmation key 1 steps on in
