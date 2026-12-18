@@ -10,7 +10,17 @@ from PiFinder.ui.radec_entry import (
     LayoutConfig,
 )
 
+# Vega in the FK4 B1950 and FK5 J2000 catalogs.
+VEGA_B1950_RA_DEG = (18 + 35 / 60 + 14.655 / 3600) * 15
+VEGA_B1950_DEC_DEG = 38 + 44 / 60 + 9.6 / 3600
+VEGA_J2000_RA_DEG = (18 + 36 / 60 + 56.336 / 3600) * 15
+VEGA_J2000_DEC_DEG = 38 + 47 / 60 + 1.28 / 3600
+# B1950 -> J2000 does not know Vega's proper motion, which leaves it 15-20"
+# from its catalog position.
+EPOCH_TOLERANCE_DEG = 30 / 3600
 
+
+@pytest.mark.unit
 class TestCoordinateState:
     """Test the immutable CoordinateState dataclass"""
 
@@ -70,6 +80,7 @@ class TestCoordinateState:
         assert toggled_again.dec_sign == "+"
 
 
+@pytest.mark.unit
 class TestBlinkingCursor:
     """Test the BlinkingCursor against a controlled clock."""
 
@@ -101,6 +112,7 @@ class TestBlinkingCursor:
             assert cursor.is_visible()
 
 
+@pytest.mark.unit
 class TestCoordinateConverter:
     """Test coordinate conversion, with calc_utils patched at the module level."""
 
@@ -158,7 +170,34 @@ class TestCoordinateConverter:
         assert ra_deg == 157.5
         assert dec_deg == -30.25
 
+    def test_hms_dms_real_values(self):
+        """HMS/DMS through the real calc_utils: 10h30m15s, -45d15m36s"""
+        converter = CoordinateConverter()
+        ra_deg, dec_deg = converter.hms_dms_to_degrees(
+            ["10", "30", "15", "45", "15", "36"], "-"
+        )
 
+        assert ra_deg == pytest.approx(157.5625)  # 10.504167 h * 15
+        assert dec_deg == pytest.approx(-45.26)
+
+    def test_convert_epoch_j2000_unchanged(self):
+        """J2000 input (epoch 0) comes back unchanged"""
+        converter = CoordinateConverter()
+
+        assert converter.convert_epoch(157.5, -45.26, 0) == (157.5, -45.26)
+
+    def test_convert_epoch_b1950(self):
+        """B1950 input (epoch 2) is precessed to J2000"""
+        converter = CoordinateConverter()
+        ra_deg, dec_deg = converter.convert_epoch(
+            VEGA_B1950_RA_DEG, VEGA_B1950_DEC_DEG, 2
+        )
+
+        assert ra_deg == pytest.approx(VEGA_J2000_RA_DEG, abs=EPOCH_TOLERANCE_DEG)
+        assert dec_deg == pytest.approx(VEGA_J2000_DEC_DEG, abs=EPOCH_TOLERANCE_DEG)
+
+
+@pytest.mark.unit
 class TestCoordinateEntryLogic:
     """Test the main business logic class"""
 
@@ -229,6 +268,26 @@ class TestCoordinateEntryLogic:
         # Move to previous field
         logic.move_to_previous_field()
         assert logic.get_current_state().current_field == 0
+
+    def test_field_navigation_wraps_forward(self):
+        """Next on the epoch field (the last field) wraps to field 0"""
+        logic = CoordinateEntryLogic()
+        field_count = logic.get_current_format_config().field_count
+
+        for _ in range(field_count - 1):
+            logic.move_to_next_field()
+        assert logic.get_current_state().current_field == field_count - 1
+
+        logic.move_to_next_field()
+        assert logic.get_current_state().current_field == 0
+
+    def test_field_navigation_wraps_backward(self):
+        """Previous on field 0 wraps to the epoch field (the last field)"""
+        logic = CoordinateEntryLogic()
+        field_count = logic.get_current_format_config().field_count
+
+        logic.move_to_previous_field()
+        assert logic.get_current_state().current_field == field_count - 1
 
     def test_dec_sign_toggle(self):
         """Test DEC sign toggling"""
@@ -335,6 +394,7 @@ class TestCoordinateEntryLogic:
             assert dec_deg == 30.0
 
 
+@pytest.mark.unit
 class TestFormatConfig:
     """Test format configuration and validation"""
 
@@ -373,6 +433,7 @@ class TestFormatConfig:
         assert not config.validate_field(0, "abc")
 
 
+@pytest.mark.unit
 class TestCoordinateFormats:
     """Test the coordinate formats configuration"""
 
@@ -417,6 +478,7 @@ class _FakeDisplay:
     resX = 128
 
 
+@pytest.mark.unit
 class TestLayoutConfig:
     """Test layout configuration constants"""
 
@@ -651,5 +713,90 @@ class TestIntegration:
         assert state.fields[4] == ""  # Should still be empty
         assert state.current_field == 4  # Should not have advanced
 
+    def test_b1950_entry_returns_j2000(self):
+        """Vega entered in HMS/DMS with epoch B1950 comes out in J2000"""
+        logic = CoordinateEntryLogic()
 
-# All tests are unit tests by default
+        # 18h 35m 15s, +38d 44m 10s: Vega rounded to whole seconds
+        for digit in [1, 8, 3, 5, 1, 5, 3, 8, 4, 4, 1, 0]:
+            logic.handle_numeric_input(digit)
+        assert logic.get_current_state().fields == ["18", "35", "15", "38", "44", "10"]
+
+        # Go to the epoch field and select B1950
+        logic.move_to_next_field()
+        logic.cycle_epoch()
+        logic.cycle_epoch()
+        assert logic.get_current_state().current_epoch == 2
+
+        ra_deg, dec_deg = logic.get_coordinates()
+
+        assert ra_deg == pytest.approx(VEGA_J2000_RA_DEG, abs=EPOCH_TOLERANCE_DEG)
+        assert dec_deg == pytest.approx(VEGA_J2000_DEC_DEG, abs=EPOCH_TOLERANCE_DEG)
+
+
+@pytest.mark.unit
+class TestDecimalFormatDeletion:
+    """Deletion in the H/D and D/D formats.
+
+    These formats keep a fixed-width field ("00.00", "000.00") and a cursor.
+    Input overwrites the digit at the cursor, delete moves the cursor back and
+    sets that digit to 0. Both skip over the decimal point.
+    """
+
+    @staticmethod
+    def _logic_in_format(coord_format):
+        logic = CoordinateEntryLogic()
+        for _ in range(coord_format):
+            logic.switch_format()
+        assert logic.get_current_state().coord_format == coord_format
+        return logic
+
+    @staticmethod
+    def _field_and_cursor(logic):
+        state = logic.get_current_state()
+        cursor = state.cursor_positions[state.coord_format][state.current_field]
+        return state.fields[state.current_field], cursor
+
+    def test_input_skips_decimal_point(self):
+        """H/D: the third digit goes after the decimal point"""
+        logic = self._logic_in_format(1)
+
+        for digit in [1, 2, 3]:
+            logic.handle_numeric_input(digit)
+
+        assert self._field_and_cursor(logic) == ("12.30", 4)
+
+    def test_deletion_skips_decimal_point(self):
+        """H/D: delete back over the decimal point to the digit before it"""
+        logic = self._logic_in_format(1)
+        for digit in [1, 2, 3]:
+            logic.handle_numeric_input(digit)
+
+        logic.handle_deletion()
+        assert self._field_and_cursor(logic) == ("12.00", 3)
+
+        logic.handle_deletion()
+        assert self._field_and_cursor(logic) == ("10.00", 1)
+
+        logic.handle_deletion()
+        assert self._field_and_cursor(logic) == ("00.00", 0)
+
+    def test_deletion_in_decimal_format(self):
+        """D/D: three integer digits, delete clears them from the right"""
+        logic = self._logic_in_format(2)
+        for digit in [1, 2, 3]:
+            logic.handle_numeric_input(digit)
+        assert self._field_and_cursor(logic) == ("123.00", 3)
+
+        logic.handle_deletion()
+        assert self._field_and_cursor(logic) == ("120.00", 2)
+
+    def test_deletion_at_field_start_does_nothing(self):
+        """Delete with the cursor at position 0 keeps the field and the cursor"""
+        logic = self._logic_in_format(1)
+
+        for _ in range(3):
+            logic.handle_deletion()
+
+        assert self._field_and_cursor(logic) == ("00.00", 0)
+        assert logic.get_current_state().current_field == 0

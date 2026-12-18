@@ -109,3 +109,20 @@ def test_the_write_keeps_the_file_mode_and_leaves_no_temp_file(config_dir):
     assert mode == 0o644
     leftovers = [p.name for p in config_dir.iterdir() if p.suffix == ".tmp"]
     assert leftovers == []
+
+
+@pytest.mark.unit
+def test_reset_filters_restores_an_item_removed_from_a_default_list(config_dir):
+    """A multi-select menu edits the list from get_option in place."""
+    write_config(config_dir, {})
+    cfg = config.Config()
+
+    selected = cfg.get_option("filter.object_types")
+    assert "Gx" in selected
+    selected.remove("Gx")
+    cfg.set_option("filter.object_types", selected)
+
+    cfg.reset_filters()
+
+    assert "Gx" in cfg.get_option("filter.object_types")
+    assert "filter.object_types" not in read_config(config_dir)
