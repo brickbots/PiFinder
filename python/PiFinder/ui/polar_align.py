@@ -37,6 +37,7 @@ from PiFinder.mountcontrol_interface import (
     counterweight_up,
     local_sidereal_deg,
     plan_ra_rotation,
+    plan_start_position,
 )
 from PiFinder.polar_alignment import (
     correction_target,
@@ -67,6 +68,9 @@ MIN_STEP_DEG = 10.0
 # A platform also works nearer the pole, but not on it.
 AIM_POLE_MOUNT_DEG = (6.0, 12.0)
 AIM_POLE_PLATFORM_DEG = (2.0, 12.0)
+# The mount phases of a goto. The wizard does not capture while the mount
+# moves to a target.
+MOUNT_GOTO_PHASES = ("MOUNT_TARGET_ACQUISITION_MOVE", "MOUNT_TARGET_ACQUISITION_REFINE")
 # The fit rating: "ok" below FIT_OK_ARCMIN of estimated axis error
 # (fit_error_arcmin), "mid" below FIT_MID_ARCMIN, else "bad".
 FIT_OK_ARCMIN = 15.0
@@ -384,9 +388,16 @@ class UIPolarAlign(UIModule):
         """The good pole distances of point 1 in this mode."""
         return AIM_POLE_MOUNT_DEG if self._mount_mode() else AIM_POLE_PLATFORM_DEG
 
+    def _mount_moves(self) -> bool:
+        """Mount mode: True while the mount does a goto."""
+        status = self._connected_mount() if self._mount_mode() else None
+        return status is not None and status.phase in MOUNT_GOTO_PHASES
+
     def _aim_lines(self) -> List[Tuple[str, int]]:
         """The guidance of point 1, as (text, fill) lines: what to aim at,
         and the pole distance of the live solve."""
+        if self._mount_moves():
+            return [(_("The mount moves."), 192), (_("Wait for it."), 192)]
         low, high = self._aim_band()
         distance = self._pole_distance()
         # TRANSLATORS: {low} and {high} are pole distances in degrees
@@ -857,6 +868,8 @@ class UIPolarAlign(UIModule):
         elif pending and options is not None and not turn and not capture_here:
             # TRANSLATORS: hint bar; {minus} is the MINUS button glyph
             capture_hint = _("{minus} CANCEL").format(minus=self._MINUS_)
+        if point_number == 1 and mount and not self._mount_lost():
+            number_hints.append(_("5 GOTO START"))
         if point_number > 2:
             number_hints.append(_("0 SOLVE NOW"))
         self._draw_hints(capture_hint, "  ".join(number_hints) or None)
@@ -1029,8 +1042,8 @@ class UIPolarAlign(UIModule):
         self.update(force=True)
 
     def _mount_ready(self) -> bool:
-        """Mount mode: True when the mount is connected and not parked.
-        Else show the cause and return False."""
+        """Mount mode: True when the mount is connected, not parked and
+        not in a goto. Else show the cause and return False."""
         status = self._connected_mount()
         if status is None:
             self.message(_("Mount lost"), 2)
@@ -1038,7 +1051,46 @@ class UIPolarAlign(UIModule):
         if status.parked:
             self.message(_("Mount parked"), 2)
             return False
+        if status.phase in MOUNT_GOTO_PHASES:
+            self.message(_("Wait: mount moves"), 2)
+            return False
         return True
+
+    def _goto_start(self) -> None:
+        """Key 5 on point 1 in mount mode: send the mount to a start
+        position about 8° from the pole, with room for both turns
+        (plan_start_position). The user then captures point 1 as usual."""
+        if not (self._mount_mode() and not self.solves and self._mount_ready()):
+            return
+        status = self._connected_mount()
+        location = self.snapshot.location()
+        dt = self.snapshot.datetime()
+        if status is None or dt is None or not self.snapshot.altaz_ready():
+            self.message(_("Need GPS lock"), 2)
+            return
+        lst = local_sidereal_deg(dt, location.lon)
+        hour_angle = 0.0 if status.ra_deg is None else wrap180(lst - status.ra_deg)
+        start = plan_start_position(
+            location.lat,
+            hour_angle,
+            MOUNT_ROTATION_DEG,
+            MAX_POINTS - 1,
+            MOUNT_ROTATION_MIN_DEG,
+            self._rotation_min_alt(),
+        )
+        if start is None:
+            self.message(_("No start found: aim by hand"), 3)
+            return
+        start_ha, start_dec = start
+        # JNow, as the mount position: the goto has no epoch.
+        self.command_queues["mountcontrol"].put(
+            {
+                "type": "goto_target",
+                "ra": (lst - start_ha) % 360.0,
+                "dec": start_dec,
+            }
+        )
+        self.message(_("GoTo start"), 2)
 
     def _capture_or_turn(self) -> None:
         """SQUARE in AIM. In mount mode the first capture needs a safe plan
@@ -1106,7 +1158,10 @@ class UIPolarAlign(UIModule):
             self._compute()
             self.update(force=True)
         elif number == 5:
-            self._turn_rest()
+            if self.solves:
+                self._turn_rest()
+            else:
+                self._goto_start()
             self.update(force=True)
 
     # ── Marking-menu actions ──────────────────────────────────────────────────

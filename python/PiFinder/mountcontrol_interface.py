@@ -406,6 +406,59 @@ def plan_ra_rotation(
     return None if best is None else best[1]
 
 
+# The GoTo start of the polar alignment: the pole distances to try, best
+# first, and the hour angles from the meridian to try, farthest first.
+START_POLE_DISTANCES_DEG = (8.0, 10.0, 7.0, 12.0, 6.0, 15.0, 20.0, 30.0, 45.0, 60.0)
+START_HOUR_ANGLES_DEG = (75.0, 65.0, 55.0, 45.0, 35.0, 25.0, 15.0)
+
+
+def plan_start_position(
+    lat_deg: float,
+    hour_angle_deg: float,
+    step_deg: float,
+    count: int,
+    min_step_deg: float,
+    min_alt_deg: float = RA_ROTATION_MIN_ALT_DEG,
+) -> Optional[tuple[float, float]]:
+    """A start position (hour angle, declination) in degrees for the polar
+    alignment: `count` RA rotations of step_deg fit inside the limits of
+    plan_ra_rotation from there. None if no position has room for
+    rotations of min_step_deg.
+
+    It tries the pole distances of START_POLE_DISTANCES_DEG in order. For
+    each it tries the hour angles of START_HOUR_ANGLES_DEG, first on the
+    side of the meridian of hour_angle_deg (a short slew). The first
+    position with the full step wins, else the position with the largest
+    step. A start far from the meridian gives the turns toward the
+    meridian room. A goto there puts a German equatorial mount on the side
+    with the counterweight down.
+    """
+    pole = 1.0 if lat_deg >= 0.0 else -1.0
+    side = -1.0 if hour_angle_deg < 0.0 else 1.0
+    best: Optional[tuple[float, tuple[float, float]]] = None
+    for distance in START_POLE_DISTANCES_DEG:
+        dec = pole * (90.0 - distance)
+        for sign in (side, -side):
+            for offset in START_HOUR_ANGLES_DEG:
+                hour_angle = sign * offset
+                step = plan_ra_rotation(
+                    hour_angle,
+                    dec,
+                    lat_deg,
+                    step_deg,
+                    count,
+                    min_step_deg,
+                    min_alt_deg,
+                )
+                if step is None:
+                    continue
+                if abs(step) >= step_deg:
+                    return hour_angle, dec
+                if best is None or abs(step) > best[0]:
+                    best = (abs(step), (hour_angle, dec))
+    return None if best is None else best[1]
+
+
 @dataclasses.dataclass
 class RaRotation:
     """The running RA rotation."""

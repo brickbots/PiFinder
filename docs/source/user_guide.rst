@@ -1262,9 +1262,11 @@ farther and capture again.
 To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
 then:
 
-1. Aim the telescope 6° to 12° from the pole, until the screen shows **OK**, for example
-   **Pole 8° OK**.  Wait for a recent solve, and press **SQUARE** to capture the first
-   point.
+1. Press **5** for the GoTo start.  The mount moves to a start about 8° from the pole, with
+   room for both turns, and the screen shows **The mount moves**.  You can also aim by hand,
+   6° to 12° from the pole, until the screen shows **OK**, for example **Pole 8° OK**.  When
+   the mount stands still, wait for a recent solve, and press **SQUARE** to capture the
+   first point.
 2. The mount turns its right ascension axis, and the screen shows **TURNING RA**.  Keep clear
    of the telescope.  When the mount stands still, the PiFinder waits 2 seconds and captures
    the second point by itself.
@@ -1370,7 +1372,8 @@ On an equatorial mount that you turn yourself, in the platform mode:
 
 On an equatorial mount in the mount mode:
 
-- Point the telescope roughly 7–10° off the mount's polar axis, as above.
+- Point the telescope roughly 7–10° off the mount's polar axis, as above.  The GoTo start
+  (key **5**) does this for you.
 - The mount sweeps two turns of up to 30° each from your aim, so the first capture is one
   end of the sweep and not the middle.
 - The fit starts with Roll On, as every measurement does.  Set Roll Off in the Quick Menu

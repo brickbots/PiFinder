@@ -108,7 +108,7 @@ from PiFinder.types.mount import (
 )
 from PiFinder.ui import polar_align
 from PiFinder.ui.log import UILog
-from PiFinder.ui.polar_align import PAState, UIPolarAlign
+from PiFinder.ui.polar_align import PAState, UIPolarAlign, wrap180
 from PiFinder.ui.dateentry import UIDateEntry
 from PiFinder.ui.sqm_calibration import UISQMCalibration
 from PiFinder.ui.sqm_sweep import UISQMSweep
@@ -2469,3 +2469,54 @@ def test_polar_align_pole_distance_in_the_south(polar_rig, monkeypatch):
     assert module._pole_distance() is None
     polar_rig.show(100.0, dec=-82.0)
     assert module._pole_distance() == pytest.approx(8.0)
+
+
+@pytest.mark.integration
+def test_polar_align_goto_start(polar_rig, monkeypatch):
+    """Key 5 on point 1 sends the mount to the start: 8° from the pole,
+    far from the meridian. During the goto the wizard does not capture.
+    From the start, the first turn is a full step toward the meridian."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 20.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()  # intro -> aim
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "5 GOTO START" in texts
+
+    module.key_number(5)
+    goto = polar_rig.sent()
+    assert goto["type"] == "goto_target" and "epoch" not in goto
+    assert goto["dec"] == pytest.approx(82.0)
+    assert wrap180(polar_rig.lst_deg - goto["ra"]) == pytest.approx(75.0, abs=0.01)
+    module.message.assert_called_with("GoTo start", 2)
+
+    texts.clear()
+    polar_rig.show(ra, phase="MOUNT_TARGET_ACQUISITION_MOVE", fresh=False)
+    assert "The mount moves." in texts
+    module.key_square()
+    module.message.assert_called_with("Wait: mount moves", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+
+    ra = goto["ra"]
+    polar_rig.show(ra, dec=goto["dec"], fresh=False)
+    module.key_square()
+    polar_rig.show(ra, dec=goto["dec"])
+    assert len(module.solves) == 1
+    first = polar_rig.sent()
+    assert first["angle_deg"] == pytest.approx(30.0, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_goto_start_only_in_mount_mode(platform_rig):
+    module = platform_rig.module
+    ra = (platform_rig.lst_deg - 20.0) % 360.0
+    platform_rig.show(ra, fresh=False)
+    module.key_square()
+    texts = _drawn_texts(module)
+    platform_rig.show(ra, fresh=False)
+    assert "5 GOTO START" not in texts
+    module.key_number(5)
+    assert platform_rig.mount_queue.empty()

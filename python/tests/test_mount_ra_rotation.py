@@ -14,6 +14,7 @@ from PiFinder.mountcontrol_interface import (
     MountControlPhases,
     counterweight_up,
     plan_ra_rotation,
+    plan_start_position,
     ra_rotation_room,
 )
 from PiFinder.state import Location, SharedStateObj
@@ -640,6 +641,42 @@ def test_stop_drops_a_waiting_rotation():
     assert not mount._pending
     with pytest.raises(Empty):
         mount._next_command()
+
+
+# The GoTo start of the polar alignment.
+
+
+@pytest.mark.parametrize(
+    "lat, hour_angle, expected",
+    [
+        (LAT, -30.0, (-75.0, 82.0)),  # east of the meridian: stay east
+        (LAT, 10.0, (75.0, 82.0)),
+        (34.0, 0.0, (75.0, 82.0)),  # on the meridian: west
+        (-33.0, -50.0, (-75.0, -82.0)),  # southern site
+    ],
+)
+def test_start_is_8_degrees_from_the_pole_with_room(lat, hour_angle, expected):
+    start = plan_start_position(lat, hour_angle, 30.0, 2, 11.0)
+    assert start == pytest.approx(expected)
+    # Two full turns toward the meridian have room from there.
+    step = plan_ra_rotation(start[0], start[1], lat, 30.0, 2, 11.0)
+    assert step is not None and abs(step) == pytest.approx(30.0)
+    assert (step > 0) == (start[0] > 0)  # east turns from the west side
+
+
+@pytest.mark.parametrize("lat", [5.0, 12.0, 20.0, -8.0, 70.0, 89.0])
+@pytest.mark.parametrize("min_alt", [15.0, 30.0])
+def test_start_has_room_at_every_latitude(lat, min_alt):
+    """Near the equator the pole is low. The start then is farther from
+    the pole, but the turns have room inside the limits."""
+    start = plan_start_position(lat, 20.0, 30.0, 2, 11.0, min_alt)
+    assert start is not None
+    step = plan_ra_rotation(start[0], start[1], lat, 30.0, 2, 11.0, min_alt)
+    assert step is not None and abs(step) >= 11.0
+
+
+def test_no_start_without_room():
+    assert plan_start_position(LAT, 0.0, 30.0, 2, 11.0, 89.0) is None
 
 
 # Item 7: the names of the attributes.
