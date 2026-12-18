@@ -650,6 +650,11 @@ class MountControlBase:
         """
         return rate == track_rates.SIDEREAL
 
+    def reported_track_rate(self) -> Optional[str]:
+        """The track rate (track_rates) that the mount reports now, or None
+        when the mount does not report it. Override in subclasses."""
+        return None
+
     def refresh_track_rate(self) -> None:
         """Called from the main loop. A mount that follows the Moon or the
         Sun with custom rates updates them here."""
@@ -714,11 +719,20 @@ class MountControlBase:
         subclasses."""
         return False
 
-    def apply_tracking(self) -> bool:
-        """Track at the sidereal rate when the tracking setting is on, else
-        stop tracking. Return True if the mount got the command. Override
-        in subclasses."""
+    def send_tracking_setting(self) -> bool:
+        """Turn the tracking of the mount on or off as the tracking setting
+        says. Return True if the mount got the command. Override in
+        subclasses."""
         return False
+
+    def apply_tracking(self) -> bool:
+        """Turn tracking on or off as the tracking setting says
+        (send_tracking_setting). A mount that tracks then gets the stored
+        track rate (track_rate). Return True if the mount got the tracking
+        command."""
+        sent = self.send_tracking_setting()
+        self._set_track_rate(self.track_rate)
+        return sent
 
     def tracking_off(self) -> bool:
         """True when the tracking setting is off and the mount can turn its
@@ -730,10 +744,11 @@ class MountControlBase:
         """Apply a new tracking setting at once.
 
         A connected mount that is not parked starts or stops tracking now,
-        with a mount message. Tracking on uses the track rate (track_rate).
-        A parked mount gets the setting at its unpark, a mount that is not
-        connected at its connect, a follow at its end. Drift compensation
-        starts a new window. Tracking off ends keep centred for the target.
+        with a mount message. Tracking on uses the stored track rate
+        (apply_tracking). A parked mount gets the setting at its unpark, a
+        mount that is not connected at its connect, a follow at its end.
+        Drift compensation starts a new window. Tracking off ends keep
+        centred for the target.
         """
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._start_drift_window()
@@ -752,12 +767,6 @@ class MountControlBase:
             return
         if self.apply_tracking():
             on = self.tracking_enabled()
-            if (
-                on
-                and self.track_rate != track_rates.SIDEREAL
-                and not self.apply_track_rate(self.track_rate)
-            ):
-                self.track_rate = track_rates.SIDEREAL
             logger.info("Tracking %s", "on" if on else "off")
             self.notify(_("Tracking on") if on else _("Tracking off"))
 
@@ -1233,12 +1242,13 @@ class MountControlBase:
             return self._follow_status_text()
         if self.mount_parked():
             return _("Parked")
+        text = texts.get(self.state, str(self.state.name))
         if self.tracking_off() and self.state in (
             MountControlPhases.MOUNT_TRACKING,
             MountControlPhases.MOUNT_DRIFT_COMPENSATION,
         ):
-            return _("No tracking")
-        text = texts.get(self.state, str(self.state.name))
+            text = _("No tracking")
+        # The stored track rate, also while tracking is off.
         if self.track_rate != track_rates.SIDEREAL and self.state in (
             MountControlPhases.MOUNT_TRACKING,
             MountControlPhases.MOUNT_DRIFT_COMPENSATION,
@@ -1412,19 +1422,35 @@ class MountControlBase:
         return success
 
     def _set_track_rate(self, rate: str) -> None:
+        """Track at this rate (track_rates). With tracking off, PiFinder
+        stores the rate only: the mount gets it when tracking goes on
+        (apply_tracking)."""
         if rate not in track_rates.TRACK_RATES:
             logger.warning("Unknown track rate %s", rate)
             rate = track_rates.SIDEREAL
-        if rate == self.track_rate and rate == track_rates.SIDEREAL:
+        if self.tracking_off():
+            self.track_rate = rate
             return
-        if self.apply_track_rate(rate):
+        self._send_track_rate(rate)
+
+    def _send_track_rate(self, rate: str) -> None:
+        """Make the mount track at this rate and store it (track_rate). A
+        mount that reports this rate gets nothing. A rate that the mount
+        cannot do gives a warning and the sidereal rate."""
+        if self._mount_at_rate(rate) or self.apply_track_rate(rate):
             if rate != self.track_rate and rate != track_rates.SIDEREAL:
                 self.notify(_("Track rate") + " " + track_rate_label(rate))
             self.track_rate = rate
             return
         self.warn(_("No such track rate"))
-        if self.apply_track_rate(track_rates.SIDEREAL):
+        if self._mount_at_rate(track_rates.SIDEREAL) or self.apply_track_rate(
+            track_rates.SIDEREAL
+        ):
             self.track_rate = track_rates.SIDEREAL
+
+    def _mount_at_rate(self, rate: str) -> bool:
+        """True if the mount reports that it tracks at this rate."""
+        return self.reported_track_rate() == rate
 
     #
     # Follow of a moving target
@@ -1474,14 +1500,14 @@ class MountControlBase:
         self._follow_offset = (0.0, 0.0)
         self._follow_solve_time = time.time()
         self._follow_motion = None
-        # A follow starts from sidereal tracking: the mount leaves a lunar
-        # or solar track mode.
-        self._set_track_rate(track_rates.SIDEREAL)
         # The follow controls the tracking. Custom track rates need tracking
         # on, also with the tracking setting off. The end of the follow
         # restores the setting.
         if self.tracking_off():
             self.set_tracking(True)
+        # A follow starts from sidereal tracking: the mount leaves a lunar
+        # or solar track mode.
+        self._send_track_rate(track_rates.SIDEREAL)
         self._reset_drift_compensation_data()
         logger.info("Following %s", follow.name)
         self.notify(_("Follow") + " " + follow.name)
@@ -1611,11 +1637,13 @@ class MountControlBase:
         # The follow moved the mount: a plate solve from before this time
         # can show another position.
         self._last_motion = time.time()
+        self.restore_sidereal_tracking()
         if self._follow_tracking_off or self.tracking_off():
-            # Back to the tracking setting.
+            # Back to the tracking setting. Tracking on uses the stored
+            # track rate.
             self._follow_tracking_off = False
             self.set_tracking(self.tracking_enabled())
-        self.restore_sidereal_tracking()
+            self._set_track_rate(self.track_rate)
         if self.state == MountControlPhases.MOUNT_TARGET_FOLLOW:
             self.state = MountControlPhases.MOUNT_TRACKING
 
@@ -2420,6 +2448,9 @@ class MountControlBase:
             # Do nothing, until we receive a command to initialize the mount.
             return
         if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+            # A connect tracks at the sidereal rate (init_mount applies the
+            # tracking setting with this rate).
+            self.track_rate = track_rates.SIDEREAL
             self.init_interrupted = False
             while retry_count > 0 and not self.init_mount(
                 solve_ra_deg=self.init_solve_ra, solve_dec_deg=self.init_solve_dec
@@ -2457,8 +2488,6 @@ class MountControlBase:
             # Clear the init solve coordinates after successful initialization
             self.init_solve_ra = None
             self.init_solve_dec = None
-            # init_mount sets the sidereal track mode.
-            self.track_rate = track_rates.SIDEREAL
             self.state = MountControlPhases.MOUNT_TRACKING
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""

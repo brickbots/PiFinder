@@ -728,15 +728,12 @@ class MountControlIndi(MountControlBase):
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
 
-    def apply_tracking(self) -> bool:
-        """Set the sidereal track mode, then turn tracking on or off as the
-        tracking setting says. The custom rates of drift compensation and
-        of a lunar or solar track rate end. A driver without
-        TELESCOPE_TRACK_STATE keeps its own tracking. Return True if
-        TELESCOPE_TRACK_STATE was sent."""
+    def send_tracking_setting(self) -> bool:
+        """Turn tracking on or off as the tracking setting says. The custom
+        rates of drift compensation and of a lunar or solar track rate end.
+        A driver without TELESCOPE_TRACK_STATE keeps its own tracking.
+        Return True if TELESCOPE_TRACK_STATE was sent."""
         self.restore_sidereal_tracking()
-        if self._has("TELESCOPE_TRACK_MODE"):
-            self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
         self._custom_tracking = False
         self._last_drift = None
         return self.set_tracking(self.settings.tracking)
@@ -1205,9 +1202,27 @@ class MountControlIndi(MountControlBase):
         logger.info("%s rate as custom track rates: %s", rate, values)
         return True
 
+    def reported_track_rate(self) -> Optional[str]:
+        """The track rate of the ON element of TELESCOPE_TRACK_MODE.
+        TRACK_CUSTOM counts as the rate of the body whose custom rates
+        PiFinder set (_body_custom_rate). None without the property or for
+        another mode."""
+        if self.device is None:
+            return None
+        prop = self.client.get_property(self.device, "TELESCOPE_TRACK_MODE")
+        if prop is None:
+            return None
+        if prop.elements.get("TRACK_CUSTOM") is True:
+            return self._body_custom_rate
+        for rate, mode in track_rates.INDI_TRACK_MODES.items():
+            if prop.elements.get(mode) is True:
+                return rate
+        return None
+
     def refresh_track_rate(self) -> None:
-        """The rates of the Moon change in hours: update them every minute."""
-        if self._body_custom_rate is None:
+        """The rates of the Moon change in hours: update them every minute.
+        Not while tracking is off."""
+        if self._body_custom_rate is None or self.tracking_off():
             return
         if time.time() - self._body_rate_time < track_rates.RATE_STEP_S:
             return

@@ -1263,10 +1263,11 @@ def test_park_and_unpark_use_telescope_park():
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     client.sent.clear()
     _run(mount, {"type": "unpark"})
+    # The driver does not show the sidereal mode: it gets it after TRACK_ON.
     assert client.sent == [
         ("switch", "TELESCOPE_PARK", "UNPARK"),
-        ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL"),
         ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON"),
+        ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL"),
     ]
     assert mount.state == MountControlPhases.MOUNT_TRACKING
 

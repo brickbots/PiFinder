@@ -225,8 +225,10 @@ Tracking
 
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
-   Tracking on uses the rate of the **Track Rate** setting.  A parked mount gets the
-   setting when you unpark it.  A follow of a moving object controls the tracking
+   Tracking on uses the last track rate: that of the last GoTo or of a change of the
+   **Track Rate** setting.  With tracking off, the PiFinder sends no track rate to the
+   mount: the mount gets it when tracking goes on.  A parked
+   mount gets the setting when you unpark it.  A follow of a moving object controls the tracking
    itself: it turns tracking on while it runs, or off for an object that stays at one
    altitude and azimuth.  At its end the mount tracks as the setting says.  A change
    during a follow applies at its end.  A mount whose INDI driver has no tracking switch keeps its own

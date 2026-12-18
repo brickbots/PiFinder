@@ -1,6 +1,7 @@
 """Sidereal, lunar and solar track rates."""
 
 import datetime
+from unittest.mock import Mock, call
 
 import pytest
 
@@ -53,6 +54,20 @@ def test_goto_applies_the_track_rate_of_the_command():
     assert mount.track_rate == "sidereal"
     mount.state = MountControlPhases.MOUNT_TRACKING
     assert mount.status_text() == "Tracking"
+
+
+def test_a_goto_with_tracking_off_stores_the_rate_only():
+    mount = FakeMount(dt=DT)
+    mount.tracking_enabled = Mock(return_value=False)
+    mount.can_set_tracking = Mock(return_value=True)
+    mount.command(
+        {"type": "goto_target", "ra": 10.0, "dec": 5.0, "track_rate": "lunar"}
+    )
+    mount.apply_track_rate.assert_not_called()
+    assert mount.track_rate == "lunar"
+    assert call("Track rate Lunar") not in mount.notify.call_args_list
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    assert mount.status_text() == "No tracking Lunar"
 
 
 def test_set_track_rate_falls_back_to_sidereal():
