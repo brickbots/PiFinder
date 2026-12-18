@@ -9,6 +9,7 @@ import pytest
 
 from PiFinder import mountcontrol_interface
 from PiFinder.mountcontrol_interface import (
+    RA_ROTATION_STALE_S,
     MountControlBase,
     MountControlPhases,
     plan_ra_rotation,
@@ -478,3 +479,27 @@ def test_the_rotation_end_stops_the_tracking_again():
     mount.check_tracking()
     mount.set_tracking.assert_called_once_with(False)
     assert mount.mount_status().text == "No tracking"
+
+
+def test_a_rotation_without_position_reports_ends_after_the_stale_time(
+    monkeypatch,
+):
+    """The position time and the rotation clock are both monotonic. The
+    wall clock has another base and does not count."""
+    clock = {"monotonic": 1000.0, "wall": 1.8e9}
+    monkeypatch.setattr(
+        mountcontrol_interface.time, "monotonic", lambda: clock["monotonic"]
+    )
+    monkeypatch.setattr(mountcontrol_interface.time, "time", lambda: clock["wall"])
+    mount = RotatingMount()
+    started = rotate(mount, -20.0)
+    assert started == 1000.0
+    clock["monotonic"] += 1.0
+    clock["wall"] += 1.0
+    mount.mount_current_position(mount.current_ra - 5.0, mount.current_dec)
+    mount.check_motion_timeout(1001.0 + RA_ROTATION_STALE_S - 0.1)
+    assert mount.mount_status().rotation == ROTATION_TURNING
+    mount.check_motion_timeout(1001.0 + RA_ROTATION_STALE_S + 0.1)
+    assert mount.mount_status().rotation == ROTATION_STALE
+    mount.stop_motion.assert_called_once()
+    assert "No mount position" in mount.warnings()

@@ -526,7 +526,7 @@ class MountControlBase:
         # frame, so REFINE syncs again even when the solve is on target.
         self._sync_stale: bool = False
 
-        # When the mount sent its last position.
+        # The time.monotonic() at which the mount sent its last position.
         self._last_position_time: float = 0.0
         # The running RA rotation, or None. Its timer is _motion_started.
         self._rotation: Optional[RaRotation] = None
@@ -1122,7 +1122,7 @@ class MountControlBase:
         logger.debug(f"Mount current position: RA={ra_deg:.4f}°, Dec={dec_deg:.4f}°")
         self.current_ra = ra_deg
         self.current_dec = dec_deg
-        self._last_position_time = time.time()
+        self._last_position_time = time.monotonic()
 
     def mount_target_reached(self) -> None:
         """Notification that the mount has reached the target position and stopped slewing.
