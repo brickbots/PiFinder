@@ -60,6 +60,10 @@ On the PiFinder
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
    - **Tracking**: On (default) or Off (see **Tracking** below).
+   - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
+     below).
+   - **Max wait**: the longest wait for a satellite at its meet point.  Values: 15
+     min, 30 min (default), 1 h, 2 h (see **Follow a moving object** below).
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
      default.  For another address, use the web interface.
@@ -270,14 +274,58 @@ Tracking
 
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
-   Tracking on uses the last track rate: that of the last GoTo or of a change of the
-   **Track Rate** setting.  With tracking off, the PiFinder sends no track rate to the
-   mount: the mount gets it when tracking goes on.  A parked
-   mount gets the setting when you unpark it.  A follow of a moving object controls the tracking
-   itself: it turns tracking on while it runs, or off for an object that stays at one
-   altitude and azimuth.  At its end the mount tracks as the setting says.  A change
-   during a follow applies at its end.  A mount whose INDI driver has no tracking switch keeps its own
-   tracking: the setting does nothing there.  The default is On.
+   A parked mount gets the setting when you unpark it.  A follow of a moving object
+   controls the tracking itself (see **Follow a moving object** below).  A change
+   during a follow applies at its end.  A mount whose INDI driver has no tracking
+   switch keeps its own tracking.  The setting does nothing there.  The default is
+   On.
+
+Track rate
+   Tracking on uses the stored track rate.  A GoTo stores the rate of its object.
+   With **Track Rate** at **Auto** (default), the Moon gets the lunar rate, the Sun
+   gets the solar rate, and all other objects get the sidereal rate.  **Sidereal**,
+   **Lunar** and **Solar** apply at once and to each GoTo.  **Auto** applies at the
+   next GoTo.  With tracking off, the PiFinder stores the rate and sends it when
+   tracking goes on.  A mount without the lunar or solar mode gets custom rates from
+   the PiFinder.  If the mount cannot track at the rate, the PiFinder shows **No
+   such track rate**, and the mount tracks at the sidereal rate.  The band shows a
+   lunar or solar rate after the state, for example **TRACKING LUNAR**.
+
+Follow a moving object
+   Press **5** on a satellite to follow it.  A comet or an asteroid that moves 60
+   arcseconds per hour or more also gets a follow.  Other objects, the planets and
+   the Moon too, get a normal GoTo.  A follow needs the location and the time.
+
+   A satellite moves fast, so the mount slews to a point ahead of it and waits
+   there.  A satellite below the meet altitude gets a meet point on its next pass
+   (see **Altitude limit** below).  The band shows the stage of the follow:
+
+   - **FOLLOW SLEW**: the mount slews to the object or to a point ahead of it.
+   - **MEET 2:13 20°SE**: the mount waits at the meet point.  The band shows the
+     time to the meet, the altitude and the direction.
+   - **FOLLOW IN 12S**: the mount waits for a fast object ahead of it.
+   - **FOLLOWING**: the mount tracks the object with custom track rates.
+   - **FOLLOW PASS**: the mount has no custom track rates.  It holds the aim
+     point, and the object crosses the eyepiece.  Then the mount slews ahead again.
+
+   A follow turns tracking on, also with **Tracking** Off.  In **FOLLOW PASS**,
+   the PiFinder turns tracking off for an object that stays at one altitude and
+   azimuth, such as a geostationary satellite.  At the end of the follow, the mount
+   tracks as the **Tracking** setting says.
+
+   During a follow, the arrow keys and **2**, **4**, **6** and **8** move the path
+   of the object, not only the mount.  The follow then keeps the object where you
+   put it.  The band shows the time correction, for example **FOLLOW +1.2S**.
+   During the wait at a meet point, press an arrow when you see the satellite in
+   the eyepiece.  The PiFinder then follows it at once and shows the time
+   correction, for example **Seen +1.2s**.  More than two minutes before the meet
+   time, it shows **Too early**.  At the end of the follow, the PiFinder stores the
+   corrected orbit of the satellite and shows **Saved** and its name.
+
+   The follow ends when the object is lower than 5°.  The PiFinder then shows the
+   name and **set**, and the mount stops.  **0**, a GoTo, a park, a sync and a
+   connect also end the follow.  The step keys **3** and **9** and a change of a
+   setting do not end it.
 
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band
@@ -305,13 +353,18 @@ Altitude limit
      when it is below the limit.
    - A held arrow that moves the mount down below the limit stops, with **Altitude
      limit**.
-   - A satellite follow waits for the satellite at a meet point at 20° altitude.
-     With a limit of 20° or more and a connected mount, the meet point is 1° above
-     the limit, for example 31° for a limit of 30°.  At the start of the follow the
-     PiFinder shows **Meet 31°** and **Altitude limit**, and the mount page shows
-     the meet altitude during the wait.  A pass that does not go that high gets no
-     follow: the PiFinder shows **Target too low**, or the next pass when the
-     satellite is lower than 5°.
+   - A satellite that is below the meet altitude gets a meet point.  The meet
+     altitude is 20°.  With a limit of 20° or more, it is 1° above the limit, for
+     example 31° for a limit of 30°.  The PiFinder then shows **Meet 31°** and
+     **Altitude limit** at the start of the follow.  During the wait, the band
+     shows the time, the altitude and the direction of the meet point.  The meet
+     must come within **Max wait**.  If no pass reaches the meet altitude in that
+     time, the follow does not start.  When the satellite is lower than 5°, the
+     PiFinder then shows the next pass.  When the limit raised the meet altitude,
+     it shows **Target too low**.
+   - A follow ends at the limit.  An aim point below the limit gives **Target too
+     low**.  An object that goes down below the limit gives **Altitude limit**, and
+     the mount stops.
 
    This check is in addition to the limits of the mount itself.  With **Set mount
    limit** On, the PiFinder also writes the minimum altitude to the mount's own
