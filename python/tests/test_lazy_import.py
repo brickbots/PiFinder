@@ -1,6 +1,7 @@
 """Tests for PiFinder.lazy_import."""
 
 import importlib.util
+import pickle
 import subprocess
 import sys
 import types
@@ -64,6 +65,15 @@ def test_lazy_function_loads_when_called(fake_module):
     double = lazy_function(FAKE_NAME, "double")
     assert fake_module == []
     assert double(5) == 10
+    assert fake_module == [FAKE_NAME]
+
+
+@pytest.mark.unit
+def test_lazy_function_pickles_without_loading(fake_module):
+    # The spawn start method (macOS) pickles a Process target.
+    double = pickle.loads(pickle.dumps(lazy_function(FAKE_NAME, "double")))
+    assert fake_module == []
+    assert double(4) == 8
     assert fake_module == [FAKE_NAME]
 
 
