@@ -52,7 +52,7 @@ ALT_KEYMAP: List[int] = [
     K.ALT_LEFT, K.ALT_UP, K.ALT_DOWN, K.ALT_RIGHT, K.NA,
 ]
 LONG_KEYMAP: List[int] = [
-    K.NA, K.NA, K.NA, K.NA, K.LNG_UP,
+    K.LNG_7, K.NA, K.NA, K.NA, K.LNG_UP,
     K.NA, K.NA, K.NA, K.NA, K.LNG_LEFT,
     K.LNG_1, K.NA, K.NA, K.NA, K.LNG_DOWN,
     K.NA, K.NA, K.NA, K.LNG_SQUARE, K.LNG_RIGHT,
@@ -134,9 +134,9 @@ class HoldTracker:
     LEFT/RIGHT send their long codes after 1 s. A screen that does not use
     holds ignores the hold codes.
 
-    A long press of key 1 (after 1 s, as the other long presses) sends
-    HOLD_1 in place of LNG_1, and the release sends HOLD_END. The screen
-    then knows when the key goes up.
+    A long press of a number key of K.LONG_NUMBER_KEYS (after 1 s, as the
+    other long presses) sends its HOLD_ code in place of its LNG_ code, and
+    the release sends HOLD_END. The screen then knows when the key goes up.
 
     A long press of a key without a long code (NA in LONG_KEYMAP) sends
     the key itself: a held 5 starts a goto, a held 0 stops the mount.
@@ -144,7 +144,7 @@ class HoldTracker:
 
     # Long codes that the scanner sends as a hold code, with HOLD_END at
     # the release.
-    LONG_HOLD_CODES = {K.LNG_1: K.HOLD_1}
+    LONG_HOLD_CODES = {long: hold for long, hold in K.LONG_NUMBER_KEYS.values()}
 
     def __init__(self, keymap: List[int]):
         self._keymap = keymap

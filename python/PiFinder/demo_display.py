@@ -61,7 +61,12 @@ LONG_KEYS = {
     "DOWN": KeyboardInterface.LNG_DOWN,
     "RIGHT": KeyboardInterface.LNG_RIGHT,
     "SQUARE": KeyboardInterface.LNG_SQUARE,
-    "1": KeyboardInterface.LNG_1,
+    **{
+        str(number): long_code
+        for number, (long_code, _hold_code) in (
+            KeyboardInterface.LONG_NUMBER_KEYS.items()
+        )
+    },
 }
 ALT_KEYS = {
     "PLUS": KeyboardInterface.ALT_PLUS,

@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import MountStatus, format_step
+from PiFinder.types.mount import MountInfo, MountStatus, format_step
 
 import PiFinder.i18n  # noqa: F401
 
@@ -151,6 +151,9 @@ MOVING_COMMANDS = (
 # than this (seconds).
 GOTO_SYNC_MAX_AGE_S = 5.0
 STATUS_HEARTBEAT_S = 2.0
+# The mount process reads the mount details for MountInfo at most this
+# often, and writes them only when one changed.
+INFO_PERIOD_S = 1.0
 # Keep centred: the target is off centre when a solve is more than this part
 # of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
 # of view.
@@ -345,8 +348,18 @@ class MountControlBase:
         self._was_moving = False
         # The last status written to the shared state (publish_status).
         self._status_key: Optional[tuple] = None
-        self._status_distance: Optional[float] = None
+        self._status_moving: Optional[tuple] = None
         self._status_written: float = 0.0
+        # The time.time() of the last good connect, of the last sync, and of
+        # the last fault (_fault_text) for MountInfo.
+        self._connected_at: Optional[float] = None
+        self._synced_at: Optional[float] = None
+        self._fault_text = ""
+        self._fault_at: Optional[float] = None
+        # The last MountInfo written to the shared state (publish_info), and
+        # when publish_info last read the details.
+        self._info_written: Optional[MountInfo] = None
+        self._info_read: float = -math.inf
 
         # Drift compensation data structures
         self.drift_solve_times: list[float] = []  # Timestamps for each solve
@@ -961,6 +974,11 @@ class MountControlBase:
         logger.debug(f"Mount target reached {self.state}")
         self.target_reached = True
 
+    def mount_synced(self) -> None:
+        """Notification that a sync of the mount succeeded. The mount
+        status page shows its time."""
+        self._synced_at = time.time()
+
     def mount_stopped(self) -> None:
         """Notification that the mount has stopped.
 
@@ -1121,6 +1139,8 @@ class MountControlBase:
             error=self._last_error,
             parked=self.mount_parked(),
             slew_rate=self.held_slew_rate(),
+            ra_deg=self.current_ra,
+            dec_deg=self.current_dec,
         )
 
     def publish_status(self) -> None:
@@ -1128,6 +1148,9 @@ class MountControlBase:
         STATUS_DISTANCE_PERIOD_S and STATUS_HEARTBEAT_S)."""
         now = time.time()
         status = self.mount_status(now)
+        if status.error != self._fault_text:
+            self._fault_text = status.error
+            self._fault_at = now if status.error else None
         key = (
             status.phase,
             status.text,
@@ -1138,8 +1161,9 @@ class MountControlBase:
             status.slew_rate,
         )
         age = now - self._status_written
-        # The distance changes at each position update.
-        changed = status.distance_deg != self._status_distance
+        # The position and the distance change at each position update.
+        moving = (status.distance_deg, status.ra_deg, status.dec_deg)
+        changed = moving != self._status_moving
         if (
             key == self._status_key
             and not (changed and age >= STATUS_DISTANCE_PERIOD_S)
@@ -1148,8 +1172,34 @@ class MountControlBase:
             return
         self.shared_state.set_mount_status(status)
         self._status_key = key
-        self._status_distance = status.distance_deg
+        self._status_moving = moving
         self._status_written = now
+
+    def mount_info(self) -> MountInfo:
+        """The details for the mount status page. Subclasses add the
+        values of the driver."""
+        connected = self.state not in (
+            MountControlPhases.MOUNT_UNKNOWN,
+            MountControlPhases.MOUNT_INIT_TELESCOPE,
+        )
+        return MountInfo(
+            connected_at=self._connected_at if connected else None,
+            synced_at=self._synced_at,
+            fault_at=self._fault_at,
+        )
+
+    def publish_info(self, now: Optional[float] = None) -> None:
+        """Write the MountInfo to the shared state when it changed. It
+        reads the details at most every INFO_PERIOD_S."""
+        now = time.monotonic() if now is None else now
+        if now - self._info_read < INFO_PERIOD_S:
+            return
+        self._info_read = now
+        info = self.mount_info()
+        if info == self._info_written:
+            return
+        self.shared_state.set_mount_info(info)
+        self._info_written = info
 
     def warn(self, text: str) -> None:
         """Show a fault on the screen and keep it for the status."""
@@ -1741,6 +1791,7 @@ class MountControlBase:
             self.state = MountControlPhases.MOUNT_TRACKING
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""
+            self._connected_at = time.time()
             # The first plate solve after this time syncs the mount.
             self._sync_after_init = time.time()
             self._end_recenter()
@@ -2093,6 +2144,7 @@ class MountControlBase:
                 self.note_motion()
                 self.check_tracking()
                 self.publish_status()
+                self.publish_info()
 
                 #
                 # Process commands from UI

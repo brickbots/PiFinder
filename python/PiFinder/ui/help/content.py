@@ -213,6 +213,41 @@ def menu() -> List[Page]:
     ]
 
 
+def mount() -> List[Page]:
+    return [
+        KeyPage(
+            _("MOUNT HELP"),
+            (
+                Key("0", _("Stop")),
+                Key("1", _("Next/Prev")),
+                Key("5", _("GoTo")),
+                Key("7", _("Park/Track")),
+                Key("3", _("Step -")),
+                Key("9", _("Step +")),
+            ),
+        ),
+        TextPage(
+            _paragraphs(
+                _("Hold 1 for the previous object. Hold 7 to turn tracking on or off."),
+                # TRANSLATORS: keep {square}. It shows a key icon.
+                _("{square} confirms a park or a GoTo."),
+                _(
+                    "2, 4, 6, 8 and the arrows move the mount one step. Hold an "
+                    "arrow to keep it moving. The step sets its speed."
+                ),
+            )
+        ),
+        TextPage(
+            # TRANSLATORS: keep {square}. It shows a key icon. SYNC, STATUS,
+            # SETUP and HELP are the Quick Menu labels: use their translations.
+            _(
+                "Hold {square} for the Quick Menu. SYNC: sync to the last solve. "
+                "STATUS: mount status. SETUP: mount settings. HELP: this help."
+            )
+        ),
+    ]
+
+
 def object_details() -> List[Page]:
     return [
         KeyPage(
@@ -370,6 +405,7 @@ HELP: Dict[str, Callable[[], List[Page]]] = {
     "gpsstatus": gpsstatus,
     "log": log,
     "menu": menu,
+    "mount": mount,
     "object_details": object_details,
     "object_list": object_list,
     "polar_align": polar_align,

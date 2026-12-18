@@ -5,6 +5,7 @@ from PiFinder.ui.timeentry import UITimeEntry
 from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
+from PiFinder.ui.mount_status import UIMountStatus
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
 from PiFinder.ui.data_packs import UIDataPacks
@@ -66,6 +67,12 @@ _mount_control_menu = {
     "label": "mount_settings",
     "items": [
         {
+            # The quick menu of the mount page jumps here (STATUS).
+            "name": _("Mount status"),
+            "class": UIMountStatus,
+            "label": "mount_status",
+        },
+        {
             "name": _("Mount Control"),
             "class": UITextMenu,
             "select": "single",
@@ -93,6 +100,11 @@ _mount_control_menu = {
                 {"name": _("Eyepiece view"), "value": "eyepiece"},
                 {"name": _("Compass"), "value": "compass"},
             ],
+        },
+        {
+            # The step of a manual move back to 20 % of the field of view.
+            "name": _("Reset step"),
+            "callback": callbacks.mount_reset_step,
         },
         {
             # Off: the mount does not track, also after a connect, an

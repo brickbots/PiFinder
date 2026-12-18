@@ -10,7 +10,7 @@ from PiFinder.i18n import N_
 from PiFinder import cat_images
 from PiFinder.object_sequence import ObjectSequence, listing_keys
 from PiFinder.composite_object import MagnitudeObject
-from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
+from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu, help_option
 from PiFinder.catalog_names import designation_prefix
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
@@ -31,7 +31,7 @@ from PiFinder.ui.ui_utils import (
     draw_pointing_instructions,
 )
 from PiFinder import calc_utils
-from PiFinder.mount_settings import AUTO_PORT
+from PiFinder.mount_settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,
     CONNECT_KEY,
@@ -46,6 +46,7 @@ from PiFinder.ui.mount_page import (
     draw_mount_page,
     is_connected,
     sky_directions,
+    step_command,
 )
 import functools
 
@@ -136,9 +137,6 @@ DM_SDSS = 3  # Display mode for SDSS
 DM_CONTRAST = 4  # Display mode for Contrast Reserve explanation
 DM_MOUNT = 5  # Display mode for the mount control keys
 
-# Manual move step as a part of the true field of view.
-MOUNT_STEP_OF_TFOV = 0.2
-
 
 class UIObjectDetails(UIModule):
     """
@@ -185,13 +183,14 @@ class UIObjectDetails(UIModule):
                 ),
             ),
         )
-        # On the mount page: a sync and quick mount settings. The labels are
-        # short, as they sit on the ring of the marking menu.
+        # On the mount page: a sync, the mount status, the mount settings
+        # and the help of the mount page. The labels are short, as they sit
+        # on the ring of the marking menu.
         self._mount_marking_menu = MarkingMenu(
             up=MarkingMenuOption(label=_("SYNC"), callback=self.mm_sync),
-            left=MarkingMenuOption(label=_("ARROWS"), callback=self.mm_toggle_arrows),
+            left=help_option(),
             right=MarkingMenuOption(label=_("SETUP"), menu_jump="mount_settings"),
-            down=MarkingMenuOption(label=_("STEP"), callback=self.mm_reset_step),
+            down=MarkingMenuOption(label=_("STATUS"), menu_jump="mount_status"),
         )
         self.marking_menu = self._object_marking_menu
 
@@ -1019,6 +1018,12 @@ class UIObjectDetails(UIModule):
         screen is open."""
         return bool(self.config_object.get_option("mount_control", False))
 
+    def help_name(self) -> str:
+        """The help of the mount page on the mount page."""
+        if self.object_display_mode == DM_MOUNT:
+            return "mount"
+        return super().help_name()
+
     @property
     def shows_mount_status(self) -> bool:
         """True on the mount page: it shows the mount progress itself, so
@@ -1078,16 +1083,9 @@ class UIObjectDetails(UIModule):
 
     def set_mount_step_from_fov(self):
         """Set the manual move step from the true field of view."""
-        tfov = self.config_object.equipment.calc_tfov()
-        if tfov:
-            # The field of view also sets the keep centred limit.
-            self._mount_command(
-                {
-                    "type": "set_step_size",
-                    "step_size": tfov * MOUNT_STEP_OF_TFOV,
-                    "tfov": tfov,
-                }
-            )
+        command = step_command(self.config_object.equipment.calc_tfov())
+        if command is not None:
+            self._mount_command(command)
 
     def key_number(self, number):
         """Mount control keys, in every display mode."""
@@ -1154,19 +1152,52 @@ class UIObjectDetails(UIModule):
 
     def key_long_number(self, number: int, held: bool = False) -> None:
         """A long press of key 1 with a connected mount: the previous
-        object, and a GOTO to it after a confirmation. ``held``: the key is
-        still down, and its cell shows "Prev" bright until the release."""
-        if number != NEXT_KEY or not self.mount_control:
+        object, and a GOTO to it after a confirmation. A long press of key
+        7: tracking on or off (_toggle_tracking). ``held``: the key is still
+        down, and its cell shows the word of the long press bright until
+        the release. A long press never runs the short press of the key."""
+        if number not in (NEXT_KEY, PARK_KEY):
+            return
+        if not self.mount_control:
+            # The tracking key says why it does nothing, as key_number does.
+            if number == PARK_KEY:
+                self.message(_("Mount control off"), 1)
             return
         confirm = self._mount_page_state.confirming()
-        if confirm is not None and confirm != "goto":
-            # Any key cancels a park confirmation.
+        if confirm is not None and not (confirm == "goto" and number == NEXT_KEY):
+            # A confirmation ends, and the long press does nothing else.
+            # During a GOTO confirmation a long press of 1 steps back.
             self._mount_page_state.cancel()
+            return
+        if number == PARK_KEY:
+            self._toggle_tracking(held)
             return
         if not is_connected(self.snapshot.mount_status()):
             return
         self._mount_page_state.long_press(number, held)
         self._step_list(-1)
+
+    def _toggle_tracking(self, held: bool) -> None:
+        """Turn the tracking setting on or off at once, with no
+        confirmation, as the Tracking item of the mount settings does: the
+        config changes and the mount process applies it. A parked mount
+        gets the setting at the unpark. Without a connected mount nothing
+        changes, as for a short press of key 7."""
+        status = self.snapshot.mount_status()
+        if not is_connected(status):
+            self._key_feedback(PARK_KEY, _("Mount not connected"))
+            return
+        option = OPTIONS["tracking"]
+        on = not self.config_object.get_option(option, MountSettings.tracking)
+        self.config_object.set_option(option, on)
+        # The mount process applies the new setting at once.
+        self._mount_command({"type": "reload_config"})
+        if self.object_display_mode == DM_MOUNT:
+            self._mount_page_state.long_press(PARK_KEY, held)
+        text = _("Tracking on") if on else _("Tracking off")
+        if status.parked:
+            text += "\n" + _("After unpark")
+        self.message(text, 1.5)
 
     def _step_list(self, direction: int) -> None:
         """Show the next (1) or the previous (-1) object of the list, and
@@ -1224,21 +1255,6 @@ class UIObjectDetails(UIModule):
         mode = self.config_object.get_option("mount_control_arrows", "eyepiece")
         return sky_directions(mode, roll, flip, flop)
 
-    def _arrows_label(self) -> str:
-        if self.config_object.get_option("mount_control_arrows", "eyepiece") == (
-            "compass"
-        ):
-            return _("Compass")
-        return _("Eyepiece")
-
-    def mm_toggle_arrows(self, _marking_menu, _menu_item) -> bool:
-        """Switch the arrows between the eyepiece view and the compass."""
-        current = self.config_object.get_option("mount_control_arrows", "eyepiece")
-        new = "compass" if current == "eyepiece" else "eyepiece"
-        self.config_object.set_option("mount_control_arrows", new)
-        self.message(_("Arrows:") + "\n" + self._arrows_label(), 1.5)
-        return True
-
     def mm_sync(self, _marking_menu, _menu_item) -> bool:
         """Sync the mount to the last plate solve (the mount process refuses
         it on a parked mount)."""
@@ -1248,15 +1264,6 @@ class UIObjectDetails(UIModule):
         # Without coordinates the mount process syncs to the last solve.
         self._mount_command({"type": "sync"})
         self.message(_("Sync mount"), 0.5)
-        return True
-
-    def mm_reset_step(self, _marking_menu, _menu_item) -> bool:
-        self.set_mount_step_from_fov()
-        # No "%" in the msgid: Babel reads "% o" as a placeholder.
-        self.message(
-            _("Step reset") + "\n" + _("{percent} of field").format(percent="20%"),
-            1.5,
-        )
         return True
 
     def key_plus(self):

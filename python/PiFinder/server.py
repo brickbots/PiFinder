@@ -14,6 +14,7 @@ import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import indi_drivers, mount_settings
+from PiFinder.mount_report import report_sections
 from PiFinder import diagnostics
 from PiFinder.types.mount import is_connected, status_lines
 from PiFinder import timez
@@ -266,6 +267,15 @@ class MockSharedState:
     def mount_status(self):
         return None
 
+    def mount_info(self):
+        return None
+
+    def utc_datetime(self):
+        return None
+
+    def local_datetime(self):
+        return None
+
     def screen(self):
         return self._screen_img
 
@@ -327,7 +337,13 @@ class Server:
             "LNG_DOWN": self.ki.LNG_DOWN,
             "LNG_RIGHT": self.ki.LNG_RIGHT,
             "LNG_SQUARE": self.ki.LNG_SQUARE,
-            "LNG_1": self.ki.LNG_1,
+            # The long presses of the number keys: "LNG_1", "LNG_7".
+            **{
+                f"LNG_{number}": long_code
+                for number, (long_code, _hold_code) in (
+                    self.ki.LONG_NUMBER_KEYS.items()
+                )
+            },
             "POWER_BTN": self.ki.POWER_BTN,
         }
 
@@ -1196,6 +1212,15 @@ class Server:
             for model in indi_drivers.mount_models():
                 manufacturers.setdefault(model.manufacturer, []).append(model.label)
             status = self.shared_state.mount_status()
+            local_now = self.shared_state.local_datetime()
+            report = report_sections(
+                status,
+                self.shared_state.mount_info(),
+                mount_settings.MountSettings.from_config(cfg),
+                self.shared_state.location(),
+                self.shared_state.utc_datetime(),
+                None if local_now is None else local_now.tzinfo,
+            )
             return app.jinja_env.get_template("mount.html").render(
                 title=_("Mount"),
                 values=values,
@@ -1209,6 +1234,7 @@ class Server:
                 status_lines=status_lines(status),
                 connected=is_connected(status),
                 parked=status is not None and status.parked,
+                report=report,
                 error_message=error_message,
                 status_message=status_message,
             )
