@@ -66,8 +66,7 @@ A `["MOUNT", text]` item on `console_queue`: short progress text ("Slewing", "On
 `types.mount.MountInfo` in the `mount_info` snapshot slot: the details that change seldom, for the mount status page (`ui/mount_status.py`) and the table of the web Mount page (`mount_report.report_sections`). The time of the last good connect, of the last sync and of the last fault, and the driver values from the INDI client cache: the link, `DRIVER_INFO`, the OnStep "Firmware Info", the mount type, `TELESCOPE_TRACK_STATE`, `TELESCOPE_TRACK_MODE` and `TELESCOPE_PIER_SIDE`. The mount process reads them at most once a second and writes the record only when it changed. A value that the driver does not have gives no line on the page.
 
 **Sky simulator**:
-`sky_sim.SkySimulator`, started with `--sky-sim FILE|default`. In the integrator it replaces the solver output with solves made from the INDI mount position: physical position (reported minus the syncs it saw) plus a **pointing error**, with noise, failures, no solve while the mount slews, and scenario events in time. For tests and demos with no sky.
-_Avoid_: camera simulator (it makes no frames), replay (that is a telemetry recording).
+See the Positioning context. The `mount` source of the sky simulator follows the INDI mount, so goto, sync and refine can be tested with no sky.
 
 **Generic USB bridge**:
 A USB-serial chip that both GPS dongles and mount controllers use (CP210x, ATEN, Prolific). gpsd hotplug takes it, except the **mount port**.

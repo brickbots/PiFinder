@@ -226,8 +226,9 @@ def integrator(
     camera_command_queue=None,
     sky_sim: Optional[str] = None,
 ):
-    """``sky_sim``: a sky simulator settings file, or "default". The solves
-    then come from the simulator (PiFinder.sky_sim), not from the solver."""
+    """``sky_sim``: a sky simulator settings file, a scenario name or
+    "default". The solves then come from the simulator (PiFinder.sky_sim),
+    not from the solver."""
     MultiprocLogging.configurer(log_queue)
     if is_debug:
         logger.setLevel(logging.DEBUG)
