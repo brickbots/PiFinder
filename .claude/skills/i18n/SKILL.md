@@ -45,7 +45,7 @@ _(f"  {self._SQUARE_} START ALIGN")     # bad
 _(f"{count} objects")                    # bad
 ```
 
-Babel extracts the f-string verbatim including the interpolated expression, so the msgid changes every time the interpolated value does and translators can never produce a stable match. There are a few of these in `python/PiFinder/ui/align.py` — they're legacy, not a pattern to follow.
+Babel extracts the f-string verbatim including the interpolated expression, so the msgid changes every time the interpolated value does and translators can never produce a stable match.
 
 **Avoid — concatenation:**
 
