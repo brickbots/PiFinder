@@ -25,8 +25,9 @@ work.  If it does not, send the logs (see :doc:`troubleshooting`).
 Connect the mount
 -----------------
 
-Use USB if your mount has it.  Then your phone stays on the PiFinder's own WiFi
-network, and the PiFinder can stay on your home WiFi for updates.
+Use USB if your mount has it.  A USB mount does not use the WiFi.  Your phone can then
+stay on the PiFinder's own network at the telescope.  At home the PiFinder can join your
+home WiFi for updates.
 
 USB
    Connect a USB cable from the mount controller to the PiFinder.  The port is
@@ -135,11 +136,13 @@ At the start of a night
       PiFinder does not set the home position, and it does not change the pointing
       model of the mount.
    2. Turn mount control on.  The PiFinder connects, sends the location and the
-      time, and starts tracking if **Tracking** is On.  A parked mount stays parked:
-      unpark it with **7**.
+      time, and starts tracking if **Tracking** is On.  A connect does not unpark the
+      mount.  A parked mount stays parked.  To unpark it, press **7** and then
+      **SQUARE**.
    3. Wait for the first plate solve.  The PiFinder syncs the mount to it and shows
-      **Mount synced**.  Before each goto and while it centers the object, the
-      PiFinder syncs the mount again.
+      **Mount synced**.  Before a goto, the PiFinder syncs the mount again to the
+      last plate solve, if that solve is at most 5 seconds old.  While it centers the
+      object, the PiFinder syncs the mount after each move.
 
 On an object's detail screen, the number keys control the mount:
 
@@ -377,10 +380,11 @@ SkySafari connects to the PiFinder, not to the mount.  The PiFinder holds the
 connection to the mount.  Do not connect SkySafari or another app to the mount
 directly at the same time.
 
-The mount itself is not on the network.  An advanced user who wants to control the mount
-directly, for example with KStars/Ekos, can turn on **Settings > Advanced > Mount
-Network**.  The INDI server of the mount then accepts clients on port 7625.  A client
-there moves the mount without the PiFinder, so the PiFinder does not center the object.
+The mount itself is not on the network.  To control the mount directly, for example with
+KStars/Ekos, turn on Mount Network.  From the main menu, select Settings, then Advanced,
+then Mount Network.  While mount control is on, the INDI server of the mount then accepts
+clients on port 7625.  A client there moves the mount without the PiFinder, so the
+PiFinder does not center the object.
 
 
 Troubleshooting
@@ -393,8 +397,8 @@ Troubleshooting
 
 SkySafari connects, but the mount does not move
    Look at the **Mount** page of the web interface.  If the mount is not connected,
-   the PiFinder has no mount to move.  Close other apps that connect to the mount,
-   then press **1** on the PiFinder to connect again.
+   the PiFinder has no mount to move.  Close other apps that connect to the mount.
+   Then press **1** on an object's detail screen to connect again.
 
 **No WiFi in driver**
    The driver of the selected mount has no network connection.  Use USB, or select

@@ -85,8 +85,8 @@ A few things are worth knowing about the connection:
 * SkySafari sends only the position of the object, not its name.  The PiFinder looks in
   its own catalogs for an object at that position and shows that object, for example
   **M 52**.  When no catalog object is within 0.1 degrees, the PiFinder shows a **PUSH**
-  object with only the position.  To turn the name lookup off, set **Settings > Advanced >
-  GoTo Names** to Off.
+  object with only the position.  To turn the name lookup off, select Settings, then
+  Advanced, then GoTo Names, and select Off.
 * The LX200 connection does **not** move a GoTo mount.  It reads out position and sends
   objects.  To move the mount from SkySafari, use the INDI connection below.
 * Only **one** app can connect to the LX200 server at a time.  To connect from a different
@@ -102,7 +102,8 @@ SkySafari with a GoTo mount (INDI)
 
 SkySafari 7 and later (Plus or Pro) have an INDI connection.  The PiFinder shows itself as
 an INDI telescope with the name **PiFinder**.  Its position is the plate solve, so SkySafari
-shows where the telescope really points, also while the mount moves.
+shows where the telescope really points.  While the mount slews, the PiFinder cannot plate
+solve.  SkySafari then shows the mount position, corrected by the last plate solve.
 
 Set up the preset:
 
@@ -114,11 +115,11 @@ Set up the preset:
 
 What you can do from SkySafari:
 
-* **GoTo.**  Select an object and press GoTo.  With mount control on (see
+* **GoTo.**  Select an object and press GoTo.  With a connected mount (see
   :doc:`mount_control`), the PiFinder moves the mount to the object, plate solves and
-  corrects the mount until the object is centered.  Without a mount, the object goes to the
-  PiFinder's observing list, and you use Push-To guidance.  In both cases the PiFinder
-  shows the object, by name when it is in the PiFinder catalogs.  A parked mount does not
+  corrects the mount until the object is centered.  Without a connected mount, you use
+  Push-To guidance to find the object.  In both cases the PiFinder puts the object on its
+  Recent list and shows it, by name when it is in the PiFinder catalogs.  A parked mount does not
   move: SkySafari shows **Mount parked**.  A GoTo below the **Min altitude** of mount
   control does not start: the PiFinder shows **Target too low**.
 * **Stop.**  The Stop button stops the mount.
@@ -133,10 +134,14 @@ What you can do from SkySafari:
   the PiFinder asks no confirmation.  The app shows the park state as busy until the
   mount reports it.  Without a mount, or when the mount cannot park, the app shows an
   alert with the reason.
+* Without a connected mount, the direction buttons, the Tracking switch, Park and Unpark
+  show the alert **No mount**.  On a parked mount the direction buttons show **Mount
+  parked**.
 * **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The
   PiFinder does its alignment on that object, the same as the Align screen on the PiFinder.
-  The PiFinder shows "Aligned!" or "Alignment failed".  The object must be less than 5
-  degrees from the center of the PiFinder camera, else the PiFinder refuses the Align.  The
+  The PiFinder shows "Aligned!" or "Alignment failed".  The PiFinder needs a plate solve,
+  and the object must be less than 5 degrees from the center of the PiFinder camera.
+  Otherwise SkySafari shows an alert with the reason, and the PiFinder does not align.  The
   Align does not sync the mount, because the mount takes its position from the plate solve.
 * **Lock.**  Lock keeps the chart centered on the telescope position.  It is a SkySafari
   function and needs no setup.
