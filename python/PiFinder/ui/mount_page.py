@@ -173,6 +173,9 @@ class MountPageState:
     confirm_name: str = ""
     confirm_back: bool = False
     confirm_altitude: Optional[float] = None
+    # The GOTO confirmation starts a follow (a satellite, a comet or an
+    # asteroid that moves fast), so the popup says Follow.
+    confirm_follow: bool = False
     # A long press of a key: the key, when, and True while the key is still
     # down (a release event follows).
     long_key: Optional[int] = None
@@ -214,14 +217,17 @@ class MountPageState:
         name: str = "",
         back: bool = False,
         altitude: Optional[float] = None,
+        follow: bool = False,
     ) -> None:
         """Start the confirmation of a park, an unpark, or a GOTO to the
-        object ``name`` at ``altitude`` degrees."""
+        object ``name`` at ``altitude`` degrees. ``follow``: the GOTO
+        follows a moving object."""
         self.confirm_command = command
         self.confirm_until = (time.time() if now is None else now) + PARK_CONFIRM_S
         self.confirm_name = name
         self.confirm_back = back
         self.confirm_altitude = altitude
+        self.confirm_follow = follow
 
     def confirming(self, now: Optional[float] = None) -> Optional[str]:
         """The command that waits for the square key, or None. The
@@ -501,13 +507,21 @@ def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fills) -> No
         top += ink_bottom - ink_top + ROW_GAP
 
 
-def goto_question(draw, name: str, altitude: Optional[float], font, width: int) -> str:
-    """The question of a GOTO confirmation, "GoTo <name>?", and the
-    altitude of the object when it is known ("GoTo M 31? 42°"). The name
-    is cut with "…" until the question fits in width pixels."""
-    # TRANSLATORS: question in the mount confirmation popup; {name} is the
-    # object. The altitude follows it, for example "GoTo M 31? 42°".
-    template = _("GoTo {name}?")
+def goto_question(
+    draw, name: str, altitude: Optional[float], font, width: int, follow: bool = False
+) -> str:
+    """The question of a GOTO confirmation, "GoTo <name>?" or, for a
+    follow, "Follow <name>?", and the altitude of the object when it is
+    known ("GoTo M 31? 42°"). The name is cut with "…" until the question
+    fits in width pixels."""
+    if follow:
+        # TRANSLATORS: question in the mount confirmation popup; {name} is a
+        # moving object (a satellite) that the mount follows.
+        template = _("Follow {name}?")
+    else:
+        # TRANSLATORS: question in the mount confirmation popup; {name} is
+        # the object. The altitude follows it, for example "GoTo M 31? 42°".
+        template = _("GoTo {name}?")
     suffix = "" if altitude is None else f" {round(altitude):d}°"
     question = template.format(name=name) + suffix
     cut = name
@@ -597,14 +611,24 @@ def confirm_popup(
     ``font`` are the room and the font of the question."""
     if command == "goto":
         question = goto_question(
-            draw, state.confirm_name, state.confirm_altitude, font, width
+            draw,
+            state.confirm_name,
+            state.confirm_altitude,
+            font,
+            width,
+            follow=state.confirm_follow,
         )
-        # TRANSLATORS: hint in the mount confirmation popup. {square} is
-        # the square key, {up}{down} are the arrow keys that step through
-        # the list.
-        hint = _("{square} GoTo, {up}{down} list").format(
-            square=SQUARE_KEY, up=ICON_UP, down=ICON_DOWN
-        )
+        if state.confirm_follow:
+            # TRANSLATORS: hint in the mount confirmation popup of a follow.
+            # {square} is the square key, {up}{down} are the arrow keys that
+            # step through the list.
+            hint = _("{square} Follow, {up}{down} list")
+        else:
+            # TRANSLATORS: hint in the mount confirmation popup. {square} is
+            # the square key, {up}{down} are the arrow keys that step through
+            # the list.
+            hint = _("{square} GoTo, {up}{down} list")
+        hint = hint.format(square=SQUARE_KEY, up=ICON_UP, down=ICON_DOWN)
         return ConfirmPopup(question, hint)
     if command in ("park", "unpark"):
         question = _("Unpark mount?") if command == "unpark" else _("Park mount?")

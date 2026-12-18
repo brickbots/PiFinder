@@ -1200,6 +1200,10 @@ def test_object_details_next_follows_a_moving_object(
     )
     module.key_number(1)
     assert list(mount_queue.queue) == []
+    # The popup says Follow and shows no altitude: the object moves.
+    state = module._mount_page_state
+    assert state.confirm_follow is True
+    assert state.confirm_altitude is None
     module.cycle_display_mode()
     assert list(mount_queue.queue) == [follow]
     # Key 5 on the same object does the same.

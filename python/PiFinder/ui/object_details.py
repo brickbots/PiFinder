@@ -2029,11 +2029,15 @@ class UIObjectDetails(UIModule):
         if self.object_display_mode != DM_MOUNT:
             self._open_mount_page()
         self.scroll_object(direction)
+        # A moving object gets a follow: the popup says so, and shows no
+        # altitude, because the object moves.
+        follow = follow_command(self.object, self.snapshot.datetime()) is not None
         state.ask(
             "goto",
             name=self.object.display_name,
             back=direction < 0,
-            altitude=self._object_altitude(),
+            altitude=None if follow else self._object_altitude(),
+            follow=follow,
         )
         self.update()
 
