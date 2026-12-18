@@ -3,9 +3,10 @@
 # developers all run this script, so every check uses the same tools: the flake
 # dev shell, built from python/uv.lock by uv2nix.
 #
-# Usage: scripts/check.sh [lint|format|types|smoke|unit|integration|all]...
-# With no stage it runs all of them. "format" reformats the code; "lint" only
-# reports format faults.
+# Usage: scripts/check.sh [lint|format|types|smoke|unit|integration|indi|all]...
+# With no stage it runs all of them except indi. "format" reformats the code;
+# "lint" only reports format faults. "indi" runs the mount tests with the
+# device's INDI. It needs x86_64 and takes about 15 minutes.
 set -euo pipefail
 
 python_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -39,6 +40,13 @@ run_stage() {
         unit) run_pytest -m unit ;;
         # The web tests need a Selenium grid and a running PiFinder.
         integration) run_pytest -m integration --ignore-glob='tests/test_web_*' ;;
+        # The integration stage skips these tests when indiserver is not on
+        # PATH. This stage puts the device's INDI on PATH.
+        indi)
+            indi="$(nix build --no-link --print-out-paths "$repo_dir#packages.x86_64-linux.indi")"
+            PATH="$indi/bin:$PATH" run_pytest -m integration \
+                tests/test_mountcontrol_indi.py tests/test_indi_client.py tests/test_indi_drivers.py
+            ;;
         all)
             for stage in lint types smoke unit integration; do
                 run_stage "$stage"

@@ -14,9 +14,13 @@ jobs:
     # Adafruit Blinka does not know the arm runner, which is not a Pi, and
     # "import board" fails. The fake-hardware PiFinder runs as a generic PC,
     # as python/conftest.py does for the tests.
+    # The aarch64 environment has dbus-python, so the real sys_utils imports.
+    # It runs sudo, systemctl and NetworkManager calls. The fake sys_utils
+    # keeps the PiFinder away from the runner's operating system.
     env:
       BLINKA_FORCECHIP: GENERIC_X86
       BLINKA_FORCEBOARD: GENERIC_LINUX_PC
+      PIFINDER_USE_FAKE_SYS_UTILS: "1"
 
     steps:
       - name: Checkout repository
@@ -96,7 +100,7 @@ jobs:
 
           **Workflow run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           **Triggered by:** ${{ github.actor }}
-          **Branch:** ${{ inputs.branch }}" \
+          **Branch:** ${{ github.ref_name }}" \
             --label "bug"
 
       - name: Fail job after persistent test failure

@@ -68,8 +68,10 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
+    # Line coverage of the test sets (.github/workflows/coverage.yml).
+    "coverage",
     "mypy",
-    # Same ruff pin as upstream main's noxfile, so shared files keep one style.
+    # Same pin as upstream main's noxfile, so shared files keep one style.
     "ruff==0.4.8",
     "luma-emulator",
     # pyhotkey -> pynput -> evdev (sdist, kernel headers): only buildable where
@@ -310,6 +312,16 @@ ignore_errors = true
 module = ['tetra3', 'tetra3.*']
 follow_imports = "skip"
 ignore_missing_imports = true
+
+# Line coverage. Each test set writes its own data file with its own context
+# (see .github/workflows/coverage.yml), so the HTML report shows which test
+# set ran each line.
+[tool.coverage.run]
+source = ["PiFinder"]
+relative_files = true
+
+[tool.coverage.html]
+show_contexts = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]

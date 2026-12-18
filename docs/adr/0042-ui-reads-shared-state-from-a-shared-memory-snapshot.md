@@ -10,7 +10,7 @@ So the manager process also writes the most-read values into one `multiprocessin
 - Each slot holds a version, a length and a pickle, and has its own `multiprocessing.Lock`. The writer holds the lock while it writes. A reader holds it only while it copies the bytes, and decodes after it releases the lock.
 - The main loop reads one `StateSnapshot` per frame into `UIModule.snapshot`. A read is a memory copy, with no round trip. An unheld lock is taken with `sem_trywait`, so the reader keeps the GIL.
 - `StateSnapshot` has the getter names of `SharedStateObj`, so code that only reads state takes either one.
-- A heartbeat slot, written once a second, makes a reader raise `SharedStateLost` when the manager stops, as a proxy call does.
+- The reader asks whether the manager process is alive, and raises `SharedStateLost` when it has ended, as a proxy call does. The only reader is the main process, which started the manager. (A heartbeat slot did this first. A heartbeat thread that stalled for 5 s, when the computer swapped, stopped the whole app, so it was removed.)
 
 ## Considered options
 

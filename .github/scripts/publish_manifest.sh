@@ -7,6 +7,10 @@
 # concurrent writer lands first our push is rejected, and we re-fetch the new
 # tip, re-apply this run's entry onto it, and retry.
 #
+# The jobs that call this script use no concurrency group. GitHub keeps only
+# one waiting job in a group and cancels the others, so the manifest writes of
+# PR builds that finish together would be lost.
+#
 # Usage:
 #   publish_manifest.sh "<commit message>" <updater argv...>
 # The updater argv contains the literal token @MANIFEST@, replaced with the
@@ -25,7 +29,8 @@ trap 'git worktree remove --force "$WORKTREE" >/dev/null 2>&1 || true' EXIT
 git worktree add --detach "$WORKTREE" >/dev/null
 MANIFEST="$WORKTREE/update-manifest.json"
 
-for attempt in 1 2 3 4 5; do
+ATTEMPTS=10
+for attempt in $(seq 1 "$ATTEMPTS"); do
   git fetch origin "$BRANCH" >/dev/null 2>&1 || true
 
   if git show-ref --verify --quiet "refs/remotes/origin/$BRANCH"; then
@@ -58,9 +63,10 @@ for attempt in 1 2 3 4 5; do
     exit 0
   fi
 
-  echo "Push rejected by a concurrent update; retrying ($attempt/5)"
-  sleep $((attempt * 2))
+  echo "Push rejected by a concurrent update; retrying ($attempt/$ATTEMPTS)"
+  # A random part, so writers that collide do not retry at the same time.
+  sleep $((attempt * 2 + RANDOM % 5))
 done
 
-echo "Failed to publish manifest after 5 attempts" >&2
+echo "Failed to publish manifest after $ATTEMPTS attempts" >&2
 exit 1
