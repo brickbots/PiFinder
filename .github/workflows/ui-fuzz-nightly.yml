@@ -38,11 +38,11 @@ jobs:
       FUZZ_MINUTES: ${{ inputs.minutes || '30' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - name: Sync environment
-        run: uv sync --frozen
+      # The flake dev shell, built from python/uv.lock: the same Nix
+      # environment as the nox workflow, developers and the PiFinder.
+      - uses: ./.github/actions/setup-nix
+      - name: Build dev shell
+        run: nix develop ..#default -c true
       # A cache entry cannot change, so each run saves a new entry and
       # restores the newest one.
       - name: Restore the corpus
@@ -55,7 +55,7 @@ jobs:
         id: fuzz
         run: |
           mkdir -p fuzz_corpus covdata
-          uv run coverage run --context=fuzz-nightly \
+          nix develop ..#default -c coverage run --context=fuzz-nightly \
             --data-file=covdata/fuzz-nightly -m tools.ui_fuzz \
             --minutes "$FUZZ_MINUTES" \
             --seed "$GITHUB_RUN_NUMBER" \
@@ -83,11 +83,11 @@ jobs:
               echo '```'
             done
             echo '## Line coverage'
-            uv run python -m tools.coverage_summary \
+            nix develop ..#default -c python -m tools.coverage_summary \
               fuzz-nightly=covdata/fuzz-nightly \
               --commit "$GITHUB_SHA" --record coverage-record.json
           } >> "$GITHUB_STEP_SUMMARY"
-          uv run coverage html --data-file=covdata/fuzz-nightly -d htmlcov
+          nix develop ..#default -c coverage html --data-file=covdata/fuzz-nightly -d htmlcov
       - name: Upload the coverage
         if: always()
         uses: actions/upload-artifact@v4
