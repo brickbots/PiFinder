@@ -151,3 +151,10 @@ def test_a_long_click_on_one_is_a_long_press_of_one():
         KeyboardInterface.LNG_1
     )
     assert keycode_for_click("1", long_press=False, alt=False) == 1
+
+
+def test_a_long_click_on_seven_is_a_long_press_of_seven():
+    assert keycode_for_click("7", long_press=True, alt=False) == (
+        KeyboardInterface.LNG_7
+    )
+    assert keycode_for_click("7", long_press=False, alt=False) == 7

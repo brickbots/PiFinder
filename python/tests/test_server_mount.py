@@ -6,9 +6,9 @@ import time
 
 import pytest
 
-from PiFinder import main
+from PiFinder import config, main, utils
 from PiFinder import server as server_module
-from PiFinder.types.mount import MountStatus
+from PiFinder.types.mount import MountInfo, MountStatus
 
 pytestmark = pytest.mark.unit
 
@@ -16,6 +16,8 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def mount_client(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
+    # The config file of the test, not the one of the user.
+    monkeypatch.setattr(utils, "data_dir", tmp_path)
     server = server_module.Server()
     server.app.testing = True
     client = server.app.test_client()
@@ -84,3 +86,49 @@ def test_the_page_has_the_tracking_checkbox_on_by_default(mount_client):
     _server, client = mount_client
     html = client.get("/mount").get_data(as_text=True)
     assert 'name="tracking" id="tracking" checked' in html
+
+
+def _report(html: str) -> str:
+    start = html.index('id="mount_report"')
+    return html[start : html.index("</table>", start)]
+
+
+def test_the_status_table_says_when_mount_control_is_off(mount_client):
+    _server, client = mount_client
+    report = _report(client.get("/mount").get_data(as_text=True))
+    assert "Mount control off" in report
+    assert "<th" not in report
+
+
+def test_the_status_table_shows_the_report(mount_client):
+    server, client = mount_client
+    config.Config().set_option("mount_control", True)
+    now = time.time()
+    server.shared_state.mount_status = lambda: MountStatus(
+        "MOUNT_TRACKING",
+        "Tracking",
+        None,
+        0.25,
+        "LX200 OnStep",
+        now,
+        ra_deg=83.8,
+        dec_deg=-5.4,
+    )
+    server.shared_state.mount_info = lambda: MountInfo(
+        connected_at=now - 75,
+        driver="indi_lx200_OnStep",
+        tracking=False,
+        pier_side="PIER_EAST",
+    )
+    report = _report(client.get("/mount").get_data(as_text=True))
+    for text in (
+        '<th colspan="2">Connection</th>',
+        "<td>Uptime</td><td>1m 15s</td>",
+        "<td>Driver</td><td>indi_lx200_OnStep</td>",
+        "<td>Pier side</td><td>East</td>",
+        "<td>RA</td><td>05h35m12s</td>",
+    ):
+        assert text in report, text
+    # The values that the driver does not have give no row.
+    for label in ("Version", "Firmware", "Link", "Baud", "Mode", "Alt", "Faults"):
+        assert f"<td>{label}</td>" not in report and f">{label}</th>" not in report
