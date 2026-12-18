@@ -137,6 +137,9 @@ class HoldTracker:
     A long press of key 1 (after 1 s, as the other long presses) sends
     HOLD_1 in place of LNG_1, and the release sends HOLD_END. The screen
     then knows when the key goes up.
+
+    A long press of a key without a long code (NA in LONG_KEYMAP) sends
+    the key itself: a held 5 starts a goto, a held 0 stops the mount.
     """
 
     # Long codes that the scanner sends as a hold code, with HOLD_END at
@@ -144,6 +147,7 @@ class HoldTracker:
     LONG_HOLD_CODES = {K.LNG_1: K.HOLD_1}
 
     def __init__(self, keymap: List[int]):
+        self._keymap = keymap
         self._hold_code = {
             K.LEFT: K.HOLD_LEFT,
             K.UP: K.HOLD_UP,
@@ -172,8 +176,10 @@ class HoldTracker:
 
     def long_press(self, keycode: int, long_code: int) -> int:
         """The code to send for a long press of keycode: its hold code
-        (LONG_HOLD_CODES), or long_code. After a hold code the release of
-        the key sends HOLD_END."""
+        (LONG_HOLD_CODES), long_code, or the key itself when long_code is
+        NA. After a hold code the release of the key sends HOLD_END."""
+        if long_code == K.NA:
+            return self._keymap[keycode]
         hold_code = self.LONG_HOLD_CODES.get(long_code)
         if hold_code is None or self._holding is not None:
             return long_code

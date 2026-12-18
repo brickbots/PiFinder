@@ -298,10 +298,13 @@ def test_long_press_of_key_one_holds_until_the_release():
     assert tracker.long_press(one, K.LNG_1) == K.HOLD_1
     assert tracker.release(one) == [K.HOLD_END]
     assert tracker.release(one) == []
-    # Other long codes stay as they are, with no HOLD_END.
+    # A key without a long code sends the key itself, with no HOLD_END.
     five = keypad.KEYMAP.index(5)
-    assert tracker.long_press(five, K.NA) == K.NA
+    assert tracker.long_press(five, K.NA) == 5
     assert tracker.release(five) == []
+    # Other long codes stay as they are.
+    square = keypad.KEYMAP.index(K.SQUARE)
+    assert tracker.long_press(square, K.LNG_SQUARE) == K.LNG_SQUARE
 
 
 def _scan_key(keyboard_pi_module, monkeypatch, key, release_tick):
@@ -363,3 +366,14 @@ def test_a_long_press_of_one_sends_only_the_hold(keyboard_pi_module, monkeypatch
     """HOLD_1 while the key is down, HOLD_END at the release, and no 1."""
     events = _scan_key(keyboard_pi_module, monkeypatch, 1, 120)
     assert events == [K.HOLD_1, K.HOLD_END]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("key", [0, 5, 7])
+def test_a_held_key_without_a_long_code_sends_the_key_once(
+    keyboard_pi_module, monkeypatch, key
+):
+    """A held 5 starts a goto and a held 0 stops the mount: the key goes
+    out at the long press, and the release sends nothing more."""
+    assert keypad.LONG_KEYMAP[keypad.KEYMAP.index(key)] == K.NA
+    assert _scan_key(keyboard_pi_module, monkeypatch, key, 120) == [key]
