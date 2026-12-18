@@ -6100,6 +6100,410 @@ msgstr "这将使用所提供的文件恢复你的用户数据,并覆盖现有�
 msgid "Do It"
 msgstr "执行"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "A trajectory needs 2 points or more."
+msgstr "轨迹需要 2 个或更多点。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Bad RA or Dec"
+msgstr "赤经或赤纬错误"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Blur above (°/s)"
+msgstr "模糊阈值 (°/s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Clear"
+msgstr "清除"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Click the map for the start point, the waypoints and the end point."
+msgstr "在地图上点击起点、途经点和终点。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Dec (J2000)"
+msgstr "赤纬 (J2000)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Delete the tour?"
+msgstr "删除此巡游？"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Dev"
+msgstr "开发"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Failure rate (0-1)"
+msgstr "失败率 (0-1)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Faster than the blur limit: solves fail while the telescope moves."
+msgstr "超过模糊阈值：望远镜移动时解析失败。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Follow"
+msgstr "跟随"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No location: no horizon, no alt/az tours"
+msgstr "无位置：无地平线，无地平坐标巡游"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No pointing"
+msgstr "无指向"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Noise (arcsec)"
+msgstr "噪声 (角秒)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Off: solves come from the camera"
+msgstr "关闭：解析来自相机"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point"
+msgstr "指向"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Pointing error Dec (°)"
+msgstr "指向误差 赤纬 (°)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Pointing error RA (°)"
+msgstr "指向误差 赤经 (°)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "RA (J2000)"
+msgstr "赤经 (J2000)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Run"
+msgstr "运行"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scope"
+msgstr "望远镜"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky sim error"
+msgstr "天空模拟错误"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky sim off"
+msgstr "天空模拟关"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky sim on"
+msgstr "天空模拟开"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky simulator"
+msgstr "天空模拟器"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Solves per second"
+msgstr "每秒解析次数"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop at each point (s)"
+msgstr "每点停留 (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The total duration must be longer than the stops."
+msgstr "总时长必须大于停留时间。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Total duration (s)"
+msgstr "总时长 (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tour name"
+msgstr "巡游名称"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tour saved"
+msgstr "巡游已保存"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tours"
+msgstr "巡游"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Trajectory"
+msgstr "轨迹"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Undo"
+msgstr "撤销"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Zenith"
+msgstr "天顶"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Zoom in"
+msgstr "放大"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Zoom out"
+msgstr "缩小"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "saved"
+msgstr "已保存"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click adds waypoint {n} to the trajectory. Run it in the Trajectory tab."
+msgstr "点击将途经点 {n} 加入轨迹。在轨迹标签中运行。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click does nothing."
+msgstr "点击无作用。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click moves the simulated telescope from its pointing to that point at {speed} °/s. Then it tracks."
+msgstr "点击使模拟望远镜以 {speed} °/s 从当前指向移到该点，然后跟踪。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click on the map, or the RA and Dec below, points the simulated telescope. It then tracks."
+msgstr "点击地图或输入下方赤经赤纬，使模拟望远镜指向该处，然后跟踪。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click sends a GoTo to the mount. The mount syncs on the current solve, then slews. It refuses a target below the altitude limit."
+msgstr "点击向赤道仪发送 GoTo。赤道仪先按当前解析同步，然后转动。低于高度限制的目标会被拒绝。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click starts the simulator with a tracking telescope at that point. It jumps there at once."
+msgstr "点击启动模拟器，望远镜跟踪该点，并立即跳到那里。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Add a waypoint"
+msgstr "添加途经点"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Click on the map:"
+msgstr "点击地图："
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Confirm each GoTo"
+msgstr "每次 GoTo 前确认"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Drag: move the map. Wheel or pinch: zoom."
+msgstr "拖动：移动地图。滚轮或双指：缩放。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "GoTo with the mount"
+msgstr "用赤道仪 GoTo"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "GoTo {position}?"
+msgstr "GoTo {position}？"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It replaces the run of {name}."
+msgstr "它将替换 {name} 的运行。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Jump"
+msgstr "跳转"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No mount connected"
+msgstr "未连接赤道仪"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No mount is connected. Connect one on the Mount page."
+msgstr "未连接赤道仪。请在赤道仪页面连接。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Nothing"
+msgstr "无"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point the simulator"
+msgstr "指向模拟器"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Slew at the slew speed"
+msgstr "以转动速度转动"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Slew speed (°/s)"
+msgstr "转动速度 (°/s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Solves fail during the move: the slew speed is above the blur limit."
+msgstr "移动中解析失败：转动速度高于模糊阈值。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop the mount"
+msgstr "停止赤道仪"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The mount is parked. Unpark it on the Mount page."
+msgstr "赤道仪已停放。请在赤道仪页面解除停放。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The mount moves at once. This can be a real telescope."
+msgstr "赤道仪会立即移动。这可能是真实的望远镜。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The simulator does not follow the mount now. Run a tour with the mount source, for example clouds."
+msgstr "模拟器现在不跟随赤道仪。请运行来源为 mount 的巡游，例如 clouds。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The solves come from the camera."
+msgstr "解析来自相机。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "There is no pointing now, so the telescope jumps."
+msgstr "现在没有指向，所以望远镜直接跳转。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "You confirm each GoTo before the mount moves."
+msgstr "赤道仪移动前，你需确认每次 GoTo。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "click: GoTo here"
+msgstr "点击：GoTo 到此"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "click: add a waypoint"
+msgstr "点击：添加途经点"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "click: point here"
+msgstr "点击：指向此处"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "mount"
+msgstr "赤道仪"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, {n} objects. Run loads it on the PiFinder."
+msgstr "观测列表，{n} 个天体。运行会将其加载到 PiFinder。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "at {name}"
+msgstr "在 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "to {name}"
+msgstr "前往 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Earth turns: the telescope does not track"
+msgstr "地球自转：望远镜不跟踪"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Select each tour object on the PiFinder"
+msgstr "在 PiFinder 上选中每个巡游天体"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Set time and place"
+msgstr "设置时间和地点"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The earth turns: the telescope does not track, and the sky drifts through the view."
+msgstr "地球自转：望远镜不跟踪，天空在视野中漂移。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "telescope"
+msgstr "望远镜"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop time (s)"
+msgstr "停留时间 (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tours: observing lists (.pifinder)"
+msgstr "巡游：观测列表 (.pifinder)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "observing list"
+msgstr "观测列表"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Its sky_sim settings win over the page: {values}."
+msgstr "其 sky_sim 设置优先于页面：{values}。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the tours use these values. The sky_sim settings of a tour or scenario win over them."
+msgstr "指向、轨迹和巡游使用这些值。巡游或场景的 sky_sim 设置优先。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scenarios: sky conditions, no objects"
+msgstr "场景：天空条件，无天体"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, 1 object. Run loads it on the PiFinder."
+msgstr "观测列表，1 个天体。运行会将其加载到 PiFinder。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it goes back through all objects to the first one and starts again."
+msgstr "结束时经所有天体返回第一个，然后重新开始。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it slews back to the first object and starts again."
+msgstr "结束时转回第一个天体，然后重新开始。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it stays on the last object."
+msgstr "结束时停留在最后一个天体。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end the simulator stops."
+msgstr "结束时模拟器停止。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end:"
+msgstr "结束时："
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back through all objects, again"
+msgstr "经所有天体返回，重复"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back to the first object, again"
+msgstr "返回第一个天体，重复"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Done: {name} stays on {object}."
+msgstr "完成：{name} 停留在 {object}。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It does not track: the sky drifts. Stop gives the solves back to the camera."
+msgstr "不跟踪：天空漂移。停止后解析交回相机。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It tracks it. Stop gives the solves back to the camera."
+msgstr "正在跟踪。停止后解析交回相机。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Running {name}"
+msgstr "正在运行 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Starting {name}"
+msgstr "正在启动 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stay on the last object"
+msgstr "停留在最后一个天体"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop the simulator"
+msgstr "停止模拟器"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Load a tour, a scenario or a trajectory first."
+msgstr "请先加载巡游、场景或轨迹。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Run {name}"
+msgstr "运行 {name}"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

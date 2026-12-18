@@ -1851,14 +1851,19 @@ class MountControlBase:
         show the position before the move. A failed sync does not stop the
         goto: REFINE corrects the position at the end of the slew."""
         if self.slew_active() or self._motion_started is not None:
+            logger.debug("No sync before the goto: the mount moves")
             return
         latest = self.latest_solve()
         if latest is None:
+            logger.debug("No sync before the goto: no solve")
             return
         ra, dec, solve_time = latest
         if solve_time <= self._last_motion + self.refine_settle_s:
+            logger.debug("No sync before the goto: the solve is before the last move")
             return
-        if time.time() - solve_time > GOTO_SYNC_MAX_AGE_S:
+        age = time.time() - solve_time
+        if age > GOTO_SYNC_MAX_AGE_S:
+            logger.debug("No sync before the goto: the solve is %.1f s old", age)
             return
         if self.sync_mount(ra, dec):
             logger.info("Synced to the solve before the goto")
