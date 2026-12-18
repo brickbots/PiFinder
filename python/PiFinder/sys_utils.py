@@ -29,6 +29,7 @@ gi.require_version("NM", "1.0")
 from gi.repository import GLib, NM  # noqa: E402
 
 from PiFinder.sys_utils_base import (  # noqa: E402
+    AP_CONNECTION_NAME,
     NetworkBase,
     is_valid_ap_name,
     is_valid_ap_passphrase,
@@ -45,7 +46,6 @@ from PiFinder.sys_utils_base import (  # noqa: E402
     update_gpsd_config,  # noqa: F401
 )
 
-AP_CONNECTION_NAME = "PiFinder-AP"
 # Not in PiFinder_data: that folder is a guest Samba share.
 AP_PASSPHRASE_FILE = Path("/var/lib/pifinder/ap/passphrase")
 # The password of this device (nixos/first-password.nix). No file: the device

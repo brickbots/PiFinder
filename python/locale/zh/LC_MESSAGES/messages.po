@@ -1222,11 +1222,36 @@ msgid "Error: {error}"
 msgstr "误差: {error}"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py
+msgid "Take a photo of the QR code. Send the photo."
+msgstr "拍下二维码的照片。发送照片。"
+
+# AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows the SQUARE key.
-#: PiFinder/ui/diagnostics.py:134
+#: PiFinder/ui/diagnostics.py
 #, python-brace-format
-msgid "{square} QR codes for a photo or a video"
-msgstr "{square} 用于拍照或录像的二维码"
+msgid "{square}: show the QR code."
+msgstr "{square}：显示二维码。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "Take a photo of each of the {count} QR codes. Send all photos."
+msgstr "为 {count} 个二维码各拍一张照片。发送所有照片。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {right}: the SQUARE and RIGHT keys.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "{square}: show QR code 1. {right}: next QR code."
+msgstr "{square}：显示二维码 1。{right}：下一个二维码。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows the SQUARE key.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "Or {square} {square}: a QR video of 10 s."
+msgstr "或 {square} {square}：10 秒的二维码视频。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/diagnostics.py:185

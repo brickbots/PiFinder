@@ -1187,11 +1187,36 @@ msgid "Error: {error}"
 msgstr "Fehler: {error}"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py
+msgid "Take a photo of the QR code. Send the photo."
+msgstr "Fotografieren Sie den QR-Code. Senden Sie das Foto."
+
+# AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows the SQUARE key.
-#: PiFinder/ui/diagnostics.py:134
+#: PiFinder/ui/diagnostics.py
 #, python-brace-format
-msgid "{square} QR codes for a photo or a video"
-msgstr "{square} QR-Codes für Foto oder Video"
+msgid "{square}: show the QR code."
+msgstr "{square}: QR-Code zeigen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "Take a photo of each of the {count} QR codes. Send all photos."
+msgstr "Fotografieren Sie jeden der {count} QR-Codes. Senden Sie alle Fotos."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {right}: the SQUARE and RIGHT keys.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "{square}: show QR code 1. {right}: next QR code."
+msgstr "{square}: QR-Code 1 zeigen. {right}: nächster QR-Code."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows the SQUARE key.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "Or {square} {square}: a QR video of 10 s."
+msgstr "Oder {square} {square}: ein QR-Video von 10 s."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/diagnostics.py:185

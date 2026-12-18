@@ -32,6 +32,9 @@ def device(monkeypatch, tmp_path):
         return f"output of {' '.join(args[:2])}\n"
 
     monkeypatch.setattr(diag_report, "run", fake_run)
+    monkeypatch.setattr(diag_report, "_stdout", lambda args: None)
+    monkeypatch.setattr(diag_report, "RFKILL_DIR", tmp_path / "rfkill")
+    monkeypatch.setattr(diag_report, "WIFI_COUNTRY_FILE", tmp_path / "wifi-country")
     return data, commands
 
 
@@ -224,3 +227,113 @@ def test_the_bundle_takes_the_end_of_the_newest_logs(device, monkeypatch):
         # 3 bytes are left: the end of the older file, from a whole line.
         assert zipf.read("logs/pifinder.log.1") == b"13\n"
         assert "logs/pifinder.log.2" not in zipf.namelist()
+
+
+def test_a_missing_link_is_a_question_mark(tmp_path):
+    assert diag_report._link(str(tmp_path / "no-such-link")) == "?"
+    (tmp_path / "link").symlink_to("/nix/store/abc-system")
+    assert diag_report._link(str(tmp_path / "link")) == "/nix/store/abc-system"
+
+
+def test_a_missing_uptime_is_a_question_mark(monkeypatch):
+    monkeypatch.setattr(diag_report, "_read", lambda path, default="?": default)
+    assert diag_report._uptime() == "?"
+    monkeypatch.setattr(diag_report, "_read", lambda path, default="?": "7200.5 1.0")
+    assert diag_report._uptime() == "2.0 h"
+
+
+NMCLI_DEVICE_SHOW = """\
+GENERAL.DEVICE:wlan0
+IP4.ADDRESS[1]:192.168.1.23/24
+IP4.GATEWAY:192.168.1.1
+GENERAL.DEVICE:eth0
+IP4.GATEWAY:
+GENERAL.DEVICE:lo
+IP4.ADDRESS[1]:127.0.0.1/8
+IP4.GATEWAY:
+"""
+
+
+def fake_stdout(outputs):
+    def stdout(args):
+        for prefix, text in outputs.items():
+            if " ".join(args).startswith(prefix):
+                return text
+        return None
+
+    return stdout
+
+
+def test_network_lines_of_a_client(device, monkeypatch, tmp_path):
+    rfkill = tmp_path / "rfkill"
+    (rfkill / "rfkill0").mkdir(parents=True)
+    for name, value in (
+        ("type", "wlan"),
+        ("name", "phy0"),
+        ("soft", "1"),
+        ("hard", "0"),
+    ):
+        (rfkill / "rfkill0" / name).write_text(value + "\n")
+    country = tmp_path / "wifi-country"
+    country.write_text("BE\n")
+    monkeypatch.setattr(diag_report, "RFKILL_DIR", rfkill)
+    monkeypatch.setattr(diag_report, "WIFI_COUNTRY_FILE", country)
+    monkeypatch.setattr(
+        diag_report,
+        "_stdout",
+        fake_stdout(
+            {
+                "nmcli -t -f GENERAL.DEVICE": NMCLI_DEVICE_SHOW,
+                "nmcli -t -f NAME connection show --active": "Home\nlo\n",
+                "nmcli -t -f ACTIVE,SSID": "no:Other:1:30:WPA2\nyes:My\\:Net:36:72:WPA2\n",
+                "iw reg get": "global\ncountry BE: DFS-ETSI\n",
+            }
+        ),
+    )
+    lines = diag_report.network_lines()
+    assert lines[0].startswith("Hostname: ")
+    assert "IPv4 wlan0: 192.168.1.23/24, gateway 192.168.1.1" in lines
+    assert not any(
+        "127.0.0.1" in line or "eth0" in line.split(":")[0] for line in lines[2:]
+    )
+    assert "WiFi: client, SSID My:Net, channel 36, signal 72 %, security WPA2" in lines
+    assert "WiFi country: setting BE, active BE" in lines
+    assert "WiFi block (rfkill): phy0 soft" in lines
+    assert not any("Other" in line for line in lines)
+
+
+def test_network_lines_of_the_access_point(device, monkeypatch, tmp_path):
+    monkeypatch.setattr(diag_report, "RFKILL_DIR", tmp_path / "no-rfkill")
+    monkeypatch.setattr(diag_report, "WIFI_COUNTRY_FILE", tmp_path / "no-country")
+    monkeypatch.setattr(
+        diag_report,
+        "_stdout",
+        fake_stdout(
+            {
+                "nmcli -t -f NAME connection show --active": "PiFinder-AP\n",
+                "nmcli -t -f 802-11-wireless": (
+                    "802-11-wireless.ssid:PiFinder-1234\n"
+                    "802-11-wireless.band:bg\n802-11-wireless.channel:6\n"
+                ),
+            }
+        ),
+    )
+    lines = diag_report.network_lines()
+    assert "WiFi: access point, SSID PiFinder-1234, band bg, channel 6" in lines
+    assert "IPv4: ?" in lines
+    assert "WiFi country: setting ?, active ?" in lines
+    assert "WiFi block (rfkill): ?" in lines
+
+
+def test_network_lines_without_networkmanager(device, monkeypatch):
+    monkeypatch.setattr(diag_report, "_stdout", lambda args: None)
+    lines = diag_report.network_lines()
+    assert "IPv4: ?" in lines and "WiFi: ?" in lines
+
+
+def test_the_report_has_the_network_journal(device):
+    _data, commands = device
+    diag_report.summary()
+    assert any(
+        "NetworkManager" in args and "wpa_supplicant" in args for args in commands
+    )

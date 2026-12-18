@@ -20,6 +20,7 @@ import os
 import platform
 import re
 import shutil
+import socket
 import subprocess
 import time
 import zipfile
@@ -29,6 +30,7 @@ from pathlib import Path
 from typing import IO, Any, List, Optional, Sequence, Tuple
 
 from PiFinder import diagnostics, generations, utils
+from PiFinder.sys_utils_base import AP_CONNECTION_NAME, WIFI_COUNTRY_FILE
 
 logger = logging.getLogger("Diagnostics")
 
@@ -52,6 +54,12 @@ TEXT, PROBLEMS, TAIL = "text", "problems", "tail"
 _POSITION_KEYS = {"lat", "lon", "latitude", "longitude"}
 THROTTLED_FILE = Path("/sys/devices/platform/soc/soc:firmware/get_throttled")
 PERSISTENT_JOURNAL_DIR = Path("/var/log/journal")
+RFKILL_DIR = Path("/sys/class/rfkill")
+# The last journal lines of the network services, at every level: a failed
+# WiFi login or a DHCP timeout is often an info line.
+NETWORK_JOURNAL_LINES = 20
+# A colon that nmcli -t did not escape separates two fields.
+_NMCLI_FIELD_RE = re.compile(r"(?<!\\):")
 
 
 def run(args: List[str], timeout: float = COMMAND_SECONDS) -> str:
@@ -73,6 +81,164 @@ def _read(path: Path, default: str = "?") -> str:
         return path.read_text(errors="replace").strip().strip("\0")
     except OSError:
         return default
+
+
+def _link(path: str) -> str:
+    """The target of a symlink, or ? when there is no such link."""
+    try:
+        return os.readlink(path)
+    except OSError:
+        return "?"
+
+
+def _uptime() -> str:
+    try:
+        seconds = float(_read(Path("/proc/uptime")).split()[0])
+    except (ValueError, IndexError):
+        return "?"
+    return f"{seconds / 3600:.1f} h"
+
+
+def _stdout(args: List[str]) -> Optional[str]:
+    """The output of a command, or None when it cannot run or fails."""
+    try:
+        result = subprocess.run(
+            args,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=COMMAND_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return result.stdout if result.returncode == 0 else None
+
+
+def _nmcli_fields(line: str) -> List[str]:
+    """The fields of one line of nmcli -t, without the escapes."""
+    return [f.replace("\\:", ":") for f in _NMCLI_FIELD_RE.split(line)]
+
+
+def _address_lines() -> List[str]:
+    """The IPv4 addresses and the gateway of each network device."""
+    text = _stdout(
+        [
+            "nmcli",
+            "-t",
+            "-f",
+            "GENERAL.DEVICE,IP4.ADDRESS,IP4.GATEWAY",
+            "device",
+            "show",
+        ]
+    )
+    if text is None:
+        return ["IPv4: ?"]
+    devices: List[Tuple[str, List[str], str]] = []
+    for line in text.splitlines():
+        key, _, value = line.partition(":")
+        if key == "GENERAL.DEVICE":
+            devices.append((value, [], ""))
+        elif devices and key.startswith("IP4.ADDRESS"):
+            devices[-1][1].append(value)
+        elif devices and key == "IP4.GATEWAY" and value:
+            name, addresses, _gateway = devices[-1]
+            devices[-1] = (name, addresses, value)
+    lines = []
+    for name, addresses, gateway in devices:
+        if name == "lo" or not addresses:
+            continue
+        line = f"IPv4 {name}: {', '.join(addresses)}"
+        lines.append(line + (f", gateway {gateway}" if gateway else ""))
+    return lines or ["IPv4: no address"]
+
+
+def _wifi_line() -> str:
+    """The WiFi mode, and the network or access point of that mode."""
+    active = _stdout(["nmcli", "-t", "-f", "NAME", "connection", "show", "--active"])
+    if active is None:
+        return "WiFi: ?"
+    if AP_CONNECTION_NAME in active.splitlines():
+        text = _stdout(
+            [
+                "nmcli",
+                "-t",
+                "-f",
+                "802-11-wireless.ssid,802-11-wireless.band,802-11-wireless.channel",
+                "connection",
+                "show",
+                AP_CONNECTION_NAME,
+            ]
+        )
+        values = dict(line.partition(":")[::2] for line in (text or "").splitlines())
+        return (
+            f"WiFi: access point, SSID {values.get('802-11-wireless.ssid') or '?'}"
+            f", band {values.get('802-11-wireless.band') or 'auto'}"
+            f", channel {values.get('802-11-wireless.channel') or 'auto'}"
+        )
+    text = _stdout(
+        [
+            "nmcli",
+            "-t",
+            "-f",
+            "ACTIVE,SSID,CHAN,SIGNAL,SECURITY",
+            "device",
+            "wifi",
+            "list",
+            "--rescan",
+            "no",
+        ]
+    )
+    for line in (text or "").splitlines():
+        fields = _nmcli_fields(line)
+        if len(fields) == 5 and fields[0] == "yes":
+            _active, ssid, channel, signal, security = fields
+            return (
+                f"WiFi: client, SSID {ssid}, channel {channel}, signal {signal} %"
+                f", security {security or 'none'}"
+            )
+    return "WiFi: client, not connected"
+
+
+def _country_line() -> str:
+    """The WiFi country in the settings, and the one that the chip uses."""
+    configured = _read(WIFI_COUNTRY_FILE, "") or "?"
+    active = "?"
+    for line in (_stdout(["iw", "reg", "get"]) or "").splitlines():
+        match = re.match(r"country (\w+):", line)
+        if match:
+            active = match.group(1)
+            break
+    return f"WiFi country: setting {configured}, active {active}"
+
+
+def _rfkill_line() -> str:
+    """Whether a radio switch (rfkill) blocks the WiFi."""
+    blocks = []
+    try:
+        switches = sorted(RFKILL_DIR.iterdir())
+    except OSError:
+        return "WiFi block (rfkill): ?"
+    for switch in switches:
+        if _read(switch / "type") != "wlan":
+            continue
+        for kind in ("soft", "hard"):
+            if _read(switch / kind) == "1":
+                blocks.append(f"{_read(switch / 'name')} {kind}")
+    return f"WiFi block (rfkill): {', '.join(blocks) or 'none'}"
+
+
+def network_lines() -> List[str]:
+    """The network state: devices, addresses, WiFi mode, country, blocks."""
+    return [
+        f"Hostname: {socket.gethostname()}",
+        *run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
+        .rstrip()
+        .splitlines(),
+        *_address_lines(),
+        _wifi_line(),
+        _country_line(),
+        _rfkill_line(),
+    ]
 
 
 def _section(title: str, body: str) -> str:
@@ -174,12 +340,8 @@ def _is_problem(record: str) -> bool:
 
 
 def _system_lines() -> List[str]:
-    current = run(["readlink", "/run/current-system"]).strip()
-    booted = run(["readlink", "/run/booted-system"]).strip()
-    try:
-        uptime = float(_read(Path("/proc/uptime"), "0").split()[0])
-    except (ValueError, IndexError):
-        uptime = 0.0
+    current = _link("/run/current-system")
+    booted = _link("/run/booted-system")
     disk = shutil.disk_usage("/")
     temperature = _read(Path("/sys/class/thermal/thermal_zone0/temp"))
     if temperature.isdigit():
@@ -191,7 +353,7 @@ def _system_lines() -> List[str]:
         f"Recovery mode: {'yes' if generations.recovery_mode_active() else 'no'}",
         f"Kernel: {platform.release()}",
         f"Model: {_read(Path('/proc/device-tree/model'))}",
-        f"Uptime: {uptime / 3600:.1f} h",
+        f"Uptime: {_uptime()}",
         f"Temperature: {temperature}",
         f"Throttled: {_read(THROTTLED_FILE)}",
         f"Disk /: {disk.free / 1e9:.1f} GB free of {disk.total / 1e9:.1f} GB",
@@ -266,9 +428,7 @@ def collect(
     def add_text(title: str, text: str) -> None:
         add(title, text.rstrip().splitlines())
 
-    add_text(
-        "Network", run(["nmcli", "-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "device"])
-    )
+    add("Network", network_lines())
     add_text(
         "Failed services", run(["systemctl", "--failed", "--no-legend", "--plain"])
     )
@@ -284,6 +444,21 @@ def collect(
     add(
         "Journal warnings, this boot",
         _journal_entries(_journal("-b", "-p", "warning", "-n", str(log_lines))),
+        PROBLEMS,
+    )
+    add(
+        "NetworkManager and wpa_supplicant, last lines",
+        _journal_entries(
+            _journal(
+                "-b",
+                "-u",
+                "NetworkManager",
+                "-u",
+                "wpa_supplicant",
+                "-n",
+                str(NETWORK_JOURNAL_LINES),
+            )
+        ),
         PROBLEMS,
     )
     if _has_persistent_journal():
@@ -399,6 +574,9 @@ def write_bundle(f: IO[bytes], shared_state: Any = None) -> None:
                     ["systemctl", "list-units", "--all", "--no-pager", "pifinder*"],
                     ["nmcli", "general"],
                     ["nmcli", "-f", "NAME,TYPE,AUTOCONNECT", "connection", "show"],
+                    ["nmcli", "device", "wifi", "list", "--rescan", "no"],
+                    ["iw", "dev"],
+                    ["iw", "reg", "get"],
                     ["ip", "address"],
                     ["df", "-h"],
                     ["lsblk", "-f"],

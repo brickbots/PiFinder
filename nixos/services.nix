@@ -506,7 +506,8 @@ in {
         mkdir -p $out
         ln -s /run/current-system/sw/bin $out/bin
       '';
-    in [ wrapperBins systemBins pkgs.gpsd ];
+    # iw: the diagnostics report shows the WiFi country that the chip uses.
+    in [ wrapperBins systemBins pkgs.gpsd pkgs.iw ];
     environment = {
       PIFINDER_HOME = "/home/pifinder/PiFinder";
       PIFINDER_DATA = "/home/pifinder/PiFinder_data";

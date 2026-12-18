@@ -1374,6 +1374,12 @@ if __name__ == "__main__":
             logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
 
     rlogger.info("Starting PiFinder ...")
+    # The device and the Nix dev shell both run Python from the Nix store.
+    if not sys.prefix.startswith("/nix/store/"):
+        rlogger.warning(
+            "Python does not come from the Nix dev shell. Start PiFinder with "
+            "./run-dev.sh (or run-dev.ps1 on Windows)."
+        )
     parser = argparse.ArgumentParser(description="eFinder")
     parser.add_argument(
         "-fh",

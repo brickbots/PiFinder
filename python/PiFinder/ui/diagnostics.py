@@ -34,6 +34,8 @@ logger = logging.getLogger("UI.Diagnostics")
 # The device shows at most this many QR pages. A longer report gets fewer
 # log lines (diag_qr.fit).
 MAX_PAGES = 6
+# The space of the line between the QR code instructions and the report.
+SEPARATOR_PIXELS = 4
 
 
 class UIDiagnostics(UIModule):
@@ -130,12 +132,10 @@ class UIDiagnostics(UIModule):
         )
         pages = diag_qr.frames(pieces, len(pieces))
         per_line = self._per_line()
-        # TRANSLATORS: keep {square}. It shows the SQUARE key.
-        hint = _("{square} QR codes for a photo or a video").format(
-            square=self._SQUARE_
-        )
-        hint_lines = len(textwrap.wrap(hint, per_line))
-        lines = textwrap.wrap(hint, per_line)
+        lines: List[str] = []
+        for sentence in self._instructions(len(pages)):
+            lines += textwrap.wrap(sentence, per_line)
+        hint_lines = len(lines)
         for line in report.text(*diag_qr.PHOTO_STEPS[0]).splitlines():
             lines += textwrap.wrap(line, per_line) or [""]
         if gen != self._gen:
@@ -144,6 +144,25 @@ class UIDiagnostics(UIModule):
         self._hint_lines = hint_lines
         self._lines = lines
         return report
+
+    def _instructions(self, count: int) -> List[str]:
+        """The QR code instructions above the report, one sentence a line."""
+        keys = {"square": self._SQUARE_, "right": self._RIGHT_ARROW, "count": count}
+        if count == 1:
+            sentences = [
+                _("Take a photo of the QR code. Send the photo."),
+                # TRANSLATORS: keep {square}. It shows the SQUARE key.
+                _("{square}: show the QR code."),
+            ]
+        else:
+            sentences = [
+                _("Take a photo of each of the {count} QR codes. Send all photos."),
+                # TRANSLATORS: keep {square} and {right}: the SQUARE and RIGHT keys.
+                _("{square}: show QR code 1. {right}: next QR code."),
+            ]
+        # TRANSLATORS: keep {square}. It shows the SQUARE key.
+        sentences.append(_("Or {square} {square}: a QR video of 10 s."))
+        return [s.format(**keys) for s in sentences]
 
     def _make_video(self, gen: int, report: diag_report.Report) -> None:
         """The video frames. They take some seconds on a Pi, so the text and
@@ -204,7 +223,8 @@ class UIDiagnostics(UIModule):
         return self.screen_update()
 
     def _draw_text(self) -> None:
-        """The report, with the SQUARE hint bright at the top."""
+        """The QR code instructions bright at the top, a line, then the
+        report."""
         assert self._lines is not None
         font = self.fonts.base
         y = self.display_class.titlebar_height + 2
@@ -212,7 +232,15 @@ class UIDiagnostics(UIModule):
         for number, line in enumerate(
             self._lines[first : first + self._visible_lines()], start=first
         ):
-            level = 255 if number < self._hint_lines else 192
+            if number == self._hint_lines and number > 0:
+                self.draw.line(
+                    [2, y + 1, self.display_class.resX - 3, y + 1],
+                    fill=self.colors.get(255),
+                )
+                y += SEPARATOR_PIXELS
+            if y + int(font.height) > self.display_class.resY:
+                break
+            level = 255 if number < self._hint_lines else 160
             self.draw.text((2, y), line, font=font.font, fill=self.colors.get(level))
             y += int(font.height) + 1
 

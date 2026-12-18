@@ -27,6 +27,8 @@ BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
 AP_NAME_FILE = Path("/var/lib/pifinder/ap/name")
 HOSTNAME_FILE = Path("/var/lib/pifinder/host/name")
 WIFI_COUNTRY_FILE = Path("/var/lib/pifinder/wifi-country")
+# The NetworkManager profile of the PiFinder access point.
+AP_CONNECTION_NAME = "PiFinder-AP"
 # In the backup zip, each setting outside PiFinder_data is an entry of this
 # folder.
 BACKUP_SETTINGS_DIR = "pifinder-settings"

@@ -193,7 +193,9 @@ def test_a_failed_video_keeps_the_text_and_the_photo_pages(monkeypatch):
 
     monkeypatch.setattr(UIDiagnostics, "_make_video", fail)
     screen = make_screen(DisplayHeadless, monkeypatch)
-    assert screen._lines and screen._lines[0].startswith(screen._SQUARE_)
+    assert screen._hint_lines > 0
+    hint = " ".join(screen._lines[: screen._hint_lines])
+    assert screen._SQUARE_ in hint and str(len(screen._pages)) in hint
     assert screen._pages and screen._frames == []
     assert screen._video_error == "no memory for the frames"
     screen.key_square()
