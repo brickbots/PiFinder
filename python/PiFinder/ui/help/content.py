@@ -318,8 +318,22 @@ def polar_align() -> List[Page]:
         TextPage(
             _paragraphs(
                 _(
-                    "Aligns an equatorial platform. Rotate the platform and take "
-                    "two or three solves."
+                    "Aligns the polar axis of an equatorial platform or mount. "
+                    "The first screen shows the mode."
+                ),
+                _("PLATFORM PA: rotate the platform and take two or three solves."),
+                # TRANSLATORS: keep {square}. It shows a key icon. MOUNT PA is
+                # the title of the first screen: use its translation.
+                _(
+                    "MOUNT PA needs mount control on and an equatorial mount. "
+                    "Press {square} for the first solve. The mount turns its RA "
+                    "axis and takes two more solves."
+                ),
+                # TRANSLATORS: keep {square} and {minus}. They show key icons.
+                # TURNING RA is a screen title: use its translation.
+                _(
+                    "Keep clear of the telescope while TURNING RA shows. "
+                    "{minus} stops the turn. {square} turns again."
                 ),
                 _("Then turn the alt and az knobs until the arrows show 0."),
                 # TRANSLATORS: keep {square}. It shows a key icon.

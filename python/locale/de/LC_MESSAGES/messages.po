@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 09:43+0100\n"
+"POT-Creation-Date: 2026-12-18 09:44+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -1525,7 +1525,7 @@ msgid "Update"
 msgstr "Aktualisieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/data_packs.py:84 PiFinder/ui/help/content.py:339
+#: PiFinder/ui/data_packs.py:84 PiFinder/ui/help/content.py:353
 #: PiFinder/ui/location_list.py:31 views/data.html:118 views/data.html:123
 #: views/data.html:166 views/locations.html:95 views/locations.html:201
 #: views/mount.html:196 views/network_item.html:14 views/network_item.html:18
@@ -2777,7 +2777,7 @@ msgid "GOTO"
 msgstr "GOTO"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:313 PiFinder/ui/help/content.py:382
+#: PiFinder/ui/help/content.py:313 PiFinder/ui/help/content.py:396
 #: PiFinder/ui/mount_page.py:126
 msgid "Next"
 msgstr "Weiter"
@@ -4202,7 +4202,7 @@ msgstr "Alle anwähl."
 msgid "Input"
 msgstr "Eingabe"
 
-#: PiFinder/ui/help/content.py:341 PiFinder/ui/textentry.py:224
+#: PiFinder/ui/help/content.py:355 PiFinder/ui/textentry.py:224
 msgid "Results"
 msgstr "Ergebnisse"
 
@@ -4442,7 +4442,7 @@ msgid "MENU HELP"
 msgstr "HILFE MENÜ"
 
 #: PiFinder/ui/help/content.py:203 PiFinder/ui/help/content.py:285
-#: PiFinder/ui/help/content.py:360
+#: PiFinder/ui/help/content.py:374
 msgid "Scroll"
 msgstr "Scrollen"
 
@@ -4619,52 +4619,85 @@ msgstr "Jetzt lösen"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:321
 msgid ""
-"Aligns an equatorial platform. Rotate the platform and take two or three "
-"solves."
+"Aligns the polar axis of an equatorial platform or mount. The first "
+"screen shows the mode."
 msgstr ""
-"Richtet eine äquatoriale Plattform aus. Drehen Sie die Plattform und "
-"machen Sie zwei oder drei Lösungen."
+"Richtet die Polachse einer äquatorialen Plattform oder Montierung aus. "
+"Der erste Bildschirm zeigt den Modus."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:324
+msgid "PLATFORM PA: rotate the platform and take two or three solves."
+msgstr ""
+"PLATTFORM PA: Drehen Sie die Plattform und machen Sie zwei oder drei "
+"Lösungen."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon. MOUNT PA is
+#. the title of the first screen: use its translation.
+#: PiFinder/ui/help/content.py:328
+#, python-brace-format
+msgid ""
+"MOUNT PA needs mount control on and an equatorial mount. Press {square} "
+"for the first solve. The mount turns its RA axis and takes two more "
+"solves."
+msgstr ""
+"MONT. PA braucht eingeschaltete Montierungssteuerung und eine äquatoriale"
+" Montierung. Drücken Sie {square} für die erste Lösung. Die Montierung "
+"dreht ihre RA-Achse und macht zwei weitere Lösungen."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {minus}. They show key icons.
+#. TURNING RA is a screen title: use its translation.
+#: PiFinder/ui/help/content.py:335
+#, python-brace-format
+msgid ""
+"Keep clear of the telescope while TURNING RA shows. {minus} stops the "
+"turn. {square} turns again."
+msgstr ""
+"Halten Sie Abstand zum Teleskop, solange DREHE RA angezeigt wird. {minus}"
+" stoppt die Drehung. {square} dreht erneut."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:338
 msgid "Then turn the alt and az knobs until the arrows show 0."
 msgstr "Drehen Sie dann die Alt- und Az-Knöpfe, bis die Pfeile 0 zeigen."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
-#: PiFinder/ui/help/content.py:326
+#: PiFinder/ui/help/content.py:340
 #, python-brace-format
 msgid "Hold {square} for REDO PT, STATS and Roll."
 msgstr "Halten Sie {square} für PKT NEU, WERTE und Roll."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:335
+#: PiFinder/ui/help/content.py:349
 msgid "SEARCH HELP"
 msgstr "HILFE SUCHE"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:337
+#: PiFinder/ui/help/content.py:351
 msgid "Letters"
 msgstr "Buchstaben"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:338
+#: PiFinder/ui/help/content.py:352
 msgid "Space"
 msgstr "Leerzeichen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:340
+#: PiFinder/ui/help/content.py:354
 msgid "Symbols"
 msgstr "Symbole"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:346
+#: PiFinder/ui/help/content.py:360
 msgid "Press a number key more than once for its letters."
 msgstr "Drücken Sie eine Zifferntaste mehrmals für ihre Buchstaben."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
-#: PiFinder/ui/help/content.py:348
+#: PiFinder/ui/help/content.py:362
 #, python-brace-format
 msgid "Hold {square} and select Input to change the input method."
 msgstr ""
@@ -4672,23 +4705,23 @@ msgstr ""
 "ändern."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:357
+#: PiFinder/ui/help/content.py:371
 msgid "SQM HELP"
 msgstr "HILFE SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:359
+#: PiFinder/ui/help/content.py:373
 msgid "Bortle"
 msgstr "Bortle"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:365
+#: PiFinder/ui/help/content.py:379
 msgid "Shows the sky brightness in mag/arcsec² and the Bortle class."
 msgstr "Zeigt die Himmelshelligkeit in mag/arcsec² und die Bortle-Klasse."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
-#: PiFinder/ui/help/content.py:368
+#: PiFinder/ui/help/content.py:382
 #, python-brace-format
 msgid ""
 "Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It"
@@ -4698,22 +4731,22 @@ msgstr ""
 "Assistenten. Er setzt Rauschgrund und Belichtung."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:371
+#: PiFinder/ui/help/content.py:385
 msgid "SWEEP takes test exposures at different camera settings."
 msgstr "SCAN macht Testbelichtungen mit verschiedenen Kameraeinstellungen."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:380
+#: PiFinder/ui/help/content.py:394
 msgid "SQM CAL HELP"
 msgstr "HILFE SQM KAL"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:383
+#: PiFinder/ui/help/content.py:397
 msgid "Skip/Cancel"
 msgstr "Übersp./Abbruch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:389
+#: PiFinder/ui/help/content.py:403
 msgid ""
 "Follow the steps on the screen. Put the lens cap on for the dark frames. "
 "Remove it for the sky frames."
@@ -4724,7 +4757,7 @@ msgstr ""
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {left}. It shows a key icon.
-#: PiFinder/ui/help/content.py:393
+#: PiFinder/ui/help/content.py:407
 #, python-brace-format
 msgid "{left} leaves the wizard at any time."
 msgstr "{left} verlässt den Assistenten jederzeit."
