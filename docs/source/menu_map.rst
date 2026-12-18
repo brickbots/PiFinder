@@ -401,6 +401,9 @@ Experimental
    Mount Control
       Move a GoTo mount through INDI.  See :doc:`mount_control`.
 
+      Mount status
+         The status page of the mount: connection, driver, tracking,
+         position, settings and the last fault.  Up and down scroll.
       Mount Control
          Values: Off, On.
       Mount
@@ -408,6 +411,9 @@ Experimental
       Arrows
          Values: Eyepiece view (default), Compass.  What the direction keys and
          the arrows move to on the mount page.
+      Reset step
+         The step of a manual move goes back to 20% of the eyepiece field of
+         view.
       Tracking
          Values: Off, On (default).  Off: the mount does not track, also after
          a connect, an unpark or a goto.

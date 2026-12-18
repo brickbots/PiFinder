@@ -33,7 +33,11 @@ from PiFinder.ui.mount_page import (
     is_connected,
     key_labels,
     keypad_boxes,
-    next_cell_rows,
+    long_words,
+    one_word,
+    step_command,
+    step_reset_message,
+    two_word_rows,
 )
 
 pytestmark = pytest.mark.unit
@@ -393,9 +397,9 @@ def _connected():
     return MountStatus("MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", NOW)
 
 
-def _draw_next_cell(d, fonts, state, monkeypatch, words=None):
-    """Draw the mount page, and return the texts drawn in the key 1 cell
-    with their ink boxes and colours, and the cell."""
+def _draw_next_cell(d, fonts, state, monkeypatch, words=None, key=1, status=None):
+    """Draw the mount page, and return the texts drawn in the cell of key
+    (key 1) with their ink boxes and colours, and the cell."""
     if words is not None:
         monkeypatch.setattr(builtins, "_", lambda text: words.get(text, text))
     image = Image.new("RGB", (d.resX, d.resY))
@@ -412,8 +416,8 @@ def _draw_next_cell(d, fonts, state, monkeypatch, words=None):
         real_text(xy, value, **kwargs)
 
     draw.text = text
-    draw_mount_page(draw, d, fonts, d.colors, _connected(), state, NOW)
-    box = keypad_boxes(d, fonts)[1]
+    draw_mount_page(draw, d, fonts, d.colors, status or _connected(), state, NOW)
+    box = keypad_boxes(d, fonts)[key]
     inside = [
         t for t in drawn if box[0] <= t[1][0] <= box[2] and box[1] <= t[1][1] <= box[3]
     ]
@@ -463,7 +467,7 @@ def test_the_default_screen_layouts():
         d = get_display(display)
         draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
         box = keypad_boxes(d, d.fonts)[1]
-        rows = next_cell_rows(
+        rows = two_word_rows(
             draw, "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
         )
         words = [[text for text, _font in row] for row in rows]
@@ -491,6 +495,125 @@ def test_a_held_long_press_swaps_the_colours(monkeypatch):
     inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch)
     fills = {text: fill for text, _b, fill in inside}
     assert fills["Prev"] == d.colors.get(96)
+
+
+def _parked():
+    return MountStatus(
+        "MOUNT_STOPPED", "Parked", None, 0.25, "SAL-33", NOW, parked=True
+    )
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize("lang", LANGUAGES + ["long"])
+@pytest.mark.parametrize("parked", [False, True])
+def test_the_park_cell_stays_inside_its_cell(display, lang, parked, monkeypatch):
+    """Key 7 shows "Park" (or "Unpark") and "Track", with the fit rules of
+    key 1. On a parked mount "Unpark" stands alone when the two words do
+    not both fit uncut."""
+    d = get_display(display)
+    fonts = _fonts(d, "en" if lang == "long" else lang)
+    if lang == "long":
+        words = {"Park": "Aparcar", "Unpark": "Desaparcar", "Track": "Seguimiento"}
+    else:
+        words = {w: _translated(lang, w) for w in ("Park", "Unpark", "Track")}
+    status = _parked() if parked else None
+    inside, box = _draw_next_cell(
+        d, fonts, MountPageState(), monkeypatch, words, key=7, status=status
+    )
+    texts = [t[0] for t in inside]
+    first = words["Unpark"] if parked else words["Park"]
+    if parked and len(texts) == 1:
+        # "Unpark" alone: the two words did not both fit uncut.
+        assert texts[0] == first or (
+            texts[0].endswith("…") and first.startswith(texts[0][:-1])
+        )
+    else:
+        assert len(texts) == 2, texts
+        if parked:
+            assert texts == [first, words["Track"]], texts
+    for text, word in zip(texts, (first, words["Track"])):
+        assert text == word or (text.endswith("…") and word.startswith(text[:-1]))
+    for _text, (x0, y0, x1, y1), _fill in inside:
+        assert box[0] < x0 and x1 <= box[2], (texts, box)
+        assert box[1] < y0 and y1 <= box[3], (texts, box)
+
+
+def test_park_is_bright_and_track_dim_and_a_hold_swaps_them(monkeypatch):
+    d = get_display("headless")
+    state = MountPageState()
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch, key=7)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills == {"Park": d.colors.get(255), "Track": d.colors.get(96)}
+    state.long_press(7, held=True, now=NOW - 5)
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch, key=7)
+    fills = {text: fill for text, _b, fill in inside}
+    assert fills == {"Park": d.colors.get(96), "Track": d.colors.get(255)}
+    # Key 1 keeps its colours.
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch, key=1)
+    assert {text: fill for text, _b, fill in inside}["Next"] == d.colors.get(255)
+    state.release()
+    inside, _box = _draw_next_cell(d, d.fonts, state, monkeypatch, key=7)
+    assert {text: fill for text, _b, fill in inside}["Track"] == d.colors.get(96)
+
+
+def test_the_parked_cell_shows_unpark_and_track(monkeypatch):
+    d = get_display("headless")
+    inside, _box = _draw_next_cell(
+        d, d.fonts, MountPageState(), monkeypatch, key=7, status=_parked()
+    )
+    assert [t[0] for t in inside] == ["Unpark", "Track"]
+
+
+@pytest.mark.parametrize(
+    "display, lang, shown",
+    [
+        # Two words cut on 128 px: "Unpark" alone, in full when it fits.
+        ("headless", "zh", "解除归位"),
+        ("headless", "de", "Entpar…"),
+        ("headless", "fr", "Déparq…"),
+        ("headless_176", "es", "Desapar…"),
+        # Both words fit: both stay.
+        ("headless_176", "zh", None),
+        ("headless_320", "de", None),
+    ],
+)
+def test_a_parked_cell_shows_unpark_alone_when_both_do_not_fit(
+    display, lang, shown, monkeypatch
+):
+    d = get_display(display)
+    words = {w: _translated(lang, w) for w in ("Unpark", "Track")}
+    inside, _box = _draw_next_cell(
+        d, _fonts(d, lang), MountPageState(), monkeypatch, words, 7, _parked()
+    )
+    texts = [t[0] for t in inside]
+    if shown is None:
+        assert texts == [words["Unpark"], words["Track"]]
+    else:
+        assert texts == [shown]
+
+
+def test_one_word_uses_the_base_font_then_the_small_font_then_cuts():
+    d = get_display("headless")
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    fonts = d.fonts
+    assert one_word(draw, "Unpark", fonts, 100) == ("Unpark", fonts.base)
+    base_w = draw.textlength("Unpark", font=fonts.base.font)
+    small_w = draw.textlength("Unpark", font=fonts.small.font)
+    assert small_w < base_w
+    assert one_word(draw, "Unpark", fonts, int(small_w)) == ("Unpark", fonts.small)
+    text, font = one_word(draw, "Unpark", fonts, int(small_w) - 1)
+    assert font is fonts.small and text.endswith("…")
+
+
+def test_the_long_press_words():
+    assert long_words() == {1: "Prev", 7: "Track"}
+
+
+def test_the_step_command_and_message():
+    assert step_command(None) is None
+    assert step_command(0.0) is None
+    assert step_command(1.0) == {"type": "set_step_size", "step_size": 0.2, "tfov": 1.0}
+    assert step_reset_message() == "Step reset\n20% of field"
 
 
 def test_a_long_press_without_release_shows_for_the_flash_time():
