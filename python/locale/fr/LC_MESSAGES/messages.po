@@ -6519,6 +6519,18 @@ msgstr "Chargez d'abord un parcours, un scénario ou une trajectoire."
 msgid "Run {name}"
 msgstr "Lancer {name}"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "Observer"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "Configuration"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "Système"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

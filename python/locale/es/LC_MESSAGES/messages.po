@@ -6448,6 +6448,18 @@ msgstr "Carga primero un recorrido, un escenario o una trayectoria."
 msgid "Run {name}"
 msgstr "Iniciar {name}"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "Observar"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "Configuración"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "Sistema"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

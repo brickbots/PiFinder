@@ -76,7 +76,7 @@ On the PiFinder
      again when it drifts away after a goto (see **Keep centred** below).
 
 In the web interface
-   Open **Mount** in the menu of the web interface.  The page has the same settings
+   In the menu of the web interface, open **Observe**, then **Mount**.  The page has the same settings
    except **Arrows**.  It has no **Reset step** and no **Reconnect**.  The two limit
    settings are **Minimum altitude** and **PiFinder overrides mount limits**.  The
    page also has a free field for the USB port (for example a

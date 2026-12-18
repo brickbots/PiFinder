@@ -6504,6 +6504,18 @@ msgstr "请先加载巡游、场景或轨迹。"
 msgid "Run {name}"
 msgstr "运行 {name}"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "观测"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "设置"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "系统"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

@@ -61,42 +61,14 @@ from web_test_utils import (
     login_to_locations,
     login_with_password,
     get_homepage_url,
+    navigate_to_page,
 )
 
 
 @pytest.mark.web
 def test_locations_page_load(driver):
     """Test that the locations page loads successfully using navigation menu"""
-    # Navigate to home page
-    driver.get(get_homepage_url())
-
-    # Wait for the page to load by checking for the navigation
-    WebDriverWait(driver, 10).until(
-        EC.presence_of_element_located((By.TAG_NAME, "nav"))
-    )
-
-    # Try to find Locations link in desktop menu first, then mobile menu
-    try:
-        # Desktop menu (visible on larger screens)
-        locations_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, ".hide-on-med-and-down a[href='/locations']")
-            )
-        )
-    except Exception:
-        # Mobile menu - need to click hamburger first
-        hamburger = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable((By.CLASS_NAME, "sidenav-trigger"))
-        )
-        hamburger.click()
-
-        # Wait for mobile menu to open and find Locations link
-        locations_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, "#nav-mobile a[href='/locations']")
-            )
-        )
-    locations_link.click()
+    navigate_to_page(driver, "/locations")
 
     # Check if we need to login (redirected to login page)
     try:
