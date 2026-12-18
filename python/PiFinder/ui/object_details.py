@@ -404,8 +404,14 @@ class UIObjectDetails(UIModule):
                     else:
                         diameter1 = diameter2 = None
 
-                    if diameter1 is None or diameter2 is None:
-                        # No usable object size: pydeepskylog can't compute a
+                    if (
+                        diameter1 is None
+                        or diameter2 is None
+                        or diameter1 <= 0
+                        or diameter2 <= 0
+                    ):
+                        # No usable object size (none, or a size of 0 in the
+                        # catalog): pydeepskylog can't compute a
                         # contrast reserve without diameters — it logs an ERROR
                         # and *returns* (doesn't raise), so the except below
                         # can't suppress it. Skip the call and leave the
@@ -541,9 +547,12 @@ class UIObjectDetails(UIModule):
             self._load_image()
 
     def inactive(self):
-        # Leaving the screen ends a continuous move and a park confirmation.
+        # Every way off this screen passes here: LEFT, long LEFT, a jump.
+        # Leaving the screen ends a continuous move and a park confirmation,
+        # and records the object on the recent list.
         self.arrow_hold_end()
         self._mount_page_state.cancel()
+        self.maybe_add_to_recents()
         super().inactive()
 
     def active(self):
@@ -1008,7 +1017,6 @@ class UIObjectDetails(UIModule):
         if self._arrows_move_mount():
             self.key_number(4)
             return False
-        self.maybe_add_to_recents()
         return True
 
     def key_right(self):
@@ -1026,9 +1034,10 @@ class UIObjectDetails(UIModule):
         if self._arrows_move_mount():
             self.key_number(6)
             return
-        self.maybe_add_to_recents()
         if not self.snapshot.solution().has_pointing():
             return
+        # An object worth a log entry is worth a place on the recent list.
+        self.ui_state.add_recent(self.object)
         object_item_definition = {
             "name": _("LOG"),
             "class": UILog,

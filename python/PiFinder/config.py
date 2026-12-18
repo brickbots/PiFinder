@@ -4,6 +4,7 @@
 This module handles non-volatile config options
 """
 
+import copy
 import fcntl
 import json
 import os
@@ -293,9 +294,11 @@ class Config:
             if option == "default":
                 return self.locations.default_location
         else:
-            return self._config_dict.get(
-                option, self._default_config_dict.get(option, default)
-            )
+            if option in self._config_dict:
+                return self._config_dict[option]
+            # A copy: a caller that edits a list in place must not change
+            # the defaults that reset_filters goes back to.
+            return copy.deepcopy(self._default_config_dict.get(option, default))
 
     def active_target_pixel(self) -> tuple[float, float]:
         """The alignment point the solver should use now, as (Y, X).
