@@ -95,6 +95,8 @@ from PiFinder.object_sequence import ObjectSequence
 from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.mountcontrol_interface import local_sidereal_deg
 from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
     ROTATION_DONE,
     ROTATION_REFUSED,
     ROTATION_TURNING,
@@ -1640,6 +1642,7 @@ class _PolarRig:
         altaz=False,
         phase="MOUNT_TRACKING",
         parked=False,
+        pier_side="",
     ) -> None:
         """Give the wizard a frame: the camera solve at (ra, dec), and the
         mount at mount_ra (the default is the camera RA)."""
@@ -1657,6 +1660,7 @@ class _PolarRig:
             rotation=rotation,
             altaz=altaz,
             parked=parked,
+            pier_side=pier_side,
         )
         solve_time = now + 0.1 if fresh else now - 10
         UIModule.snapshot = StateSnapshot(
@@ -1838,6 +1842,48 @@ def test_polar_align_refuses_a_start_far_from_the_meridian(polar_rig, hour_angle
     module.message.assert_called_once_with("Start nearer the meridian", 3)
     assert module.solves == []
     assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, pier_side", [(10.0, PIER_WEST), (-10.0, PIER_EAST)]
+)
+def test_polar_align_refuses_a_start_with_the_counterweight_up(
+    polar_rig, hour_angle, pier_side
+):
+    """Past the meridian without a flip only a turn toward the meridian is
+    safe. 10° from the meridian has no room for it."""
+    module = polar_rig.module
+    module.message = Mock()
+    polar_rig.show((polar_rig.lst_deg - hour_angle) % 360.0, pier_side=pier_side)
+    module.key_square()
+    module.key_square()
+    assert module.state == PAState.AIM
+    module.message.assert_called_once_with("Counterweight up: goto first", 3)
+    assert module.solves == []
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, pier_side, angle_deg",
+    [
+        (40.0, PIER_WEST, 12.5),  # counterweight up: toward the meridian
+        (-40.0, PIER_EAST, -12.5),
+        (30.0, PIER_EAST, -21.5),  # counterweight down: as without a side
+        (30.0, "", -21.5),
+    ],
+)
+def test_polar_align_plans_with_the_pier_side(
+    polar_rig, hour_angle, pier_side, angle_deg
+):
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - hour_angle) % 360.0
+    polar_rig.show(ra, fresh=False, pier_side=pier_side)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra, pier_side=pier_side)
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(angle_deg)
 
 
 @pytest.mark.integration

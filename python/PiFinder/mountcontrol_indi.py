@@ -41,7 +41,7 @@ from PiFinder.mountcontrol_interface import (
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import MountInfo
+from PiFinder.types.mount import PIER_EAST, PIER_WEST, MountInfo
 
 if TYPE_CHECKING:
 
@@ -909,6 +909,14 @@ class MountControlIndi(MountControlBase):
             return False
         return any(self._switch_on(name, element) for name, element in ALTAZ_SWITCHES)
 
+    def pier_side(self) -> str:
+        """The element that is on in TELESCOPE_PIER_SIDE, or empty for a
+        driver without the property or without a side."""
+        if self.device is None:
+            return ""
+        side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
+        return side if side in (PIER_EAST, PIER_WEST) else ""
+
     def adjust_mount_drift_rates(
         self,
         drift_rate_adjustment_ra: float,
@@ -1111,7 +1119,6 @@ class MountControlIndi(MountControlBase):
             return info
         connection, port, baud = self._link()
         track_mode, track_label = self._switch_label("TELESCOPE_TRACK_MODE")
-        pier_side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
         tracking = self.client.get_value(
             self.device, "TELESCOPE_TRACK_STATE", "TRACK_ON"
         )
@@ -1130,7 +1137,7 @@ class MountControlIndi(MountControlBase):
             tracking=tracking if isinstance(tracking, bool) else None,
             track_mode=track_mode,
             track_mode_label=track_label,
-            pier_side=pier_side,
+            pier_side=self.pier_side(),
         )
 
     def held_rate_element(self) -> Optional[str]:

@@ -29,6 +29,7 @@ from PiFinder.mountcontrol_interface import (
     MountControlPhases,
     local_sidereal_deg,
     plan_ra_rotation,
+    ra_rotation_room,
     wrap180,
 )
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
@@ -39,7 +40,13 @@ from PiFinder.types.positioning import (
     SuccessfulSolve,
 )
 from PiFinder.state import Location, SharedStateObj
-from PiFinder.types.mount import ROTATION_DONE, ROTATION_REFUSED, MountStatus
+from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
+    ROTATION_DONE,
+    ROTATION_REFUSED,
+    MountStatus,
+)
 
 pytestmark = [
     pytest.mark.integration,
@@ -162,10 +169,24 @@ def indi(indi_server: tuple[int, subprocess.Popen, Path]) -> Iterator[int]:
     yield port
 
 
-# The tests run at this date, so that the hour angles do not depend on the
-# day of the run. The clock goes on from there at the normal rate.
-TEST_DT = datetime.datetime(2026, 11, 12, 22, 0, tzinfo=datetime.timezone.utc)
+# The test clock is the system clock. The telescope simulator computes its
+# sidereal time from the system clock and ignores TIME_UTC, so its pier side
+# matches the hour angle that PiFinder computes only with this clock. The
+# tests set the hour angles from the sidereal time of the run.
 TEST_START = time.time()
+TEST_DT = datetime.datetime.fromtimestamp(TEST_START, datetime.timezone.utc)
+# The polar alignment test moves its site in longitude, so that the local
+# sidereal time at the start of the run is the one of this date at the
+# given longitude. The RA of each hour angle, and with it the roll error of
+# the sky simulator, then does not depend on the time of the run.
+SKY_DT = datetime.datetime(2026, 11, 12, 22, 0, tzinfo=datetime.timezone.utc)
+
+
+def _sky_longitude(lon: float) -> float:
+    return wrap180(
+        lon + local_sidereal_deg(SKY_DT, 0.0) - local_sidereal_deg(TEST_DT, 0.0)
+    )
+
 
 # Where the telescope is. The sky simulator computes the sky from it.
 TRUE_LOCATION = Location(lat=50.85, lon=-4.35, altitude=60.0, lock=True)
@@ -1128,6 +1149,59 @@ def test_ra_rotation_is_refused_for_an_altaz_mount(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+def test_ra_rotation_with_the_counterweight_up(indi: int) -> None:
+    """The simulator is a German equatorial mount that reports its pier
+    side. A move across the meridian keeps PIER_WEST: the counterweight is
+    up. A turn away from the meridian is refused, a turn toward it runs."""
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        _goto_hour_angle(mount, -5.0, 40.0)
+        assert _wait(lambda: mount.pier_side() == PIER_WEST, 5)
+        assert mount.start_motion(0.0, -1.0, fastest=True)
+        assert _wait(lambda: (mount._hour_angle() or -90.0) > 30.0, 60)
+        assert mount.stop_motion()
+        time.sleep(2.0)
+        assert mount.pier_side() == PIER_WEST
+        assert mount.mount_status().pier_side == PIER_WEST
+        hour_angle = mount._hour_angle()
+        assert hour_angle is not None
+        lat = mount.shared_state.location().lat
+        step = plan_ra_rotation(
+            hour_angle, 40.0, lat, 30.0, 2, 5.0, pier_side=PIER_WEST
+        )
+        assert step is not None and step > 0.0
+        # Only the pier side takes away the room to the west.
+        assert ra_rotation_room(hour_angle, 40.0, lat)[1] > 20.0
+        assert ra_rotation_room(hour_angle, 40.0, lat, pier_side=PIER_WEST)[1] == 0.0
+
+        assert _rotate(mount, -10.0, 11) == ROTATION_REFUSED
+        assert mount.console_queue.get_nowait() == ["WARNING", "Counterweight up"]
+        assert _rotate(mount, 10.0, 12) == ROTATION_DONE
+        end_hour_angle = mount._hour_angle()
+        assert end_hour_angle is not None
+        assert 0.0 < end_hour_angle < hour_angle - 9.0
+        assert mount.pier_side() == PIER_WEST
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
+def test_ra_rotation_with_the_counterweight_down_reports_the_pier_side(
+    indi: int,
+) -> None:
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        _goto_hour_angle(mount, 30.0, 40.0)
+        assert _wait(lambda: mount.pier_side() == PIER_EAST, 5)
+        assert _rotate(mount, -20.0, 13) == ROTATION_DONE
+        assert mount.pier_side() == PIER_EAST
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 @pytest.mark.parametrize(
     "hour_angle, lat, lon, dec, ignore_roll",
     [
@@ -1145,7 +1219,7 @@ def test_mount_polar_alignment_finds_the_polar_error(
     """The mount polar alignment end to end: a mount axis that is off the
     pole, three solves with two RA rotations in one planned direction
     between them, then the fit of polar_alignment."""
-    shared_state = _shared_state(lat, lon)
+    shared_state = _shared_state(lat, _sky_longitude(lon))
     location = shared_state.location()
     mount = _simulator_mount(indi, shared_state)
     sim = SkySimulator(

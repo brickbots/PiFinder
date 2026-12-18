@@ -24,6 +24,8 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 from PiFinder import calc_utils
 from PiFinder.state import SharedStateObj
 from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
     ROTATION_DONE,
     ROTATION_FAILED,
     ROTATION_REFUSED,
@@ -297,11 +299,40 @@ def local_sidereal_deg(dt: datetime.datetime, lon_deg: float) -> float:
     return (float(t.gast) * 15.0 + lon_deg) % 360.0
 
 
+# The pier side as INDI reports it (TELESCOPE_PIER_SIDE, inditelescope.cpp):
+# PIER_WEST is "West (pointing east)", PIER_EAST is "East (pointing west)".
+# With the counterweight down, a German equatorial mount on PIER_WEST points
+# east of the meridian (hour angle below 0) and on PIER_EAST west of it (hour
+# angle above 0). INDI uses only the sign of the hour angle for this
+# (Telescope::expectedPierSide), in both hemispheres, and so does this code.
+# The other two combinations are the counterweight-up state: the mount
+# tracked or moved past the meridian without a flip. An empty pier side (a
+# driver without the property, a fork mount) is unknown.
+
+
+def counterweight_up(hour_angle_deg: float, pier_side: str) -> bool:
+    """True when the pier side shows the counterweight-up state."""
+    if pier_side == PIER_WEST:
+        return hour_angle_deg > 0.0
+    if pier_side == PIER_EAST:
+        return hour_angle_deg < 0.0
+    return False
+
+
+def _west_of_meridian(hour_angle_deg: float, pier_side: str) -> bool:
+    """True when the telescope points west of the meridian. On the
+    meridian the pier side decides, and without it the west side."""
+    if hour_angle_deg == 0.0:
+        return pier_side != PIER_WEST
+    return hour_angle_deg > 0.0
+
+
 def ra_rotation_room(
     hour_angle_deg: float,
     dec_deg: float,
     lat_deg: float,
     min_alt_deg: float = RA_ROTATION_MIN_ALT_DEG,
+    pier_side: str = "",
 ) -> tuple[float, float]:
     """How far the RA axis can turn east and west inside the limits, in
     degrees. East raises the RA and lowers the hour angle. The telescope
@@ -310,6 +341,9 @@ def ra_rotation_room(
     The altitude at a fixed declination falls as the hour angle moves away
     from the meridian. So the lowest altitude of a turn is at one of its
     ends, and the altitude limit is a limit of the hour angle.
+
+    In the counterweight-up state (counterweight_up) only a turn toward the
+    meridian has room. An unknown pier side uses only the hour angle.
     """
     lat, dec = math.radians(lat_deg), math.radians(dec_deg)
     sin_min_alt = math.sin(math.radians(min_alt_deg))
@@ -331,8 +365,10 @@ def ra_rotation_room(
         return 0.0, 0.0
     away = max_ha - off_meridian
     toward = max(0.0, off_meridian - RA_ROTATION_MERIDIAN_MARGIN_DEG)
-    # West of the meridian the hour angle is positive: east is toward it.
-    if hour_angle_deg >= 0.0:
+    if counterweight_up(hour_angle_deg, pier_side):
+        away = 0.0
+    # West of the meridian east is toward it.
+    if _west_of_meridian(hour_angle_deg, pier_side):
         return toward, away
     return away, toward
 
@@ -345,19 +381,20 @@ def plan_ra_rotation(
     count: int,
     min_step_deg: float,
     min_alt_deg: float = RA_ROTATION_MIN_ALT_DEG,
+    pier_side: str = "",
 ) -> Optional[float]:
     """The signed angle of each of `count` RA rotations in one direction
     (positive is east), or None if no direction keeps the limits.
-    ``min_alt_deg`` is as in ra_rotation_room.
+    ``min_alt_deg`` and ``pier_side`` are as in ra_rotation_room.
 
     The step is at most step_deg and smaller if the room needs that. If
     both directions keep the limits, the direction toward the meridian
     wins: the telescope points higher there.
     """
     east_room, west_room = ra_rotation_room(
-        hour_angle_deg, dec_deg, lat_deg, min_alt_deg
+        hour_angle_deg, dec_deg, lat_deg, min_alt_deg, pier_side
     )
-    toward_is_east = hour_angle_deg >= 0.0
+    toward_is_east = _west_of_meridian(hour_angle_deg, pier_side)
     best: Optional[tuple[tuple[bool, float], float]] = None
     for sign, room in ((1.0, east_room), (-1.0, west_room)):
         step = min(step_deg, room / count - RA_ROTATION_OVERSHOOT_DEG)
@@ -713,6 +750,11 @@ class MountControlBase:
         """True when the mount reports that it is alt-az. Override in
         subclasses."""
         return False
+
+    def pier_side(self) -> str:
+        """PIER_EAST or PIER_WEST as the mount reports it, or empty when
+        it does not report it. Override in subclasses."""
+        return ""
 
     def continuous_motion(self) -> bool:
         """True if start_motion moves in sky directions. If False, a held
@@ -1341,6 +1383,7 @@ class MountControlBase:
                 else self._rotation_result
             ),
             altaz=self.is_altaz(),
+            pier_side=self.pier_side(),
         )
 
     def publish_status(self) -> None:
@@ -1362,6 +1405,7 @@ class MountControlBase:
             status.rotation_id,
             status.rotation,
             status.altaz,
+            status.pier_side,
         )
         age = now - self._status_written
         # The position and the distance change at each position update.
@@ -1548,11 +1592,18 @@ class MountControlBase:
             if limit is None
             else max(RA_ROTATION_MIN_ALT_DEG, limit)
         )
+        pier_side = self.pier_side()
         east_room, west_room = ra_rotation_room(
-            hour_angle, self.current_dec, self.shared_state.location().lat, min_alt
+            hour_angle,
+            self.current_dec,
+            self.shared_state.location().lat,
+            min_alt,
+            pier_side,
         )
         room = east_room if angle_deg > 0 else west_room
         if room < abs(angle_deg) + RA_ROTATION_OVERSHOOT_DEG:
+            if counterweight_up(hour_angle, pier_side):
+                return _("Counterweight up")
             return _("RA turn not safe")
         return ""
 

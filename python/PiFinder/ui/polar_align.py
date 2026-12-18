@@ -30,6 +30,7 @@ from PiFinder import calc_utils
 from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
 from PiFinder.mountcontrol_interface import (
     RA_ROTATION_MIN_ALT_DEG,
+    counterweight_up,
     local_sidereal_deg,
     plan_ra_rotation,
 )
@@ -250,18 +251,24 @@ class UIPolarAlign(UIModule):
         ):
             self.message(_("Need GPS lock"), 2)
             return False
-        lst_deg = local_sidereal_deg(dt, location.lon)
+        hour_angle = wrap180(local_sidereal_deg(dt, location.lon) - status.ra_deg)
         self._rotation_step = plan_ra_rotation(
-            wrap180(lst_deg - status.ra_deg),
+            hour_angle,
             status.dec_deg,
             location.lat,
             MOUNT_ROTATION_DEG,
             MAX_POINTS - max(1, len(self.solves)),
             MOUNT_ROTATION_MIN_DEG,
             self._rotation_min_alt(),
+            status.pier_side,
         )
         if self._rotation_step is None:
-            self.message(_("Start nearer the meridian"), 3)
+            if counterweight_up(hour_angle, status.pier_side):
+                # A goto puts a German equatorial mount on the side of the
+                # meridian with the counterweight down.
+                self.message(_("Counterweight up: goto first"), 3)
+            else:
+                self.message(_("Start nearer the meridian"), 3)
             return False
         return True
 

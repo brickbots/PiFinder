@@ -12,11 +12,14 @@ from PiFinder.mountcontrol_interface import (
     RA_ROTATION_STALE_S,
     MountControlBase,
     MountControlPhases,
+    counterweight_up,
     plan_ra_rotation,
     ra_rotation_room,
 )
 from PiFinder.state import Location, SharedStateObj
 from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
     ROTATION_DONE,
     ROTATION_FAILED,
     ROTATION_REFUSED,
@@ -50,6 +53,7 @@ class RotatingMount(MountControlBase):
         self.notify = Mock()
         self.slewing = False
         self.altaz = False
+        self.pier = ""
         self.state = MountControlPhases.MOUNT_TRACKING
         self.current_ra = (LST_DEG - hour_angle) % 360.0
         self.current_dec = 30.0
@@ -59,6 +63,9 @@ class RotatingMount(MountControlBase):
 
     def is_altaz(self) -> bool:
         return self.altaz
+
+    def pier_side(self) -> str:
+        return self.pier
 
     def command(self, command: dict) -> None:
         for _step in self._process_command(command):
@@ -199,6 +206,140 @@ def test_rotation_needs_position_and_site():
     rotate(mount, -20.0)
     assert mount.warnings() == ["Need GPS lock"]
     mount.start_motion.assert_not_called()
+
+
+# The pier side of a German equatorial mount.
+
+MAX_HA = mountcontrol_interface.RA_ROTATION_MAX_HA_DEG
+
+
+@pytest.mark.parametrize(
+    "hour_angle, pier, up",
+    [
+        (30.0, PIER_EAST, False),
+        (-30.0, PIER_WEST, False),
+        (30.0, PIER_WEST, True),
+        (-30.0, PIER_EAST, True),
+        (0.0, PIER_WEST, False),
+        (0.0, PIER_EAST, False),
+        (30.0, "", False),
+        (-30.0, "", False),
+    ],
+)
+def test_counterweight_up_follows_the_indi_pier_side(hour_angle, pier, up):
+    """PIER_WEST points east of the meridian (hour angle below 0) and
+    PIER_EAST west of it with the counterweight down."""
+    assert counterweight_up(hour_angle, pier) is up
+
+
+@pytest.mark.parametrize("lat, dec", [(LAT, 30.0), (-LAT, -30.0)])
+def test_room_with_the_counterweight_down_is_the_hour_angle_rule(lat, dec):
+    """The normal pier side gives the room of an unknown pier side, in both
+    hemispheres."""
+    assert ra_rotation_room(30.0, dec, lat, pier_side=PIER_EAST) == (
+        ra_rotation_room(30.0, dec, lat)
+    )
+    assert ra_rotation_room(-30.0, dec, lat, pier_side=PIER_WEST) == (
+        ra_rotation_room(-30.0, dec, lat)
+    )
+    assert ra_rotation_room(30.0, dec, lat) == (
+        pytest.approx(27.0),
+        pytest.approx(MAX_HA - 30.0),
+    )
+
+
+@pytest.mark.parametrize("lat, dec", [(LAT, 30.0), (-LAT, -30.0)])
+def test_room_with_the_counterweight_up_is_only_toward_the_meridian(lat, dec):
+    """West of the meridian on PIER_WEST, or east of it on PIER_EAST: a turn
+    away from the meridian lifts the counterweight more. Only the turn
+    toward the meridian has room, to 3° before it."""
+    assert ra_rotation_room(30.0, dec, lat, pier_side=PIER_WEST) == (
+        pytest.approx(27.0),
+        0.0,
+    )
+    assert ra_rotation_room(-30.0, dec, lat, pier_side=PIER_EAST) == (
+        0.0,
+        pytest.approx(27.0),
+    )
+
+
+def test_room_on_the_meridian_follows_the_pier_side():
+    """On the meridian the turn away from the pier side goes toward the
+    counterweight-down side."""
+    east, west = ra_rotation_room(0.0, 30.0, LAT, pier_side=PIER_WEST)
+    assert (east, west) == (pytest.approx(MAX_HA), 0.0)
+    east, west = ra_rotation_room(0.0, 30.0, LAT, pier_side=PIER_EAST)
+    assert (east, west) == (0.0, pytest.approx(MAX_HA))
+    assert ra_rotation_room(0.0, 30.0, LAT) == (0.0, pytest.approx(MAX_HA))
+
+
+@pytest.mark.parametrize(
+    "hour_angle, lat, dec, pier, expected",
+    [
+        # Counterweight down: the plan of an unknown pier side.
+        (30.0, LAT, 30.0, PIER_EAST, -21.5),
+        (-30.0, LAT, 30.0, PIER_WEST, 21.5),
+        (70.0, -33.0, -30.0, PIER_EAST, 27.5),
+        (-70.0, -33.0, -30.0, PIER_WEST, -27.5),
+        # Counterweight up: toward the meridian only.
+        (10.0, LAT, 30.0, PIER_WEST, None),
+        (-10.0, LAT, 30.0, PIER_EAST, None),
+        (30.0, LAT, 30.0, PIER_WEST, None),
+        (40.0, LAT, 30.0, PIER_WEST, 12.5),
+        (-40.0, LAT, 30.0, PIER_EAST, -12.5),
+        (10.0, -33.0, -30.0, PIER_WEST, None),
+        (40.0, -33.0, -30.0, PIER_WEST, 12.5),
+        (-40.0, -33.0, -30.0, PIER_EAST, -12.5),
+    ],
+)
+def test_plan_with_the_pier_side(hour_angle, lat, dec, pier, expected):
+    step = plan_ra_rotation(hour_angle, dec, lat, 30.0, 2, 10.0, pier_side=pier)
+    if expected is None:
+        assert step is None
+        return
+    assert step == pytest.approx(expected)
+    # The end of both turns is on the same side of the meridian.
+    end = hour_angle - 2 * step
+    assert end * hour_angle > 0
+
+
+@pytest.mark.parametrize(
+    "location", [LOCATION, Location(lat=-LAT, lon=4.35, altitude=50.0, lock=True)]
+)
+def test_counterweight_up_refuses_a_turn_away_from_the_meridian(location):
+    """Hour angle 30° west on PIER_WEST: a turn to the west is refused. A
+    turn to the east, toward the meridian, has room for 20°."""
+    mount = RotatingMount(location=location)
+    if location.lat < 0:
+        mount.current_dec = -30.0
+    mount.pier = PIER_WEST
+    rotate(mount, -20.0)
+    mount.start_motion.assert_not_called()
+    assert mount.warnings() == ["Counterweight up"]
+    assert mount.mount_status().rotation == ROTATION_REFUSED
+
+    rotate(mount, 20.0)
+    assert mount.start_motion.call_args.args == (0.0, 1.0)
+    assert mount.mount_status().rotation == ROTATION_TURNING
+
+
+def test_counterweight_up_east_of_the_meridian():
+    mount = RotatingMount(hour_angle=-30.0)
+    mount.pier = PIER_EAST
+    rotate(mount, 20.0)
+    mount.start_motion.assert_not_called()
+    assert mount.warnings() == ["Counterweight up"]
+    rotate(mount, -20.0)
+    assert mount.start_motion.call_args.args == (0.0, -1.0)
+
+
+@pytest.mark.parametrize("pier", ["", PIER_EAST])
+def test_turn_away_from_the_meridian_with_the_counterweight_down(pier):
+    mount = RotatingMount()
+    mount.pier = pier
+    rotate(mount, -20.0)
+    assert mount.start_motion.call_args.args == (0.0, -1.0)
+    assert mount.mount_status().pier_side == pier
 
 
 # Item 3: no rotation during a goto, and every exit stops the motion.
