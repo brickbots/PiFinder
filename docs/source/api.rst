@@ -174,3 +174,89 @@ Example
     curl -X POST http://pifinder.local/api/key \
          -H "Content-Type: application/json" \
          -d '{"button": "UP"}'
+
+Sky simulator
+-------------
+
+These endpoints drive the sky simulator (see "Simulating the sky" in the
+developer guide). Unlike the ``/api/`` endpoints, they need the web interface
+login: post the password to ``/login`` once and send the session cookie. A
+command goes to the PiFinder process through a queue, so the state shows the
+change about half a second later.
+
+GET /dev/skysim/api/state
+    ``sim``: the running simulator, or ``null``. It has ``name``, ``source``,
+    ``started`` (epoch seconds), ``tracking``, ``position`` (J2000 RA/Dec of
+    the simulated telescope), ``target`` (the stop that the telescope is at
+    or moves to: ``stop``, ``name``, ``ra``, ``dec``), ``moving``,
+    ``duration`` (of one round of a path), ``at_end``, ``done`` and
+    ``select``. ``run``: the settings of the running simulator.
+    ``pointing``: the J2000 RA/Dec of the PiFinder (the solves). ``mount``:
+    ``connected``, ``parked``, ``text`` (the mount phase, for example
+    "Slewing" or "On target") and its J2000 ``ra``/``dec``. ``location``,
+    ``utc`` and ``now``.
+
+GET /dev/skysim/api/tours
+    The tours and scenarios: ``id``, ``name``, ``kind`` (``tour`` or
+    ``scenario``), ``origin``, ``description``, ``sky_sim``, ``deletable``,
+    and ``objects`` for a tour.
+
+POST /dev/skysim/api/start
+    Start a scenario or tour by name with its own settings:
+    ``{"name": "clouds"}``. Add ``"tracking": false`` for a telescope that
+    does not track. Or start your own settings:
+    ``{"name": "label", "settings": {...}}``, with the settings of a
+    ``sky_sim`` object.
+
+POST /dev/skysim/api/start_tour
+    Start a tour, load its list on the PiFinder:
+    ``{"tour": "repo:tour_winter.pifinder", "settings": {...},
+    "dwell_s": 20, "slew_deg_s": 1.5}``. ``settings`` can have
+    ``at_end`` (``hold``, ``loop``, ``bounce``, ``stop``), ``tracking``,
+    ``select_objects`` and the other settings. The ``sky_sim`` object of the
+    tour wins over them, except ``tracking`` and ``select_objects``.
+
+POST /dev/skysim/api/stop
+    Stop the simulator. The solves come from the camera again.
+
+POST /dev/skysim/api/goto
+    A GoTo of the connected mount to a J2000 position: ``{"ra": 83.82,
+    "dec": -5.39}``. The mount syncs on the current solve first. Returns
+    ``409`` without a connected mount.
+
+POST /dev/skysim/api/mount_stop
+    Stop the mount.
+
+POST /dev/skysim/api/tours
+    Save a tour: ``{"name": "my_tour", "objects": [{"ra": 10.0, "dec":
+    20.0}, ...], "sky_sim": {"slew_deg_s": 2, "dwell_s": 10}}``.
+
+DELETE /dev/skysim/api/tours/NAME
+    Delete a saved tour.
+
+GET /dev/api/sky
+    The sky map data: stars, constellation lines, named stars and Messier
+    objects, in J2000 degrees.
+
+On a desktop, ``python/scripts/sky_sim.sh --mount`` starts PiFinder with the
+INDI telescope simulator. Then:
+
+.. code-block:: bash
+
+    # Log in once
+    curl -c /tmp/pf -d password=solveit http://localhost:8080/login
+
+    # Follow the INDI mount, with clouds
+    curl -b /tmp/pf -H "Content-Type: application/json" \
+         -d '{"name": "clouds"}' http://localhost:8080/dev/skysim/api/start
+
+    # A GoTo to M42, then follow the mount: Slewing, Refining, On target
+    curl -b /tmp/pf -H "Content-Type: application/json" \
+         -d '{"ra": 83.82, "dec": -5.39}' http://localhost:8080/dev/skysim/api/goto
+    curl -b /tmp/pf http://localhost:8080/dev/skysim/api/state
+
+    # A tour that goes back through its objects, 10 s on each
+    curl -b /tmp/pf -H "Content-Type: application/json" \
+         -d '{"tour": "repo:tour_winter.pifinder", "dwell_s": 10,
+              "settings": {"at_end": "bounce"}}' \
+         http://localhost:8080/dev/skysim/api/start_tour

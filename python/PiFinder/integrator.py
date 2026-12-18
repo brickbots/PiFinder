@@ -321,6 +321,21 @@ def integrator(
                     solve_result = message
                     # The web page shows where the simulated telescope is.
                     shared_state.set_sky_sim(simulator.status())
+                    if simulator.settings.at_end == "stop" and simulator.done():
+                        simulator = _sky_sim_command(
+                            ("sky_sim_stop", None),
+                            simulator,
+                            shared_state,
+                            console_queue,
+                        )
+                        estimate = PointingEstimate()
+                        idr.reset()
+                        last_published_time = time.time()
+                        solve_result = None
+                if simulator is not None and _advance_with_sim_imu(
+                    estimate, simulator.imu_pointing()
+                ):
+                    pointing_updated = True
             else:
                 if was_replaying:
                     # Replay ended — reset to a clean unanchored state.
@@ -527,6 +542,21 @@ def _advance_with_imu(
     estimate.pointing.camera.estimate = Pointing.from_radecroll(camera_radecroll)
 
     estimate.estimate_time = imu.timestamp
+    estimate.solve_source = SolveSource.IMU
+    return True
+
+
+def _advance_with_sim_imu(
+    estimate: PointingEstimate, pointing: Optional[Pointing]
+) -> bool:
+    """Advance the ``estimate`` cells to the pointing of the simulated IMU
+    of the sky simulator, as _advance_with_imu does with a real IMU. Only
+    after a solve: an IMU knows a move, not where the telescope points."""
+    if pointing is None or estimate.pointing.aligned.solve is None:
+        return False
+    estimate.pointing.aligned.estimate = pointing
+    estimate.pointing.camera.estimate = pointing
+    estimate.estimate_time = time.time()
     estimate.solve_source = SolveSource.IMU
     return True
 

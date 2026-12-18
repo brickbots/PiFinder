@@ -6056,6 +6056,62 @@ msgstr "场景：天空条件，无天体"
 msgid "Observing list, 1 object. Run loads it on the PiFinder."
 msgstr "观测列表，1 个天体。运行会将其加载到 PiFinder。"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it goes back through all objects to the first one and starts again."
+msgstr "结束时经所有天体返回第一个，然后重新开始。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it slews back to the first object and starts again."
+msgstr "结束时转回第一个天体，然后重新开始。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it stays on the last object."
+msgstr "结束时停留在最后一个天体。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end the simulator stops."
+msgstr "结束时模拟器停止。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end:"
+msgstr "结束时："
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back through all objects, again"
+msgstr "经所有天体返回，重复"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back to the first object, again"
+msgstr "返回第一个天体，重复"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Done: {name} stays on {object}."
+msgstr "完成：{name} 停留在 {object}。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It does not track: the sky drifts. Stop gives the solves back to the camera."
+msgstr "不跟踪：天空漂移。停止后解析交回相机。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It tracks it. Stop gives the solves back to the camera."
+msgstr "正在跟踪。停止后解析交回相机。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Running {name}"
+msgstr "正在运行 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Starting {name}"
+msgstr "正在启动 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stay on the last object"
+msgstr "停留在最后一个天体"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop the simulator"
+msgstr "停止模拟器"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

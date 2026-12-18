@@ -1048,10 +1048,12 @@ def main(
                 # A sky simulator tour of an observing list: select the
                 # object that the telescope is at or moves to.
                 sim_status = UIModule.snapshot.sky_sim()
-                tour_target = sim_status.get("target") if sim_status else None
+                tour_target = None
+                if sim_status and sim_status.get("select"):
+                    tour_target = sim_status.get("target")
                 if tour_target != last_tour_target:
                     last_tour_target = tour_target
-                    if tour_target is not None:
+                    if tour_target and "ra" in tour_target:
                         select_tour_object(tour_target, ui_state, menu_manager)
 
                 # GPS. The GPS process sends many messages a second, and each

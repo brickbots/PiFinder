@@ -23,7 +23,7 @@ The sky simulator (`sky_sim.py`, `--sky-sim`) makes `SuccessfulSolve` and `Faile
 ## Consequences
 
 - The simulator does not test the camera, the solver, the SQM or the auto exposure. The lens self-heal does not run with the simulator, because its solves have no optics.
-- There is no simulated IMU. Between two solves the position does not change, and the IMU dead reckoning is not tested.
+- There is no IMU model in the solves. While the telescope moves faster than the blur limit, a simulated IMU sets the estimate to the true position, as a real IMU follows a slew. It has no noise and no drift, so the IMU dead reckoning is not tested.
 - The roll is a fixed setting. It does not follow the field rotation of an alt/az telescope.
 - The alt/az sources need a location: from the settings, or the PiFinder location after a lock.
 - `--sky-sim` is a development option. The NixOS image has the code, but the PiFinder service does not use the option.

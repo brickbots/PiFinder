@@ -82,6 +82,12 @@ LOCATION = "GEOGRAPHIC_COORD"
 # slew is a sync. Sidereal tracking keeps the EOD position still.
 SYNC_JUMP_DEG = 0.02
 SOURCES = ("mount", "fixed_radec", "fixed_altaz", "path")
+# What a path does after its last waypoint (setting "at_end").
+AT_END = ("hold", "loop", "bounce", "stop")
+# The ends of a path that start it again.
+REPEATS = ("loop", "bounce")
+# The simulated IMU: the time between two updates while the telescope moves.
+IMU_PERIOD_S = 0.1
 # The integrator commands of the web page: (name, argument) tuples.
 SKY_SIM_COMMANDS = ("sky_sim_start", "sky_sim_stop")
 SCENARIO_DIR = utils.pifinder_dir / "sky_sim"
@@ -141,6 +147,12 @@ class SkySimSettings:
     # "path": publish the named waypoint that the telescope is at or moves
     # to, so the PiFinder selects that object (a tour of an observing list).
     select_objects: bool = False
+    # "path": what happens after the last waypoint. "hold": the telescope
+    # stays on it (and tracks). "loop": it slews back to the first waypoint
+    # and starts again. "bounce": it goes back through the waypoints to the
+    # first one and starts again. "stop": the simulator stops, and the
+    # solves come from the camera again.
+    at_end: str = "hold"
     # The observer location for the alt/az sources. None: PiFinder's.
     lat_deg: Optional[float] = None
     lon_deg: Optional[float] = None
@@ -177,6 +189,8 @@ class SkySimSettings:
         """Raise ValueError if the source has not got the values it needs."""
         if self.source not in SOURCES:
             raise ValueError(f"sky simulator source must be one of {SOURCES}")
+        if self.at_end not in AT_END:
+            raise ValueError(f"at_end must be one of {AT_END}")
         if self.source == "fixed_radec" and None in (self.ra_deg, self.dec_deg):
             raise ValueError("source fixed_radec needs ra_deg and dec_deg")
         if self.source == "fixed_altaz" and None in (self.alt_deg, self.az_deg):
@@ -736,11 +750,83 @@ def _position_key(point: dict) -> tuple:
     return ("altaz", point["alt"], point["az"])
 
 
+def _sphere_position(point: dict) -> tuple[float, float]:
+    """A waypoint as (longitude, latitude): RA/Dec, or az/alt. Both are on a
+    sphere, so angular_distance measures a move in either."""
+    if "ra" in point:
+        return point["ra"], point["dec"]
+    return point["az"], point["alt"]
+
+
+def _stops(points: list) -> list[dict]:
+    """The stops of a path: a row of waypoints on the same position is one
+    stop, {"point", "arrive", "leave"}."""
+    stops: list[dict] = []
+    for point in points:
+        if stops and _position_key(point) == _position_key(stops[-1]["point"]):
+            stops[-1]["leave"] = point["t"]
+        else:
+            stops.append({"point": point, "arrive": point["t"], "leave": point["t"]})
+    return stops
+
+
+def path_round(points: list, at_end: str) -> list:
+    """The waypoints of one round of a path that starts again: it ends on
+    its first stop. Each waypoint gets "stop", the index of its stop in the
+    path. "loop" adds a slew from the last stop to the first, at the mean
+    speed of the other moves. "bounce" goes back through the stops, with
+    the same stop times and move times. Other ends: the path as it is."""
+    stops = _stops(points)
+    if at_end not in REPEATS or len(stops) < 2:
+        result = []
+        index = -1
+        for i, point in enumerate(points):
+            if i == 0 or _position_key(point) != _position_key(points[i - 1]):
+                index += 1
+            result.append({**point, "stop": index})
+        return result
+    moves = [stops[i + 1]["arrive"] - stops[i]["leave"] for i in range(len(stops) - 1)]
+    if at_end == "bounce":
+        order = list(range(len(stops))) + list(range(len(stops) - 2, -1, -1))
+        times = moves + moves[::-1]
+    else:
+        speeds = [
+            angular_distance(
+                _sphere_position(stops[i]["point"]),
+                _sphere_position(stops[i + 1]["point"]),
+            )
+            / move
+            for i, move in enumerate(moves)
+            if move > 0
+        ]
+        speed = sum(speeds) / len(speeds) if speeds else SLEW_DEG_S
+        back = angular_distance(
+            _sphere_position(stops[-1]["point"]), _sphere_position(stops[0]["point"])
+        )
+        order = list(range(len(stops))) + [0]
+        times = moves + [back / max(speed, 1e-6)]
+    result = []
+    t = 0.0
+    for k, index in enumerate(order):
+        stop = stops[index]
+        if k:
+            t += times[k - 1]
+        result.append({**stop["point"], "t": round(t, 3), "stop": index})
+        if k == len(order) - 1:
+            break  # The arrival on the first stop ends the round.
+        dwell = stop["leave"] - stop["arrive"]
+        if dwell > 0:
+            t += dwell
+            result.append({**stop["point"], "t": round(t, 3), "stop": index})
+    return result
+
+
 class PathSource:
     """Timed waypoints, J2000 RA/Dec or alt/az."""
 
     def __init__(self, settings: SkySimSettings, location: ObserverFn):
-        self._points = sorted(settings.path, key=lambda p: p["t"])
+        points = sorted(settings.path, key=lambda p: p["t"])
+        self._points = path_round(points, settings.at_end)
         self._blur_deg_s = settings.blur_deg_s
         self._tracking = settings.tracking
         self._location = location
@@ -781,16 +867,17 @@ class PathSource:
                 return interpolate(start, end, fraction)
         return self._point(len(points) - 1, elapsed, dt)
 
-    def target(self, elapsed: float) -> Optional[dict]:
-        """The waypoint that the telescope is at or moves to, if it has a
-        "name", else None."""
-        points = self._points
-        point = points[-1]
-        for candidate in points:
+    @property
+    def duration(self) -> float:
+        """The time of the last waypoint, in seconds after the start."""
+        return float(self._points[-1]["t"])
+
+    def target(self, elapsed: float) -> dict:
+        """The waypoint that the telescope is at or moves to."""
+        for candidate in self._points:
             if elapsed < candidate["t"]:
-                point = candidate
-                break
-        return point if "name" in point else None
+                return candidate
+        return self._points[-1]
 
     def position(self, elapsed: float, dt: datetime.datetime) -> SourcePosition:
         now = self._at(elapsed, dt)
@@ -823,9 +910,15 @@ class SkySimulator:
         # The J2000 RA/Dec where the source points (no pointing error, no
         # noise), at the last solve, or None.
         self.position: Optional[tuple[float, float]] = None
-        # With "select_objects": the named waypoint that the telescope is at
-        # or moves to, {"name", "ra", "dec"}, or None.
+        # A path: the waypoint that the telescope is at or moves to,
+        # {"stop", "name", "ra", "dec"} (name and position when it has
+        # them), or None.
         self.target: Optional[dict] = None
+        # A path: True while the telescope moves between two stops.
+        self.moving = False
+        # Seconds since the start at the last solve.
+        self.elapsed = 0.0
+        self._last_imu = 0.0
         self._now_utc = now_utc
         self._clock = clock
         self._random = random.Random(settings.seed)
@@ -865,6 +958,30 @@ class SkySimulator:
         if isinstance(self.source, MountSource):
             self.source.stop()
 
+    def duration(self) -> Optional[float]:
+        """The time of a path, or None for the other sources."""
+        if isinstance(self.source, PathSource):
+            return self.source.duration
+        return None
+
+    def _source_elapsed(self, elapsed: float) -> float:
+        """The time on the path: with "loop" it starts again at the end."""
+        duration = self.duration()
+        if self.settings.at_end in REPEATS and duration:
+            return elapsed % duration
+        return elapsed
+
+    def done(self) -> bool:
+        """True after the last waypoint of a path that does not start
+        again."""
+        duration = self.duration()
+        return (
+            duration is not None
+            and self.settings.at_end not in REPEATS
+            and self._start is not None
+            and self.elapsed >= duration
+        )
+
     def status(self) -> dict:
         """What the web page and the title bar show while it runs."""
         return {
@@ -874,7 +991,30 @@ class SkySimulator:
             "tracking": self.settings.tracking,
             "position": self.position,
             "target": self.target,
+            "duration": self.duration(),
+            "at_end": self.settings.at_end,
+            "done": self.done(),
+            "moving": self.moving,
+            "select": self.settings.select_objects,
         }
+
+    def imu_pointing(self) -> Optional[Pointing]:
+        """Where the IMU of a PiFinder would say the telescope points: the
+        true pointing without noise, every IMU_PERIOD_S while the telescope
+        moves. During a fast slew the solves fail, and on a real PiFinder
+        the IMU keeps the position up to date. None while the telescope
+        does not move, before the first solve, or when no update is due."""
+        now = self._clock()
+        if self._start is None or now - self._last_imu < IMU_PERIOD_S:
+            return None
+        self._last_imu = now
+        dt = self._now_utc() or datetime.datetime.now(datetime.timezone.utc)
+        position = self.source.position(self._source_elapsed(now - self._start), dt)
+        if position is None or not position[2]:
+            return None
+        true_ra, true_dec = self.true_pointing(position[0], position[1])
+        ra, dec = calc_utils.jnow_to_j2000(true_ra, true_dec, dt)
+        return Pointing(RA=ra, Dec=dec, Roll=self.settings.roll_deg)
 
     # Scenario
 
@@ -904,22 +1044,22 @@ class SkySimulator:
             return None
         self._next_due = now + 1.0 / max(self.settings.rate_hz, 0.01)
         elapsed = now - self._start
+        self.elapsed = elapsed
         self._apply_events(elapsed)
 
         dt = self._now_utc() or datetime.datetime.now(datetime.timezone.utc)
-        position = self.source.position(elapsed, dt)
+        position = self.source.position(self._source_elapsed(elapsed), dt)
         if position is None:
             return None
         ra, dec, moving = position
         j2000 = calc_utils.jnow_to_j2000(ra, dec, dt)
         self.position = (round(float(j2000[0]), 4), round(float(j2000[1]), 4))
-        if self.settings.select_objects and isinstance(self.source, PathSource):
-            point = self.source.target(elapsed)
-            self.target = (
-                None
-                if point is None or "ra" not in point
-                else {"name": point["name"], "ra": point["ra"], "dec": point["dec"]}
-            )
+        if isinstance(self.source, PathSource):
+            point = self.source.target(self._source_elapsed(elapsed))
+            self.target = {
+                key: point[key] for key in ("stop", "name", "ra", "dec") if key in point
+            }
+            self.moving = moving
         if moving or self._random.random() < self.settings.failure_rate:
             return FailedSolve(
                 diagnostics=SolveDiagnostics(Matches=0),

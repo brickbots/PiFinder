@@ -24,6 +24,7 @@
   // Two waypoints closer than this are one stop (acos is not exact near 1).
   var SAME_DEG = 1e-4;
   var lastRunning = null; // the name of the running simulator, for the tour rows
+  var pendingStart = null; // {name, at} from a start until the simulator runs
 
   // Sky math
 
@@ -299,6 +300,14 @@
     return state.now - state.sim.started + (performance.now() - stateAt) / 1000;
   }
 
+  // The time on the path: a path that loops starts again at its end.
+  function pathElapsed() {
+    var elapsed = runElapsed();
+    var duration = state.sim.duration;
+    var repeats = state.sim.at_end === "loop" || state.sim.at_end === "bounce";
+    return repeats && duration ? elapsed % duration : elapsed;
+  }
+
   // Where the telescope is on the path at a time, as the simulator moves
   // it: a straight line between two waypoints, then on the last one.
   function plannedAt(points, elapsed) {
@@ -323,31 +332,40 @@
     });
   }
 
-  function label(p, index) {
-    return p.name || "#" + (index + 1);
+  // The name of the waypoint that the simulator says the telescope is at
+  // or moves to.
+  function targetLabel(target) {
+    if (!target) return "";
+    return target.name || "#" + (target.stop + 1);
   }
 
-  function progressText(points) {
-    if (points.length < 2) return "";
-    var plan = plannedAt(points, runElapsed());
-    var total = points[points.length - 1].t;
-    var text = Math.round(Math.min(runElapsed(), total)) + " / " + Math.round(total) + " s, ";
-    if (plan.end) return text + T.at.replace("{name}", label(plan.at, points.length - 1));
-    if (plan.still) return text + T.at.replace("{name}", label(plan.from, plan.index - 1));
-    if (plan.index === 0) return text + T.at.replace("{name}", label(points[0], 0));
-    return text + T.to.replace("{name}", label(plan.to, plan.index));
+  function progressText() {
+    var sim = state.sim;
+    var t = pathElapsed();
+    var text = Math.round(Math.min(t, sim.duration)) + " / " + Math.round(sim.duration) + " s";
+    if (!sim.target) return text;
+    return text + ", " + (sim.moving ? T.to : T.at).replace("{name}", targetLabel(sim.target));
   }
 
   function drawRun() {
     var points = runWaypoints();
     if (!points) points = [];
     if (!points.length && !(state && state.sim && state.sim.position)) return;
-    if (points.length) drawPoints(distinctPoints(points), "#ffb74d", true);
+    if (points.length) {
+      var stops = distinctPoints(points);
+      drawPoints(stops, "#ffb74d", true);
+      // A loop slews back from the last stop to the first one.
+      if (state.sim.at_end === "loop" && stops.length > 1) {
+        ctx.setLineDash([6, 5]);
+        polyline(greatCircle(stops[stops.length - 1], stops[0]), "#ffb74d", 2);
+        ctx.setLineDash([]);
+      }
+    }
     // The simulator publishes where its telescope is; the plan is the
     // fallback before the first solve.
     var at = state.sim.position
       ? { ra: state.sim.position[0], dec: state.sim.position[1] }
-      : plannedAt(points, runElapsed()).at;
+      : plannedAt(points, pathElapsed()).at;
     var q = project(at.ra, at.dec);
     if (!q) return;
     ctx.strokeStyle = "#ffb74d";
@@ -493,6 +511,8 @@
   function start(body) {
     showError("");
     trail = [];
+    pendingStart = { name: body.name || "custom", at: performance.now() };
+    if (state) renderState();
     return api("POST", "/dev/skysim/api/start", body)
       .then(function () { window.setTimeout(pollState, 600); })
       .catch(function (e) { showError(e.message); });
@@ -503,6 +523,8 @@
   function startTour(tour) {
     showError("");
     trail = [];
+    pendingStart = { name: tour.name, at: performance.now() };
+    if (state) renderState();
     var dwell = parseFloat(document.getElementById("set-dwell").value);
     var settings = settingsValues();
     settings.select_objects = document.getElementById("select-objects").checked;
@@ -513,13 +535,14 @@
       slew_deg_s: slewSpeed()
     })
       .then(function () { window.setTimeout(pollState, 600); })
-      .catch(function (e) { showError(e.message); });
+      .catch(function (e) { pendingStart = null; showError(e.message); });
   }
 
   function settingsValues() {
     var num = function (id) { return parseFloat(document.getElementById(id).value); };
     return {
       tracking: !document.getElementById("earth-turns").checked,
+      at_end: document.querySelector('input[name="at-end"]:checked').value,
       rate_hz: num("set-rate") || 1,
       noise_arcsec: num("set-noise") || 0,
       failure_rate: Math.max(0, Math.min(1, num("set-failure") || 0)),
@@ -853,23 +876,40 @@
 
   // Status
 
+  // The status of a running simulator: what runs, where on the path, and
+  // what happens at the end.
+  function statusText(sim) {
+    var points = runWaypoints();
+    var name = sim.name;
+    if (sim.done) {
+      return T.done.replace("{name}", name).replace("{object}", targetLabel(sim.target)) +
+        " " + (sim.tracking ? T.doneTracks : T.doneDrifts);
+    }
+    if (points && points.length >= 2 && sim.duration) {
+      return T.running.replace("{name}", name) + ": " + progressText() + ". " +
+        T.atEnd[sim.at_end];
+    }
+    var seconds = Math.max(0, Math.round(state.now - sim.started));
+    return T.running.replace("{name}", name) + " (" + sim.source + "), t = " + seconds + " s";
+  }
+
   function renderState() {
     var stateEl = document.getElementById("sim-state");
     var stop = document.getElementById("sim-stop");
     var sim = state.sim;
-    if (sim) {
-      var seconds = Math.max(0, Math.round(state.now - sim.started));
-      var points = runWaypoints();
-      var progress = points ? progressText(points) : "";
-      stateEl.textContent = T.on + ": " + sim.name + " (" + sim.source + "), " +
-        (progress || "t = " + seconds + " s");
+    if (sim && pendingStart && sim.name === pendingStart.name) pendingStart = null;
+    if (pendingStart && performance.now() - pendingStart.at > 8000) pendingStart = null;
+    if (pendingStart) {
+      stateEl.textContent = T.starting.replace("{name}", pendingStart.name);
       stateEl.className = "sim-on";
-      stop.classList.remove("hide");
+    } else if (sim) {
+      stateEl.textContent = statusText(sim);
+      stateEl.className = "sim-on";
     } else {
       stateEl.textContent = T.off;
       stateEl.className = "sim-off";
-      stop.classList.add("hide");
     }
+    stop.classList.toggle("hide", !sim);
     var p = state.pointing;
     var pointing = p ? fmtRa(p.ra) + " " + fmtDec(p.dec) : T.noPointing;
     if (p && state.location) {
@@ -919,7 +959,7 @@
   function centerDefault() {
     var points = runWaypoints();
     if (points) {
-      var plan = plannedAt(points, runElapsed());
+      var plan = plannedAt(points, pathElapsed());
       view.ra = plan.at.ra;
       view.dec = plan.at.dec;
       view.scale = fullSkyScale() * 1.5;

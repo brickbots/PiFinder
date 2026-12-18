@@ -447,7 +447,12 @@ def test_a_tour_publishes_its_position_and_target():
         {"source": "path", "path": path, "select_objects": True}, clock
     )
     simulator.next_message()
-    assert simulator.status()["target"] == {"name": "A", "ra": 10.0, "dec": 20.0}
+    assert simulator.status()["target"] == {
+        "stop": 0,
+        "name": "A",
+        "ra": 10.0,
+        "dec": 20.0,
+    }
     assert simulator.status()["position"] == pytest.approx((10.0, 20.0), abs=0.01)
     clock[0] += 15.0
     simulator.next_message()
@@ -542,3 +547,93 @@ def test_a_scenario_in_the_obslists_is_not_listed(user_tours, monkeypatch, tmp_p
         '{"version": 1, "name": "Empty", "objects": []}'
     )
     assert not [t for t in sky_sim.list_tours() if t["origin"] == "obslists"]
+
+
+def _path_sim(clock, at_end="hold", blur=2.0):
+    path = [
+        {"t": 0, "ra": 10.0, "dec": 20.0},
+        {"t": 10, "ra": 40.0, "dec": 20.0},
+    ]
+    return _drifting(
+        {"source": "path", "path": path, "at_end": at_end, "blur_deg_s": blur}, clock
+    )
+
+
+@pytest.mark.parametrize("at_end", ["hold", "stop"])
+def test_a_path_is_done_after_its_last_waypoint(at_end):
+    clock = [1000.0]
+    simulator = _path_sim(clock, at_end)
+    simulator.next_message()
+    assert not simulator.done()
+    assert simulator.status()["duration"] == 10.0
+    clock[0] += 12.0
+    message = simulator.next_message()
+    assert simulator.done()
+    assert simulator.status()["done"] is True
+    # It stays on the last waypoint.
+    assert message.camera.RA == pytest.approx(40.0, abs=0.05)
+
+
+def test_a_looping_path_slews_back_to_the_first_waypoint():
+    clock = [1000.0]
+    simulator = _path_sim(clock, "loop")
+    simulator.next_message()
+    # 10 s to the second waypoint, then 10 s back at the same speed.
+    assert simulator.duration() == pytest.approx(20.0, abs=0.3)
+    clock[0] += 15.0
+    simulator.next_message()
+    assert not simulator.done()
+    assert simulator.position[0] == pytest.approx(25.0, abs=0.5)
+    assert simulator.status()["target"]["stop"] == 0
+    clock[0] += 7.0
+    simulator.next_message()
+    # The second round: a fifth of the way to the second waypoint.
+    assert simulator.position[0] == pytest.approx(16.0, abs=0.5)
+
+
+def test_a_bouncing_tour_goes_back_through_its_objects():
+    stops = [(10.0, "A"), (20.0, "B"), (30.0, "C")]
+    path = []
+    t = 0.0
+    for i, (ra, name) in enumerate(stops):
+        if i:
+            t += 5.0
+        path.append({"t": t, "ra": ra, "dec": 0.0, "name": name})
+        t += 2.0
+        path.append({"t": t, "ra": ra, "dec": 0.0, "name": name})
+    round_ = sky_sim.path_round(path, "bounce")
+    names = [p["name"] for p in round_]
+    assert names == ["A", "A", "B", "B", "C", "C", "B", "B", "A"]
+    assert [p["t"] for p in round_] == [0, 2, 7, 9, 14, 16, 21, 23, 28]
+    assert [p["stop"] for p in round_] == [0, 0, 1, 1, 2, 2, 1, 1, 0]
+    loop = sky_sim.path_round(path, "loop")
+    assert [p["name"] for p in loop] == ["A", "A", "B", "B", "C", "C", "A"]
+    # Back from C to A is 20°, at the 2°/s of the other moves: 10 s.
+    assert loop[-1]["t"] == pytest.approx(26.0, abs=0.1)
+    # The other ends keep the path, with the stop index.
+    held = sky_sim.path_round(path, "hold")
+    assert [p["t"] for p in held] == [p["t"] for p in path]
+    assert [p["stop"] for p in held] == [0, 0, 1, 1, 2, 2]
+
+
+def test_a_bad_at_end_is_refused():
+    with pytest.raises(ValueError):
+        SkySimSettings.from_dict({"source": "mount", "at_end": "explode"})
+
+
+def test_the_simulated_imu_follows_a_fast_move():
+    clock = [1000.0]
+    # 30° in 10 s is 3°/s: above the blur limit, so the solves fail.
+    simulator = _path_sim(clock, blur=2.0)
+    assert simulator.imu_pointing() is None  # before the first solve
+    simulator.next_message()
+    clock[0] += 5.0
+    assert isinstance(simulator.next_message(), FailedSolve)
+    clock[0] += 0.2
+    pointing = simulator.imu_pointing()
+    assert pointing.RA == pytest.approx(25.6, abs=0.5)
+    # Not again before IMU_PERIOD_S.
+    assert simulator.imu_pointing() is None
+    clock[0] += 10.0
+    # The telescope does not move: no IMU update.
+    assert simulator.imu_pointing() is None

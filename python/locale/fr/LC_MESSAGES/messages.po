@@ -6064,6 +6064,62 @@ msgstr "Scénarios : conditions du ciel, sans objets"
 msgid "Observing list, 1 object. Run loads it on the PiFinder."
 msgstr "Liste d'observation, 1 objet. Lancer la charge sur le PiFinder."
 
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it goes back through all objects to the first one and starts again."
+msgstr "À la fin, il repasse par tous les objets jusqu'au premier et recommence."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it slews back to the first object and starts again."
+msgstr "À la fin, il revient au premier objet et recommence."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it stays on the last object."
+msgstr "À la fin, il reste sur le dernier objet."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end the simulator stops."
+msgstr "À la fin, le simulateur s'arrête."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end:"
+msgstr "À la fin :"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back through all objects, again"
+msgstr "Retour par tous les objets, à nouveau"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back to the first object, again"
+msgstr "Retour au premier objet, à nouveau"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Done: {name} stays on {object}."
+msgstr "Terminé : {name} reste sur {object}."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It does not track: the sky drifts. Stop gives the solves back to the camera."
+msgstr "Il ne suit pas : le ciel dérive. Arrêter rend les résolutions à la caméra."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It tracks it. Stop gives the solves back to the camera."
+msgstr "Il le suit. Arrêter rend les résolutions à la caméra."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Running {name}"
+msgstr "{name} en cours"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Starting {name}"
+msgstr "Démarrage de {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stay on the last object"
+msgstr "Rester sur le dernier objet"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop the simulator"
+msgstr "Arrêter le simulateur"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

@@ -5914,6 +5914,62 @@ msgstr "Szenarien: Himmelsbedingungen, ohne Objekte"
 msgid "Observing list, 1 object. Run loads it on the PiFinder."
 msgstr "Beobachtungsliste, 1 Objekt. Start lädt sie auf den PiFinder."
 
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it goes back through all objects to the first one and starts again."
+msgstr "Am Ende geht es durch alle Objekte zurück zum ersten und beginnt neu."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it slews back to the first object and starts again."
+msgstr "Am Ende schwenkt es zurück zum ersten Objekt und beginnt neu."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end it stays on the last object."
+msgstr "Am Ende bleibt es auf dem letzten Objekt."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end the simulator stops."
+msgstr "Am Ende stoppt der Simulator."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "At the end:"
+msgstr "Am Ende:"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back through all objects, again"
+msgstr "Durch alle Objekte zurück, neu"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Back to the first object, again"
+msgstr "Zurück zum ersten Objekt, neu"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Done: {name} stays on {object}."
+msgstr "Fertig: {name} bleibt auf {object}."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It does not track: the sky drifts. Stop gives the solves back to the camera."
+msgstr "Es führt nicht nach: der Himmel wandert. Stopp gibt die Lösungen an die Kamera zurück."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It tracks it. Stop gives the solves back to the camera."
+msgstr "Es führt nach. Stopp gibt die Lösungen an die Kamera zurück."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Running {name}"
+msgstr "{name} läuft"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Starting {name}"
+msgstr "{name} startet"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stay on the last object"
+msgstr "Auf dem letzten Objekt bleiben"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop the simulator"
+msgstr "Simulator stoppen"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

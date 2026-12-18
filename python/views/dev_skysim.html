@@ -62,6 +62,13 @@
           <label for="set-dwell" class="active">{{ _('Stop time (s)') }}</label>
         </div>
       </div>
+      <div class="skysim-radios skysim-at-end">
+        <span>{{ _('At the end:') }}</span>
+        <label><input name="at-end" type="radio" value="hold" checked><span>{{ _('Stay on the last object') }}</span></label>
+        <label><input name="at-end" type="radio" value="loop"><span>{{ _('Back to the first object, again') }}</span></label>
+        <label><input name="at-end" type="radio" value="bounce"><span>{{ _('Back through all objects, again') }}</span></label>
+        <label><input name="at-end" type="radio" value="stop"><span>{{ _('Stop the simulator') }}</span></label>
+      </div>
       <label class="skysim-switch"><input type="checkbox" id="earth-turns"><span>{{ _('Earth turns: the telescope does not track') }}</span></label>
       <label class="skysim-switch"><input type="checkbox" id="select-objects" checked><span>{{ _('Select each tour object on the PiFinder') }}</span></label>
     </div>
@@ -199,6 +206,8 @@
   .skysim-save { margin-top: 24px; }
   .skysim-timing { background: #3a3a3a; padding: 4px 10px 8px; margin-bottom: 8px; color: #ddd; }
   .skysim-switch { display: block; margin-top: 4px; }
+  .skysim-at-end { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; margin: 0 0 4px; font-size: 13px; }
+  .skysim-at-end label span { font-size: 13px; }
   .skysim-switch span { color: #ddd !important; font-size: 13px; }
   .tour-desc { color: #aaa; font-size: 12px; }
   .skysim-table td.skysim-heading { color: #fff; font-weight: bold; background: #2b2b2b; padding-top: 8px; }
@@ -209,7 +218,6 @@
 <script>
   var SKYSIM_TEXT = {
     off: {{ _('Off: solves come from the camera')|tojson }},
-    on: {{ _('On')|tojson }},
     run: {{ _('Run')|tojson }},
     show: {{ _('Show')|tojson }},
     del: {{ _('Delete')|tojson }},
@@ -243,6 +251,17 @@
     gotoAsk: {{ _('GoTo {position}?')|tojson }},
     mount: {{ _('mount')|tojson }},
     telescope: {{ _('telescope')|tojson }},
+    starting: {{ _('Starting {name}')|tojson }},
+    running: {{ _('Running {name}')|tojson }},
+    done: {{ _('Done: {name} stays on {object}.')|tojson }},
+    doneTracks: {{ _('It tracks it. Stop gives the solves back to the camera.')|tojson }},
+    doneDrifts: {{ _('It does not track: the sky drifts. Stop gives the solves back to the camera.')|tojson }},
+    atEnd: {
+      hold: {{ _('At the end it stays on the last object.')|tojson }},
+      loop: {{ _('At the end it slews back to the first object and starts again.')|tojson }},
+      bounce: {{ _('At the end it goes back through all objects to the first one and starts again.')|tojson }},
+      stop: {{ _('At the end the simulator stops.')|tojson }}
+    },
     helpDrift: {{ _('The earth turns: the telescope does not track, and the sky drifts through the view.')|tojson }},
     at: {{ _('at {name}')|tojson }},
     to: {{ _('to {name}')|tojson }},

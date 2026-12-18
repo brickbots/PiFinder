@@ -105,3 +105,16 @@ def test_bad_settings_do_not_start_the_simulator():
     )
     assert shared_state.sky_sim is None
     assert console.get()[0] == "WARNING"
+
+
+def test_the_simulated_imu_advances_the_estimate_only_after_a_solve():
+    from PiFinder.types.positioning import Pointing, PointingEstimate
+
+    estimate = PointingEstimate()
+    pointing = Pointing(RA=25.0, Dec=20.0, Roll=0.0)
+    assert not integrator._advance_with_sim_imu(estimate, pointing)
+    estimate.pointing.aligned.solve = Pointing(RA=10.0, Dec=20.0, Roll=0.0)
+    assert not integrator._advance_with_sim_imu(estimate, None)
+    assert integrator._advance_with_sim_imu(estimate, pointing)
+    assert estimate.pointing.aligned.estimate.RA == 25.0
+    assert estimate.is_imu_solve()

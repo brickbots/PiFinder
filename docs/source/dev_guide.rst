@@ -845,7 +845,21 @@ loads its list on the PiFinder.
 Start the simulator
 ___________________
 
-There are two ways:
+On a desktop, one script starts all of it:
+
+.. code-block::
+
+    python/scripts/sky_sim.sh --mount --sky-sim clouds
+
+It runs PiFinder with fake hardware and no screen, in a test home folder, so
+``~/PiFinder_data`` stays out of it. The web server is on
+http://localhost:8080 (password ``solveit``). ``--mount`` also starts
+``indiserver`` with the INDI telescope simulator and turns mount control on.
+``--sky-sim NAME`` is optional. ``--fresh`` empties the test home folder.
+Ctrl+C stops PiFinder and ``indiserver``. Agents and scripts drive it with the
+HTTP API: see the "Sky simulator" section of :doc:`api`.
+
+There are two other ways to start the simulator:
 
 - **The web page** **Dev > Sky simulator** starts and stops the simulator
   while PiFinder runs. This works on any PiFinder, also on a device, with no
@@ -867,8 +881,10 @@ camera icon, as in test mode.
 The web page
 ____________
 
-The **status line** at the top tells if the simulator runs, which tour or
-scenario runs, and the object that the telescope is at or moves to. It also
+The **status line** at the top tells what runs: "Starting", then "Running"
+with the time on the path, the object that the telescope is at or moves to,
+and what happens at the end. After the end of a tour that holds, it says
+"Done" and the object that the telescope stays on. It also
 shows the pointing, the location and the device time. **Set time and place**
 opens the GPS page, which sets the date, the time and the location. The
 alt/az scenarios, the horizon and **Earth turns** need a location. The fake
@@ -895,11 +911,18 @@ tells what the next click does now.
   follows the mount only with a scenario of the ``mount`` source, for example
   ``clouds``.
 
-Above the tabs are the **timing** and two switches:
+Above the tabs are the **timing**, the end of a tour and two switches:
 
 - **Slew speed** and **Stop time**: the speed between two objects of a tour,
   and the time on each object. A slew in the Point tab uses the slew speed
   too.
+- **At the end**: what the telescope does after the last object. **Stay on
+  the last object** (it tracks it until you press **Stop**). **Back to the
+  first object, again**: a slew to the first object, then the tour again.
+  **Back through all objects, again**: the tour in reverse order to the
+  first object, then again. **Stop the simulator**: the solves come from the
+  camera again. The map draws the slew back to the first object as a dashed
+  line.
 - **Earth turns**: the telescope does not track, so the sky drifts through
   the view. The telescope keeps the alt/az that an object has when the
   telescope reaches it. For a scenario it replaces the tracking of the
@@ -969,6 +992,9 @@ Setting              Meaning
 ``tracking``         False: a ``fixed_radec`` or ``path`` telescope does not
                      track. It keeps the alt/az of each waypoint from the
                      time it reaches it, and the sky drifts.
+``at_end``           A ``path``: ``hold`` (default), ``loop`` (slew back to
+                     the first stop, at the mean speed of the other moves),
+                     ``bounce`` (back through the stops) or ``stop``.
 ``seed``             The seed of the random numbers, for a repeatable run.
 ``events``           Setting changes at a time ``t`` in seconds after the
                      start, for example clouds.
@@ -988,25 +1014,19 @@ This is ``clouds.pifinder``:
 Testing mount control
 _____________________
 
-To test mount control with the ``mount`` source, start ``indiserver`` and
-select the Telescope Simulator as the mount. See :doc:`mount_control`. Run
-the ``clouds`` scenario, then use **GoTo with the mount** on the map, or a
-GoTo on the PiFinder. The key script ``scripts/indi_mount_tour.pfs`` records
-the mount control demo video with the demo display.
+``python/scripts/sky_sim.sh --mount --sky-sim clouds`` starts PiFinder, the
+INDI telescope simulator as the mount, and the ``clouds`` scenario. Then use
+**GoTo with the mount** on the map, a GoTo on the PiFinder, or the API
+(``/dev/skysim/api/goto``). The state (``/dev/skysim/api/state``) shows the
+mount phase: "Slewing", "Refining", "On target". The key script
+``scripts/indi_mount_tour.pfs`` records the mount control demo video with the
+demo display.
 
-On a desktop without a PiFinder service, start ``indiserver`` with a FIFO and
-give its path in ``INDI_FIFO``:
-
-.. code-block::
-
-    mkfifo /tmp/indi-fifo
-    indiserver -v -f /tmp/indi-fifo &
-    INDI_FIFO=/tmp/indi-fifo INDI_DATA_DIR=<indi>/share/indi \
-        python3 -m PiFinder.main -fh --camera debug -x
-
-Set ``mount_control`` to true and ``mount_control_model`` to
-``"Telescope Simulator"`` in ``~/PiFinder_data/config.json``, or select the
-mount on the Mount page.
+The script does this by hand: build ``.#indi`` (the INDI of the device), make
+a FIFO, start ``indiserver -f FIFO`` with the drivers on ``PATH``, and start
+PiFinder with ``INDI_FIFO`` and ``INDI_DATA_DIR`` (``<indi>/share/indi``), and
+with ``mount_control`` true and ``mount_control_model`` ``"Telescope
+Simulator"`` in ``config.json``. See :doc:`mount_control`.
 
 Limits
 ______
@@ -1014,8 +1034,11 @@ ______
 The simulator is not a telemetry replay. A replay plays the solves and IMU
 samples of a recorded night. The simulator makes new solves from a model, and
 it reacts to the mount. It makes no camera frames, so it does not test the
-solver, the SQM or the auto exposure. It has no simulated IMU, and the roll
-does not follow the field rotation of an alt/az telescope. See
+solver, the SQM or the auto exposure. A simulated IMU follows the telescope
+while it moves faster than the blur limit, as the IMU of a PiFinder does when
+the solves fail during a slew. It has no noise and no drift, and it does not
+test the IMU dead reckoning. The roll does not follow the field rotation of
+an alt/az telescope. See
 ``docs/adr/0056-sky-simulator-is-a-solve-source.md`` and
 ``docs/adr/0057-sky-simulator-tours-are-observing-lists.md``.
 
