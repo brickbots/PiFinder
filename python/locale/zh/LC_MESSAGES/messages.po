@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 09:44+0100\n"
+"POT-Creation-Date: 2026-12-18 09:48+0100\n"
 "PO-Revision-Date: 2025-02-05 15:00+0800\n"
 "Last-Translator: ClawdPulse\n"
 "Language: zh_CN\n"
@@ -350,11 +350,11 @@ msgstr "赤经"
 msgid "Dec"
 msgstr "Dec"
 
-#: PiFinder/mount_report.py:157 PiFinder/ui/polar_align.py:801
+#: PiFinder/mount_report.py:157 PiFinder/ui/polar_align.py:803
 msgid "Alt"
 msgstr "Alt"
 
-#: PiFinder/mount_report.py:159 PiFinder/ui/polar_align.py:802
+#: PiFinder/mount_report.py:159 PiFinder/ui/polar_align.py:804
 msgid "Az"
 msgstr "Az"
 
@@ -543,7 +543,7 @@ msgstr "跟踪已关闭"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mountcontrol_interface.py:925
-#: PiFinder/mountcontrol_interface.py:1576 PiFinder/ui/polar_align.py:841
+#: PiFinder/mountcontrol_interface.py:1576 PiFinder/ui/polar_align.py:843
 msgid "Mount parked"
 msgstr "支架已归位"
 
@@ -619,7 +619,7 @@ msgid "No tracking"
 msgstr "未跟踪"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1476 PiFinder/ui/polar_align.py:856
+#: PiFinder/mountcontrol_interface.py:1476 PiFinder/ui/polar_align.py:858
 msgid "Mount stopped"
 msgstr "支架已停止"
 
@@ -670,7 +670,7 @@ msgstr "无支架位置"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mountcontrol_interface.py:1593 PiFinder/ui/polar_align.py:286
-#: PiFinder/ui/polar_align.py:447 PiFinder/ui/polar_align.py:891
+#: PiFinder/ui/polar_align.py:447 PiFinder/ui/polar_align.py:893
 msgid "Need GPS lock"
 msgstr "需要GPS定位"
 
@@ -736,7 +736,7 @@ msgstr "无法停止支架！"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mountcontrol_interface.py:1955 PiFinder/ui/object_details.py:569
-#: PiFinder/ui/polar_align.py:760
+#: PiFinder/ui/polar_align.py:762
 msgid "No solve"
 msgstr "未解析"
 
@@ -1772,7 +1772,7 @@ msgstr "󰍴 删除/上一步"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/dateentry.py:236 PiFinder/ui/locationentry.py:346
-#: PiFinder/ui/polar_align.py:867 PiFinder/ui/timeentry.py:259
+#: PiFinder/ui/polar_align.py:869 PiFinder/ui/timeentry.py:259
 msgid "Cancelled"
 msgstr "已取消"
 
@@ -3328,7 +3328,7 @@ msgstr "请在更靠近子午线处开始"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:320 PiFinder/ui/polar_align.py:349
-#: PiFinder/ui/polar_align.py:838
+#: PiFinder/ui/polar_align.py:840
 msgid "Mount lost"
 msgstr "支架已断开"
 
@@ -3338,7 +3338,7 @@ msgid "Mount did not answer"
 msgstr "支架无响应"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:453 PiFinder/ui/polar_align.py:893
+#: PiFinder/ui/polar_align.py:453 PiFinder/ui/polar_align.py:895
 msgid "Rotate more"
 msgstr "再旋转一些"
 
@@ -3415,104 +3415,104 @@ msgid "POINT"
 msgstr "点位"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:603
+#: PiFinder/ui/polar_align.py:604
 msgid "MOUNT"
 msgstr "支架"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:603
+#: PiFinder/ui/polar_align.py:604
 msgid "PLATFORM"
 msgstr "平台"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:617
+#: PiFinder/ui/polar_align.py:619
 msgid "Mount lost."
 msgstr "支架已断开。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:618
+#: PiFinder/ui/polar_align.py:620
 msgid "Connect it, then"
 msgstr "请连接支架，"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:619
+#: PiFinder/ui/polar_align.py:621
 msgid "try again."
 msgstr "然后重试。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:623
+#: PiFinder/ui/polar_align.py:625
 msgid "The mount did"
 msgstr "支架未完成"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:624
+#: PiFinder/ui/polar_align.py:626
 msgid "not finish the"
 msgstr "这次"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:625
+#: PiFinder/ui/polar_align.py:627
 msgid "RA turn."
 msgstr "赤经转动。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:629
+#: PiFinder/ui/polar_align.py:631
 msgid "Aim away from"
 msgstr "对准远离"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:630
+#: PiFinder/ui/polar_align.py:632
 msgid "the pole, wait"
 msgstr "天极的方向,等待"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:631
+#: PiFinder/ui/polar_align.py:633
 msgid "for a solve."
 msgstr "解析完成。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:635
+#: PiFinder/ui/polar_align.py:637
 msgid "Capture at this"
 msgstr "在此位置"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:636
+#: PiFinder/ui/polar_align.py:638
 msgid "position."
 msgstr "拍摄。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:640
+#: PiFinder/ui/polar_align.py:642
 msgid "Rotate platform"
 msgstr "旋转平台"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:641
+#: PiFinder/ui/polar_align.py:643
 msgid "10° or more."
 msgstr "10°或更多。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:645
+#: PiFinder/ui/polar_align.py:647
 msgid "Rotate further"
 msgstr "继续旋转"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:646
+#: PiFinder/ui/polar_align.py:648
 msgid "or solve now."
 msgstr "或现在解析。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:652
+#: PiFinder/ui/polar_align.py:654
 msgid "Solve"
 msgstr "解析"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:655
+#: PiFinder/ui/polar_align.py:657
 msgid "No recent solve"
 msgstr "无最近解析"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {square} is the SQUARE button glyph, {minus}
 #. is the MINUS button glyph.
-#: PiFinder/ui/polar_align.py:661
+#: PiFinder/ui/polar_align.py:663
 #, python-brace-format
 msgid "{square} CAPTURE  {minus} CANCEL"
 msgstr "{square} 拍摄  {minus} 取消"
@@ -3520,166 +3520,166 @@ msgstr "{square} 拍摄  {minus} 取消"
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {square} is the SQUARE button glyph,
 #. {minus} is the MINUS button glyph.
-#: PiFinder/ui/polar_align.py:668
+#: PiFinder/ui/polar_align.py:670
 #, python-brace-format
 msgid "{square} TURN  {minus} CANCEL"
 msgstr "{square} 转动  {minus} 取消"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:672
+#: PiFinder/ui/polar_align.py:674
 msgid "0 SOLVE NOW"
 msgstr "0 立即解析"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:679
+#: PiFinder/ui/polar_align.py:681
 msgid "TURNING RA"
 msgstr "正在转动赤经"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:687
+#: PiFinder/ui/polar_align.py:689
 msgid "Point"
 msgstr "点"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:688
+#: PiFinder/ui/polar_align.py:690
 msgid "Keep clear of"
 msgstr "请远离"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:689
+#: PiFinder/ui/polar_align.py:691
 msgid "the telescope."
 msgstr "望远镜。"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {icon} is the MINUS button glyph
-#: PiFinder/ui/polar_align.py:693
+#: PiFinder/ui/polar_align.py:695
 #, python-brace-format
 msgid "{icon} STOP"
 msgstr "{icon} 停止"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:700
+#: PiFinder/ui/polar_align.py:702
 msgid "CAPTURING"
 msgstr "拍摄中"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:708
+#: PiFinder/ui/polar_align.py:710
 msgid "Hold still,"
 msgstr "保持静止,"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:709
+#: PiFinder/ui/polar_align.py:711
 msgid "waiting for"
 msgstr "等待相机"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:710
+#: PiFinder/ui/polar_align.py:712
 msgid "camera solve."
 msgstr "解析。"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {icon} is the MINUS button glyph
 #. TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
-#: PiFinder/ui/polar_align.py:714 PiFinder/ui/polar_align.py:786
-#: PiFinder/ui/polar_align.py:816
+#: PiFinder/ui/polar_align.py:716 PiFinder/ui/polar_align.py:788
+#: PiFinder/ui/polar_align.py:818
 #, python-brace-format
 msgid "{icon} BACK"
 msgstr "{icon} 返回"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:722
+#: PiFinder/ui/polar_align.py:724
 msgid "ok"
 msgstr "良好"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:724
+#: PiFinder/ui/polar_align.py:726
 msgid "mid"
 msgstr "中等"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:725
+#: PiFinder/ui/polar_align.py:727
 msgid "bad"
 msgstr "不良"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:730 PiFinder/ui/polar_align.py:797
+#: PiFinder/ui/polar_align.py:732 PiFinder/ui/polar_align.py:799
 msgid "pt"
 msgstr "点"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {square} is the SQUARE button glyph, {minus}
 #. is the MINUS button glyph.
-#: PiFinder/ui/polar_align.py:744
+#: PiFinder/ui/polar_align.py:746
 #, python-brace-format
 msgid "{square} REDO  {minus} CANCEL"
 msgstr "{square} 重做  {minus} 取消"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:784
+#: PiFinder/ui/polar_align.py:786
 msgid "No result yet"
 msgstr "暂无结果"
 
-#: PiFinder/ui/polar_align.py:793
+#: PiFinder/ui/polar_align.py:795
 msgid "RA/Dec"
 msgstr "RA/Dec"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:793
+#: PiFinder/ui/polar_align.py:795
 msgid "3-axis"
 msgstr "三轴"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:800
+#: PiFinder/ui/polar_align.py:802
 msgid "Fit"
 msgstr "拟合"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:803
+#: PiFinder/ui/polar_align.py:805
 msgid "Axis"
 msgstr "轴"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:813
+#: PiFinder/ui/polar_align.py:815
 msgid "time"
 msgstr "时间"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:813
+#: PiFinder/ui/polar_align.py:815
 msgid "sec"
 msgstr "秒"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:889
+#: PiFinder/ui/polar_align.py:891
 msgid "Need 2 points"
 msgstr "需要2个点"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:908 PiFinder/ui/polar_align.py:917
+#: PiFinder/ui/polar_align.py:910 PiFinder/ui/polar_align.py:919
 msgid "Roll Off"
 msgstr "忽略滚转"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:908 PiFinder/ui/polar_align.py:917
+#: PiFinder/ui/polar_align.py:910 PiFinder/ui/polar_align.py:919
 msgid "Roll On"
 msgstr "用滚转"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:932
+#: PiFinder/ui/polar_align.py:934
 msgid "Not during a turn"
 msgstr "转动期间不可用"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:935
+#: PiFinder/ui/polar_align.py:937
 msgid "Not during a capture"
 msgstr "拍摄期间不可用"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:938
+#: PiFinder/ui/polar_align.py:940
 msgid "No points"
 msgstr "无点"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:945
+#: PiFinder/ui/polar_align.py:947
 msgid "Dropped point"
 msgstr "已删除点"
 
