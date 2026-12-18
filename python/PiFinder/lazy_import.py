@@ -41,16 +41,31 @@ def lazy_module(name: str) -> Any:
     return _LazyModule(name)
 
 
+class _LazyFunction:
+    """A callable that loads its module on the first call.
+
+    A class instance, not a closure, so that it pickles: the ``spawn`` start
+    method (the default on macOS) pickles a process target to send it to the
+    child. Only the two names travel; the child loads the module.
+    """
+
+    def __init__(self, module_name: str, func_name: str) -> None:
+        self.module_name = module_name
+        self.func_name = func_name
+        self.__name__ = func_name
+        self.__qualname__ = f"{module_name}.{func_name}"
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        module = importlib.import_module(self.module_name)
+        return getattr(module, self.func_name)(*args, **kwargs)
+
+    def __repr__(self) -> str:
+        return f"<lazy function {self.__qualname__}>"
+
+
 def lazy_function(module_name: str, func_name: str) -> Callable[..., Any]:
     """Return a function that loads ``module_name`` and calls ``func_name``."""
-
-    def _call(*args: Any, **kwargs: Any) -> Any:
-        module = importlib.import_module(module_name)
-        return getattr(module, func_name)(*args, **kwargs)
-
-    _call.__name__ = func_name
-    _call.__qualname__ = f"{module_name}.{func_name}"
-    return _call
+    return _LazyFunction(module_name, func_name)
 
 
 def preload(names: Iterable[str]) -> threading.Thread:

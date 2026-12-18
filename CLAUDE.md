@@ -28,41 +28,50 @@ git remote set-head origin main
 
 ## Development Commands
 
-**This branch uses uv (pyproject.toml + uv.lock), not nox/requirements*.txt.**
-All Python tooling runs through uv from `python/`:
+**This branch uses uv2nix (pyproject.toml + uv.lock), not nox/requirements*.txt.**
+All Python tooling comes from the flake dev shell (`nix develop`, or direnv with
+the repo's `.envrc`). The shell is built from `python/uv.lock`, the same Nix
+environment as the PiFinder service. Do not run `uv sync`: it builds a separate
+`.venv` of manylinux wheels, and on NixOS those fail to load `libstdc++`.
+
+`python/scripts/check.sh` runs every check. It enters the dev shell by itself
+when needed. CI (`.github/workflows/nox.yml`, which keeps the upstream "nox"
+check name) and the pre-commit hooks call this script, so local runs and CI
+run the same commands with the same tools.
 
 ```bash
 cd python/
-uv sync --frozen                                  # create/refresh .venv from uv.lock
-uvx ruff@0.4.8 check --config "builtins=['_']" .  # lint (same pin as CI / upstream noxfile)
-uvx ruff@0.4.8 format .                           # format
-uv run mypy PiFinder                              # type checking
-uv run pytest -m smoke                            # smoke tests
-uv run pytest -m unit                             # unit tests
-uv run pytest -m integration --ignore-glob='tests/test_web_*'  # integration (web tests need Selenium)
+scripts/check.sh              # all checks: lint, types, smoke, unit, integration
+scripts/check.sh lint         # ruff check + ruff format --check
+scripts/check.sh format       # ruff format (writes the files)
+scripts/check.sh types        # mypy PiFinder
+scripts/check.sh unit         # pytest -m unit (also: smoke, integration)
+scripts/check.sh indi         # mount tests with the device's INDI (x86_64, not in "all")
 ```
 
-CI (`.github/workflows/nox.yml` — keeps the upstream "nox" check name) runs
-exactly these commands.
+The integration stage skips the web tests, which need Selenium and a running
+PiFinder. The pytest stages run with an empty temporary HOME, as on a CI
+runner, so they never see your `~/PiFinder_data`. Ruff is pinned in the uv
+`dev` group (0.4.8, the pin of upstream main's noxfile). To change a
+dependency, edit `pyproject.toml` and run `uv lock` inside the dev shell. The shell sets `UV_NO_SYNC` and `UV_PROJECT_ENVIRONMENT`
+so `uv` uses the Nix environment and never creates `.venv`.
 
-NixOS dev-box note: manylinux wheels (numpy etc.) need `libstdc++`; if imports
-fail with `libstdc++.so.6: cannot open shared object file`, run tests with
-`LD_LIBRARY_PATH=$(nix build --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib`.
-
-**Running the application:**
-
-First start the `cedar-detect-server` which is in `bin` (you need to use `-p 50551`, when invoking it).
-Use the correct architecture suffix for cedar-detect-server according to the platform you're running on.
+**Running the application:** use `run-dev.sh` from the repository root, on
+macOS, Linux and in WSL2. It is the only supported way to start PiFinder on a
+development computer.
 
 ```bash
-cd python/
-uv run python -m PiFinder.main [options]
+./run-dev.sh                 # -fh --camera debug --keyboard local -x
+./run-dev.sh --lang de       # extra PiFinder.main options come last and win
 ```
-Usual startup:
 
-```bash
-uv run python -m PiFinder.main -fh --camera debug --keyboard local -x
-```
+On Windows, `.\run-dev.ps1` starts `run-dev.sh` in WSL2 (the checkout must be
+in the WSL home folder). The script enters the Nix dev shell (`shell.nix`),
+starts `cedar-detect-server -p 50551` from that shell, then PiFinder. It
+refuses to start when ports 50551, 80, 8080 or 4030 are in use, and Ctrl+C or
+closing the window stops every process it started. Do not start PiFinder with
+`uv run` or with a cedar-detect binary from another folder: `bin/` holds only
+the license.
 
 ## Reference Documentation
 
@@ -146,6 +155,7 @@ Tests use pytest with custom markers for different test types. The smoke tests p
 **Testing Framework:** Uses Selenium WebDriver with Pytest for automated browser testing of the web interface
 
 **Infrastructure Requirements:**
+- Dev shell `nix develop .#web`: the default dev shell plus Chromium and chromedriver from the pinned nixpkgs. It sets `CHROME_BINARY`. The web test workflow uses it.
 - Selenium Grid server at localhost:4444 (configurable via SELENIUM_GRID_URL environment variable). 
   This server is started outside of the test code, for maximum flexibility
 - Chrome browser in headless mode for test execution
@@ -169,13 +179,11 @@ Tests use pytest with custom markers for different test types. The smoke tests p
 
 ## Code Quality
 
-- **Linting:** Ruff with Python 3.9 target, Black-compatible formatting
+- **Linting:** Ruff with a Python 3.13 target (`python/pyproject.toml`), Black-compatible formatting
 - **Type Checking:** MyPy with gradual typing adoption
 - **Code Style:** 88-character line length, double quotes, space indentation
 - **Comments:** describe what the code does now, not how it changed. No "previously / no longer / used to / moved from" — history lives in git/jj, not in comments.
 - **I18n Support:** Babel integration for multi-language UI
-
-The codebase follows modern Python practices with type hints, comprehensive testing, and automated code quality checks integrated into the development workflow.
 
 ## NixOS Development
 

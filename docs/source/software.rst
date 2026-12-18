@@ -19,17 +19,21 @@ card.
 #. Find a release with a version that starts with 3, for example v3.1.3.  A release with a
    version that starts with 2 has software 2 on Raspberry Pi OS.  This page does not describe
    software 2.
-#. Under **Assets**, download the file ``pifinder-vX.Y.Z.img.zst``.  ``X.Y.Z`` is the version.
-   A test release has ``-beta`` after the version.
+#. Download an image file.  The links are in the section **SD images** at the end of the
+   release notes.  ``X.Y.Z`` is the version.  A test release has ``-beta`` after the version.
+
+Each release has two image files:
+
+* **Full image** (about 5 GB): the system and the catalog images.
+* **Lite image** (about 1.2 GB): the system only.  The lite image is also under **Assets** on
+  the releases page, as ``pifinder-vX.Y.Z.img.zst``.  To get the catalog images later, see
+  :ref:`software:catalog image download`.
 
 Each image file has a ``.sha256`` file next to it.  The ``.sha256`` file holds the checksum of
 the image.  Use it to check that the download is complete.
 
 Do not use the file ``pifinder-migration-vX.Y.Z.tar.zst``.  It is only for the move from
 software 2.
-
-The image does not include the catalog images.  The PiFinder downloads them later.  See
-:ref:`software:catalog image download`.
 
 Write the Image to the SD Card
 ------------------------------
@@ -108,8 +112,9 @@ PiFinder finds the speed of the GPS receiver by itself.
 Catalog Image Download
 ----------------------
 
-The catalog images show what an object looks like.  They are a data pack of 4.0 GB, and the
-image file does not include them.  The PiFinder downloads the pack when you ask for it.
+The catalog images show what an object looks like.  They are a data pack of 4.0 GB.  The full
+image has them.  On a card with the lite image, the PiFinder downloads the pack when you ask
+for it.
 
 #. Put the PiFinder in Client mode on a network with internet access.
 #. Select Data packs from the :ref:`user_guide:tools` menu.

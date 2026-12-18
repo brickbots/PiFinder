@@ -1176,7 +1176,6 @@ pifinder_menu = {
                             # the observer's zone); it shows a "set location
                             # first" notice and the user backs out. See ADR 0019.
                             "class": UITimeEntry,
-                            "custom_callback": callbacks.set_time,
                         },
                         {"name": _("Reset Location"), "callback": callbacks.gps_reset},
                         {
