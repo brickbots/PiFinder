@@ -13,7 +13,8 @@ the square key. A long press of key 7 turns the tracking setting on or off.
 Key 1 shows the next object of the list, and a long press of key 1 the
 previous one. Then the square key confirms a GOTO to it, as key 5 does.
 During that confirmation key 1, its long press and the up and down arrows
-step through the list. The cells of keys 1 and 7 show the word of the short
+step through the list. A confirmation shows as a popup box over the keypad
+map (ConfirmPopup). The cells of keys 1 and 7 show the word of the short
 press bright and the word of the long press dim. During a long press the
 colours change places. When "Unpark" and "Track" do not both fit uncut, the
 cell of a parked mount shows "Unpark" alone. Keys 3 and 9 set the step, and with it the slew rate
@@ -38,6 +39,7 @@ from PiFinder.types.mount import (
     is_connected,  # noqa: F401 (the screens import it from here)
 )
 from PiFinder.ui.layout import carousel_layout
+from PiFinder.ui.ui_utils import wrap_words_to_width
 
 if TYPE_CHECKING:
 
@@ -164,11 +166,13 @@ class MountPageState:
     last_phase: str = field(default="")
     # The command that the square key confirms ("park", "unpark" or
     # "goto"), and until when (time.time()). For "goto": the name of the
-    # object, and True when the step went back in the list.
+    # object, True when the step went back in the list, and the altitude
+    # of the object (degrees, None without the location or the time).
     confirm_command: Optional[str] = None
     confirm_until: float = 0.0
     confirm_name: str = ""
     confirm_back: bool = False
+    confirm_altitude: Optional[float] = None
     # A long press of a key: the key, when, and True while the key is still
     # down (a release event follows).
     long_key: Optional[int] = None
@@ -209,13 +213,15 @@ class MountPageState:
         now: Optional[float] = None,
         name: str = "",
         back: bool = False,
+        altitude: Optional[float] = None,
     ) -> None:
         """Start the confirmation of a park, an unpark, or a GOTO to the
-        object ``name``."""
+        object ``name`` at ``altitude`` degrees."""
         self.confirm_command = command
         self.confirm_until = (time.time() if now is None else now) + PARK_CONFIRM_S
         self.confirm_name = name
         self.confirm_back = back
+        self.confirm_altitude = altitude
 
     def confirming(self, now: Optional[float] = None) -> Optional[str]:
         """The command that waits for the square key, or None. The
@@ -495,15 +501,117 @@ def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fills) -> No
         top += ink_bottom - ink_top + ROW_GAP
 
 
-def goto_question(draw, name: str, back: bool, font, width: int) -> str:
-    """The question of a GOTO confirmation: "GOTO <name>?" when it fits in
-    width pixels, else "GOTO NEXT?" or "GOTO PREV?"."""
-    # TRANSLATORS: question on the 128 px mount page; {name} is the object.
-    question = _("GOTO {name}?").format(name=name)
-    if name and draw.textlength(question, font=font.font) <= width:
-        return question
-    # TRANSLATORS: question on the 128 px mount page. Keep it short.
-    return _("GOTO PREV?") if back else _("GOTO NEXT?")
+def goto_question(draw, name: str, altitude: Optional[float], font, width: int) -> str:
+    """The question of a GOTO confirmation, "GoTo <name>?", and the
+    altitude of the object when it is known ("GoTo M 31? 42°"). The name
+    is cut with "…" until the question fits in width pixels."""
+    # TRANSLATORS: question in the mount confirmation popup; {name} is the
+    # object. The altitude follows it, for example "GoTo M 31? 42°".
+    template = _("GoTo {name}?")
+    suffix = "" if altitude is None else f" {round(altitude):d}°"
+    question = template.format(name=name) + suffix
+    cut = name
+    while cut and draw.textlength(question, font=font.font) > width:
+        cut = cut[:-1]
+        question = template.format(name=cut.rstrip() + "…") + suffix
+    return question
+
+
+# The confirmation popup has the style of UIModule.message: a box 5 px in
+# from the screen sides, a black shadow 5 px down and right, an outline in
+# colour 128, and 4 px of air at each side of the text.
+POPUP_X = 5
+POPUP_AIR = 4
+POPUP_SHADOW = 5
+# Pixels between the text and the top and the bottom of the box, and
+# between two lines.
+POPUP_PAD_Y = 5
+POPUP_LINE_GAP = 2
+
+
+def popup_text_width(display_class) -> int:
+    """The width in pixels of a line of text in the confirmation popup."""
+    return display_class.resX - 2 * POPUP_X - 2 * POPUP_AIR
+
+
+@dataclass(frozen=True)
+class ConfirmPopup:
+    """A mount confirmation: the question and a hint with the keys that
+    answer it. It draws as a popup box over the keypad map."""
+
+    question: str
+    hint: str
+
+    def lines(self, draw, fonts, width: int) -> list[tuple[str, Any]]:
+        """(text, font) of each line of the popup, each at most ``width``
+        pixels. The question uses the bold font, as the messages do. The
+        hint uses the base font when it fits on one line, else the small
+        font. A line wider than the box goes on to the next line at a
+        space, or inside a word wider than the box."""
+        hint_font = fonts.base
+        if draw.textlength(self.hint, font=fonts.base.font) > width:
+            hint_font = fonts.small
+        out: list[tuple[str, Any]] = []
+        for text, font in ((self.question, fonts.bold), (self.hint, hint_font)):
+            for line in wrap_words_to_width(text, font.font.getlength, width):
+                out.append((line, font))
+        return out
+
+    def draw(self, draw, display_class, fonts, colors, top: int) -> tuple:
+        """Draw the popup centred over the area from y ``top`` to the bottom
+        of the screen, below the title bar. Return the box (x0, y0, x1,
+        y1)."""
+        lines = self.lines(draw, fonts, popup_text_width(display_class))
+        text_h = sum(font.height for _text, font in lines)
+        text_h += POPUP_LINE_GAP * (len(lines) - 1)
+        # The height of a message box, or more for more lines.
+        box_h = max(round(display_class.resY * 40 / 128), text_h + 2 * POPUP_PAD_Y)
+        y0 = top + (display_class.resY - top - box_h) // 2
+        y0 = max(y0, display_class.titlebar_height + 1)
+        box = (POPUP_X, y0, display_class.resX - POPUP_X, y0 + box_h)
+        draw.rectangle(
+            (
+                box[0] + POPUP_SHADOW,
+                box[1] + POPUP_SHADOW,
+                box[2] + POPUP_SHADOW,
+                box[3] + POPUP_SHADOW,
+            ),
+            fill=colors.get(0),
+        )
+        draw.rectangle(box, fill=colors.get(0), outline=colors.get(128))
+        y = y0 + (box_h - text_h) // 2
+        for text, font in lines:
+            # The question is bright, the hint dimmer.
+            fill = colors.get(255) if font is fonts.bold else colors.get(192)
+            text_w = draw.textlength(text, font=font.font)
+            x = box[0] + (box[2] - box[0] - text_w) / 2
+            draw.text((x, y), text, font=font.font, fill=fill)
+            y += font.height + POPUP_LINE_GAP
+        return box
+
+
+def confirm_popup(
+    draw, state: MountPageState, command: Optional[str], width: int, font
+) -> Optional[ConfirmPopup]:
+    """The popup of the confirmation ``command``, or None. ``width`` and
+    ``font`` are the room and the font of the question."""
+    if command == "goto":
+        question = goto_question(
+            draw, state.confirm_name, state.confirm_altitude, font, width
+        )
+        # TRANSLATORS: hint in the mount confirmation popup. {square} is
+        # the square key, {up}{down} are the arrow keys that step through
+        # the list.
+        hint = _("{square} GoTo, {up}{down} list").format(
+            square=SQUARE_KEY, up=ICON_UP, down=ICON_DOWN
+        )
+        return ConfirmPopup(question, hint)
+    if command in ("park", "unpark"):
+        question = _("Unpark mount?") if command == "unpark" else _("Park mount?")
+        # TRANSLATORS: {square} is the square key. Keep it short (128 px).
+        hint = _("{square} yes, other key no").format(square=SQUARE_KEY)
+        return ConfirmPopup(question, hint)
+    return None
 
 
 def _status_texts(
@@ -586,30 +694,11 @@ def draw_mount_page(
         colors.get(40),
     )
 
-    # Status band: the phase and the distance, then the step. During a
-    # confirmation: the question, and the keys that answer it.
+    # Status band: the phase and the distance, then the step.
     phase, distance, rest, detail, live, connected = band_texts(
         draw, fonts, width, status, now
     )
     confirm = state.confirming(now)
-    if confirm == "goto":
-        phase = goto_question(
-            draw, state.confirm_name, state.confirm_back, fonts.bold, width - 4
-        )
-        # TRANSLATORS: {up}{down} are the arrow keys that step through the
-        # list, {square} is the square key. Keep it short (128 px).
-        hint = _("{up}{down} list  {square} GOTO").format(
-            up=ICON_UP, down=ICON_DOWN, square=SQUARE_KEY
-        )
-        detail = _fit(hint, fonts.small, width)
-        distance, rest = "", ""
-    elif confirm is not None:
-        question = _("UNPARK MOUNT?") if confirm == "unpark" else _("PARK MOUNT?")
-        phase = _fit(question, fonts.bold, width - 4)
-        # TRANSLATORS: {square} is the square key. Keep it short (128 px).
-        answer = _("{square} yes, other key no").format(square=SQUARE_KEY)
-        detail = _fit(answer, fonts.small, width)
-        distance, rest = "", ""
     draw.text((0, top), phase, font=fonts.bold.font, fill=bright if live else dim)
     if distance:
         distance_w = _distance_width(draw, fonts, distance)
@@ -698,6 +787,13 @@ def draw_mount_page(
     for key in KEY_CELLS:
         draw_cell(key, boxes[key], primary=(key == primary_key))
     draw_cell(STOP_KEY, boxes[STOP_KEY], outline=dim)
+
+    # A confirmation: the popup with the question, over the keypad map.
+    popup = confirm_popup(
+        draw, state, confirm, popup_text_width(display_class), fonts.bold
+    )
+    if popup is not None:
+        popup.draw(draw, display_class, fonts, colors, keypad_top(display_class, fonts))
 
 
 def draw_connect_page(
