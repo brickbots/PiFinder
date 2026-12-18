@@ -124,7 +124,8 @@ Key          Action
 **1**        Next: show the next object of the list, and ask for
              **SQUARE**, which starts the goto to it (see **Next and
              Prev** below).  Press and hold **1** for Prev: the previous
-             object.  Without a connected mount: connect the mount.
+             object.  Without a connected mount, on the other pages of the
+             object: connect the mount.
 **5**        Goto the object on the screen, and open the mount page.
 **7**        Park the mount, or unpark a parked mount.  Confirm with
              **SQUARE** (see **Park the mount** below).  Press and hold
@@ -215,7 +216,7 @@ Status band
       :caption: The texts of the status band and the events that change them.
 
       flowchart TD
-          NC["NOT CONNECTED"] -->|press 1, boot, Mount Control On| CON["CONNECTING"]
+          NC["NOT CONNECTED"] -->|select Connect, boot, Mount Control On| CON["CONNECTING"]
           CON -->|connect fails, warning| NC
           CON -->|mount connected| TR["TRACKING or NO TRACKING"]
           CON -->|mount is parked| PK["PARKED"]
@@ -325,11 +326,14 @@ Mount status
 Connection screen
    When no mount is connected, the mount page is a connection screen instead.  It
    shows why the mount is not connected (for example **Mount not found** or **No
-   INDI server**), the mount and the link that are set up, and two actions: **1
-   Connect** and **2 Settings**.  **2** opens the Mount Control settings.  **0**
-   still stops the mount, because a goto can run while the PiFinder connects.  The
-   other number keys do nothing on this screen, and the arrow keys work as on the
-   other pages of the object.
+   INDI server**), the mount and the link that are set up, and a menu with two
+   items: **Connect** and **Settings**.  The menu works like the other menus of the
+   PiFinder.  **Connect** is selected when the page opens.  Press **UP** and
+   **DOWN** to scroll, and **RIGHT** to select.  **Connect** connects the mount, and
+   the screen then shows **CONNECTING**.  **Settings** opens the Mount Control
+   settings.  **LEFT** goes back.  **0** still stops the mount, because a goto can
+   run while the PiFinder connects.  The other number keys do nothing on this
+   screen.
 
    .. image:: images/mount_control/connect_screen.png
       :width: 45%
@@ -504,7 +508,8 @@ What the PiFinder does to keep the mount safe
      the tracking of the mount.
    - When a stop or a sync fails three times, the PiFinder shows **Cannot stop
      mount!** or **Cannot sync mount!**.  The band then shows **NOT CONNECTED**, and
-     the PiFinder does not connect again by itself.  Press **1** to connect again.
+     the PiFinder does not connect again by itself.  To connect again, select
+     **Connect** on the connection screen.
    - When a goto fails three times, the PiFinder shows **Goto failed!** and stops
      the mount.
 

@@ -15,13 +15,16 @@ from PiFinder.ui.fonts import Fonts
 from PiFinder.types.mount import MountStatus
 from PiFinder.ui import mount_page
 from PiFinder.ui.base import UIModule
+from PiFinder.ui.layout import carousel_layout
 from PiFinder.ui.mount_page import (
+    CONNECT_ITEM,
     ICON_DOWN,
     ICON_NEXT,
     ICON_UP,
     band_texts,
     PARK_CONFIRM_S,
     PRESS_FLASH_S,
+    SETTINGS_ITEM,
     SQUARE_KEY,
     MountPageState,
     _fit,
@@ -265,7 +268,89 @@ def test_connect_page_draws_inside_the_screen(display, status):
         MountPageState(),
         NOW,
     )
-    assert image.crop((0, d.resY - 3, d.resX, d.resY)).getbbox() is not None
+    # The last item (Settings) has ink in the bottom slot of the menu.
+    box = carousel_layout(d).selection_box
+    slot = box[3] - box[1] + 1
+    assert image.crop((0, d.resY - slot, d.resX, d.resY)).getbbox() is not None
+
+
+def _connect_menu(display, item, model="LX200 OnStep", status=None):
+    """Draw the connection screen with item selected; return the image."""
+    d = get_display(display)
+    image = Image.new("RGB", (d.resX, d.resY))
+    state = MountPageState()
+    state.connect_item = item
+    if status is None:
+        status = MountStatus("MOUNT_UNKNOWN", "", None, 0.25, "SAL-33", NOW)
+    draw_connect_page(
+        ImageDraw.Draw(image),
+        d,
+        d.fonts,
+        d.colors,
+        status,
+        MountSetup(model, "usb", "auto", 9600, ""),
+        state,
+        NOW,
+    )
+    return d, image
+
+
+def _box_lines(d, image) -> list[int]:
+    """The rows with a selection-box line: lit at both screen edges in the
+    colour of the text-menu selection box."""
+    line = d.colors.get(128)
+    return [
+        y
+        for y in range(d.resY)
+        if image.getpixel((0, y)) == line and image.getpixel((d.resX - 1, y)) == line
+    ]
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+def test_connect_menu_draws_the_selection_as_a_text_menu(display):
+    d, connect = _connect_menu(display, CONNECT_ITEM)
+    _d, settings = _connect_menu(display, SETTINGS_ITEM)
+    box = carousel_layout(d).selection_box
+    slot = box[3] - box[1] + 1
+    # One box, the height of the text-menu selection box, around the
+    # selected item: Connect above Settings, Settings at the bottom.
+    top_connect, bottom_connect = _box_lines(d, connect)
+    top_settings, bottom_settings = _box_lines(d, settings)
+    assert bottom_connect - top_connect + 1 == slot
+    assert bottom_settings == d.resY - 1
+    assert bottom_settings - top_settings + 1 == slot
+    assert bottom_connect < top_settings
+    # The selected item is at full brightness, the other one is dimmer.
+    connect_slot = (0, top_connect + 1, d.resX, bottom_connect)
+    settings_slot = (0, top_settings + 1, d.resX, bottom_settings)
+    assert connect.crop(connect_slot).getextrema()[0][1] == 255
+    assert connect.crop(settings_slot).getextrema()[0][1] < 255
+    assert settings.crop(settings_slot).getextrema()[0][1] == 255
+    assert settings.crop(connect_slot).getextrema()[0][1] < 255
+    # No number labels: the items start at the text indent of the menus.
+    indent = carousel_layout(d).text_x
+    assert connect.crop((0, top_connect + 1, indent, bottom_connect)).getbbox() is None
+
+
+def test_connect_menu_shows_connect_dim_without_a_mount():
+    d, image = _connect_menu("headless_176", CONNECT_ITEM, model="")
+    top, bottom = _box_lines(d, image)
+    # Selected, but dim: no mount is selected in the settings.
+    brightest = image.crop((0, top + 1, d.resX, bottom)).getextrema()[0][1]
+    assert brightest == d.colors.get(96)[0]
+
+
+def test_connect_menu_selection_stops_at_the_ends_and_resets_at_open():
+    state = MountPageState()
+    assert state.connect_item == CONNECT_ITEM
+    state.scroll_connect_menu(-1)
+    assert state.connect_item == CONNECT_ITEM
+    state.scroll_connect_menu(1)
+    assert state.connect_item == SETTINGS_ITEM
+    state.scroll_connect_menu(1)
+    assert state.connect_item == SETTINGS_ITEM
+    state.open(NOW)
+    assert state.connect_item == CONNECT_ITEM
 
 
 def test_is_connected():
