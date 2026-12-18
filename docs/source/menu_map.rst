@@ -317,7 +317,7 @@ Advanced
       7625.  The INDI server of the mount runs only while mount control is on.
       With this off, only the PiFinder uses the mount, and INDI clients connect
       to the PiFinder on port 7624.  Values: Off, On.  The default is Off.  See
-      :ref:`mount_control:skysafari`.
+      :ref:`mount_control:skysafari and other indi clients`.
 IMU Sensit.
    How readily telescope motion switches pointing from a camera solve to the
    motion-sensor estimate.  Values: Off (ignore the sensor), Very Low, Low,

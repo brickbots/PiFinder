@@ -113,6 +113,21 @@ Presets
 Use the mount
 -------------
 
+Before the first night
+   - Set the limits in the mount controller: horizon, overhead and meridian.  The
+     PiFinder checks only the minimum altitude (see **Altitude limit** below).  For
+     the other limits it relies on the mount.
+   - The goto speed is the setting of the mount controller.  The PiFinder does not
+     change it.
+   - Set up the mount controller with its own app first if you want, for example
+     OnStep Controller 2.  The controller keeps the settings.  Then close the app
+     fully, so that it is not connected any more.  An app that stays connected to
+     the mount can stop the PiFinder from connecting.
+
+At the start of a night, put the mount at its home position, as the mount controller
+expects.  The PiFinder does not set the home position, and it does not change the
+pointing model of the mount.  Then turn mount control on.
+
 The PiFinder connects the mount when you turn mount control on, and when it boots
 with mount control on.  When the mount is connected, the PiFinder shows **Mount
 connected**.  At the connect, the PiFinder sends the location and the time to the
@@ -126,30 +141,6 @@ mount does not move, and shows **Mount synced**.  Before each goto it syncs the 
 again to the last plate solve, if that solve is at most 5 seconds old.  You do not need
 to sync the mount yourself.  To sync it by hand, use **SYNC** in the Quick Menu of
 the mount page.
-
-Before the first night
-   - Set the limits in the mount controller: horizon, overhead and meridian.  The
-     PiFinder checks only the minimum altitude (see **Altitude limit** below).  For
-     the other limits it relies on the mount.
-   - The goto speed is the setting of the mount controller.  The PiFinder does not
-     change it.
-   - Set up the mount controller with its own app first if you want, for example
-     OnStep Controller 2.  The controller keeps the settings.  Then close the app
-     fully, so that it is not connected any more.  An app that stays connected to
-     the mount can stop the PiFinder from connecting.
-
-At the start of a night
-   1. Put the mount at its home position, as the mount controller expects.  The
-      PiFinder does not set the home position, and it does not change the pointing
-      model of the mount.
-   2. Turn mount control on.  The PiFinder connects, sends the location and the
-      time, and starts tracking if **Tracking** is On.  A connect does not unpark the
-      mount.  A parked mount stays parked.  To unpark it, press **7** and then
-      **SQUARE**.
-   3. Wait for the first plate solve.  The PiFinder syncs the mount to it and shows
-      **Mount synced**.  Before a goto, the PiFinder syncs the mount again to the
-      last plate solve, if that solve is at most 5 seconds old.  While it centers the
-      object, the PiFinder syncs the mount after each move.
 
 On an object's detail screen, the number keys control the mount:
 
@@ -403,6 +394,8 @@ Keep centred
    connect or **Tracking** Off ends it for this object, until the next goto.
    Re-centring works in addition to the drift compensation.  The default is Off.
 
+.. _mount-tracking:
+
 Tracking
    With **Tracking** Off (Mount Control settings, or the **Mount** page of the web
    interface), the mount does not track.  The PiFinder stops the tracking after a
@@ -427,6 +420,8 @@ Tracking
    unpark it.  A mount whose INDI driver has no tracking switch keeps its own
    tracking: the setting does nothing there.  The default is On.
 
+.. _mount-park:
+
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band
    shows **PARK MOUNT?** and key **7** shows inverted.  Press **SQUARE** to park the
@@ -445,6 +440,8 @@ Park the mount
    **Tracking** is On.  A parked mount does not goto or move: the PiFinder shows
    **Mount parked**.  The PiFinder also shows a park that you did with the hand
    controller.  A mount without a park position shows **Mount has no park**.
+
+.. _mount-altitude-limit:
 
 Altitude limit
    The PiFinder does not move the mount below the **Min altitude** (default 0°).  It
@@ -488,20 +485,15 @@ What the PiFinder does to keep the mount safe
      the mount.
 
 
-SkySafari
----------
+SkySafari and other INDI clients
+--------------------------------
 
-SkySafari 7 and later can control the mount through the PiFinder over INDI.  A GoTo in
-SkySafari moves the mount, and the PiFinder centers the object with its plate solve.
-The SkySafari Slew Rate sets the speed of the direction buttons.  A held arrow on the
-PiFinder keeps the rate of its step.  The SkySafari Tracking switch sets the
-**Tracking** setting.  Park and Unpark in SkySafari or another INDI client park and
-unpark the mount, with no confirmation on the PiFinder.  The park state and the altitude
-limit apply to SkySafari too.  An INDI client also sees the track mode, the GoTo target
-and the mount type.
-See :ref:`skysafari:skysafari with a goto mount (indi)`.
+SkySafari 7, KStars and other INDI clients can control the mount through the PiFinder.
+A GoTo in the client moves the mount, and the PiFinder centers the object with its
+plate solve.  The setup and what each client function does are in
+:ref:`skysafari:skysafari with a goto mount (indi)`.
 
-SkySafari connects to the PiFinder, not to the mount.  The PiFinder holds the
+The client connects to the PiFinder, not to the mount.  The PiFinder holds the
 connection to the mount.  Do not connect SkySafari or another app to the mount
 directly at the same time.
 
@@ -519,11 +511,6 @@ Troubleshooting
    Check the cable or the WiFi network, the port and the baud rate.  For WiFi, check
    that the PiFinder is on the mount's network, and that no other app (for example
    OnStep Controller 2) is still connected to the mount.
-
-SkySafari connects, but the mount does not move
-   Look at the **Mount** page of the web interface.  If the mount is not connected,
-   the PiFinder has no mount to move.  Close other apps that connect to the mount.
-   Then press **1** on an object's detail screen to connect again.
 
 **No WiFi in driver**
    The driver of the selected mount has no network connection.  Use USB, or select
