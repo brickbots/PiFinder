@@ -557,9 +557,7 @@ class ArrayCatalog(Catalog):
 
     def iter_names(self):
         """(name, row) for every name of every listing, in row order."""
-        for i in range(self.get_count()):
-            for name in self.columns.names(i):
-                yield name, i
+        return self.columns.iter_names()
 
 
 class Catalogs:
@@ -695,21 +693,6 @@ class Catalogs:
                 found = [obj for obj in catalog.get_objects() if matches(obj)]
                 parts.append(ObjectSequence.from_objects(found))
         return ObjectSequence.concat(parts)
-
-    def iter_names(self):
-        """
-        (name, resolve) for every name of every object, in catalog order.
-        ``resolve()`` returns the object; for an ArrayCatalog it makes the
-        object only when called.
-        """
-        for catalog in self.__catalogs:
-            if isinstance(catalog, ArrayCatalog):
-                for name, i in catalog.iter_names():
-                    yield name, (lambda c=catalog, i=i: c.row(i))
-            else:
-                for obj in catalog.get_objects():
-                    for name in obj.names:
-                        yield name, (lambda o=obj: o)
 
     def set(self, catalogs: List[Catalog]):
         self.__catalogs = catalogs

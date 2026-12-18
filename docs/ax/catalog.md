@@ -245,10 +245,6 @@ A container that holds a `List[Catalog]` plus the singleton
   lookup.
 - `mark_logged(obj)` — see §4.1.
 - `search_by_text(s)` / `search_by_t9(digits)` — see §5.
-- `iter_names()` — `(name, resolve)` for every name of every object, for
-  the name index of observing lists (`obslist._build_name_index`).
-  `resolve()` makes the object, so only a name that an entry uses makes
-  an object.
 - `add(catalog)` / `remove(code)` / `set(catalogs)` — mutate the
   collection.
 - `__iter__` — yields only selected catalogs.

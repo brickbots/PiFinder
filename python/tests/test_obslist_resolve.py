@@ -37,9 +37,8 @@ class TestNormalizeDesignation:
 
 
 def _resolvers(mapping: dict) -> dict:
-    """A name index as _build_name_index makes it: each name maps to a
-    function that returns the object."""
-    return {key: (lambda value=value: value) for key, value in mapping.items()}
+    """A name index for resolve_by_name: get(key) returns the object."""
+    return dict(mapping)
 
 
 @pytest.mark.unit

@@ -77,11 +77,9 @@ class FakeCatalogs:
                 objects.append(obj)
         return objects
 
-    def iter_names(self):
-        """(name, resolve) for every name of every object, as Catalogs does."""
-        for obj in self.get_objects(only_selected=False, filtered=False):
-            for name in obj.names:
-                yield name, (lambda obj=obj: obj)
+    def get_catalogs(self, only_selected=True):
+        """One catalog that holds every object."""
+        return [self]
 
 
 def _resolve(tmp_path, monkeypatch, filename, text):
