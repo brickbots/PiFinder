@@ -49,20 +49,22 @@ NixOS dev-box note: manylinux wheels (numpy etc.) need `libstdc++`; if imports
 fail with `libstdc++.so.6: cannot open shared object file`, run tests with
 `LD_LIBRARY_PATH=$(nix build --print-out-paths nixpkgs#stdenv.cc.cc.lib)/lib`.
 
-**Running the application:**
-
-First start the `cedar-detect-server` which is in `bin` (you need to use `-p 50551`, when invoking it).
-Use the correct architecture suffix for cedar-detect-server according to the platform you're running on.
-
-```bash
-cd python/
-uv run python -m PiFinder.main [options]
-```
-Usual startup:
+**Running the application:** use `run-dev.sh` from the repository root, on
+macOS, Linux and in WSL2. It is the only supported way to start PiFinder on a
+development computer.
 
 ```bash
-uv run python -m PiFinder.main -fh --camera debug --keyboard local -x
+./run-dev.sh                 # -fh --camera debug --keyboard local -x
+./run-dev.sh --lang de       # extra PiFinder.main options come last and win
 ```
+
+On Windows, `.\run-dev.ps1` starts `run-dev.sh` in WSL2 (the checkout must be
+in the WSL home folder). The script enters the Nix dev shell (`shell.nix`),
+starts `cedar-detect-server -p 50551` from that shell, then PiFinder. It
+refuses to start when ports 50551, 80, 8080 or 4030 are in use, and Ctrl+C or
+closing the window stops every process it started. Do not start PiFinder with
+`uv run` or with a cedar-detect binary from another folder: `bin/` holds only
+the license.
 
 ## Reference Documentation
 
