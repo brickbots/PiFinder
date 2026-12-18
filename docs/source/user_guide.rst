@@ -1210,15 +1210,24 @@ The tool solves the sky at two or three points while you rotate around that axis
 them.  You turn the platform, or slew the mount in right ascension only.  The PiFinder then
 works out where the axis points from how the view shifts.  The measurement is only as good
 as the solves behind it, so before you start make sure the PiFinder has a GPS lock, is
-focused, and is solving reliably.  Turn your mount's or platform's sidereal tracking off as
-well, because the measurement assumes the telescope holds still except when you rotate it
-yourself.
+focused, and is solving reliably.  When you turn the mount or the platform yourself, turn its
+sidereal tracking off as well, because the measurement assumes the telescope holds still
+except when you rotate it.
 
-With mount control on and an equatorial GoTo mount connected, the mount turns its right
-ascension axis between the captures by itself, and it tracks during the turns and the
-captures.  With **Tracking** Off in the mount settings, the PiFinder turns tracking on before
-the first turn and shows **Tracking on**.  After the last capture the mount tracks as the
-setting says again.  A stop, a park, a cancel, or leaving the tool also ends this tracking.
+With mount control on and an equatorial GoTo mount connected, the mount turns for you.  The
+first screen then shows **MOUNT PA**.  Capture the first point with **SQUARE**.  The mount
+then turns its right ascension axis by about 30°, and the screen shows **TURNING RA**.  Keep
+clear of the telescope.  When the mount stands still, the PiFinder captures the next point
+by itself.  It turns and captures one more time, for three points.  A turn is smaller when
+the altitude limit needs that, but at least 10°.  If the mount has no room for the turns,
+the PiFinder shows **Start nearer the meridian**.  Press **-** to stop a turn.  If the mount
+does not finish a turn, press **SQUARE** to turn again.
+
+The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
+settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
+After the last capture the mount tracks as the setting says again.  A stop, a park, a
+cancel, or leaving the tool also ends this tracking.  During a turn, the band of the mount
+page shows **TURNING RA**.
 
 .. image:: images/user_guide/polar_align_intro_docs.png
 

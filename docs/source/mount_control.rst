@@ -259,7 +259,9 @@ Tracking
    connect, an unpark, a sync and each move, because some mounts start tracking at
    the end of a slew.  The band shows **NO TRACKING** where it shows **TRACKING** or
    **ON TARGET** with tracking on.  Drift compensation and **Keep centred** do not
-   work while tracking is off, because the object moves away from the center.
+   work while tracking is off, because the object moves away from the center.  The
+   polar alignment turns tracking on for its RA turns and captures, also with
+   **Tracking** Off (see :ref:`user_guide:polar alignment`).
 
    Hold **7** on an object's detail screen to turn the setting on or off with no
    confirmation.  While you hold it, **Track** is bright.  A short press of **7**
@@ -271,9 +273,8 @@ Tracking
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
    Tracking on uses the sidereal rate.  A parked mount gets the setting when you
-   unpark it.  The polar alignment turns tracking on for its RA turns and captures
-   (see :ref:`user_guide:polar alignment`).  A mount whose INDI driver has no tracking
-   switch keeps its own tracking: the setting does nothing there.  The default is On.
+   unpark it.  A mount whose INDI driver has no tracking switch keeps its own
+   tracking: the setting does nothing there.  The default is On.
 
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds its band
