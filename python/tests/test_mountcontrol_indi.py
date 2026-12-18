@@ -45,6 +45,7 @@ from PiFinder.types.mount import (
     PIER_WEST,
     ROTATION_DONE,
     ROTATION_REFUSED,
+    ROTATION_STOPPED,
     MountStatus,
 )
 
@@ -1091,6 +1092,39 @@ def test_ra_rotation_for_the_polar_alignment(indi: int, angle_deg) -> None:
         assert mount.current_dec == pytest.approx(start[1], abs=0.05)
         time.sleep(2.0)
         assert mount.current_ra == pytest.approx(end_ra, abs=0.02)
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
+def test_ra_rotation_restores_the_slew_rate(indi: int) -> None:
+    """The rotation turns at the fastest rate. At its end, done or stopped,
+    the rate from before is on again."""
+    mount = _simulator_mount(indi)
+
+    def rate() -> str:
+        return mount._switch_label("TELESCOPE_SLEW_RATE")[0]
+
+    try:
+        assert mount.init_mount()
+        slowest, fastest = mount.available_slew_rates[0], mount.available_slew_rates[-1]
+        assert slowest != fastest
+        _goto_hour_angle(mount, 30.0, 40.0)
+        assert mount.client.set_switch(mount.device, "TELESCOPE_SLEW_RATE", slowest)
+        assert _wait(lambda: rate() == slowest, 5)
+
+        assert _rotate(mount, -10.0, 14) == ROTATION_DONE
+        assert _wait(lambda: rate() == slowest, 5)
+
+        for _step in mount._process_command(
+            {"type": "rotate_ra", "angle_deg": -10.0, "id": 15}
+        ):
+            pass
+        assert _wait(lambda: rate() == fastest, 5)
+        for _step in mount._process_command({"type": "stop_movement"}):
+            pass
+        assert mount.mount_status().rotation == ROTATION_STOPPED
+        assert _wait(lambda: rate() == slowest, 5)
     finally:
         mount.disconnect_mount()
         indi_drivers.stop_driver()

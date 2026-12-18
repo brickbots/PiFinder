@@ -742,6 +742,11 @@ class MountControlBase:
         """Stop a continuous move. Override in subclasses."""
         return True
 
+    def restore_slew_rate(self) -> None:
+        """Set the slew rate again that start_motion(fastest=True)
+        replaced. Override in subclasses."""
+        pass
+
     def is_slewing(self) -> bool:
         """True while a goto runs. Override in subclasses."""
         return False
@@ -1623,6 +1628,7 @@ class MountControlBase:
         self._start_rotation_tracking()
         if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, fastest=True):
             self._rotation_result = ROTATION_FAILED
+            self.restore_slew_rate()
             self.warn(_("Mount did not move!"))
             return
         self._motion_started = time.monotonic()
@@ -1659,7 +1665,8 @@ class MountControlBase:
 
     def _end_rotation(self, result: str) -> None:
         """End the rotation with a result. Stop the motion if it still
-        runs. The phase returns to the one before the rotation."""
+        runs, and set the slew rate from before the rotation again. The
+        phase returns to the one before the rotation."""
         rotation = self._rotation
         if rotation is None:
             return
@@ -1670,6 +1677,7 @@ class MountControlBase:
             # The last option: abort all motion of the mount.
             self.warn(_("Move not stopped!"))
             self.stop_mount()
+        self.restore_slew_rate()
         if self.state == MountControlPhases.MOUNT_RA_ROTATION:
             # The rotation took the mount off a goto target, so drift
             # compensation and refine do not continue.

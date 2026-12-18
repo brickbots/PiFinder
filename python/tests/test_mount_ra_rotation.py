@@ -50,6 +50,7 @@ class RotatingMount(MountControlBase):
         self.start_motion = Mock(return_value=True)
         self.stop_motion = Mock(return_value=True)
         self.stop_mount = Mock(return_value=True)
+        self.restore_slew_rate = Mock()
         self.notify = Mock()
         self.slewing = False
         self.altaz = False
@@ -431,6 +432,82 @@ def test_failed_stop_aborts_the_mount():
     assert mount.mount_status().rotation == ROTATION_FAILED
 
 
+# The slew rate from before the rotation.
+
+
+def _done(mount, started):
+    mount.turn(-20.5, started + 1)
+    mount.check_motion_timeout(started + 4)
+
+
+def _stopped(mount, started):
+    mount.command({"type": "stop_movement"})
+
+
+def _slow(mount, started):
+    mount.turn(-1.0, started + mountcontrol_interface.RA_ROTATION_TIMEOUT_S + 1)
+
+
+def _stale(mount, started):
+    mount.turn(-1.0, started + 1)
+    mount.check_motion_timeout(started + 1 + RA_ROTATION_STALE_S + 0.1)
+
+
+def _wrong_way(mount, started):
+    mount.turn(2.5, started + 1)
+
+
+def _not_still(mount, started):
+    mount.turn(-20.5, started + 1)
+    now = started + 1
+    while mount._rotation is not None and now < started + 60:
+        now += 1.0
+        mount.turn(-0.1, now)
+
+
+def _phase_change(mount, started):
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount.check_motion_timeout(started + 0.1)
+
+
+@pytest.mark.parametrize(
+    "end, result",
+    [
+        (_done, ROTATION_DONE),
+        (_stopped, ROTATION_STOPPED),
+        (_slow, ROTATION_TIMEOUT),
+        (_stale, ROTATION_STALE),
+        (_wrong_way, ROTATION_FAILED),
+        (_not_still, ROTATION_TIMEOUT),
+        (_phase_change, ROTATION_STOPPED),
+    ],
+)
+def test_every_end_of_the_rotation_restores_the_slew_rate(end, result):
+    mount = RotatingMount()
+    started = rotate(mount, -20.0)
+    mount.restore_slew_rate.assert_not_called()
+    end(mount, started)
+    assert mount.mount_status().rotation == result
+    mount.restore_slew_rate.assert_called_once()
+
+
+def test_failed_start_restores_the_slew_rate():
+    """start_motion can set the fastest rate before the move fails."""
+    mount = RotatingMount()
+    mount.start_motion.return_value = False
+    rotate(mount, -20.0)
+    assert mount.mount_status().rotation == ROTATION_FAILED
+    mount.restore_slew_rate.assert_called_once()
+
+
+def test_refused_rotation_does_not_touch_the_slew_rate():
+    mount = RotatingMount()
+    mount.altaz = True
+    rotate(mount, -20.0)
+    assert mount.mount_status().rotation == ROTATION_REFUSED
+    mount.restore_slew_rate.assert_not_called()
+
+
 # Item 5: the result, the phase after the rotation and the wait until still.
 
 
@@ -562,7 +639,13 @@ def test_stop_drops_a_waiting_rotation():
 # Item 7: the names of the attributes.
 
 # The fake mount replaces these methods with mocks on purpose.
-FAKE_METHODS = {"start_motion", "stop_motion", "stop_mount", "notify"}
+FAKE_METHODS = {
+    "start_motion",
+    "stop_motion",
+    "stop_mount",
+    "restore_slew_rate",
+    "notify",
+}
 
 
 def test_attributes_do_not_hide_methods():

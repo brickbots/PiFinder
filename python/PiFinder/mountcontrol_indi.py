@@ -232,6 +232,10 @@ class MountControlIndi(MountControlBase):
         # their labels.
         self.available_slew_rates: List[str] = []
         self.slew_rate_labels: dict[str, str] = {}
+        # The TELESCOPE_SLEW_RATE element that was on before
+        # start_motion(fastest=True), until restore_slew_rate. Empty when no
+        # element was on.
+        self._slew_rate_before: Optional[str] = None
 
         # Location is synced at init and again when it changes.
         self.last_periodic_update: float = 0.0
@@ -1160,11 +1164,16 @@ class MountControlIndi(MountControlBase):
     def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
         moves both axes. The slew rate follows the step (held_rate_element),
-        or is the fastest rate."""
+        or is the fastest rate. The fastest rate keeps the rate from before
+        for restore_slew_rate."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
         if fastest and self.available_slew_rates:
+            if self._slew_rate_before is None:
+                self._slew_rate_before, _label = self._switch_label(
+                    "TELESCOPE_SLEW_RATE"
+                )
             element: Optional[str] = self.available_slew_rates[-1]
         else:
             element = self.held_rate_element()
@@ -1179,6 +1188,11 @@ class MountControlIndi(MountControlBase):
             moved = self._set_switch("TELESCOPE_MOTION_WE", element) or moved
         logger.info("Continuous move N %+.2f E %+.2f: %s", north, east, moved)
         return moved
+
+    def restore_slew_rate(self) -> None:
+        element, self._slew_rate_before = self._slew_rate_before, None
+        if element and self._set_switch("TELESCOPE_SLEW_RATE", element):
+            logger.info("Slew rate %s again", element)
 
     def continuous_motion(self) -> bool:
         """INDI drivers move an alt-az mount with TELESCOPE_MOTION_NS/WE in
