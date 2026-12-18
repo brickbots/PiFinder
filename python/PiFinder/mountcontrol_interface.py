@@ -1273,7 +1273,10 @@ class MountControlBase:
         ):
             text = f"{text} {track_rate_label(self.track_rate)}"
         if self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:
-            text = f"{text} {self._refine_count + 1}/{self.refine_rounds()}"
+            # The round that this check can start. After the last round the
+            # check of its solve shows the last round.
+            rounds = self.refine_rounds()
+            text = f"{text} {min(self._refine_count + 1, rounds)}/{rounds}"
         return text
 
     def status_model(self) -> str:
