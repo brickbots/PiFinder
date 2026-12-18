@@ -9,21 +9,30 @@ permissions:
 jobs:
   web-integration-tests:
     name: Web Integration Tests
-    # Same runner as the nox workflow.
-    runs-on: ubuntu-24.04
+    # aarch64, like the PiFinder and the nox workflow.
+    runs-on: ubuntu-24.04-arm
+    # Adafruit Blinka does not know the arm runner, which is not a Pi, and
+    # "import board" fails. The fake-hardware PiFinder runs as a generic PC,
+    # as python/conftest.py does for the tests.
+    # The aarch64 environment has dbus-python, so the real sys_utils imports.
+    # It runs sudo, systemctl and NetworkManager calls. The fake sys_utils
+    # keeps the PiFinder away from the runner's operating system.
+    env:
+      BLINKA_FORCECHIP: GENERIC_X86
+      BLINKA_FORCEBOARD: GENERIC_LINUX_PC
+      PIFINDER_USE_FAKE_SYS_UTILS: "1"
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up uv
-        uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
+      # The flake's web dev shell: the nox dev shell plus chromium and
+      # chromedriver from the same pinned nixpkgs. It sets CHROME_BINARY for
+      # the --local WebDriver.
+      - uses: ./.github/actions/setup-nix
 
-      - name: Sync environment
-        working-directory: python
-        run: uv sync --frozen
+      - name: Build dev shell
+        run: nix develop .#web -c true
 
       - name: Use webserver log configuration
         working-directory: python
@@ -39,7 +48,8 @@ jobs:
       - name: Start PiFinder with fake hardware
         working-directory: python
         run: |
-          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy .venv/bin/python -m PiFinder.main -fh --camera debug --keyboard local \
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy nix develop ..#web -c \
+            python -m PiFinder.main -fh --camera debug --keyboard local \
             > /tmp/pifinder.log 2>&1 &
           echo $! > /tmp/pifinder.pid
           echo "PiFinder started with PID $(cat /tmp/pifinder.pid)"
@@ -67,7 +77,7 @@ jobs:
         env:
           PIFINDER_HOMEPAGE: http://localhost:8080
         run: |
-          uv run pytest -ra -m web --local -v
+          nix develop ..#web -c pytest -ra -m web --local -v
 
       - name: Rerun failed tests with --lf
         id: pytest_rerun
@@ -77,7 +87,7 @@ jobs:
         env:
           PIFINDER_HOMEPAGE: http://localhost:8080
         run: |
-          uv run pytest -ra -m web --local -v --lf
+          nix develop ..#web -c pytest -ra -m web --local -v --lf
 
       - name: Alert maintainers via GitHub Issue
         if: steps.pytest_rerun.outcome == 'failure'
