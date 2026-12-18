@@ -81,6 +81,25 @@ def test_status_from_state():
     assert status.updated == 5.0
 
 
+@pytest.mark.parametrize(
+    "rounds_done, rounds, text",
+    [
+        (0, 3, "Refining 1/3"),
+        (2, 3, "Refining 3/3"),
+        (3, 3, "Refining 3/3"),
+        (1, 1, "Refining 1/1"),
+    ],
+)
+def test_the_refine_count_never_passes_the_rounds(rounds_done, rounds, text):
+    """The check after the last round, and after the one round of a
+    re-centre, shows the last round."""
+    mount = _mount()
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+    mount._refine_count = rounds_done
+    mount._refine_rounds = rounds
+    assert mount.status_text() == text
+
+
 def test_publish_rules(monkeypatch):
     mount = _mount()
     clock = [100.0]
