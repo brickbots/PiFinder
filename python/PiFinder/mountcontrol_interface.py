@@ -1116,6 +1116,12 @@ class MountControlBase:
         """The mount model for the status. Override in subclasses."""
         return ""
 
+    def mount_type(self) -> str:
+        """The INDI TELESCOPE_MOUNT_TYPE element of the mount ("ALTAZ",
+        "EQ_FORK" or "EQ_GEM"), or "" when it is not known. Override in
+        subclasses."""
+        return ""
+
     def mount_status(self, now: Optional[float] = None) -> MountStatus:
         now = time.time() if now is None else now
         distance = None
@@ -1142,6 +1148,9 @@ class MountControlBase:
             tracking_off=self.tracking_off(),
             ra_deg=self.current_ra,
             dec_deg=self.current_dec,
+            target_ra_deg=self.target_ra,
+            target_dec_deg=self.target_dec,
+            mount_type=self.mount_type(),
         )
 
     def publish_status(self) -> None:
@@ -1159,6 +1168,9 @@ class MountControlBase:
             status.parked,
             status.slew_rate,
             status.tracking_off,
+            status.target_ra_deg,
+            status.target_dec_deg,
+            status.mount_type,
         )
         age = now - self._status_written
         # The distance changes at each position update.

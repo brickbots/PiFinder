@@ -34,7 +34,10 @@ class MountStatus:
     can turn its tracking off.
 
     ``ra_deg`` and ``dec_deg`` are the mount position of date, or None
-    before the first report.
+    before the first report. ``target_ra_deg`` and ``target_dec_deg`` are
+    the goto target of date, or None before the first goto.
+    ``mount_type`` is the INDI ``TELESCOPE_MOUNT_TYPE`` element of the
+    mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
     """
 
     phase: str
@@ -50,6 +53,9 @@ class MountStatus:
     tracking_off: bool = False
     ra_deg: Optional[float] = None
     dec_deg: Optional[float] = None
+    target_ra_deg: Optional[float] = None
+    target_dec_deg: Optional[float] = None
+    mount_type: str = ""
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now

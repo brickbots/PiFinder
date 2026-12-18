@@ -487,6 +487,29 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
     assert mount.continuous_motion()
 
 
+@pytest.mark.parametrize(
+    "elements, label, kind",
+    [
+        ({"ALTAZ": True, "EQ_FORK": False, "EQ_GEM": False}, "SAL-33", "ALTAZ"),
+        ({"ALTAZ": False, "EQ_FORK": True, "EQ_GEM": False}, "SAL-33", "EQ_FORK"),
+        ({"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True}, "SAL-33", "EQ_GEM"),
+        (None, "SAL-33", "EQ_GEM"),
+        (None, "AZ-GTi Alt-Az WiFi", "ALTAZ"),
+    ],
+)
+def test_mount_type_for_the_status(elements, label, kind):
+    """The driver TELESCOPE_MOUNT_TYPE, else alt-az from the model label,
+    else EQ_GEM, the INDI default."""
+    props = dict(MOTION_DRIVER)
+    if elements is not None:
+        props["TELESCOPE_MOUNT_TYPE"] = elements
+    mount = _mount(MotionClient(props), "usb")
+    mount.settings = MountSettings(True, label, "usb")
+    assert mount.mount_type() == kind
+    mount.device = None
+    assert mount.mount_type() == ""
+
+
 TRACK_DRIVER = {
     "TELESCOPE_ABORT_MOTION": {"ABORT": False},
     "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False, "TRACK_CUSTOM": True},

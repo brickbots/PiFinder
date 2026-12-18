@@ -129,6 +129,10 @@ What you can do from SkySafari:
 * **Tracking.**  The Tracking switch sets the **Tracking** setting of mount control.  The
   mount starts or stops tracking at once.  A parked mount gets the setting when you
   unpark it.
+* **Park.**  Park and Unpark do the same as the park and unpark of mount control, but
+  the PiFinder asks no confirmation.  The app shows the park state as busy until the
+  mount reports it.  Without a mount, or when the mount cannot park, the app shows an
+  alert with the reason.
 * **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The
   PiFinder does its alignment on that object, the same as the Align screen on the PiFinder.
   The PiFinder shows "Aligned!" or "Alignment failed".  The object must be less than 5
@@ -136,6 +140,10 @@ What you can do from SkySafari:
   Align does not sync the mount, because the mount takes its position from the plate solve.
 * **Lock.**  Lock keeps the chart centered on the telescope position.  It is a SkySafari
   function and needs no setup.
+
+The PiFinder device also shows the track mode (sidereal), the GoTo target of date (Slew
+Target) and the mount type of the connected mount (alt-az, fork or German equatorial).
+KStars and other INDI clients show these values.  SkySafari uses only some of them.
 
 The INDI connection shows only the PiFinder.  The mount itself is not on the network, so a
 GoTo always goes through the PiFinder.  To put the mount on the network as well, see

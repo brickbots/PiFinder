@@ -1,6 +1,7 @@
 """The live mount status: the text lines, the publish rules and the
 snapshot slot."""
 
+import pickle
 from queue import Queue
 from unittest.mock import Mock
 
@@ -14,7 +15,7 @@ from PiFinder.mountcontrol_interface import (
     angular_distance,
 )
 from PiFinder.state import SharedStateObj
-from PiFinder.state_snapshot import StateSnapshot
+from PiFinder.state_snapshot import SLOT_SIZES, StateSnapshot
 from PiFinder.types.mount import (
     STATUS_MAX_AGE_S,
     MountStatus,
@@ -85,6 +86,7 @@ def test_publish_rules(monkeypatch):
     clock = [100.0]
     monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
     publish = mount.shared_state.set_mount_status
+    mount.target_ra, mount.target_dec = 10.0, 20.0
 
     mount.publish_status()
     assert publish.call_count == 1
@@ -97,7 +99,6 @@ def test_publish_rules(monkeypatch):
     mount.publish_status()
     assert publish.call_count == 2
     # Only the distance changes: at most once per second.
-    mount.target_ra, mount.target_dec = 10.0, 20.0
     mount.current_ra, mount.current_dec = 10.0, 25.0
     clock[0] += 0.2
     mount.publish_status()
@@ -132,6 +133,46 @@ def test_position_is_in_the_status_and_written_on_a_move(monkeypatch):
     mount.publish_status()
     assert publish.call_count == 2
     assert publish.call_args.args[0].ra_deg == 10.5
+
+
+def test_target_and_mount_type_are_in_the_status(monkeypatch):
+    mount = _mount()
+    clock = [100.0]
+    monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
+    publish = mount.shared_state.set_mount_status
+    mount.publish_status()
+    status = publish.call_args.args[0]
+    assert (status.target_ra_deg, status.target_dec_deg) == (None, None)
+    assert status.mount_type == ""
+    # A new target goes out at once.
+    mount.target_ra, mount.target_dec = 82.5, 22.0
+    clock[0] += 0.1
+    mount.publish_status()
+    assert publish.call_count == 2
+    status = publish.call_args.args[0]
+    assert (status.target_ra_deg, status.target_dec_deg) == (82.5, 22.0)
+    # A new mount type too.
+    mount.mount_type = Mock(return_value="ALTAZ")
+    clock[0] += 0.1
+    mount.publish_status()
+    assert publish.call_count == 3
+    assert publish.call_args.args[0].mount_type == "ALTAZ"
+
+
+def test_full_status_fits_the_snapshot_slot():
+    status = _status(
+        error="Cannot unpark the mount, check the hand controller",
+        error_count=12,
+        parked=True,
+        slew_rate="RATE_CENTERING",
+        tracking_off=True,
+        ra_deg=123.456789,
+        dec_deg=-45.678912,
+        target_ra_deg=234.567891,
+        target_dec_deg=-56.789123,
+        mount_type="EQ_FORK",
+    )
+    assert len(pickle.dumps(status)) < SLOT_SIZES["mount_status"]
 
 
 def test_snapshot_slot():
