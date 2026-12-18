@@ -1,9 +1,11 @@
 """The mount page of Object Details (ui/mount_page.py)."""
 
 import builtins
+import datetime
 import gettext
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image, ImageDraw
@@ -33,12 +35,15 @@ from PiFinder.ui.mount_page import (
     is_connected,
     key_labels,
     keypad_boxes,
+    keypad_top,
     long_words,
     one_word,
+    popup_text_width,
     step_command,
     step_reset_message,
     two_word_rows,
 )
+from PiFinder.ui.object_details import UIObjectDetails
 
 pytestmark = pytest.mark.unit
 
@@ -186,35 +191,69 @@ def test_square_key_glyph_is_the_one_of_the_other_screens():
     assert SQUARE_KEY == UIModule._SQUARE_
 
 
-@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
-@pytest.mark.parametrize(
-    "command, question", [("park", "PARK MOUNT?"), ("unpark", "UNPARK MOUNT?")]
-)
-def test_the_band_asks_during_the_confirmation(display, command, question, monkeypatch):
-    d = get_display(display)
-    drawn = []
+def _drawn(d, status, state, fonts=None):
+    """Draw the mount page. Return the texts drawn as (text, xy, font,
+    fill, in_popup), the popup boxes (the rectangles with the outline of a
+    message box) and the image. ``in_popup``: the text is drawn after the
+    popup box."""
     image = Image.new("RGB", (d.resX, d.resY))
     draw = ImageDraw.Draw(image)
-    real_text = draw.text
+    texts, popups = [], []
+    real_text, real_rectangle = draw.text, draw.rectangle
 
     def text(xy, value, **kwargs):
-        drawn.append(value)
+        texts.append((value, xy, kwargs["font"], kwargs.get("fill"), bool(popups)))
         real_text(xy, value, **kwargs)
 
-    monkeypatch.setattr(draw, "text", text)
+    def rectangle(box, **kwargs):
+        if kwargs.get("outline") == d.colors.get(128):
+            popups.append(tuple(box))
+        real_rectangle(box, **kwargs)
+
+    draw.text = text
+    draw.rectangle = rectangle
+    draw_mount_page(draw, d, fonts or d.fonts, d.colors, status, state, NOW)
+    return texts, popups, image
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize(
+    "command, question", [("park", "Park mount?"), ("unpark", "Unpark mount?")]
+)
+def test_a_popup_asks_during_the_park_confirmation(display, command, question):
+    d = get_display(display)
     state = MountPageState()
     state.ask(command, NOW)
     status = MountStatus(
         "MOUNT_STOPPED", "Parked", None, 0.25, "SAL-33", NOW, parked=True
     )
-    draw_mount_page(draw, d, d.fonts, d.colors, status, state, NOW)
-    assert drawn[0] == question
-    assert drawn[1].startswith(SQUARE_KEY)
-    # The second line fits the screen.
-    assert d.fonts.small.width * len(drawn[1]) <= d.resX
+    texts, popups, _image = _drawn(d, status, state)
+    values = [t[0] for t in texts]
+    # The band shows the status, the popup the question and the hint.
+    assert values[0] == "PARKED"
+    assert values[-2:] == [question, f"{SQUARE_KEY} yes, other key no"]
+    assert len(popups) == 1
+    x0, y0, x1, y1 = popups[0]
+    # The popup is over the keypad map, inside the screen.
+    assert y0 >= keypad_top(d, d.fonts) - 1 and y1 < d.resY
+    assert 0 < x0 and x1 < d.resX - 1
     # Key 7 shows inverted: its cell is the one bright filled box.
     assert _bright_boxes(d, status, state) == 1
     assert _bright_boxes(d, status, MountPageState()) == 0
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+def test_no_popup_without_a_confirmation(display):
+    d = get_display(display)
+    _texts, popups, _image = _drawn(d, _connected(), MountPageState())
+    assert popups == []
+    # After the timeout and after a cancel the popup is gone.
+    state = MountPageState()
+    state.ask("park", NOW - PARK_CONFIRM_S - 0.1)
+    assert _drawn(d, _connected(), state)[1] == []
+    state.ask("goto", NOW, name="M 31")
+    state.cancel()
+    assert _drawn(d, _connected(), state)[1] == []
 
 
 def _bright_boxes(d, status, state) -> int:
@@ -647,58 +686,103 @@ def test_a_short_press_flashes_the_whole_cell(monkeypatch):
     assert {fill for _t, _b, fill in inside} == {d.colors.get(0)}
 
 
-def _band_texts(d, state, fonts=None):
-    drawn = []
-    image = Image.new("RGB", (d.resX, d.resY))
-    draw = ImageDraw.Draw(image)
-    real_text = draw.text
-
-    def text(xy, value, **kwargs):
-        drawn.append((value, kwargs["font"]))
-        real_text(xy, value, **kwargs)
-
-    draw.text = text
-    draw_mount_page(draw, d, fonts or d.fonts, d.colors, _connected(), state, NOW)
-    return drawn[0], drawn[1], draw
-
-
 @pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
-def test_the_band_asks_for_the_goto(display):
+def test_a_popup_asks_for_the_goto(display):
     d = get_display(display)
     state = MountPageState()
     state.ask("goto", NOW, name="NGC 7000")
-    (question, font), (hint, small), draw = _band_texts(d, state)
-    assert question == "GOTO NGC 7000?"
-    assert draw.textlength(question, font=font) <= d.resX
-    # The hint has the arrows and the square key, and fits the screen.
-    assert hint == f"{ICON_UP}{ICON_DOWN} list  {SQUARE_KEY} GOTO"
-    assert draw.textlength(hint, font=small) <= d.resX
+    texts, popups, _image = _drawn(d, _connected(), state)
+    values = [t[0] for t in texts]
+    # The band shows the status. The popup has the question, and the
+    # square key and the arrows in the hint.
+    assert values[0] == "TRACKING"
+    assert values[-2:] == [
+        "GoTo NGC 7000?",
+        f"{SQUARE_KEY} GoTo, {ICON_UP}{ICON_DOWN} list",
+    ]
+    assert len(popups) == 1
     # The GOTO key shows inverted: its cell is the one bright filled box.
     assert _bright_boxes(d, _connected(), state) == 1
 
 
-def test_a_long_name_asks_for_next_or_prev():
+def test_the_altitude_shows_only_when_it_is_known():
+    d = get_display("headless_176")
+    state = MountPageState()
+    state.ask("goto", NOW, name="M 31", altitude=42.4)
+    assert [t[0] for t in _drawn(d, _connected(), state)[0]][-2] == "GoTo M 31? 42°"
+    state.ask("goto", NOW, name="M 31", altitude=-3.6)
+    assert [t[0] for t in _drawn(d, _connected(), state)[0]][-2] == "GoTo M 31? -4°"
+    state.ask("goto", NOW, name="M 31")
+    assert [t[0] for t in _drawn(d, _connected(), state)[0]][-2] == "GoTo M 31?"
+
+
+class _Snapshot:
+    def __init__(self, ready):
+        self.ready = ready
+
+    def altaz_ready(self):
+        return self.ready
+
+    def location(self):
+        return SimpleNamespace(lat=34.05, lon=-118.24)
+
+    def datetime(self):
+        return datetime.datetime(2024, 10, 15, 3, 0, tzinfo=datetime.timezone.utc)
+
+
+def test_the_object_altitude_needs_the_location_and_the_time():
+    m31 = SimpleNamespace(ra=10.6847, dec=41.2689)
+    screen = SimpleNamespace(snapshot=_Snapshot(False), object=m31)
+    assert UIObjectDetails._object_altitude(screen) is None
+    screen.snapshot = _Snapshot(True)
+    assert UIObjectDetails._object_altitude(screen) == pytest.approx(43.1, abs=0.5)
+
+
+def test_a_long_name_is_cut_to_fit():
     d = get_display("headless")
     state = MountPageState()
-    state.ask("goto", NOW, name="Very Long Object Name")
-    (question, _font), _hint, _draw = _band_texts(d, state)
-    assert question == "GOTO NEXT?"
-    state.ask("goto", NOW, name="Very Long Object Name", back=True)
-    (question, _font), _hint, _draw = _band_texts(d, state)
-    assert question == "GOTO PREV?"
-
-
-@pytest.mark.parametrize("lang", LANGUAGES)
-def test_the_goto_hint_fits_128_px_in_each_language(lang):
-    d = get_display("headless")
-    fonts = _fonts(d, lang)
-    hint = _translated(lang, "{up}{down} list  {square} GOTO").format(
-        up=ICON_UP, down=ICON_DOWN, square=SQUARE_KEY
-    )
-    question = _translated(lang, "GOTO NEXT?")
+    state.ask("goto", NOW, name="Very Long Object Name", altitude=42.0)
+    question = [t[0] for t in _drawn(d, _connected(), state)[0]][-2]
+    assert question.startswith("GoTo Very") and question.endswith("…? 42°")
     draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
-    assert draw.textlength(hint, font=fonts.small.font) <= d.resX
-    assert draw.textlength(question, font=fonts.bold.font) <= d.resX - 4
+    assert draw.textlength(question, font=d.fonts.bold.font) <= popup_text_width(d)
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize("lang", LANGUAGES)
+@pytest.mark.parametrize(
+    "command, name",
+    [("park", ""), ("unpark", ""), ("goto", "M 31"), ("goto", "Very Long Object Name")],
+)
+def test_the_popup_fits_each_screen_in_each_language(
+    display, lang, command, name, monkeypatch
+):
+    d = get_display(display)
+    fonts = _fonts(d, lang)
+    if lang != "en":
+        locale = Path(mount_page.__file__).parent.parent.parent / "locale"
+        translation = gettext.translation("messages", str(locale), [lang])
+        monkeypatch.setattr(builtins, "_", translation.gettext)
+    state = MountPageState()
+    state.ask(command, NOW, name=name, altitude=42.0)
+    texts, popups, image = _drawn(d, _connected(), state, fonts)
+    assert len(popups) == 1
+    x0, y0, x1, y1 = popups[0]
+    assert d.titlebar_height < y0 and y1 < d.resY
+    draw = ImageDraw.Draw(image)
+    popup_texts = [t for t in texts if t[4]]
+    # The question and the hint, wrapped as in a message box. Each line
+    # fits the box.
+    assert len(popup_texts) >= 2, [t[0] for t in popup_texts]
+    for value, xy, font, _fill, _in_popup in popup_texts:
+        assert draw.textlength(value, font=font) <= popup_text_width(d)
+        left, top, right, bottom = draw.textbbox(xy, value, font=font)
+        assert x0 < left and right < x1, value
+        assert y0 < top and bottom < y1, value
+    if command == "goto":
+        # The name is cut: the question stays on one line, with the
+        # altitude.
+        assert popup_texts[0][0].endswith("42°")
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)
