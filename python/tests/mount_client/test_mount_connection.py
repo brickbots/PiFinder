@@ -12,16 +12,20 @@ from unittest.mock import Mock
 import jinja2
 import pytest
 
-from PiFinder import indi_drivers, mount_settings, mountcontrol_indi
-from PiFinder.mount_settings import MountSettings, Preset
-from PiFinder.indi_client import IndiProperty
-from PiFinder.mountcontrol_indi import MountControlIndi, split_address
-from PiFinder.mountcontrol_interface import MAX_MOTION_S, MountControlPhases
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import settings as mount_settings
+
+from PiFinder.mount_client import control_indi as mountcontrol_indi
+from PiFinder.mount_client.settings import MountSettings, Preset
+from PiFinder.mount_client.indi_client import IndiProperty
+from PiFinder.mount_client.control_indi import MountControlIndi, split_address
+from PiFinder.mount_client.control import MAX_MOTION_S, MountControlPhases
 from PiFinder.state import SharedStateObj
 
 pytestmark = pytest.mark.unit
 
-VIEWS = Path(__file__).parent.parent / "views"
+VIEWS = Path(__file__).parents[2] / "views"
 
 
 class FakeClient:

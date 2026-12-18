@@ -31,8 +31,8 @@ from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
 from PiFinder.i18n import N_
 from PiFinder import calc_utils
-from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.control import (
     RA_ROTATION_MIN_ALT_DEG,
     counterweight_up,
     local_sidereal_deg,

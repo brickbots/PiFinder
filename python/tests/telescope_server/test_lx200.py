@@ -14,7 +14,7 @@ from unittest.mock import MagicMock
 import pytest
 import pytz
 
-from PiFinder import pos_server
+from PiFinder.telescope_server import lx200 as pos_server
 
 
 @pytest.fixture(autouse=True)

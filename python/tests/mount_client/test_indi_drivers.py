@@ -6,7 +6,7 @@ import threading
 
 import pytest
 
-from PiFinder import indi_drivers
+from PiFinder.mount_client import indi_drivers
 
 pytestmark = pytest.mark.unit
 

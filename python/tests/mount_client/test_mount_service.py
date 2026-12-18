@@ -1,11 +1,11 @@
 """The mount control markers and the indiserver start and stop
-(mount_service.py)."""
+(mount_client/service.py)."""
 
 import subprocess
 
 import pytest
 
-from PiFinder import mount_service
+from PiFinder.mount_client import service as mount_service
 
 pytestmark = pytest.mark.unit
 

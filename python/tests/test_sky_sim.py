@@ -9,7 +9,7 @@ import pytest
 
 from PiFinder import calc_utils
 from PiFinder.polar_alignment import axis_to_altaz_error
-from PiFinder.indi_client import IndiProperty
+from PiFinder.mount_client.indi_client import IndiProperty
 from PiFinder import obslist_formats, sky_sim
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
 from PiFinder.state import Location

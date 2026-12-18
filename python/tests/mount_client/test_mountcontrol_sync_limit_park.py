@@ -1,5 +1,5 @@
 """The automatic syncs, the altitude limit and the park of the mount state
-machine (mountcontrol_interface.py)."""
+machine (mount_client/control.py)."""
 
 import datetime
 import time
@@ -8,7 +8,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     GOTO_SYNC_MAX_AGE_S,
     MOVING_COMMANDS,
     MountControlBase,
@@ -364,7 +364,7 @@ class TestPark:
 
     def test_the_park_state_changes_the_status_at_once(self, monkeypatch):
         mount = _mount()
-        monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: 100.0)
+        monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: 100.0)
         mount.state = MountControlPhases.MOUNT_STOPPED
         mount.publish_status()
         mount._parked = True

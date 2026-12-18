@@ -6,7 +6,7 @@ import time
 from unittest.mock import Mock
 
 # Import the classes we want to test
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     format_step,
     MountControlPhases,
     MountDirectionsEquatorial,

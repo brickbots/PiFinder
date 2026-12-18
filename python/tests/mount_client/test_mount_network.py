@@ -1,10 +1,10 @@
-"""Advanced > Mount Network (PiFinder.mount_network)."""
+"""Advanced > Mount Network (PiFinder.mount_client.network)."""
 
 from types import SimpleNamespace
 
 import pytest
 
-from PiFinder import mount_network
+from PiFinder.mount_client import network as mount_network
 from PiFinder.ui import callbacks
 
 pytestmark = pytest.mark.unit

@@ -152,7 +152,7 @@ class MountDirectionsEquatorial(MountDirections):
 # this often as a sign of life.
 STATUS_DISTANCE_PERIOD_S = 1.0
 # At most this often when only the mount position changes: the SkySafari
-# cursor follows the mount while plate solving cannot (indi_device.py).
+# cursor follows the mount while plate solving cannot (telescope_server/indi_device.py).
 STATUS_POSITION_PERIOD_S = 0.5
 # A continuous move (a held arrow) stops after this time, if the release
 # never comes.

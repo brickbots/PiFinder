@@ -7,8 +7,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder import mountcontrol_interface
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client import control as mountcontrol_interface
+from PiFinder.mount_client.control import (
     RA_ROTATION_STALE_S,
     MountControlBase,
     MountControlPhases,

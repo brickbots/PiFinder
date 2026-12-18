@@ -1,7 +1,7 @@
 # VM test of nixos/indi.nix:
 # - indiserver (the mount server, port 7625) runs only while
 #   /var/lib/pifinder/mount/enabled exists (mount control on). The pifinder
-#   user starts and stops it with sudo, as PiFinder does (mount_service.py).
+#   user starts and stops it with sudo, as PiFinder does (mount_client/service.py).
 # - indiserver starts with no driver, and a "start" line in the FIFO, written
 #   by the pifinder user as PiFinder does, loads the telescope simulator.
 # - indiserver-public (port 7624) shows only the PiFinder device. A fake

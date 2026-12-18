@@ -31,7 +31,7 @@ from PiFinder.ui.ui_utils import (
     draw_pointing_instructions,
 )
 from PiFinder import calc_utils
-from PiFinder.mount_settings import AUTO_PORT, OPTIONS, MountSettings
+from PiFinder.mount_client.settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,
     CONNECT_ITEM,

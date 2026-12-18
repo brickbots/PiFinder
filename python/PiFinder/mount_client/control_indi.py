@@ -22,15 +22,23 @@ from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Tuple
 
-from PiFinder import config, indi_drivers, mount_service
-from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
-from PiFinder.mount_settings import (
+from PiFinder import config
+
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import service as mount_service
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    IndiClient,
+    IndiProperty,
+)
+from PiFinder.mount_client.settings import (
     AUTO_PORT,
     MIN_ALT_OFF,
     MountSettings,
     resolve_usb_port,
 )
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     MountControlBase,
     angular_distance,
     MountControlPhases,

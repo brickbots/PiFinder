@@ -27,10 +27,14 @@ from typing import Any, Optional, cast
 from xml.sax.saxutils import escape
 
 from PiFinder import calc_utils, config
-from PiFinder.indi_client import TELESCOPE_INTERFACE, parse_number, quoteattr
-from PiFinder.mountcontrol_interface import angular_distance
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    parse_number,
+    quoteattr,
+)
+from PiFinder.mount_client.control import angular_distance
 from PiFinder.multiproclogging import MultiprocLogging
-from PiFinder.pos_server import push_target
+from PiFinder.telescope_server.lx200 import push_target
 
 logger = logging.getLogger("IndiDevice")
 
