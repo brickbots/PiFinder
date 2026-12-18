@@ -258,6 +258,7 @@ def _normalize_designation(name: str):
     return None
 
 
+# 32 lists cover a night of use; a parsed list takes 30-200 KiB, so at most about 6 MB.
 @functools.lru_cache(maxsize=32)
 def _parse(filepath: str, stamp: tuple) -> ObsList:
     """The parsed observing list in ``filepath``. ``stamp`` is the file's
