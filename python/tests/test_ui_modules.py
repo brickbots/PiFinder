@@ -2061,9 +2061,30 @@ def test_polar_align_refuses_a_start_far_from_the_meridian(polar_rig, hour_angle
     module.key_square()
     module.key_square()
     assert module.state == PAState.AIM
-    module.message.assert_called_once_with("Start nearer the meridian", 3)
+    module.message.assert_called_once_with("No room to turn: press 5", 3)
     assert module.solves == []
     assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, dec",
+    [
+        (-1.0, -40.0),  # on the meridian, 16° high: the sky sim test
+        (60.0, -20.0),  # 11° high
+    ],
+)
+def test_polar_align_refuses_a_start_that_is_too_low(polar_rig, hour_angle, dec):
+    """The altitude limit is the only cause: the screen says to aim
+    higher, not to move nearer the meridian."""
+    module = polar_rig.module
+    module.message = Mock()
+    polar_rig.show((polar_rig.lst_deg - hour_angle) % 360.0, dec=dec)
+    module.key_square()
+    module.key_square()
+    assert module.state == PAState.AIM
+    module.message.assert_called_once_with("Too low: aim higher", 3)
+    assert module.solves == []
 
 
 @pytest.mark.integration
@@ -2081,7 +2102,7 @@ def test_polar_align_refuses_a_start_with_the_counterweight_up(
     module.key_square()
     module.key_square()
     assert module.state == PAState.AIM
-    module.message.assert_called_once_with("Counterweight up: goto first", 3)
+    module.message.assert_called_once_with("Counterweight up: press 5", 3)
     assert module.solves == []
     assert polar_rig.mount_queue.empty()
 

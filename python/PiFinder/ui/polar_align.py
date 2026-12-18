@@ -436,23 +436,32 @@ class UIPolarAlign(UIModule):
             self.message(_("Need GPS lock"), 2)
             return False
         hour_angle = wrap180(local_sidereal_deg(dt, location.lon) - status.ra_deg)
-        self._rotation_step = plan_ra_rotation(
-            hour_angle,
-            status.dec_deg,
-            location.lat,
-            MOUNT_ROTATION_DEG,
-            MAX_POINTS - max(1, len(self.solves)),
-            MOUNT_ROTATION_MIN_DEG,
-            self._rotation_min_alt(),
-            status.pier_side,
-        )
+
+        def plan(min_alt: float) -> Optional[float]:
+            assert status is not None and status.dec_deg is not None
+            return plan_ra_rotation(
+                hour_angle,
+                status.dec_deg,
+                location.lat,
+                MOUNT_ROTATION_DEG,
+                MAX_POINTS - max(1, len(self.solves)),
+                MOUNT_ROTATION_MIN_DEG,
+                min_alt,
+                status.pier_side,
+            )
+
+        self._rotation_step = plan(self._rotation_min_alt())
         if self._rotation_step is None:
+            # Each text tells the user what to do. The GoTo start (key 5)
+            # puts a German equatorial mount on the side with the
+            # counterweight down, with room for the turns.
             if counterweight_up(hour_angle, status.pier_side):
-                # A goto puts a German equatorial mount on the side of the
-                # meridian with the counterweight down.
-                self.message(_("Counterweight up: goto first"), 3)
+                self.message(_("Counterweight up: press 5"), 3)
+            elif plan(-90.0) is not None:
+                # Only the altitude limit stops the turns.
+                self.message(_("Too low: aim higher"), 3)
             else:
-                self.message(_("Start nearer the meridian"), 3)
+                self.message(_("No room to turn: press 5"), 3)
             return False
         return True
 

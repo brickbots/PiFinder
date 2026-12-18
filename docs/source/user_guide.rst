@@ -1278,12 +1278,17 @@ one end of the sweep.  The PiFinder chooses the direction before the first turn.
 turns toward the meridian, because the telescope points higher there.  The turns stay 3°
 away from the meridian, and the telescope stays above 15° altitude, or above the altitude
 limit of the mount settings when that is higher.  If the mount has no room for the turns,
-the screen shows **Start nearer the meridian**.
+the screen tells you what to do:
+
+- **Too low: aim higher**.  Only the altitude limit stops the turns.  Aim the telescope
+  higher and try again, or press **5** for the GoTo start.
+- **No room to turn: press 5**.  Press **5** for the GoTo start, which has room for both
+  turns.
 
 A German equatorial mount that tracked past the meridian without a flip has its
 counterweight up.  When the mount reports its pier side, the PiFinder then turns only toward
-the meridian.  If that turn has no room, the screen shows **Counterweight up: goto first**.
-On most mounts, a goto to an object near your aim brings the counterweight down.
+the meridian.  If that turn has no room, the screen shows **Counterweight up: press 5**.
+The GoTo start brings the counterweight down.
 
 Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
 **SQUARE** to turn the rest of the turn, or **-** to cancel.  If the mount turned 11° or more
