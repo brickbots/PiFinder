@@ -383,8 +383,8 @@ The SkySafari Slew Rate sets the speed of the direction buttons.  A held arrow o
 PiFinder keeps the rate of its step.  The SkySafari Tracking switch sets the
 **Tracking** setting.  Park and Unpark in SkySafari or another INDI client park and
 unpark the mount, with no confirmation on the PiFinder.  The park state and the altitude
-limit apply to SkySafari too.  An INDI client also sees the track mode, the GoTo target
-and the mount type.
+limit apply to SkySafari too.  The track mode of SkySafari or another INDI client sets
+the **Track Rate** setting.  An INDI client also sees the GoTo target and the mount type.
 See :ref:`skysafari:skysafari with a goto mount (indi)`.
 
 SkySafari connects to the PiFinder, not to the mount.  The PiFinder holds the

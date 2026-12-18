@@ -158,8 +158,9 @@ class MountDirectionsEquatorial(MountDirections):
 # changes, at most this often when only the distance changes, and at least
 # this often as a sign of life.
 STATUS_DISTANCE_PERIOD_S = 1.0
-# At most this often when only the mount position changes: the SkySafari
-# cursor follows the mount while plate solving cannot (indi_device.py).
+# At most this often when only the mount position or the goto target
+# changes: the SkySafari cursor follows the mount while plate solving cannot
+# (indi_device.py), and a follow moves the target at each rate update.
 STATUS_POSITION_PERIOD_S = 0.5
 # A continuous move (a held arrow) stops after this time, if the release
 # never comes.
@@ -584,6 +585,7 @@ class MountControlBase:
         self._status_key: Optional[tuple] = None
         self._status_distance: Optional[float] = None
         self._status_position: tuple = (None, None)
+        self._status_target: tuple = (None, None)
         self._status_written: float = 0.0
         # The time.time() of the last good connect, of the last sync, and of
         # the last fault (_fault_text) for MountInfo.
@@ -1501,6 +1503,18 @@ class MountControlBase:
         subclasses."""
         return ""
 
+    def track_rate_in_use(self) -> str:
+        """The track rate (track_rates) of the mount for the status. The
+        tracking for the RA rotations is sidereal. With tracking off it is
+        the stored rate (track_rate), which tracking on uses. Else it is
+        the rate that the mount reports (reported_track_rate), or the
+        stored rate when the mount reports none."""
+        if self._rotation_tracking:
+            return track_rates.SIDEREAL
+        if self.tracking_off():
+            return self.track_rate
+        return self.reported_track_rate() or self.track_rate
+
     def mount_status(self, now: Optional[float] = None) -> MountStatus:
         now = time.time() if now is None else now
         distance = None
@@ -1524,7 +1538,8 @@ class MountControlBase:
             error_count=self._error_count,
             parked=self.mount_parked(),
             slew_rate=self.held_slew_rate(),
-            tracking_off=self.tracking_off(),
+            tracking_off=self.tracking_off() and not self._rotation_tracking,
+            track_rate=self.track_rate_in_use(),
             ra_deg=self.current_ra,
             dec_deg=self.current_dec,
             target_ra_deg=self.target_ra,
@@ -1557,8 +1572,7 @@ class MountControlBase:
             status.parked,
             status.slew_rate,
             status.tracking_off,
-            status.target_ra_deg,
-            status.target_dec_deg,
+            status.track_rate,
             status.mount_type,
             status.rotation_id,
             status.rotation,
@@ -1569,10 +1583,14 @@ class MountControlBase:
         changed = status.distance_deg != self._status_distance
         position = (status.ra_deg, status.dec_deg)
         position_changed = position != self._status_position
+        target = (status.target_ra_deg, status.target_dec_deg)
+        target_changed = target != self._status_target
         if (
             key == self._status_key
             and not (changed and age >= STATUS_DISTANCE_PERIOD_S)
-            and not (position_changed and age >= STATUS_POSITION_PERIOD_S)
+            and not (
+                (position_changed or target_changed) and age >= STATUS_POSITION_PERIOD_S
+            )
             and age < STATUS_HEARTBEAT_S
         ):
             return
@@ -1580,6 +1598,7 @@ class MountControlBase:
         self._status_key = key
         self._status_distance = status.distance_deg
         self._status_position = position
+        self._status_target = target
         self._status_written = now
 
     def mount_info(self) -> MountInfo:

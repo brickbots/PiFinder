@@ -577,10 +577,17 @@ def test_the_rotations_track_at_the_sidereal_rate():
     _rotation_done(mount)
     mount.state = MountControlPhases.MOUNT_TRACKING
     assert mount.status_text() == "Tracking"
+    # The INDI device shows that the mount tracks, at the sidereal rate.
+    status = mount.mount_status()
+    assert not status.tracking_off
+    assert status.track_rate == track_rates.SIDEREAL
     assert mount.calls.count(("rate", track_rates.SIDEREAL)) == 1
     mount.command({"type": "end_rotation_tracking"})
     assert mount.calls[-1] == ("tracking", False)
     assert mount.track_rate == track_rates.LUNAR
+    status = mount.mount_status()
+    assert status.tracking_off
+    assert status.track_rate == track_rates.LUNAR
 
 
 def test_a_mount_at_the_sidereal_rate_gets_no_rate():

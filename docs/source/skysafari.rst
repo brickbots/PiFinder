@@ -128,7 +128,15 @@ What you can do from SkySafari:
   arcminute (Guide) to 5 degrees (Max).
 * **Tracking.**  The Tracking switch sets the **Tracking** setting of mount control.  The
   mount starts or stops tracking at once.  A parked mount gets the setting when you
-  unpark it.
+  unpark it.  The switch shows On while the polar alignment turns tracking on for its
+  RA turns.
+* **Track mode.**  Sidereal, Lunar or Solar sets the **Track Rate** setting of mount
+  control to that rate, and the mount uses it at once.  With tracking off, the mount
+  uses it when tracking goes on.  An INDI client has no **Auto**: select **Auto** on
+  the PiFinder.  The app shows the rate that the mount uses now.  With **Auto** that is
+  the rate of the last GoTo.  With tracking off, the app shows the rate that tracking
+  on uses.  A GoTo from the app uses the **Track Rate** setting, and **Sidereal** with
+  **Auto**.
 * **Park.**  Park and Unpark do the same as the park and unpark of mount control, but
   the PiFinder asks no confirmation.  The app shows the park state as busy until the
   mount reports it.  Without a mount, or when the mount cannot park, the app shows an
@@ -141,9 +149,9 @@ What you can do from SkySafari:
 * **Lock.**  Lock keeps the chart centered on the telescope position.  It is a SkySafari
   function and needs no setup.
 
-The PiFinder device also shows the track mode (sidereal), the GoTo target of date (Slew
-Target) and the mount type of the connected mount (alt-az, fork or German equatorial).
-KStars and other INDI clients show these values.  SkySafari uses only some of them.
+The PiFinder device also shows the GoTo target of date (Slew Target) and the mount type
+of the connected mount (alt-az, fork or German equatorial).  KStars and other INDI
+clients show these values.  SkySafari uses only some of them.
 
 The INDI connection shows only the PiFinder.  The mount itself is not on the network, so a
 GoTo always goes through the PiFinder.  To put the mount on the network as well, see
