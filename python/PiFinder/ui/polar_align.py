@@ -880,7 +880,8 @@ class UIPolarAlign(UIModule):
         if point_number == 1 and mount and not self._mount_lost():
             number_hints.append(_("5 GOTO START"))
         if point_number > 2:
-            number_hints.append(_("0 SOLVE NOW"))
+            # The short text shares the line with another key.
+            number_hints.append(_("0 SOLVE") if number_hints else _("0 SOLVE NOW"))
         self._draw_hints(capture_hint, "  ".join(number_hints) or None)
 
     def _draw_rotate(self):

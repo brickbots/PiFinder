@@ -2571,3 +2571,23 @@ def test_polar_align_refusals_say_what_to_do(polar_rig):
     )
     module.key_square()
     module.message.assert_called_with("Wait for GPS lock", 2)
+
+
+@pytest.mark.integration
+def test_polar_align_hint_line_fits_two_keys(polar_rig, monkeypatch):
+    """Point 3 after a stop: key 5 and key 0 share the second hint line,
+    with the short text for key 0."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    ra -= 30.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
+    assert len(module.solves) == 2
+    second = polar_rig.sent()
+    ra -= 15.0
+    polar_rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=second["id"], fresh=False)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "5 TURN  0 SOLVE" in texts
