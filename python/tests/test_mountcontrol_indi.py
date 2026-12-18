@@ -786,10 +786,10 @@ def _assert_on_target_in_the_true_frame(
     assert mount.current_ra is not None and mount.current_dec is not None
     assert abs((mount.current_ra - target[0] + 180) % 360 - 180) <= 0.02
     assert abs(mount.current_dec - target[1]) <= 0.02
-    assert sim.sync_jumps
-    assert (sim.sync_ra, sim.sync_dec) == pytest.approx(
+    assert sim.source.sync_jumps
+    assert (sim.source.sync_ra, sim.source.sync_dec) == pytest.approx(
         POINTING_ERROR, abs=0.02
-    ), sim.sync_jumps
+    ), sim.source.sync_jumps
 
 
 def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
@@ -802,7 +802,7 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
     try:
         mount, sim = _closed_loop_goto(indi, shared_state, mounts)
         _assert_on_target_in_the_true_frame(mount, sim)
-        assert sim.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.01)
+        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.01)
     finally:
         _stop_closed_loop(mounts)
 
