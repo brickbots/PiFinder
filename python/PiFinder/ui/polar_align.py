@@ -63,6 +63,11 @@ MOUNT_ROTATION_MIN_DEG = 10.0
 # Mount mode: the capture waits this long after the mount reports that it
 # is still, for a sharp frame.
 MOUNT_SETTLE_SECS = 2.0
+# Mount mode: the mount process answers a rotate_ra command with a status
+# that has its id. It sends a status at least every 2 s and at once on a
+# change, so without that status after this time the command is lost or
+# the mount process hangs.
+MOUNT_ANSWER_SECS = 5.0
 
 
 def wrap180(angle: float) -> float:
@@ -128,6 +133,8 @@ class UIPolarAlign(UIModule):
         # mount still must do that rotation before the next capture.
         self._rotation_id = 0
         self._rotation_pending = False
+        # Mount mode: the time.time() of the last rotate_ra command.
+        self._rotation_sent = 0.0
         # Mount mode: True from a rotate_ra command until the wizard sends
         # end_rotation_tracking.
         self._mount_turned = False
@@ -327,19 +334,26 @@ class UIPolarAlign(UIModule):
         )
         self._rotation_pending = True
         self._mount_turned = True
+        self._rotation_sent = time.time()
         self.state = PAState.ROTATE
 
     def _check_rotation(self) -> None:
         """In ROTATE: capture the next point when the mount reports that
         the rotation is done and the mount is still. After any other end
         the wizard waits in AIM, and SQUARE sends the rotation again. The
-        mount process shows the cause."""
+        mount process shows the cause. Without an answer after
+        MOUNT_ANSWER_SECS the wizard sends a stop, so that a late command
+        does not turn the mount, and waits in AIM."""
         status = self._connected_mount()
         if status is None:
             self.message(_("Mount lost"), 2)
             self.state = PAState.AIM
             return
         if status.rotation_id != self._rotation_id:
+            if time.time() - self._rotation_sent > MOUNT_ANSWER_SECS:
+                self.command_queues["mountcontrol"].put({"type": "stop_movement"})
+                self.message(_("Mount did not answer"), 2)
+                self.state = PAState.AIM
             return
         if status.rotation == ROTATION_TURNING:
             return

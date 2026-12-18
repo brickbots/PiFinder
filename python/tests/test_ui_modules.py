@@ -1908,6 +1908,45 @@ def test_polar_align_lost_mount_after_a_capture(polar_rig, monkeypatch):
 
 
 @pytest.mark.integration
+def test_polar_align_stops_an_unanswered_turn(polar_rig):
+    """Without a status for its rotate_ra command the wizard stops the
+    mount after MOUNT_ANSWER_SECS and waits in AIM. SQUARE turns again."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+
+    # The status of an older command is no answer.
+    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS + 1.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
+    assert module.state == PAState.ROTATE
+    assert polar_rig.mount_queue.empty()
+
+    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS - 0.1
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
+    assert module.state == PAState.AIM
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    module.message.assert_called_with("Mount did not answer", 2)
+    assert len(module.solves) == 1
+
+    module.key_square()
+    again = polar_rig.sent()
+    assert again["type"] == "rotate_ra" and again["id"] != first["id"]
+    assert module.state == PAState.ROTATE
+    # An answer in time: no stop.
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=again["id"])
+    module._rotation_sent -= 60.0
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=again["id"])
+    assert module.state == PAState.ROTATE
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
 def test_polar_align_ends_the_rotation_tracking_at_a_cancel_and_an_exit(polar_rig):
     """The tracking for the rotations stays on between the rotations and
     ends when the wizard is cancelled or left."""
