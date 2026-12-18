@@ -840,19 +840,52 @@ def test_object_details_mount_keys(
     UIModule.snapshot = StateSnapshot()
     module.update()
 
-    # Without a connected mount the page is the connection screen: 5 does
-    # nothing, 1 connects, 2 opens the mount settings, and 0 still stops
-    # (a goto can run while the status is not "connected").
-    command_queues["mountcontrol"].queue.clear()
-    module.key_number(5)
-    assert command_queues["mountcontrol"].empty()
-    module.key_number(0)
-    assert command_queues["mountcontrol"].get_nowait() == {"type": "stop_movement"}
-    module.key_number(1)
-    assert command_queues["mountcontrol"].get_nowait() == {"type": "init"}
+    # Without a connected mount the page is the connection screen, a menu
+    # with Connect and Settings. The number keys do nothing, except 0: it
+    # still stops (a goto can run while the status is not "connected").
     module.jump_to_label = Mock()
-    module.key_number(2)
+    mount_queue.queue.clear()
+    for number in (1, 2, 5):
+        module.key_number(number)
+    assert mount_queue.empty()
+    module.jump_to_label.assert_not_called()
+    module.key_number(0)
+    assert mount_queue.get_nowait() == {"type": "stop_movement"}
+    # Connect is selected: RIGHT connects, and the screen stays.
+    assert module._mount_page_state.connect_item == mount_page.CONNECT_ITEM
+    module.key_right()
+    assert mount_queue.get_nowait() == {"type": "init"}
+    assert module.object_display_mode == object_details.DM_MOUNT
+    # UP and DOWN move the selection and stop at the ends, as in a text
+    # menu. They do not move the mount or step through the objects.
+    shown = module.object
+    module.key_up()
+    assert module._mount_page_state.connect_item == mount_page.CONNECT_ITEM
+    module.key_down()
+    module.key_down()
+    assert module._mount_page_state.connect_item == mount_page.SETTINGS_ITEM
+    assert module.object is shown
+    assert mount_queue.empty()
+    module.update()
+    # RIGHT on Settings opens the mount settings.
+    module.key_right()
     module.jump_to_label.assert_called_once_with("mount_settings")
+    assert mount_queue.empty()
+    # The selection is back on Connect when the page opens again.
+    module._open_mount_page()
+    assert module._mount_page_state.connect_item == mount_page.CONNECT_ITEM
+    # LEFT goes back, as in a text menu.
+    assert module.key_left() is True
+    # After a connect the screen shows that it connects.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_INIT_TELESCOPE", "Connecting", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+    module.update()
+    UIModule.snapshot = StateSnapshot()
 
     # On the mount page a key flashes in the key map, with no message box.
     UIModule.snapshot = StateSnapshot(
@@ -1117,12 +1150,18 @@ def test_object_details_next_confirmation_cancels(
     later = time.time() + mount_page.PARK_CONFIRM_S + 1
     assert state.confirming(later) is None
     assert _gotos(mount_queue) == []
-    # Without a connected mount 1 connects, and a long press does nothing.
+    # Without a connected mount a long press does nothing. On the
+    # connection screen 1 does nothing (the screen is a menu), on the
+    # other pages 1 connects.
     UIModule.snapshot = StateSnapshot()
     mount_queue.queue.clear()
     at = module.object
     module.key_long_number(1)
     assert module.object is at
+    assert module.object_display_mode == object_details.DM_MOUNT
+    module.key_number(1)
+    assert mount_queue.empty()
+    module.object_display_mode = object_details.DM_LOCATE
     module.key_number(1)
     assert list(mount_queue.queue) == [{"type": "init"}]
     assert module.object is at
