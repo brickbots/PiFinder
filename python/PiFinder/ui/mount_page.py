@@ -37,6 +37,7 @@ from PiFinder.types.mount import (
     format_step,
     is_connected,  # noqa: F401 (the screens import it from here)
 )
+from PiFinder.ui.layout import carousel_layout
 
 if TYPE_CHECKING:
 
@@ -56,14 +57,13 @@ ICON_PLUS = ""
 ICON_MINUS = ""
 ICON_STOP = ""
 
-ICON_SETTINGS = "\uf013"
 # The square key, as other screens name it (UIModule._SQUARE_).
 SQUARE_KEY = "\U000f0764"
 ICON_PARK = "\uf288"
 
-# Keys of the connection screen.
-CONNECT_KEY = 1
-SETTINGS_KEY = 2
+# The items of the connection screen, top to bottom.
+CONNECT_ITEM = 0
+SETTINGS_ITEM = 1
 # Park or unpark, and with a long press tracking on or off.
 PARK_KEY = 7
 # Next object, and with a long press the previous object.
@@ -177,6 +177,8 @@ class MountPageState:
     # An arrow held during a GOTO confirmation: it made one step in the
     # list, and its repeats and release make none.
     step_held: bool = False
+    # The selected item of the connection screen.
+    connect_item: int = CONNECT_ITEM
 
     def press(self, key: int, now: Optional[float] = None) -> None:
         self.pressed_key = key
@@ -189,6 +191,14 @@ class MountPageState:
 
     def open(self, now: Optional[float] = None) -> None:
         self.opened_at = time.time() if now is None else now
+        self.connect_item = CONNECT_ITEM
+
+    def scroll_connect_menu(self, direction: int) -> None:
+        """Move the selection of the connection screen up (-1) or down (1).
+        As in a text menu, it stops at the first and at the last item."""
+        self.connect_item = min(
+            max(self.connect_item + direction, CONNECT_ITEM), SETTINGS_ITEM
+        )
 
     def showing_numbers(self, now: float) -> bool:
         return now - self.opened_at < KEY_NUMBERS_S
@@ -657,17 +667,12 @@ def draw_connect_page(
     now: Optional[float] = None,
 ) -> None:
     """The mount page without a connected mount: why, what is set up, and
-    two actions: 1 Connect, 2 Settings."""
+    a menu with two items, Connect and Settings."""
     now = time.time() if now is None else now
     width = display_class.resX
     height = display_class.resY
     top = display_class.titlebar_height + 2
-    bright, mid, dim, faint = (
-        colors.get(255),
-        colors.get(160),
-        colors.get(96),
-        colors.get(40),
-    )
+    bright, mid, dim = colors.get(255), colors.get(160), colors.get(96)
     connecting = status is not None and status.phase == "MOUNT_INIT_TELESCOPE"
     answering = status is not None and not status.is_stale(now)
 
@@ -693,7 +698,7 @@ def draw_connect_page(
     elif not setup.model:
         reason = _("No mount selected")
     else:
-        reason = _("Press 1 to connect")
+        reason = _("Ready to connect")
     for line in _wrap(reason, fonts.base, width, 2):
         draw.text((0, y), line, font=fonts.base.font, fill=mid)
         y += fonts.base.height + 1
@@ -718,29 +723,35 @@ def draw_connect_page(
         )
         y += fonts.small.height + 2
 
-    # Two actions, full width, at the bottom.
-    gap = 3
-    row_h = min(max(fonts.bold.height + 6, 16), (height - y - gap) // 2)
-    actions = (
-        (CONNECT_KEY, ICON_INIT, _("Connect"), not connecting and bool(setup.model)),
-        (SETTINGS_KEY, ICON_SETTINGS, _("Settings"), True),
+    # The items, as in a text menu: the selected item in the large font
+    # between the lines of the selection box, the other item in the bold
+    # font. A selected item too long for the large font uses the bold
+    # font. Connect is dim while it cannot connect.
+    layout = carousel_layout(display_class)
+    box_h = layout.selection_box[3] - layout.selection_box[1] + 1
+    room = width - layout.text_x
+    gap = 2
+    items = (
+        (_("Connect"), not connecting and bool(setup.model)),
+        (_("Settings"), True),
     )
-    box_y = height - 2 * row_h - gap
-    for index, (key, icon, label, enabled) in enumerate(actions):
-        box = (0, box_y, width - 1, box_y + row_h - 1)
-        flash = state.flashing(key, now)
-        primary = index == 0 and enabled
-        if flash or primary:
-            draw.rectangle(box, fill=bright if flash else mid)
-            ink = colors.get(0)
+    box_y = height - len(items) * box_h - (len(items) - 1) * gap
+    for index, (label, enabled) in enumerate(items):
+        if index == state.connect_item:
+            draw.rectangle(
+                (-1, box_y, width, box_y + box_h - 1), outline=colors.get(128)
+            )
+            font, ink = fonts.large, colors.get(256)
+            if len(label) * font.width > room:
+                font = fonts.bold
         else:
-            draw.rectangle(box, outline=dim if enabled else faint)
-            ink = bright if enabled else dim
+            font, ink = fonts.bold, colors.get(192)
+        if not enabled:
+            ink = dim
         draw.text(
-            (4, box[1] + (row_h - fonts.bold.height) / 2),
-            str(key),
-            font=fonts.bold.font,
+            (layout.text_x, box_y + (box_h - font.height) // 2),
+            _fit(label, font, room),
+            font=font.font,
             fill=ink,
         )
-        _centered(draw, box, f"{icon} {label}", fonts.bold, ink)
-        box_y += row_h + gap
+        box_y += box_h + gap
