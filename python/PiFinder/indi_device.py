@@ -23,10 +23,10 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from multiprocessing import Queue
 from pathlib import Path
-from typing import Optional, cast
+from typing import Any, Optional, cast
 from xml.sax.saxutils import escape
 
-from PiFinder import calc_utils
+from PiFinder import calc_utils, config
 from PiFinder.indi_client import TELESCOPE_INTERFACE, parse_number, quoteattr
 from PiFinder.mountcontrol_interface import angular_distance
 from PiFinder.multiproclogging import MultiprocLogging
@@ -54,6 +54,24 @@ MOUNT_MOVED_DEG = 0.05
 # object. The object must be near the camera center, else the user aligned
 # on the wrong object. The camera field of view is about 10 degrees.
 ALIGN_MAX_DEG = 5.0
+# A client Tracking change shows at once. The mount status shows it after
+# the main process and the mount process applied the setting, at most this
+# long after the change.
+TRACKING_APPLY_S = 3.0
+TRACKING_OPTION = "mount_control_tracking"
+# A client Park or Unpark shows Busy until the mount status shows the new
+# park state, at most this long.
+PARK_TIMEOUT_S = 10.0
+# The elements of TELESCOPE_MOUNT_TYPE, as in the INDI telescope base.
+MOUNT_TYPES = (("ALTAZ", "ALTAZ"), ("EQ_FORK", "Fork (Eq)"), ("EQ_GEM", "GEM"))
+
+# Vectors that go out to the clients when their values or state change.
+_ON_CHANGE = (
+    "TELESCOPE_TRACK_MODE",
+    "TELESCOPE_PARK",
+    "TARGET_EOD_COORD",
+    "TELESCOPE_MOUNT_TYPE",
+)
 
 _UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
 _MOVING_PHASES = (
@@ -99,14 +117,14 @@ def _number(name, label, group, perm, elements) -> Vector:
     )
 
 
-def _switch(name, label, group, rule, elements) -> Vector:
+def _switch(name, label, group, rule, elements, perm="rw") -> Vector:
     """elements: (name, label, on)."""
     return Vector(
         name=name,
         type="Switch",
         label=label,
         group=group,
-        perm="rw",
+        perm=perm,
         rule=rule,
         values={e[0]: e[2] for e in elements},
         labels={e[0]: e[1] for e in elements},
@@ -134,6 +152,11 @@ def _value_text(vector: Vector, value: float | bool | str) -> str:
     return escape(str(value))
 
 
+def _key(vector: Vector) -> tuple:
+    """What a client sees of a vector: its values and its state."""
+    return tuple(vector.values.values()), vector.state
+
+
 def _timestamp() -> str:
     return time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime())
 
@@ -148,12 +171,19 @@ class IndiDevice:
         mount_queue: Queue,
         ui_queue: Queue,
         clock: Callable[[], float] = time.time,
+        load_config: Callable[[], Any] = config.Config,
     ) -> None:
         self.shared_state = shared_state
         self.mount_queue = mount_queue
         self.ui_queue = ui_queue
         self.clock = clock
+        self.load_config = load_config
+        # The Tracking value that a client set, and the time, until the
+        # mount status shows it (TRACKING_APPLY_S).
+        self._tracking_request: Optional[tuple[bool, float]] = None
         self._goto_time: Optional[float] = None
+        # The error_count of the mount status when the goto started.
+        self._goto_errors = 0
         self._location_key: Optional[tuple[float, float, float]] = None
         self._tracking_sent: Optional[bool] = None
         self._position_sent: Optional[tuple] = None
@@ -163,8 +193,28 @@ class IndiDevice:
         self._mount_offset: Optional[tuple[float, float]] = None
         self._offset_mount: Optional[tuple[float, float]] = None
         self._offset_solve: object = None
+        # A client Park (True) or Unpark (False), its time and the
+        # error_count of the mount status at that time, until the mount
+        # status shows it or PARK_TIMEOUT_S passed.
+        self._park_request: Optional[tuple[bool, float, int]] = None
+        # The message of a Park or Unpark that failed, for the next update.
+        self._park_failed = ""
+        # The key (_key) that the clients last got of the vectors that go
+        # out on a change.
+        self._sent: dict[str, tuple] = {}
         main = "Main Control"
+        motion = "Motion Control"
         site = "Site Management"
+        # TELESCOPE_MOUNT_TYPE is in self.vectors once the mount type is
+        # known.
+        self._mount_type = _switch(
+            "TELESCOPE_MOUNT_TYPE",
+            "Mount Type",
+            motion,
+            "OneOfMany",
+            [(name, label, False) for name, label in MOUNT_TYPES],
+            perm="ro",
+        )
         self.vectors: dict[str, Vector] = {
             v.name: v
             for v in (
@@ -218,7 +268,7 @@ class IndiDevice:
                 _switch(
                     "TELESCOPE_MOTION_NS",
                     "Motion N/S",
-                    "Motion Control",
+                    motion,
                     "AtMostOne",
                     [
                         ("MOTION_NORTH", "North", False),
@@ -228,14 +278,14 @@ class IndiDevice:
                 _switch(
                     "TELESCOPE_MOTION_WE",
                     "Motion W/E",
-                    "Motion Control",
+                    motion,
                     "AtMostOne",
                     [("MOTION_WEST", "West", False), ("MOTION_EAST", "East", False)],
                 ),
                 _switch(
                     "TELESCOPE_SLEW_RATE",
                     "Slew Rate",
-                    "Motion Control",
+                    motion,
                     "OneOfMany",
                     [
                         ("1x", "Guide", False),
@@ -250,6 +300,30 @@ class IndiDevice:
                     main,
                     "OneOfMany",
                     [("TRACK_ON", "On", False), ("TRACK_OFF", "Off", True)],
+                ),
+                _switch(
+                    "TELESCOPE_TRACK_MODE",
+                    "Track Mode",
+                    main,
+                    "OneOfMany",
+                    [("TRACK_SIDEREAL", "Sidereal", True)],
+                ),
+                _switch(
+                    "TELESCOPE_PARK",
+                    "Parking",
+                    main,
+                    "OneOfMany",
+                    [("PARK", "Park(ed)", False), ("UNPARK", "UnPark(ed)", False)],
+                ),
+                _number(
+                    "TARGET_EOD_COORD",
+                    "Slew Target",
+                    motion,
+                    "ro",
+                    [
+                        ("RA", "RA (hh:mm:ss)", "%010.6m", 0.0, 24.0, 0.0),
+                        ("DEC", "DEC (dd:mm:ss)", "%010.6m", -90.0, 90.0, 0.0),
+                    ],
                 ),
                 _number(
                     "GEOGRAPHIC_COORD",
@@ -322,7 +396,21 @@ class IndiDevice:
 
     def all_defs(self) -> list[str]:
         self._refresh()
+        for name in _ON_CHANGE:
+            if name in self.vectors:
+                self._sent[name] = _key(self.vectors[name])
         return [self.def_vector(v) for v in self.vectors.values()]
+
+    def _answer(self, vector: Vector, alert: str = "") -> list[str]:
+        """The answer to a client write of a vector that goes out on a
+        change: the refreshed vector, or Alert with the message ``alert``.
+        An Alert stays with the clients until the refreshed vector
+        changes."""
+        self._refresh()
+        self._sent[vector.name] = _key(vector)
+        if alert:
+            vector.state = "Alert"
+        return [self.set_vector(vector, alert)]
 
     # XML in
 
@@ -378,9 +466,14 @@ class IndiDevice:
             return [self.set_vector(vector)]
         if name in ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE"):
             return self._new_motion(vector, values)
+        if name == "TELESCOPE_TRACK_STATE":
+            return self._new_tracking(vector, values)
+        if name == "TELESCOPE_TRACK_MODE":
+            return self._new_track_mode(vector, values)
+        if name == "TELESCOPE_PARK":
+            return self._new_park(vector, values)
         # GEOGRAPHIC_COORD and TIME_UTC come from PiFinder (GPS or manual
-        # entry), TELESCOPE_TRACK_STATE from mount control. A client value is
-        # logged and answered with PiFinder's.
+        # entry). A client value is logged and answered with PiFinder's.
         logger.info("Client sets %s to %s, PiFinder keeps its own", name, values)
         self._refresh()
         vector.state = "Ok"
@@ -410,9 +503,16 @@ class IndiDevice:
             ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(ra_deg, dec_deg, dt)
             push_target(self.ui_queue, ra_j2000, dec_j2000)
         if self._mount_connected():
-            # JNow, the coordinates of date that the mount uses.
+            # JNow, the coordinates of date that the mount uses. Mount control
+            # refuses a goto of a parked mount and a goto below the altitude
+            # limit, and shows why on the PiFinder.
             self._send_mount({"type": "goto_target", "ra": ra_deg, "dec": dec_deg})
+            if self._mount_parked():
+                vector.state = "Alert"
+                return [self.set_vector(vector, "Mount parked")]
             self._goto_time = self.clock()
+            status = self._mount_status()
+            self._goto_errors = status.error_count if status is not None else 0
             vector.state = "Busy"
             return [self.set_vector(vector)]
         if dt is None:
@@ -472,11 +572,79 @@ class IndiDevice:
                     "rate": self._slew_rate(),
                 }
             )
+            if self._mount_parked():
+                for element in vector.values:
+                    vector.values[element] = False
+                vector.state = "Alert"
+                return [self.set_vector(vector, "Mount parked")]
             vector.state = "Busy"
         else:
             self._send_mount({"type": "motion_stop"})
             vector.state = "Ok"
         return [self.set_vector(vector)]
+
+    def _new_tracking(self, vector: Vector, values: dict) -> list[str]:
+        """A client Tracking On or Off sets the Tracking setting of mount
+        control. The mount process applies it at once, a parked mount at
+        its unpark."""
+        if not self._mount_connected():
+            self._refresh()
+            vector.state = "Alert"
+            return [self.set_vector(vector, "No mount")]
+        self._set_switches(vector, values)
+        on = bool(vector.values["TRACK_ON"])
+        logger.info("Client sets the Tracking setting %s", "on" if on else "off")
+        self.load_config().set_option(TRACKING_OPTION, on)
+        # The main process reloads the config, and the mount process applies
+        # the setting.
+        self.ui_queue.put("reload_config")
+        if self._mount_parked():
+            self._refresh()
+            return [self.set_vector(vector, "Mount parked: tracking follows at unpark")]
+        self._tracking_request = (on, self.clock())
+        self._refresh()
+        return [self.set_vector(vector)]
+
+    def _new_track_mode(self, vector: Vector, values: dict) -> list[str]:
+        """A client write changes nothing: the sidereal rate is the only
+        track mode."""
+        if not self._mount_connected():
+            return self._answer(vector, "No mount")
+        return self._answer(vector)
+
+    def _new_park(self, vector: Vector, values: dict) -> list[str]:
+        """A client Park or Unpark goes to mount control. The PiFinder asks
+        no confirmation: the client write is the confirmation."""
+        self._park_request = None
+        self._park_failed = ""
+        if not self._mount_connected():
+            return self._answer(vector, "No mount")
+        self._set_switches(vector, values)
+        park = bool(vector.values["PARK"])
+        if park != self._mount_parked():
+            self._send_mount({"type": "park" if park else "unpark"})
+            status = self._mount_status()
+            errors = status.error_count if status is not None else 0
+            self._park_request = (park, self.clock(), errors)
+        return self._answer(vector)
+
+    def _tracking_shown(self) -> bool:
+        """True when the mount tracks: connected, not parked and the
+        Tracking setting on. A client change shows at once, until the mount
+        status shows it or TRACKING_APPLY_S passed."""
+        status = self._mount_status()
+        on = (
+            status is not None
+            and status.phase not in _UNCONNECTED_PHASES
+            and not status.parked
+            and not status.tracking_off
+        )
+        if self._tracking_request is not None:
+            wanted, since = self._tracking_request
+            if on != wanted and self.clock() - since < TRACKING_APPLY_S:
+                return wanted
+            self._tracking_request = None
+        return on
 
     def _slew_rate(self) -> float:
         """The Slew Rate that the client selected, from 0 (Guide) to 1
@@ -501,6 +669,10 @@ class IndiDevice:
         status = self._mount_status()
         return status is not None and status.phase not in _UNCONNECTED_PHASES
 
+    def _mount_parked(self) -> bool:
+        status = self._mount_status()
+        return status is not None and status.parked
+
     def _position_state(self, has_pointing: bool) -> str:
         status = self._mount_status()
         now = self.clock()
@@ -509,9 +681,68 @@ class IndiDevice:
             if moving or now - self._goto_time < GOTO_BUSY_MIN_S:
                 return "Busy"
             self._goto_time = None
-            if status is not None and status.error:
+            # Only a fault after the start of this goto: an older fault
+            # stays in the status until the next good connect.
+            if status is not None and status.error_count != self._goto_errors:
                 return "Alert"
         return "Ok" if has_pointing else "Idle"
+
+    def _refresh_park(self) -> None:
+        """PARK or UNPARK from the mount status, Busy while a client Park or
+        Unpark waits for it. A new fault or the timeout ends the wait with
+        a message for the next update (_park_failed)."""
+        vector = self.vectors["TELESCOPE_PARK"]
+        status = self._mount_status()
+        connected = self._mount_connected()
+        parked = connected and status is not None and status.parked
+        if self._park_request is not None:
+            park, since, errors = self._park_request
+            if status is not None and status.error_count != errors:
+                self._park_failed = status.error or "Mount fault"
+            elif not connected:
+                self._park_failed = "No mount"
+            elif parked != park and self.clock() - since < PARK_TIMEOUT_S:
+                vector.values["PARK"] = park
+                vector.values["UNPARK"] = not park
+                vector.state = "Busy"
+                return
+            elif parked != park:
+                self._park_failed = (
+                    "Mount did not park" if park else "Mount did not unpark"
+                )
+            self._park_request = None
+        vector.values["PARK"] = parked
+        vector.values["UNPARK"] = connected and not parked
+        vector.state = "Ok" if connected else "Idle"
+
+    def _refresh_mount(self) -> None:
+        """The track mode, the goto target and the mount type from the
+        mount status."""
+        status = self._mount_status()
+        connected = self._mount_connected()
+        self.vectors["TELESCOPE_TRACK_MODE"].state = "Ok" if connected else "Idle"
+
+        target = self.vectors["TARGET_EOD_COORD"]
+        target.state = "Idle"
+        if (
+            connected
+            and status is not None
+            and status.target_ra_deg is not None
+            and status.target_dec_deg is not None
+        ):
+            target.values["RA"] = float(status.target_ra_deg) / 15.0
+            target.values["DEC"] = float(status.target_dec_deg)
+            target.state = "Ok"
+
+        mount_type = self._mount_type
+        kind = status.mount_type if connected and status is not None else ""
+        if kind in mount_type.values:
+            for element in mount_type.values:
+                mount_type.values[element] = element == kind
+            mount_type.state = "Ok"
+            self.vectors.setdefault(mount_type.name, mount_type)
+        else:
+            mount_type.state = "Idle"
 
     def _mount_position(self) -> Optional[tuple[float, float]]:
         """The mount position of date in degrees, or None."""
@@ -573,10 +804,12 @@ class IndiDevice:
         position.state = self._position_state(shown is not None)
 
         tracking = self.vectors["TELESCOPE_TRACK_STATE"]
-        on = self._mount_connected()
+        on = self._tracking_shown()
         tracking.values["TRACK_ON"] = on
         tracking.values["TRACK_OFF"] = not on
         tracking.state = "Ok" if on else "Idle"
+        self._refresh_park()
+        self._refresh_mount()
 
         location = self.shared_state.location()
         if location is not None and location.lock:
@@ -594,7 +827,8 @@ class IndiDevice:
 
     def updates(self) -> list[str]:
         """The periodic updates: the position on a change or a heartbeat,
-        the tracking state and the site on a change."""
+        the tracking state, the site and the _ON_CHANGE vectors on a
+        change."""
         self._refresh()
         out = []
         position = self.vectors["EQUATORIAL_EOD_COORD"]
@@ -620,6 +854,25 @@ class IndiDevice:
             self._location_key = key
             out.append(self.set_vector(site))
             out.append(self.set_vector(self.vectors["TIME_UTC"]))
+        for name in _ON_CHANGE:
+            vector = self.vectors.get(name)
+            if vector is None:
+                continue
+            key = _key(vector)
+            if name == "TELESCOPE_PARK" and self._park_failed:
+                # The clients keep the Alert until the park state changes.
+                self._sent[name] = key
+                vector.state = "Alert"
+                out.append(self.set_vector(vector, self._park_failed))
+                self._park_failed = ""
+                continue
+            if key == self._sent.get(name):
+                continue
+            # The mount type needs a definition when the clients do not
+            # know it yet.
+            new = vector is self._mount_type and name not in self._sent
+            self._sent[name] = key
+            out.append(self.def_vector(vector) if new else self.set_vector(vector))
         return out
 
 

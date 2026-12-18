@@ -18,7 +18,7 @@ import logging
 import math
 import re
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
 
@@ -50,6 +50,7 @@ from PiFinder.mountcontrol_interface import (
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
+from PiFinder.types.mount import MountInfo
 
 if TYPE_CHECKING:
 
@@ -85,6 +86,10 @@ GOTO_END_TOLERANCE_DEG = 1.0
 SLEW_TIMEOUT_S = 300.0
 # A direction part above this (about 22.5° off the axis) moves that axis.
 MOTION_AXIS_THRESHOLD = 0.38
+# The firmware property of the OnStep and LX200 drivers.
+FIRMWARE_INFO = "Firmware Info"
+# TELESCOPE_MOUNT_TYPE elements of an equatorial mount.
+EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
 # Time for the driver to define GEOGRAPHIC_COORD after the connection. The
@@ -734,15 +739,12 @@ class MountControlIndi(MountControlBase):
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
 
-    def apply_tracking(self) -> bool:
-        """Set the sidereal track mode, then turn tracking on or off as the
-        tracking setting says. The custom rates of drift compensation and
-        of a lunar or solar track rate end. A driver without
-        TELESCOPE_TRACK_STATE keeps its own tracking. Return True if
-        TELESCOPE_TRACK_STATE was sent."""
+    def send_tracking_setting(self) -> bool:
+        """Turn tracking on or off as the tracking setting says. The custom
+        rates of drift compensation and of a lunar or solar track rate end.
+        A driver without TELESCOPE_TRACK_STATE keeps its own tracking.
+        Return True if TELESCOPE_TRACK_STATE was sent."""
         self.restore_sidereal_tracking()
-        if self._has("TELESCOPE_TRACK_MODE"):
-            self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
         self._custom_tracking = False
         self._last_drift = None
         return self.set_tracking(self.settings.tracking)
@@ -836,6 +838,7 @@ class MountControlIndi(MountControlBase):
         if not ok:
             return False
         self.set_tracking(self.settings.tracking)
+        self.mount_synced()
         logger.info(
             "Mount synced to RA=%.4f°, Dec=%.4f°",
             current_position_ra_deg,
@@ -1221,9 +1224,27 @@ class MountControlIndi(MountControlBase):
         logger.info("%s rate as custom track rates: %s", rate, values)
         return True
 
+    def reported_track_rate(self) -> Optional[str]:
+        """The track rate of the ON element of TELESCOPE_TRACK_MODE.
+        TRACK_CUSTOM counts as the rate of the body whose custom rates
+        PiFinder set (_body_custom_rate). None without the property or for
+        another mode."""
+        if self.device is None:
+            return None
+        prop = self.client.get_property(self.device, "TELESCOPE_TRACK_MODE")
+        if prop is None:
+            return None
+        if prop.elements.get("TRACK_CUSTOM") is True:
+            return self._body_custom_rate
+        for rate, mode in track_rates.INDI_TRACK_MODES.items():
+            if prop.elements.get(mode) is True:
+                return rate
+        return None
+
     def refresh_track_rate(self) -> None:
-        """The rates of the Moon change in hours: update them every minute."""
-        if self._body_custom_rate is None:
+        """The rates of the Moon change in hours: update them every minute.
+        Not while tracking is off."""
+        if self._body_custom_rate is None or self.tracking_off():
             return
         if time.time() - self._body_rate_time < track_rates.RATE_STEP_S:
             return
@@ -1307,6 +1328,76 @@ class MountControlIndi(MountControlBase):
     def recenter_enabled(self) -> bool:
         return self.settings.recenter
 
+    def _text(self, name: str, element: str) -> str:
+        """A text element from the client cache, or ""."""
+        value = self.client.get_value(self.device or "", name, element)
+        return value.strip() if isinstance(value, str) else ""
+
+    def _switch_label(self, name: str) -> tuple[str, str]:
+        """The element that is on in a switch property, and its driver
+        label, or ("", "")."""
+        prop = self.client.get_property(self.device or "", name)
+        if prop is None:
+            return "", ""
+        for element, value in prop.elements.items():
+            if value is True:
+                return element, prop.element_labels.get(element, "")
+        return "", ""
+
+    def _link(self) -> tuple[str, str, str]:
+        """(connection, port or address, baud) as the driver has them."""
+        mode, _label = self._switch_label("CONNECTION_MODE")
+        if mode == "CONNECTION_TCP":
+            host = self._text("DEVICE_ADDRESS", "ADDRESS")
+            port = self._text("DEVICE_ADDRESS", "PORT")
+            return "tcp", f"{host}:{port}" if host and port else host, ""
+        port = self._text("DEVICE_PORT", "PORT")
+        if not port:
+            return "", "", ""
+        baud, _label = self._switch_label("DEVICE_BAUD_RATE")
+        return "serial", port, baud
+
+    def _mount_type(self) -> str:
+        """The mount type from TELESCOPE_MOUNT_TYPE: "altaz" or
+        "equatorial". Without it, "altaz" for a model label that says so,
+        else ""."""
+        element, _label = self._switch_label("TELESCOPE_MOUNT_TYPE")
+        if element == "ALTAZ":
+            return "altaz"
+        if element in EQUATORIAL_TYPES:
+            return "equatorial"
+        return "altaz" if ALTAZ_LABEL.search(self.model_label) else ""
+
+    def mount_info(self) -> MountInfo:
+        """The base details and the values of the driver, all from the
+        client cache: no request goes to the driver."""
+        info = super().mount_info()
+        if self.device is None or info.connected_at is None:
+            return info
+        connection, port, baud = self._link()
+        track_mode, track_label = self._switch_label("TELESCOPE_TRACK_MODE")
+        pier_side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
+        tracking = self.client.get_value(
+            self.device, "TELESCOPE_TRACK_STATE", "TRACK_ON"
+        )
+        return replace(
+            info,
+            connection=connection,
+            port=port,
+            baud=baud,
+            driver=self._text("DRIVER_INFO", "DRIVER_EXEC")
+            or self._text("DRIVER_INFO", "DRIVER_NAME"),
+            driver_version=self._text("DRIVER_INFO", "DRIVER_VERSION"),
+            firmware_name=self._text(FIRMWARE_INFO, "Name"),
+            firmware_number=self._text(FIRMWARE_INFO, "Number"),
+            firmware_date=self._text(FIRMWARE_INFO, "Date"),
+            mount_type=self._mount_type(),
+            tracking=tracking if isinstance(tracking, bool) else None,
+            track_mode=track_mode,
+            track_mode_label=track_label,
+            pier_side=pier_side,
+        )
+
     def held_rate_element(self) -> Optional[str]:
         """The TELESCOPE_SLEW_RATE element for a held arrow at the current
         step (step_rate over available_slew_rates), or None for a driver
@@ -1369,6 +1460,18 @@ class MountControlIndi(MountControlBase):
         ):
             return True
         return bool(ALTAZ_LABEL.search(self.model_label))
+
+    def mount_type(self) -> str:
+        """ALTAZ for an alt-az mount (_is_altaz), EQ_FORK when the driver
+        reports a fork, else EQ_GEM, the INDI default. Empty without a
+        driver device."""
+        if self.device is None:
+            return ""
+        if self._is_altaz():
+            return "ALTAZ"
+        if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
+            return "EQ_FORK"
+        return "EQ_GEM"
 
     def stop_motion(self) -> bool:
         if self.device is None:

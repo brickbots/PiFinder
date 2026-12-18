@@ -38,8 +38,14 @@ def mount_status(
     phase: str,
     now: float = NOW,
     error: str = "",
+    error_count: int = 0,
     ra_deg: Optional[float] = None,
     dec_deg: Optional[float] = None,
+    parked: bool = False,
+    tracking_off: bool = False,
+    target_ra_deg: Optional[float] = None,
+    target_dec_deg: Optional[float] = None,
+    mount_type: str = "",
 ) -> MountStatus:
     return MountStatus(
         phase=phase,
@@ -49,9 +55,23 @@ def mount_status(
         model="Telescope Simulator",
         updated=now,
         error=error,
+        error_count=error_count,
+        parked=parked,
+        tracking_off=tracking_off,
         ra_deg=ra_deg,
         dec_deg=dec_deg,
+        target_ra_deg=target_ra_deg,
+        target_dec_deg=target_dec_deg,
+        mount_type=mount_type,
     )
+
+
+class FakeConfig:
+    def __init__(self) -> None:
+        self.options: dict = {}
+
+    def set_option(self, option, value) -> None:
+        self.options[option] = value
 
 
 def make_shared_state(phase="MOUNT_STOPPED", solved=True):
@@ -133,10 +153,19 @@ def test_get_properties_defines_a_telescope(device):
         "TELESCOPE_MOTION_WE",
         "TELESCOPE_SLEW_RATE",
         "TELESCOPE_TRACK_STATE",
+        "TELESCOPE_TRACK_MODE",
+        "TELESCOPE_PARK",
+        "TARGET_EOD_COORD",
     } <= names
     assert all(d.get("device") == DEVICE for d in defs)
     info = next(d for d in defs if d.get("name") == "DRIVER_INFO")
     assert int(values(info)["DRIVER_INTERFACE"]) & 1
+    perms = {d.get("name"): d.get("perm") for d in defs}
+    assert perms["TELESCOPE_PARK"] == "rw"
+    assert perms["TELESCOPE_TRACK_MODE"] == "rw"
+    assert perms["TARGET_EOD_COORD"] == "ro"
+    # The mount type of this status is not known.
+    assert "TELESCOPE_MOUNT_TYPE" not in names
 
 
 @pytest.mark.unit
@@ -269,9 +298,48 @@ def test_goto_that_fails_shows_alert(device, clock):
     goto(device, 5.5, 22.0)
     clock.now += 10
     device.shared_state.mount_status.return_value = mount_status(
-        "MOUNT_STOPPED", clock.now, error="Goto failed!"
+        "MOUNT_STOPPED", clock.now, error="Goto failed!", error_count=1
     )
     assert parse(device.updates())[0].get("state") == "Alert"
+
+
+@pytest.mark.unit
+def test_an_old_fault_does_not_fail_a_new_goto(device, clock):
+    """A fault stays in the status until the next good connect. A goto
+    after it that ends well is Ok."""
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, error="Cannot sync mount!", error_count=3
+    )
+    goto(device, 5.5, 22.0)
+    clock.now += 10
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_DRIFT_COMPENSATION",
+        clock.now,
+        error="Cannot sync mount!",
+        error_count=3,
+    )
+    assert parse(device.updates())[0].get("state") == "Ok"
+    # The same fault again during the next goto: Alert.
+    goto(device, 5.5, 22.0)
+    clock.now += 10
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", clock.now, error="Cannot sync mount!", error_count=4
+    )
+    assert parse(device.updates())[0].get("state") == "Alert"
+
+
+@pytest.mark.unit
+def test_goto_of_a_parked_mount_is_refused(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", parked=True
+    )
+    answer = goto(device, 5.5, 22.0)
+    assert answer[0].get("state") == "Alert"
+    assert answer[0].get("message") == "Mount parked"
+    # Mount control refuses it too, and shows why on the PiFinder.
+    assert drain(device.mount_queue) == [
+        {"type": "goto_target", "ra": 82.5, "dec": 22.0}
+    ]
 
 
 @pytest.mark.unit
@@ -423,6 +491,21 @@ def test_direction_button_without_mount_is_refused(clock):
 
 
 @pytest.mark.unit
+def test_direction_button_of_a_parked_mount_is_refused(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", parked=True
+    )
+    answer = parse(
+        device.handle(
+            new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_NORTH": "On"})
+        )
+    )
+    assert answer[0].get("state") == "Alert"
+    assert answer[0].get("message") == "Mount parked"
+    assert values(answer[0])["MOTION_NORTH"] == "Off"
+
+
+@pytest.mark.unit
 def test_client_location_is_answered_with_pifinder_location(device):
     answer = parse(
         device.handle(
@@ -449,6 +532,338 @@ def test_tracking_state_follows_the_mount(device, clock):
         e for e in parse(device.updates()) if e.get("name") == "TELESCOPE_TRACK_STATE"
     ]
     assert values(tracking[0])["TRACK_ON"] == "Off"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "status, on",
+    [
+        (mount_status("MOUNT_TRACKING"), "On"),
+        (mount_status("MOUNT_TRACKING", tracking_off=True), "Off"),
+        (mount_status("MOUNT_STOPPED", parked=True), "Off"),
+        (mount_status("MOUNT_INIT_TELESCOPE"), "Off"),
+    ],
+)
+def test_tracking_state_follows_the_setting_and_the_park(device, status, on):
+    device.shared_state.mount_status.return_value = status
+    tracking = [
+        e for e in parse(device.updates()) if e.get("name") == "TELESCOPE_TRACK_STATE"
+    ]
+    assert values(tracking[0])["TRACK_ON"] == on
+
+
+def set_tracking(device: IndiDevice, on: bool) -> ET.Element:
+    elements = {"TRACK_ON": "On", "TRACK_OFF": "Off"}
+    if not on:
+        elements = {"TRACK_ON": "Off", "TRACK_OFF": "On"}
+    return parse(
+        device.handle(new_vector("Switch", "TELESCOPE_TRACK_STATE", elements))
+    )[0]
+
+
+@pytest.mark.unit
+def test_client_tracking_sets_the_tracking_setting(clock):
+    cfg = FakeConfig()
+    device = IndiDevice(
+        make_shared_state(), Queue(), Queue(), clock=clock, load_config=lambda: cfg
+    )
+    answer = set_tracking(device, False)
+    assert values(answer)["TRACK_ON"] == "Off"
+    assert cfg.options == {"mount_control_tracking": False}
+    assert drain(device.ui_queue) == ["reload_config"]
+    assert drain(device.mount_queue) == []
+
+    def shown() -> str:
+        device.updates()
+        return (
+            "On"
+            if device.vectors["TELESCOPE_TRACK_STATE"].values["TRACK_ON"]
+            else "Off"
+        )
+
+    # The client sees Off until the mount status shows it, at most
+    # TRACKING_APPLY_S.
+    assert shown() == "Off"
+    clock.now += indi_device.TRACKING_APPLY_S + 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, tracking_off=True
+    )
+    assert shown() == "Off"
+    # A mount without a tracking switch keeps its own tracking.
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    assert shown() == "On"
+    set_tracking(device, False)
+    assert shown() == "Off"
+    clock.now += indi_device.TRACKING_APPLY_S + 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    assert shown() == "On"
+
+
+@pytest.mark.unit
+def test_client_tracking_of_a_parked_mount_applies_at_unpark(clock):
+    cfg = FakeConfig()
+    shared_state = make_shared_state()
+    shared_state.mount_status.return_value = mount_status("MOUNT_STOPPED", parked=True)
+    device = IndiDevice(
+        shared_state, Queue(), Queue(), clock=clock, load_config=lambda: cfg
+    )
+    answer = set_tracking(device, True)
+    assert values(answer)["TRACK_ON"] == "Off"
+    assert "parked" in answer.get("message", "")
+    assert cfg.options == {"mount_control_tracking": True}
+    assert drain(device.ui_queue) == ["reload_config"]
+
+
+@pytest.mark.unit
+def test_client_tracking_without_mount_is_refused(clock):
+    cfg = FakeConfig()
+    device = IndiDevice(
+        make_shared_state(phase=None),
+        Queue(),
+        Queue(),
+        clock=clock,
+        load_config=lambda: cfg,
+    )
+    answer = set_tracking(device, True)
+    assert answer.get("state") == "Alert"
+    assert values(answer)["TRACK_ON"] == "Off"
+    assert cfg.options == {}
+    assert drain(device.ui_queue) == []
+
+
+def named(messages: list[str], name: str) -> list[ET.Element]:
+    return [e for e in parse(messages) if e.get("name") == name]
+
+
+def set_park(device: IndiDevice, park: bool) -> ET.Element:
+    elements = {"PARK": "On", "UNPARK": "Off"}
+    if not park:
+        elements = {"PARK": "Off", "UNPARK": "On"}
+    return parse(device.handle(new_vector("Switch", "TELESCOPE_PARK", elements)))[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "status, park, unpark, state",
+    [
+        (mount_status("MOUNT_TRACKING"), "Off", "On", "Ok"),
+        (mount_status("MOUNT_STOPPED", parked=True), "On", "Off", "Ok"),
+        (mount_status("MOUNT_INIT_TELESCOPE"), "Off", "Off", "Idle"),
+        (None, "Off", "Off", "Idle"),
+    ],
+)
+def test_park_shows_the_park_state_of_the_mount(device, status, park, unpark, state):
+    device.shared_state.mount_status.return_value = status
+    (vector,) = named(device.updates(), "TELESCOPE_PARK")
+    assert values(vector) == {"PARK": park, "UNPARK": unpark}
+    assert vector.get("state") == state
+
+
+@pytest.mark.unit
+def test_client_park_parks_the_mount(device, clock):
+    device.updates()
+    answer = set_park(device, True)
+    assert answer.get("state") == "Busy"
+    assert values(answer) == {"PARK": "On", "UNPARK": "Off"}
+    # No confirmation: the command goes to mount control at once.
+    assert drain(device.mount_queue) == [{"type": "park"}]
+    # Busy until the mount status shows the park, and no repeat meanwhile.
+    clock.now += 1
+    assert named(device.updates(), "TELESCOPE_PARK") == []
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", clock.now, parked=True
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_PARK")
+    assert vector.get("state") == "Ok"
+    assert values(vector)["PARK"] == "On"
+    assert named(device.updates(), "TELESCOPE_PARK") == []
+    # Unpark.
+    answer = set_park(device, False)
+    assert answer.get("state") == "Busy"
+    assert drain(device.mount_queue) == [{"type": "unpark"}]
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_PARK")
+    assert vector.get("state") == "Ok"
+    assert values(vector) == {"PARK": "Off", "UNPARK": "On"}
+
+
+@pytest.mark.unit
+def test_client_park_of_a_parked_mount_sends_nothing(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", parked=True
+    )
+    answer = set_park(device, True)
+    assert answer.get("state") == "Ok"
+    assert drain(device.mount_queue) == []
+
+
+@pytest.mark.unit
+def test_client_park_without_mount_is_refused(clock):
+    device = IndiDevice(make_shared_state(phase=None), Queue(), Queue(), clock=clock)
+    answer = set_park(device, True)
+    assert answer.get("state") == "Alert"
+    assert answer.get("message") == "No mount"
+    assert values(answer) == {"PARK": "Off", "UNPARK": "Off"}
+    assert drain(device.mount_queue) == []
+    # The Alert stays until the park state changes.
+    assert named(device.updates(), "TELESCOPE_PARK") == []
+
+
+@pytest.mark.unit
+def test_client_park_that_fails_shows_alert(device, clock):
+    """A new fault (Cannot park, Mount has no park) ends the Busy with an
+    Alert and the fault as message. An older fault does not count."""
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, error="Mount not found", error_count=2
+    )
+    device.updates()
+    set_park(device, True)
+    clock.now += 1
+    assert named(device.updates(), "TELESCOPE_PARK") == []
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, error="Cannot park", error_count=3
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_PARK")
+    assert vector.get("state") == "Alert"
+    assert vector.get("message") == "Cannot park"
+    assert values(vector) == {"PARK": "Off", "UNPARK": "On"}
+    assert named(device.updates(), "TELESCOPE_PARK") == []
+
+
+@pytest.mark.unit
+def test_client_park_times_out_with_alert(device, clock):
+    set_park(device, True)
+    clock.now += indi_device.PARK_TIMEOUT_S - 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    assert device.vectors["TELESCOPE_PARK"].state == "Busy"
+    device.updates()
+    clock.now += 2
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_PARK")
+    assert vector.get("state") == "Alert"
+    assert vector.get("message") == "Mount did not park"
+
+
+def set_track_mode(device: IndiDevice) -> ET.Element:
+    return parse(
+        device.handle(
+            new_vector("Switch", "TELESCOPE_TRACK_MODE", {"TRACK_SIDEREAL": "On"})
+        )
+    )[0]
+
+
+@pytest.mark.unit
+def test_track_mode_is_sidereal(device):
+    (vector,) = named(device.updates(), "TELESCOPE_TRACK_MODE")
+    assert values(vector) == {"TRACK_SIDEREAL": "On"}
+    assert vector.get("state") == "Ok"
+    answer = set_track_mode(device)
+    assert answer.get("state") == "Ok"
+    assert drain(device.mount_queue) == []
+    assert drain(device.ui_queue) == []
+    assert named(device.updates(), "TELESCOPE_TRACK_MODE") == []
+
+
+@pytest.mark.unit
+def test_track_mode_without_mount(clock):
+    device = IndiDevice(make_shared_state(phase=None), Queue(), Queue(), clock=clock)
+    (vector,) = named(device.updates(), "TELESCOPE_TRACK_MODE")
+    assert vector.get("state") == "Idle"
+    answer = set_track_mode(device)
+    assert answer.get("state") == "Alert"
+    assert answer.get("message") == "No mount"
+    assert named(device.updates(), "TELESCOPE_TRACK_MODE") == []
+
+
+@pytest.mark.unit
+def test_target_appears_and_clears(device, clock):
+    (vector,) = named(device.updates(), "TARGET_EOD_COORD")
+    assert vector.get("state") == "Idle"
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TARGET_ACQUISITION_MOVE",
+        clock.now,
+        target_ra_deg=82.5,
+        target_dec_deg=22.0,
+    )
+    (vector,) = named(device.updates(), "TARGET_EOD_COORD")
+    assert vector.get("state") == "Ok"
+    assert float(values(vector)["RA"]) == pytest.approx(5.5)
+    assert float(values(vector)["DEC"]) == pytest.approx(22.0)
+    # Unchanged: no update.
+    clock.now += indi_device.POSITION_HEARTBEAT_S
+    assert named(device.updates(), "TARGET_EOD_COORD") == []
+    # No target, or no mount: Idle.
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_STOPPED", clock.now
+    )
+    (vector,) = named(device.updates(), "TARGET_EOD_COORD")
+    assert vector.get("state") == "Idle"
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, target_ra_deg=82.5, target_dec_deg=22.0
+    )
+    assert named(device.updates(), "TARGET_EOD_COORD")[0].get("state") == "Ok"
+    device.shared_state.mount_status.return_value = None
+    (vector,) = named(device.updates(), "TARGET_EOD_COORD")
+    assert vector.get("state") == "Idle"
+
+
+@pytest.mark.unit
+def test_target_is_read_only(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", target_ra_deg=82.5, target_dec_deg=22.0
+    )
+    answer = parse(
+        device.handle(new_vector("Number", "TARGET_EOD_COORD", {"RA": "1", "DEC": "2"}))
+    )[0]
+    assert float(values(answer)["RA"]) == pytest.approx(5.5)
+    assert drain(device.mount_queue) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("kind", ["ALTAZ", "EQ_GEM", "EQ_FORK"])
+def test_mount_type_is_defined_once_known(device, clock, kind):
+    assert named(device.updates(), "TELESCOPE_MOUNT_TYPE") == []
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, mount_type=kind
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_MOUNT_TYPE")
+    assert vector.tag == "defSwitchVector"
+    assert vector.get("perm") == "ro"
+    assert vector.get("state") == "Ok"
+    assert [name for name, on in values(vector).items() if on == "On"] == [kind]
+    assert named(device.updates(), "TELESCOPE_MOUNT_TYPE") == []
+    # A new client gets it with the other properties.
+    defs = device.handle(ET.fromstring('<getProperties version="1.7"/>'))
+    assert len(named(defs, "TELESCOPE_MOUNT_TYPE")) == 1
+
+
+@pytest.mark.unit
+def test_mount_type_follows_the_mount(device, clock):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, mount_type="EQ_GEM"
+    )
+    device.updates()
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, mount_type="ALTAZ"
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_MOUNT_TYPE")
+    assert vector.tag == "setSwitchVector"
+    assert values(vector) == {"ALTAZ": "On", "EQ_FORK": "Off", "EQ_GEM": "Off"}
+    # Without a mount the last type stays, Idle.
+    device.shared_state.mount_status.return_value = None
+    (vector,) = named(device.updates(), "TELESCOPE_MOUNT_TYPE")
+    assert vector.get("state") == "Idle"
+    assert values(vector)["ALTAZ"] == "On"
 
 
 @pytest.mark.unit

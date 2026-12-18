@@ -13,7 +13,10 @@ the displayed push-to offsets reach zero.
 With mount control on and an equatorial goto mount connected, the mount
 turns its RA axis between the captures (the rotate_ra command), and the
 wizard captures the three points by itself after the first one. The wizard
-chooses the direction and the angle one time, for both rotations.
+chooses the direction and the angle one time, for both rotations. With the
+tracking setting off, the mount process turns tracking on for the
+rotations. The wizard ends that tracking (the end_rotation_tracking
+command) after the last capture, at a cancel and when it leaves the screen.
 """
 
 import math
@@ -118,6 +121,9 @@ class UIPolarAlign(UIModule):
         # mount still must do that rotation before the next capture.
         self._rotation_id = 0
         self._rotation_pending = False
+        # Mount mode: True from a rotate_ra command until the wizard sends
+        # end_rotation_tracking.
+        self._mount_turned = False
 
         # Marking menu (long-press square): advanced actions. The roll
         # option's label tracks the current state (see _update_roll_label).
@@ -131,7 +137,19 @@ class UIPolarAlign(UIModule):
     def active(self):
         self.update(force=True)
 
+    def inactive(self):
+        self._end_rotation_tracking()
+
+    def _end_rotation_tracking(self) -> None:
+        """Mount mode: the wizard needs no more tracking for its rotations.
+        The mount gets the tracking setting again."""
+        queue = self.command_queues.get("mountcontrol")
+        if self._mount_turned and queue is not None:
+            queue.put({"type": "end_rotation_tracking"})
+        self._mount_turned = False
+
     def _reset(self):
+        self._end_rotation_tracking()
         self.state = PAState.INTRO
         self.solves = []
         self._mount_ras = []
@@ -269,6 +287,7 @@ class UIPolarAlign(UIModule):
             }
         )
         self._rotation_pending = True
+        self._mount_turned = True
         self.state = PAState.ROTATE
 
     def _check_rotation(self) -> None:
@@ -367,6 +386,9 @@ class UIPolarAlign(UIModule):
         rotate further and capture it again.
         """
         if self._recompute():
+            # The captures are done. The correction view does not need
+            # tracking: it follows the RA that the mount reports.
+            self._end_rotation_tracking()
             self.state = PAState.ADJUST
         elif not self._gps_ready():
             self.message(_("Need GPS lock"), 2)

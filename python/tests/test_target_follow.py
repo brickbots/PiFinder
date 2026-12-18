@@ -786,7 +786,8 @@ def test_no_track_switch_at_the_slew_ends_of_a_follow():
 
 def test_tracking_on_applies_the_track_rate():
     mount = FakeMount()
-    mount.apply_tracking = Mock(return_value=True)
+    mount.send_tracking_setting = Mock(return_value=True)
+    mount.can_set_tracking = Mock(return_value=True)
     mount.track_rate = track_rates.LUNAR
     mount.tracking_setting_changed()
     mount.apply_track_rate.assert_called_once_with(track_rates.LUNAR)
@@ -798,6 +799,16 @@ def test_tracking_on_applies_the_track_rate():
     mount.tracking_setting_changed()
     mount.apply_track_rate.assert_not_called()
     mount.notify.assert_called_with("Tracking off")
+    # The sidereal rate too, when the mount does not report it.
+    mount.track_rate = track_rates.SIDEREAL
+    mount.tracking_enabled.return_value = True
+    mount.tracking_setting_changed()
+    mount.apply_track_rate.assert_called_once_with(track_rates.SIDEREAL)
+    # A mount that reports the rate gets nothing.
+    mount.apply_track_rate.reset_mock()
+    mount.reported_track_rate = Mock(return_value=track_rates.SIDEREAL)
+    mount.tracking_setting_changed()
+    mount.apply_track_rate.assert_not_called()
 
 
 def test_bad_follow_command_is_refused():

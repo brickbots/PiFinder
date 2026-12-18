@@ -7,8 +7,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder import mountcontrol_interface
+from PiFinder import mountcontrol_interface, track_rates
 from PiFinder.mountcontrol_interface import (
+    RA_ROTATION_STALE_S,
     MountControlBase,
     MountControlPhases,
     plan_ra_rotation,
@@ -444,37 +445,178 @@ def test_attributes_do_not_hide_methods():
     assert hidden == []
 
 
-# Tracking off: the RA of a still mount rises at the sidereal rate.
+# Tracking off: the mount tracks during the RA rotations.
 
 
 def _untracked(mount: RotatingMount) -> RotatingMount:
+    """The tracking setting off. The calls of set_tracking and start_motion
+    go to mount.calls in their order."""
+    mount.calls = []
     mount.tracking_enabled = Mock(return_value=False)
     mount.can_set_tracking = Mock(return_value=True)
-    mount.set_tracking = Mock(return_value=True)
+    mount.set_tracking = Mock(
+        side_effect=lambda on: mount.calls.append(("tracking", on)) or True
+    )
+    mount.start_motion = Mock(
+        side_effect=lambda *a, **k: mount.calls.append(("motion", a)) or True
+    )
     mount.mount_connected = Mock(return_value=True)
+    mount.slew_active = lambda: mount._rotation is not None
     return mount
 
 
-def test_a_mount_without_tracking_is_still_while_its_ra_drifts():
-    mount = _untracked(RotatingMount())
-    started = rotate(mount, -20.0)
-    mount.turn(-20.5, started + 1)
-    # Sidereal drift plus 0.007° of report noise: still.
-    rate = mountcontrol_interface.SIDEREAL_DEG_PER_S
-    mount.turn(rate * 1.5 + 0.007, started + 2.5)
-    mount.check_motion_timeout(started + 3.1)
+def _rotation_done(mount: RotatingMount, angle_deg: float = -10.0) -> None:
+    """A rotation that ends with the mount still, with the main loop
+    checks."""
+    started = rotate(mount, angle_deg)
+    mount.check_tracking()
+    mount.turn(angle_deg - 0.5, started + 1)
+    mount.check_motion_timeout(started + 4)
     assert mount.mount_status().rotation == ROTATION_DONE
+    mount.check_tracking()
 
 
-def test_the_rotation_end_stops_the_tracking_again():
+def test_tracking_off_turns_tracking_on_before_the_rotation():
     mount = _untracked(RotatingMount())
-    mount.slew_active = lambda: mount._rotation is not None
+    rotate(mount, -10.0)
+    assert mount.calls == [("tracking", True), ("motion", (0.0, -1.0))]
+    mount.notify.assert_called_with("Tracking on")
+    assert mount._rotation_tracking
+
+
+def test_tracking_stays_on_between_the_rotations():
+    mount = _untracked(RotatingMount())
+    _rotation_done(mount)
+    # The end of the move does not stop the tracking.
+    assert ("tracking", False) not in mount.calls
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    assert mount.status_text() == "Tracking"
+    _rotation_done(mount)
+    assert [c for c in mount.calls if c[0] == "tracking"] == [("tracking", True)]
+    mount.notify.assert_called_once_with("Tracking on")
+    # The end of the polar alignment applies the setting again.
+    mount.command({"type": "end_rotation_tracking"})
+    assert mount.calls[-1] == ("tracking", False)
+    assert not mount._rotation_tracking
+    mount.command({"type": "end_rotation_tracking"})
+    assert mount.calls.count(("tracking", False)) == 1
+    assert mount.status_text() == "No tracking"
+
+
+def test_a_stop_ends_the_tracking_for_the_rotations():
+    mount = _untracked(RotatingMount())
+    rotate(mount, -10.0)
+    mount.command({"type": "stop_movement"})
+    assert mount.mount_status().rotation == ROTATION_STOPPED
+    mount.stop_mount.assert_called_once()
+    assert mount.calls[-1] == ("tracking", False)
+    assert not mount._rotation_tracking
+
+
+def test_a_park_ends_the_tracking_for_the_rotations():
+    """The park stops the tracking. The unpark applies the setting."""
+    mount = _untracked(RotatingMount())
+    _rotation_done(mount)
+    mount.park_mount = Mock(return_value=True)
+    mount.command({"type": "park"})
+    assert not mount._rotation_tracking
+    assert ("tracking", False) not in mount.calls
+
+
+def test_a_disconnect_or_a_connect_ends_the_tracking_for_the_rotations():
+    mount = _untracked(RotatingMount())
+    _rotation_done(mount)
+    mount.mount_connected.return_value = False
+    mount.check_tracking()
+    assert not mount._rotation_tracking
+    assert ("tracking", False) not in mount.calls
+
+    mount = _untracked(RotatingMount())
+    _rotation_done(mount)
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    mount.init_mount = Mock(return_value=True)
+    for _step in mount._process_phase():
+        pass
+    assert not mount._rotation_tracking
+
+
+def test_a_tracking_setting_change_ends_the_tracking_for_the_rotations():
+    mount = _untracked(RotatingMount())
+    _rotation_done(mount)
+    mount.apply_tracking = Mock(return_value=True)
+    mount.tracking_enabled.return_value = True
+    mount.tracking_setting_changed()
+    mount.apply_tracking.assert_called_once()
+    assert not mount._rotation_tracking
+    mount.command({"type": "end_rotation_tracking"})
+    assert ("tracking", False) not in mount.calls
+
+
+def _with_rates(mount: RotatingMount, reported=None) -> RotatingMount:
+    """apply_track_rate goes to mount.calls. The mount reports the track
+    rate ``reported`` (None: no report)."""
+    mount.apply_track_rate = Mock(
+        side_effect=lambda rate: mount.calls.append(("rate", rate)) or True
+    )
+    mount.reported_track_rate = Mock(return_value=reported)
+    return mount
+
+
+def test_the_rotations_track_at_the_sidereal_rate():
+    """A stored lunar rate stays stored: the mount tracks at the sidereal
+    rate for the rotations, and the status shows no lunar rate."""
+    mount = _with_rates(_untracked(RotatingMount()))
+    mount.track_rate = track_rates.LUNAR
+    rotate(mount, -10.0)
+    assert mount.calls == [
+        ("tracking", True),
+        ("rate", track_rates.SIDEREAL),
+        ("motion", (0.0, -1.0)),
+    ]
+    assert mount.track_rate == track_rates.LUNAR
+    _rotation_done(mount)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    assert mount.status_text() == "Tracking"
+    assert mount.calls.count(("rate", track_rates.SIDEREAL)) == 1
+    mount.command({"type": "end_rotation_tracking"})
+    assert mount.calls[-1] == ("tracking", False)
+    assert mount.track_rate == track_rates.LUNAR
+
+
+def test_a_mount_at_the_sidereal_rate_gets_no_rate():
+    mount = _with_rates(_untracked(RotatingMount()), reported=track_rates.SIDEREAL)
+    rotate(mount, -10.0)
+    assert mount.calls == [("tracking", True), ("motion", (0.0, -1.0))]
+
+
+def test_tracking_on_setting_sends_no_extra_commands():
+    mount = _untracked(RotatingMount())
+    mount.tracking_enabled.return_value = True
+    _rotation_done(mount)
+    mount.command({"type": "end_rotation_tracking"})
+    assert [c for c in mount.calls if c[0] == "tracking"] == []
+    assert not mount._rotation_tracking
+
+
+def test_a_rotation_without_position_reports_ends_after_the_stale_time(
+    monkeypatch,
+):
+    """The position time and the rotation clock are both monotonic. The
+    wall clock has another base and does not count."""
+    clock = {"monotonic": 1000.0, "wall": 1.8e9}
+    monkeypatch.setattr(
+        mountcontrol_interface.time, "monotonic", lambda: clock["monotonic"]
+    )
+    monkeypatch.setattr(mountcontrol_interface.time, "time", lambda: clock["wall"])
+    mount = RotatingMount()
     started = rotate(mount, -20.0)
-    mount.check_tracking()
-    mount.turn(-20.5, started + 1)
-    mount.turn(mountcontrol_interface.SIDEREAL_DEG_PER_S * 3.0, started + 4)
-    assert mount.mount_status().rotation == ROTATION_DONE
-    mount.set_tracking.assert_not_called()
-    mount.check_tracking()
-    mount.set_tracking.assert_called_once_with(False)
-    assert mount.mount_status().text == "No tracking"
+    assert started == 1000.0
+    clock["monotonic"] += 1.0
+    clock["wall"] += 1.0
+    mount.mount_current_position(mount.current_ra - 5.0, mount.current_dec)
+    mount.check_motion_timeout(1001.0 + RA_ROTATION_STALE_S - 0.1)
+    assert mount.mount_status().rotation == ROTATION_TURNING
+    mount.check_motion_timeout(1001.0 + RA_ROTATION_STALE_S + 0.1)
+    assert mount.mount_status().rotation == ROTATION_STALE
+    mount.stop_motion.assert_called_once()
+    assert "No mount position" in mount.warnings()

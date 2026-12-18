@@ -87,7 +87,8 @@ from PiFinder.object_images import poss_provider
 from PiFinder.object_images.image_base import ImageType
 from PiFinder.ui import callbacks, menu_structure, mount_page, object_details
 from PiFinder.ui.base import UIModule
-from PiFinder.ui.menu_manager import MenuManager
+from PiFinder.ui.menu_manager import MenuManager, find_menu_by_label
+from PiFinder.ui.mount_status import UIMountStatus
 
 # Dynamic-only module classes (pushed at runtime, never as static tree nodes).
 from PiFinder.ui.object_details import UIObjectDetails
@@ -100,6 +101,7 @@ from PiFinder.types.mount import (
     ROTATION_DONE,
     ROTATION_REFUSED,
     ROTATION_TURNING,
+    MountInfo,
     MountStatus,
 )
 from PiFinder.ui import polar_align
@@ -1024,20 +1026,27 @@ def test_object_details_mount_keys(
     MenuManager.key_long_right(fake_manager)
     fake_manager.remove_from_stack.assert_not_called()
 
-    # The mount page has its own marking menu with the quick settings. Up
-    # syncs the mount to the last solve.
-    assert module.marking_menu.right.menu_jump == "mount_settings"
-    up = module.marking_menu.up
-    assert up.label == "SYNC"
+    # The mount page has its own marking menu. Up syncs the mount to the
+    # last solve, right opens the mount settings, down the mount status and
+    # left the help of the mount page.
+    menu = module.marking_menu
+    assert [o.label for o in (menu.up, menu.right, menu.down, menu.left)] == [
+        "SYNC",
+        "SETUP",
+        "STATUS",
+        "HELP",
+    ]
+    assert menu.right.menu_jump == "mount_settings"
+    assert menu.down.menu_jump == "mount_status"
+    assert menu.left.is_help
+    up = menu.up
     mount_queue.queue.clear()
-    up.callback(module.marking_menu, up)
+    up.callback(menu, up)
     assert mount_queue.get_nowait() == {"type": "sync"}
     module.message.assert_called_with("Sync mount", 0.5)
-    left = module.marking_menu.left
-    before = cfg.get_option("mount_control_arrows", "eyepiece")
-    left.callback(module.marking_menu, left)
-    assert cfg.get_option("mount_control_arrows") != before
-    cfg.set_option("mount_control_arrows", before)
+    # The help of the mount page.
+    assert module.help_name() == "mount"
+    assert module.help()
 
     # Mount control turned off while the page is open: back to LOCATE.
     cfg.set_option("mount_control", False)
@@ -1281,6 +1290,195 @@ def test_object_details_long_press_one_runs_only_prev(
     assert module.object is objects[1]
     assert state.confirming() == "goto"
     assert _gotos(mount_queue) == []
+
+
+def _tracking(module) -> bool:
+    return module.config_object.get_option("mount_control_tracking", True)
+
+
+@pytest.mark.integration
+def test_object_details_long_press_seven_switches_tracking(
+    display, camera_image, catalogs, monkeypatch
+):
+    """A long press of 7 turns the tracking setting on or off at once, as
+    the menu item does, and never parks. A short press still asks to
+    park."""
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control_tracking", True)
+    state = module._mount_page_state
+    # From another page of the object.
+    module.key_long_number(7)
+    assert _tracking(module) is False
+    assert list(mount_queue.queue) == [{"type": "reload_config"}]
+    module.message.assert_called_with("Tracking off", 1.5)
+    assert state.confirming() is None
+    # The keypad hold: the cell shows "Track" until the release.
+    module._open_mount_page()
+    mount_queue.queue.clear()
+    manager = MenuManager.__new__(MenuManager)
+    manager.stack = [module]
+    manager.help_images = None
+    manager.marking_menu_stack = []
+    manager.key_long_number(7, held=True)
+    assert _tracking(module) is True
+    module.message.assert_called_with("Tracking on", 1.5)
+    assert state.showing_long(7, time.time() + 30)
+    manager.arrow_hold_end()
+    assert not state.showing_long(7, time.time() + 30)
+    assert [c["type"] for c in mount_queue.queue] == ["reload_config"]
+    # A short press still asks for the square key before a park.
+    mount_queue.queue.clear()
+    module.key_number(7)
+    assert state.confirming() == "park"
+    assert mount_queue.empty()
+    # During the park question a long press only cancels it.
+    module.key_long_number(7)
+    assert state.confirming() is None
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+    # During a GOTO question too.
+    module.key_number(1)
+    assert state.confirming() == "goto"
+    module.key_long_number(7)
+    assert state.confirming() is None
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_object_details_long_press_seven_on_a_parked_mount(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control_tracking", True)
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_STOPPED",
+                "Parked",
+                None,
+                0.25,
+                "SAL-33",
+                time.time(),
+                parked=True,
+            )
+        }
+    )
+    module.key_long_number(7)
+    assert _tracking(module) is False
+    assert list(mount_queue.queue) == [{"type": "reload_config"}]
+    module.message.assert_called_with("Tracking off\nAfter unpark", 1.5)
+
+
+@pytest.mark.integration
+def test_object_details_long_press_seven_without_a_mount(
+    display, camera_image, catalogs, monkeypatch
+):
+    """Without a connected mount the long press changes nothing, as a
+    short press of 7 does."""
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control_tracking", True)
+    UIModule.snapshot = StateSnapshot()
+    module.key_long_number(7)
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+    module.message.assert_called_with("Mount not connected", 0.5)
+    # Mount control off: the setting stays, and the key says why.
+    module.message.reset_mock()
+    module.config_object.set_option("mount_control", False)
+    module.key_long_number(7)
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+    module.message.assert_called_once_with("Mount control off", 1)
+
+
+@pytest.mark.integration
+def test_reset_step_in_the_mount_settings(monkeypatch):
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    items = menu_structure._mount_control_menu["items"]
+    names = [item["name"] for item in items]
+    assert names[0] == "Mount status"
+    assert "Arrows" in names
+    reset = items[names.index("Reset step")]
+    assert reset["callback"] is callbacks.mount_reset_step
+    mount_queue: queue.Queue = queue.Queue()
+    module = Mock(command_queues={"mountcontrol": mount_queue})
+    module.config_object.equipment.calc_tfov.return_value = 1.0
+    callbacks.mount_reset_step(module)
+    assert mount_queue.get_nowait() == {
+        "type": "set_step_size",
+        "step_size": 0.2,
+        "tfov": 1.0,
+    }
+    module.message.assert_called_once_with("Step reset\n20% of field", 1.5)
+
+
+@pytest.mark.integration
+def test_the_mount_status_page(display, camera_image, catalogs, monkeypatch):
+    """The quick menu STATUS and the Mount status item open the page. It
+    draws a full report, scrolls, and says when mount control is off."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    item = find_menu_by_label("mount_status")
+    assert item["class"] is UIMountStatus
+    cfg = Config()
+    cfg.set_option("mount_control", True)
+    module = UIMountStatus(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        _make_command_queues(),
+        cfg,
+        catalogs,
+        item_definition=item,
+    )
+    now = time.time()
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING",
+                "Tracking",
+                0.5,
+                0.25,
+                "LX200 OnStep",
+                now,
+                ra_deg=83.8,
+                dec_deg=-5.4,
+            ),
+            "mount_info": MountInfo(
+                connected_at=now - 60,
+                connection="serial",
+                port="/dev/ttyACM0",
+                baud="9600",
+                driver="indi_lx200_OnStep",
+                driver_version="1.24",
+                tracking=True,
+                track_mode="TRACK_SIDEREAL",
+                synced_at=now - 30,
+            ),
+        }
+    )
+    module.update()
+    layout = module.text_layout
+    first = list(layout.object_text)
+    assert any("Connected" in line for line in first)
+    assert layout.nr_lines > layout.available_lines
+    module.key_down()
+    module.update()
+    assert layout.object_text != first
+    module.key_up()
+    module.update()
+    assert layout.object_text == first
+    # Mount control off: one line.
+    cfg.set_option("mount_control", False)
+    module.update()
+    assert layout.object_text == ["Mount control off"]
 
 
 @pytest.mark.integration
@@ -1624,6 +1822,8 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
     assert module.state == PAState.WAIT_SOLVE
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"])
+    # The last capture ends the tracking for the rotations.
+    assert rig.sent() == {"type": "end_rotation_tracking"}
     assert rig.mount_queue.empty()
     return ra
 
@@ -1692,6 +1892,36 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     # A mount that goes away ends the wait.
     polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
     assert module.state == PAState.AIM
+
+
+@pytest.mark.integration
+def test_polar_align_ends_the_rotation_tracking_at_a_cancel_and_an_exit(polar_rig):
+    """The tracking for the rotations stays on between the rotations and
+    ends when the wizard is cancelled or left."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_REFUSED, rotation_id=first["id"])
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    module.key_minus()
+    assert module.state == PAState.INTRO
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    # Once.
+    module.inactive()
+    assert polar_rig.mount_queue.empty()
+
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    assert polar_rig.sent()["type"] == "rotate_ra"
+    module.inactive()
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    assert polar_rig.mount_queue.empty()
 
 
 @pytest.mark.integration

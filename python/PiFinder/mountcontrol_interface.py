@@ -35,6 +35,7 @@ from PiFinder.types.mount import (
     ROTATION_STOPPED,
     ROTATION_TIMEOUT,
     ROTATION_TURNING,
+    MountInfo,
     MountStatus,
     format_step,
 )
@@ -189,6 +190,9 @@ MOVING_COMMANDS = (
 # than this (seconds).
 GOTO_SYNC_MAX_AGE_S = 5.0
 STATUS_HEARTBEAT_S = 2.0
+# The mount process reads the mount details for MountInfo at most this
+# often, and writes them only when one changed.
+INFO_PERIOD_S = 1.0
 # Keep centred: the target is off centre when a solve is more than this part
 # of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
 # of view.
@@ -237,15 +241,12 @@ RA_ROTATION_STALE_S = 3.0
 # A rotation stops when the RA moved this much against the direction.
 RA_ROTATION_WRONG_WAY_DEG = 2.0
 # After the stop, the mount is still when its RA changed less than
-# RA_ROTATION_STILL_DEG for RA_ROTATION_STILL_S. With tracking off, the
-# change is counted without the sidereal drift. The wait ends after
+# RA_ROTATION_STILL_DEG for RA_ROTATION_STILL_S. The mount tracks during
+# the rotation (_start_rotation_tracking). The wait ends after
 # RA_ROTATION_STILL_TIMEOUT_S.
 RA_ROTATION_STILL_DEG = 0.01
 RA_ROTATION_STILL_S = 2.0
 RA_ROTATION_STILL_TIMEOUT_S = 15.0
-# The RA of a mount that stands still and does not track rises at this rate
-# (degrees per second).
-SIDEREAL_DEG_PER_S = 360.98564736629 / 86400.0
 # While no axis has a significant drift, the drift window grows to this
 # length (seconds). Then the data is cleared and a new window starts.
 DRIFT_WINDOW_MAX_S = 60.0
@@ -556,6 +557,8 @@ class MountControlBase:
 
         # The last fault, for the status (cleared by a good init).
         self._last_error = ""
+        # The number of faults (warn) since the start.
+        self._error_count = 0
         # When the running continuous move started (time.monotonic()), or
         # None.
         self._motion_started: Optional[float] = None
@@ -582,6 +585,16 @@ class MountControlBase:
         self._status_distance: Optional[float] = None
         self._status_position: tuple = (None, None)
         self._status_written: float = 0.0
+        # The time.time() of the last good connect, of the last sync, and of
+        # the last fault (_fault_text) for MountInfo.
+        self._connected_at: Optional[float] = None
+        self._synced_at: Optional[float] = None
+        self._fault_text = ""
+        self._fault_at: Optional[float] = None
+        # The last MountInfo written to the shared state (publish_info), and
+        # when publish_info last read the details.
+        self._info_written: Optional[MountInfo] = None
+        self._info_read: float = -math.inf
 
         # Drift compensation data structures
         self.drift_solve_times: list[float] = []  # Timestamps for each solve
@@ -654,13 +667,16 @@ class MountControlBase:
         self._recenter_solve: Optional[float] = None
         # The time.monotonic() of the last re-centre.
         self._recenter_at: float = -math.inf
-        # When the mount sent its last position.
+        # The time.monotonic() at which the mount sent its last position.
         self._last_position_time: float = 0.0
         # The running RA rotation, or None. Its timer is _motion_started.
         self._rotation: Optional[RaRotation] = None
         # The id and the result (ROTATION_*) of the last rotate_ra command.
         self._rotation_id: int = 0
         self._rotation_result: str = ""
+        # True while PiFinder keeps tracking on for the RA rotations of the
+        # polar alignment, with the tracking setting off.
+        self._rotation_tracking = False
 
     #
     # Methods to be overridden by subclasses for controlling the specifics of a mount
@@ -816,6 +832,11 @@ class MountControlBase:
         """
         return rate == track_rates.SIDEREAL
 
+    def reported_track_rate(self) -> Optional[str]:
+        """The track rate (track_rates) that the mount reports now, or None
+        when the mount does not report it. Override in subclasses."""
+        return None
+
     def refresh_track_rate(self) -> None:
         """Called from the main loop. A mount that follows the Moon or the
         Sun with custom rates updates them here."""
@@ -836,7 +857,7 @@ class MountControlBase:
     ) -> bool:
         """Start moving in the sky direction (north, east) until
         stop_motion. rate is the slew rate from 0 (slowest) to 1 (fastest),
-        or None for the middle rate. Override in subclasses."""
+        or None for the rate of the step. Override in subclasses."""
         return False
 
     def stop_motion(self) -> bool:
@@ -895,11 +916,20 @@ class MountControlBase:
         subclasses."""
         return False
 
-    def apply_tracking(self) -> bool:
-        """Track at the sidereal rate when the tracking setting is on, else
-        stop tracking. Return True if the mount got the command. Override
-        in subclasses."""
+    def send_tracking_setting(self) -> bool:
+        """Turn the tracking of the mount on or off as the tracking setting
+        says. Return True if the mount got the command. Override in
+        subclasses."""
         return False
+
+    def apply_tracking(self) -> bool:
+        """Turn tracking on or off as the tracking setting says
+        (send_tracking_setting). A mount that tracks then gets the stored
+        track rate (track_rate). Return True if the mount got the tracking
+        command."""
+        sent = self.send_tracking_setting()
+        self._set_track_rate(self.track_rate)
+        return sent
 
     def tracking_off(self) -> bool:
         """True when the tracking setting is off and the mount can turn its
@@ -911,11 +941,14 @@ class MountControlBase:
         """Apply a new tracking setting at once.
 
         A connected mount that is not parked starts or stops tracking now,
-        with a mount message. Tracking on uses the track rate (track_rate).
-        A parked mount gets the setting at its unpark, a mount that is not
-        connected at its connect, a follow at its end. Drift compensation
-        starts a new window. Tracking off ends keep centred for the target.
+        with a mount message. Tracking on uses the stored track rate
+        (apply_tracking). A parked mount gets the setting at its unpark, a
+        mount that is not connected at its connect, a follow at its end.
+        Drift compensation starts a new window. Tracking off ends keep
+        centred for the target. The tracking for the RA rotations of the
+        polar alignment ends: the new setting applies.
         """
+        self._rotation_tracking = False
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._start_drift_window()
         if not self.tracking_enabled():
@@ -933,19 +966,21 @@ class MountControlBase:
             return
         if self.apply_tracking():
             on = self.tracking_enabled()
-            if (
-                on
-                and self.track_rate != track_rates.SIDEREAL
-                and not self.apply_track_rate(self.track_rate)
-            ):
-                self.track_rate = track_rates.SIDEREAL
             logger.info("Tracking %s", "on" if on else "off")
             self.notify(_("Tracking on") if on else _("Tracking off"))
 
     def check_tracking(self) -> None:
         """With tracking off, stop the tracking again when a move ends: some
         drivers start tracking at the end of a slew. A follow controls the
-        tracking itself. The main loop calls this."""
+        tracking itself. Not while tracking is on for the RA rotations of
+        the polar alignment. A disconnect or a park ends that tracking: the
+        connect and the unpark apply the tracking setting. The main loop
+        calls this."""
+        if self._rotation_tracking and (
+            not self.mount_connected() or self.mount_parked()
+        ):
+            logger.info("Tracking for the RA rotations ends")
+            self._rotation_tracking = False
         moving = self.slew_active()
         ended = self._was_moving and not moving
         self._was_moving = moving
@@ -953,6 +988,7 @@ class MountControlBase:
             ended
             and self._follow is None
             and self.tracking_off()
+            and not self._rotation_tracking
             and self.mount_connected()
             and not self.mount_parked()
         ):
@@ -1283,7 +1319,7 @@ class MountControlBase:
         logger.debug(f"Mount current position: RA={ra_deg:.4f}°, Dec={dec_deg:.4f}°")
         self.current_ra = ra_deg
         self.current_dec = dec_deg
-        self._last_position_time = time.time()
+        self._last_position_time = time.monotonic()
 
     def mount_target_reached(self) -> None:
         """Notification that the mount has reached the target position and stopped slewing.
@@ -1294,6 +1330,11 @@ class MountControlBase:
         """
         logger.debug(f"Mount target reached {self.state}")
         self.target_reached = True
+
+    def mount_synced(self) -> None:
+        """Notification that a sync of the mount succeeded. The mount
+        status page shows its time."""
+        self._synced_at = time.time()
 
     def mount_stopped(self) -> None:
         """Notification that the mount has stopped.
@@ -1423,15 +1464,27 @@ class MountControlBase:
             return self._follow_status_text()
         if self.mount_parked():
             return _("Parked")
-        if self.tracking_off() and self.state in (
-            MountControlPhases.MOUNT_TRACKING,
-            MountControlPhases.MOUNT_DRIFT_COMPENSATION,
-        ):
-            return _("No tracking")
         text = texts.get(self.state, str(self.state.name))
-        if self.track_rate != track_rates.SIDEREAL and self.state in (
-            MountControlPhases.MOUNT_TRACKING,
-            MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+        if (
+            self.tracking_off()
+            and not self._rotation_tracking
+            and self.state
+            in (
+                MountControlPhases.MOUNT_TRACKING,
+                MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+            )
+        ):
+            text = _("No tracking")
+        # The stored track rate, also while tracking is off. The tracking
+        # for the RA rotations is sidereal.
+        if (
+            self.track_rate != track_rates.SIDEREAL
+            and not self._rotation_tracking
+            and self.state
+            in (
+                MountControlPhases.MOUNT_TRACKING,
+                MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+            )
         ):
             text = f"{text} {track_rate_label(self.track_rate)}"
         if self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:
@@ -1440,6 +1493,12 @@ class MountControlBase:
 
     def status_model(self) -> str:
         """The mount model for the status. Override in subclasses."""
+        return ""
+
+    def mount_type(self) -> str:
+        """The INDI TELESCOPE_MOUNT_TYPE element of the mount ("ALTAZ",
+        "EQ_FORK" or "EQ_GEM"), or "" when it is not known. Override in
+        subclasses."""
         return ""
 
     def mount_status(self, now: Optional[float] = None) -> MountStatus:
@@ -1462,10 +1521,15 @@ class MountControlBase:
             model=self.status_model(),
             updated=now,
             error=self._last_error,
+            error_count=self._error_count,
             parked=self.mount_parked(),
             slew_rate=self.held_slew_rate(),
+            tracking_off=self.tracking_off(),
             ra_deg=self.current_ra,
             dec_deg=self.current_dec,
+            target_ra_deg=self.target_ra,
+            target_dec_deg=self.target_dec,
+            mount_type=self.mount_type(),
             rotation_id=self._rotation_id,
             rotation=(
                 ROTATION_TURNING
@@ -1480,14 +1544,22 @@ class MountControlBase:
         STATUS_DISTANCE_PERIOD_S and STATUS_HEARTBEAT_S)."""
         now = time.time()
         status = self.mount_status(now)
+        if status.error != self._fault_text:
+            self._fault_text = status.error
+            self._fault_at = now if status.error else None
         key = (
             status.phase,
             status.text,
             status.step_deg,
             status.model,
             status.error,
+            status.error_count,
             status.parked,
             status.slew_rate,
+            status.tracking_off,
+            status.target_ra_deg,
+            status.target_dec_deg,
+            status.mount_type,
             status.rotation_id,
             status.rotation,
             status.altaz,
@@ -1510,9 +1582,36 @@ class MountControlBase:
         self._status_position = position
         self._status_written = now
 
+    def mount_info(self) -> MountInfo:
+        """The details for the mount status page. Subclasses add the
+        values of the driver."""
+        connected = self.state not in (
+            MountControlPhases.MOUNT_UNKNOWN,
+            MountControlPhases.MOUNT_INIT_TELESCOPE,
+        )
+        return MountInfo(
+            connected_at=self._connected_at if connected else None,
+            synced_at=self._synced_at,
+            fault_at=self._fault_at,
+        )
+
+    def publish_info(self, now: Optional[float] = None) -> None:
+        """Write the MountInfo to the shared state when it changed. It
+        reads the details at most every INFO_PERIOD_S."""
+        now = time.monotonic() if now is None else now
+        if now - self._info_read < INFO_PERIOD_S:
+            return
+        self._info_read = now
+        info = self.mount_info()
+        if info == self._info_written:
+            return
+        self.shared_state.set_mount_info(info)
+        self._info_written = info
+
     def warn(self, text: str) -> None:
         """Show a fault on the screen and keep it for the status."""
         self._last_error = text
+        self._error_count += 1
         self.console_queue.put(["WARNING", text])
 
     def notify(self, text: str) -> None:
@@ -1618,19 +1717,35 @@ class MountControlBase:
         return success
 
     def _set_track_rate(self, rate: str) -> None:
+        """Track at this rate (track_rates). With tracking off, PiFinder
+        stores the rate only: the mount gets it when tracking goes on
+        (apply_tracking)."""
         if rate not in track_rates.TRACK_RATES:
             logger.warning("Unknown track rate %s", rate)
             rate = track_rates.SIDEREAL
-        if rate == self.track_rate and rate == track_rates.SIDEREAL:
+        if self.tracking_off():
+            self.track_rate = rate
             return
-        if self.apply_track_rate(rate):
+        self._send_track_rate(rate)
+
+    def _send_track_rate(self, rate: str) -> None:
+        """Make the mount track at this rate and store it (track_rate). A
+        mount that reports this rate gets nothing. A rate that the mount
+        cannot do gives a warning and the sidereal rate."""
+        if self._mount_at_rate(rate) or self.apply_track_rate(rate):
             if rate != self.track_rate and rate != track_rates.SIDEREAL:
                 self.notify(_("Track rate") + " " + track_rate_label(rate))
             self.track_rate = rate
             return
         self.warn(_("No such track rate"))
-        if self.apply_track_rate(track_rates.SIDEREAL):
+        if self._mount_at_rate(track_rates.SIDEREAL) or self.apply_track_rate(
+            track_rates.SIDEREAL
+        ):
             self.track_rate = track_rates.SIDEREAL
+
+    def _mount_at_rate(self, rate: str) -> bool:
+        """True if the mount reports that it tracks at this rate."""
+        return self.reported_track_rate() == rate
 
     #
     # Follow of a moving target
@@ -1680,14 +1795,14 @@ class MountControlBase:
         self._follow_offset = (0.0, 0.0)
         self._follow_solve_time = time.time()
         self._follow_motion = None
-        # A follow starts from sidereal tracking: the mount leaves a lunar
-        # or solar track mode.
-        self._set_track_rate(track_rates.SIDEREAL)
         # The follow controls the tracking. Custom track rates need tracking
         # on, also with the tracking setting off. The end of the follow
         # restores the setting.
         if self.tracking_off():
             self.set_tracking(True)
+        # A follow starts from sidereal tracking: the mount leaves a lunar
+        # or solar track mode.
+        self._send_track_rate(track_rates.SIDEREAL)
         self._reset_drift_compensation_data()
         logger.info("Following %s", follow.name)
         self.notify(_("Follow") + " " + follow.name)
@@ -1817,11 +1932,13 @@ class MountControlBase:
         # The follow moved the mount: a plate solve from before this time
         # can show another position.
         self._last_motion = time.time()
+        self.restore_sidereal_tracking()
         if self._follow_tracking_off or self.tracking_off():
-            # Back to the tracking setting.
+            # Back to the tracking setting. Tracking on uses the stored
+            # track rate.
             self._follow_tracking_off = False
             self.set_tracking(self.tracking_enabled())
-        self.restore_sidereal_tracking()
+            self._set_track_rate(self.track_rate)
         if self.state == MountControlPhases.MOUNT_TARGET_FOLLOW:
             self.state = MountControlPhases.MOUNT_TRACKING
 
@@ -2226,6 +2343,7 @@ class MountControlBase:
             self.warn(fault)
             return
         assert self.current_ra is not None
+        self._start_rotation_tracking()
         if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, rate=1.0):
             self._rotation_result = ROTATION_FAILED
             self.warn(_("Mount did not move!"))
@@ -2236,6 +2354,38 @@ class MountControlBase:
         self._reset_drift_compensation_data()
         self.state = MountControlPhases.MOUNT_RA_ROTATION
         logger.info("RA rotation %+.1f° (positive is east)", angle_deg)
+
+    def _start_rotation_tracking(self) -> None:
+        """With the tracking setting off, turn tracking on for the RA
+        rotations: the sky then stays still in the frame during the
+        captures between them. Tracking stays on until the polar alignment
+        sends end_rotation_tracking, or until a STOP, a park, a disconnect,
+        a connect or a change of the tracking setting. The mount tracks at
+        the sidereal rate, also when the stored track rate (track_rate) is
+        another one: the stored rate stays for the next tracking on."""
+        if self._rotation_tracking or not self.tracking_off():
+            return
+        if not self.set_tracking(True):
+            logger.warning("Tracking for the RA rotations not sent")
+            return
+        if not (
+            self._mount_at_rate(track_rates.SIDEREAL)
+            or self.apply_track_rate(track_rates.SIDEREAL)
+        ):
+            logger.warning("Sidereal rate for the RA rotations not sent")
+        self._rotation_tracking = True
+        logger.info("Tracking on for the RA rotations")
+        self.notify(_("Tracking on"))
+
+    def _end_rotation_tracking(self) -> None:
+        """End the tracking of _start_rotation_tracking. A connected mount
+        that is not parked gets the tracking setting again."""
+        if not self._rotation_tracking:
+            return
+        self._rotation_tracking = False
+        if self.mount_connected() and not self.mount_parked():
+            logger.info("Tracking for the RA rotations ends")
+            self.set_tracking(self.tracking_enabled())
 
     def _end_rotation(self, result: str) -> None:
         """End the rotation with a result. Stop the motion if it still
@@ -2275,14 +2425,7 @@ class MountControlBase:
             self.warn(_("No mount position"))
             return
         if rotation.stopped_at is not None:
-            # Without tracking, the RA of a still mount rises at the
-            # sidereal rate.
-            drift = (
-                SIDEREAL_DEG_PER_S * (now - rotation.still_since)
-                if self.tracking_off()
-                else 0.0
-            )
-            if abs(wrap180(self.current_ra - rotation.still_ra) - drift) > (
+            if abs(wrap180(self.current_ra - rotation.still_ra)) > (
                 RA_ROTATION_STILL_DEG
             ):
                 rotation.still_ra = self.current_ra
@@ -2523,6 +2666,8 @@ class MountControlBase:
                         "Retrying to stop mount. Attempts left: %d", retry_count
                     )
                     yield
+            # A STOP ends the tracking for the RA rotations.
+            self._end_rotation_tracking()
 
         elif command["type"] == "sync":
             logger.debug("Mount: sync command received")
@@ -2568,6 +2713,8 @@ class MountControlBase:
             self._set_track_rate(command.get("rate", track_rates.SIDEREAL))
         elif command["type"] == "rotate_ra":
             self._start_rotation(float(command["angle_deg"]), int(command.get("id", 0)))
+        elif command["type"] == "end_rotation_tracking":
+            self._end_rotation_tracking()
         elif command["type"] == "goto_target":
             logger.debug("Mount: goto_target command received")
             if self._refused_while_parked():
@@ -2718,6 +2865,8 @@ class MountControlBase:
                 self.warn(_("Mount has no park"))
             elif self.park_mount():
                 logger.info("Mount parks")
+                # The unpark applies the tracking setting.
+                self._rotation_tracking = False
                 self._reset_drift_compensation_data()
                 self._parked = True
                 self._sync_after_init = None
@@ -2786,6 +2935,11 @@ class MountControlBase:
             # Do nothing, until we receive a command to initialize the mount.
             return
         if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+            # The connect applies the tracking setting.
+            self._rotation_tracking = False
+            # A connect tracks at the sidereal rate (init_mount applies the
+            # tracking setting with this rate).
+            self.track_rate = track_rates.SIDEREAL
             self.init_interrupted = False
             while retry_count > 0 and not self.init_mount(
                 solve_ra_deg=self.init_solve_ra, solve_dec_deg=self.init_solve_dec
@@ -2823,11 +2977,10 @@ class MountControlBase:
             # Clear the init solve coordinates after successful initialization
             self.init_solve_ra = None
             self.init_solve_dec = None
-            # init_mount sets the sidereal track mode.
-            self.track_rate = track_rates.SIDEREAL
             self.state = MountControlPhases.MOUNT_TRACKING
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""
+            self._connected_at = time.time()
             # The first plate solve after this time syncs the mount.
             self._sync_after_init = time.time()
             self._end_recenter()
@@ -3190,6 +3343,7 @@ class MountControlBase:
                 self.note_motion()
                 self.check_tracking()
                 self.publish_status()
+                self.publish_info()
 
                 #
                 # Process commands from UI

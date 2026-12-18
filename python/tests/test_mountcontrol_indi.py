@@ -27,6 +27,7 @@ from PiFinder import (
 )
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.mount_rate_signs import RateSignStore
+from PiFinder.mount_report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
 from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
 from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
@@ -55,7 +56,7 @@ from PiFinder.types.positioning import (
     SuccessfulSolve,
 )
 from PiFinder.state import Location, SharedStateObj
-from PiFinder.types.mount import ROTATION_DONE, ROTATION_REFUSED
+from PiFinder.types.mount import ROTATION_DONE, ROTATION_REFUSED, MountStatus
 
 pytestmark = [
     pytest.mark.integration,
@@ -397,6 +398,48 @@ def _simulator_mount(
         rate_sign_store=rate_sign_store,
         indi_port=indi,
     )
+
+
+def test_the_mount_info_of_the_simulator_comes_from_the_cache(indi: int) -> None:
+    """The details for the mount status page come from the client cache,
+    with no request to the driver. The simulator has no firmware and no
+    serial port, so the report has no lines for them."""
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        mount.state = MountControlPhases.MOUNT_TRACKING
+        mount._connected_at = time.time()
+        assert _wait(
+            lambda: mount.client.get_value(
+                mount.device or "", "TELESCOPE_TRACK_STATE", "TRACK_ON"
+            )
+            is True,
+            5,
+        )
+        send = Mock(side_effect=AssertionError("no request"))
+        mount.client._send = send  # type: ignore[method-assign]
+        info = mount.mount_info()
+        del mount.client._send
+        send.assert_not_called()
+        assert info.driver == "indi_simulator_telescope"
+        assert info.driver_version
+        assert info.tracking is True
+        assert info.track_mode == "TRACK_SIDEREAL"
+        assert info.firmware_name == ""
+        assert info.pier_side in ("", "PIER_EAST", "PIER_WEST")
+        status = MountStatus(
+            "MOUNT_TRACKING", "Tracking", None, 1.0, mount.model_label, time.time()
+        )
+        rows = [
+            label
+            for _header, section in report_sections(status, info, SIMULATOR_SETTINGS)
+            for label, _value in section
+        ]
+        assert "Firmware" not in rows and "FW date" not in rows
+        assert "Driver" in rows and "Mode" in rows
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
 
 
 def test_tracking_off_stays_off_after_a_goto(indi: int) -> None:

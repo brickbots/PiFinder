@@ -1214,6 +1214,12 @@ focused, and is solving reliably.  Turn your mount's or platform's sidereal trac
 well, because the measurement assumes the telescope holds still except when you rotate it
 yourself.
 
+With mount control on and an equatorial GoTo mount connected, the mount turns its right
+ascension axis between the captures by itself, and it tracks during the turns and the
+captures.  With **Tracking** Off in the mount settings, the PiFinder turns tracking on before
+the first turn and shows **Tracking on**.  After the last capture the mount tracks as the
+setting says again.  A stop, a park, a cancel, or leaving the tool also ends this tracking.
+
 .. image:: images/user_guide/polar_align_intro_docs.png
 
 .. note::

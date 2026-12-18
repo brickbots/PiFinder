@@ -38,3 +38,17 @@ def test_other_keys_stay_silent(number):
     details.key_number(number)
     details.message.assert_not_called()
     details.command_queues["mountcontrol"].put.assert_not_called()
+
+
+@pytest.mark.parametrize("held", [False, True])
+def test_a_long_press_of_seven_says_that_mount_control_is_off(held):
+    details = _details()
+    details.key_long_number(7, held)
+    details.message.assert_called_once_with("Mount control off", 1)
+    details.config_object.set_option.assert_not_called()
+
+
+def test_a_long_press_of_one_stays_silent():
+    details = _details()
+    details.key_long_number(1)
+    details.message.assert_not_called()

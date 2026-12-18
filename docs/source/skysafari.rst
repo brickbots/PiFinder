@@ -118,12 +118,21 @@ What you can do from SkySafari:
   :doc:`mount_control`), the PiFinder moves the mount to the object, plate solves and
   corrects the mount until the object is centered.  Without a mount, the object goes to the
   PiFinder's observing list, and you use Push-To guidance.  In both cases the PiFinder
-  shows the object, by name when it is in the PiFinder catalogs.
+  shows the object, by name when it is in the PiFinder catalogs.  A parked mount does not
+  move: SkySafari shows **Mount parked**.  A GoTo below the **Min altitude** of mount
+  control does not start: the PiFinder shows **Target too low**.
 * **Stop.**  The Stop button stops the mount.
 * **Direction buttons.**  The buttons move the mount while you hold them.  The Slew Rate
   that you select in SkySafari sets the speed: **Guide** is the slowest rate of the mount
   and **Max** the fastest.  On an alt-az mount one press moves one step: from 1
   arcminute (Guide) to 5 degrees (Max).
+* **Tracking.**  The Tracking switch sets the **Tracking** setting of mount control.  The
+  mount starts or stops tracking at once.  A parked mount gets the setting when you
+  unpark it.
+* **Park.**  Park and Unpark do the same as the park and unpark of mount control, but
+  the PiFinder asks no confirmation.  The app shows the park state as busy until the
+  mount reports it.  Without a mount, or when the mount cannot park, the app shows an
+  alert with the reason.
 * **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The
   PiFinder does its alignment on that object, the same as the Align screen on the PiFinder.
   The PiFinder shows "Aligned!" or "Alignment failed".  The object must be less than 5
@@ -131,6 +140,10 @@ What you can do from SkySafari:
   Align does not sync the mount, because the mount takes its position from the plate solve.
 * **Lock.**  Lock keeps the chart centered on the telescope position.  It is a SkySafari
   function and needs no setup.
+
+The PiFinder device also shows the track mode (sidereal), the GoTo target of date (Slew
+Target) and the mount type of the connected mount (alt-az, fork or German equatorial).
+KStars and other INDI clients show these values.  SkySafari uses only some of them.
 
 The INDI connection shows only the PiFinder.  The mount itself is not on the network, so a
 GoTo always goes through the PiFinder.  To put the mount on the network as well, see
