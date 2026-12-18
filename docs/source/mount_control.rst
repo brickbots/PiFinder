@@ -17,6 +17,9 @@ Meade, ZWO AM5 and more.
 
 You do not need a star alignment.  The plate solve tells the mount where it points.
 
+You can also control the mount from SkySafari and other INDI clients (see
+:ref:`mount_control:skysafari and other indi clients`).
+
 OnStep (version 4) and OnStepX use the same INDI driver, **LX200 OnStep**.  We tested
 OnStepX.  The PiFinder sends only standard INDI commands, so OnStep 4 should also
 work.  If it does not, send the logs (see :doc:`troubleshooting`).
@@ -492,9 +495,7 @@ SkySafari and other INDI clients
 --------------------------------
 
 SkySafari 7, KStars and other INDI clients can control the mount through the PiFinder.
-A GoTo in the client moves the mount, and the PiFinder centers the object with its
-plate solve.  The setup and what each client function does are in
-:ref:`skysafari:skysafari with a goto mount (indi)`.
+The setup and what each client function does are in :ref:`skysafari:indi connection`.
 
 The client connects to the PiFinder, not to the mount.  The PiFinder holds the
 connection to the mount.  Do not connect SkySafari or another app to the mount
