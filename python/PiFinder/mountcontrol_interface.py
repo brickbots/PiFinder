@@ -8,6 +8,8 @@
 # (at your option) any later version.
 
 import collections
+import dataclasses
+import datetime
 import logging
 import math
 from enum import Enum, auto
@@ -21,7 +23,20 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import MountInfo, MountStatus, format_step
+from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
+    ROTATION_DONE,
+    ROTATION_FAILED,
+    ROTATION_REFUSED,
+    ROTATION_STALE,
+    ROTATION_STOPPED,
+    ROTATION_TIMEOUT,
+    ROTATION_TURNING,
+    MountInfo,
+    MountStatus,
+    format_step,
+)
 
 import PiFinder.i18n  # noqa: F401
 
@@ -69,6 +84,10 @@ class MountControlPhases(Enum):
             The mount is tracking the sky but we are not doing drift compensation. This is entered, if the user moves the telescope manually.
         MOUNT_SPIRAL_SEARCH:
             The mount has been commanded to a spiral search pattern to find a target.
+        MOUNT_RA_ROTATION:
+            The mount turns only its RA axis by a set angle, for the polar
+            alignment. Then it returns to MOUNT_TRACKING, or to
+            MOUNT_STOPPED if it was stopped before.
 
     Note that a user interaction may at any time move the mount back to MOUNT_STOPPED, or put it into MOUNT_TRACKING.
     Once in drift compensation mode, the user may also select a new target, which will move the phase to MOUNT_TARGET_ACQUISITION_MOVE.
@@ -85,6 +104,7 @@ class MountControlPhases(Enum):
     MOUNT_DRIFT_COMPENSATION = auto()
     MOUNT_TRACKING = auto()
     MOUNT_SPIRAL_SEARCH = auto()
+    MOUNT_RA_ROTATION = auto()
 
 
 class MountDirections(Enum):
@@ -146,6 +166,7 @@ MOVING_COMMANDS = (
     "sync",
     "init",
     "park",
+    "rotate_ra",
 )
 # Before a goto, PiFinder syncs the mount to a plate solve that is not older
 # than this (seconds).
@@ -164,11 +185,13 @@ RECENTER_OFF_SOLVES = 2
 # At most one re-centre in this time (seconds).
 RECENTER_MIN_INTERVAL_S = 60.0
 # Commands that end keep centred for the goto target: a manual move, a sync,
-# a new goto, a stop, a park and a connect.
+# a new goto, a stop, a park, a connect and an RA rotation of the polar
+# alignment.
 RECENTER_ENDING_COMMANDS = (
     "goto_target",
     "manual_movement",
     "motion_start",
+    "rotate_ra",
     "sync",
     "stop_movement",
     "park",
@@ -183,6 +206,32 @@ RATE_STEP_MAX_DEG = 5.0
 # Drift compensation fits a line when the solves span this part of the
 # drift window.
 DRIFT_WINDOW_FILL = 0.8
+# An RA rotation for the polar alignment stops after this time.
+RA_ROTATION_TIMEOUT_S = 90.0
+# The smallest and the largest RA rotation of one command.
+RA_ROTATION_MIN_DEG = 5.0
+RA_ROTATION_MAX_DEG = 45.0
+# Limits of an RA rotation. The hour angle stays on its side of the
+# meridian (no pier flip), this far from the meridian at the end of a turn
+# toward it, and at most this far from it.
+RA_ROTATION_MERIDIAN_MARGIN_DEG = 3.0
+RA_ROTATION_MAX_HA_DEG = 85.0
+# The telescope points at least this high at both ends of a rotation, or
+# higher with a higher altitude limit.
+RA_ROTATION_MIN_ALT_DEG = 15.0
+# The mount can turn this much more than the angle before it stands still.
+RA_ROTATION_OVERSHOOT_DEG = 6.0
+# A rotation stops when the mount sends no position for this time.
+RA_ROTATION_STALE_S = 3.0
+# A rotation stops when the RA moved this much against the direction.
+RA_ROTATION_WRONG_WAY_DEG = 2.0
+# After the stop, the mount is still when its RA changed less than
+# RA_ROTATION_STILL_DEG for RA_ROTATION_STILL_S. The mount tracks during
+# the rotation (_start_rotation_tracking). The wait ends after
+# RA_ROTATION_STILL_TIMEOUT_S.
+RA_ROTATION_STILL_DEG = 0.01
+RA_ROTATION_STILL_S = 2.0
+RA_ROTATION_STILL_TIMEOUT_S = 15.0
 # While no axis has a significant drift, the drift window grows to this
 # length (seconds). Then the data is cleared and a new window starts.
 DRIFT_WINDOW_MAX_S = 60.0
@@ -237,6 +286,193 @@ def angular_distance(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
         r1 - r2
     )
     return math.degrees(math.acos(max(-1.0, min(1.0, cos_d))))
+
+
+def wrap180(angle: float) -> float:
+    """Wrap an angle in degrees to [-180, +180)."""
+    return (angle + 180.0) % 360.0 - 180.0
+
+
+def local_sidereal_deg(dt: datetime.datetime, lon_deg: float) -> float:
+    """The local apparent sidereal time in degrees."""
+    t = calc_utils.sf_utils.ts.from_datetime(dt)
+    return (float(t.gast) * 15.0 + lon_deg) % 360.0
+
+
+# The pier side as INDI reports it (TELESCOPE_PIER_SIDE, inditelescope.cpp):
+# PIER_WEST is "West (pointing east)", PIER_EAST is "East (pointing west)".
+# With the counterweight down, a German equatorial mount on PIER_WEST points
+# east of the meridian (hour angle below 0) and on PIER_EAST west of it (hour
+# angle above 0). INDI uses only the sign of the hour angle for this
+# (Telescope::expectedPierSide), in both hemispheres, and so does this code.
+# The other two combinations are the counterweight-up state: the mount
+# tracked or moved past the meridian without a flip. An empty pier side (a
+# driver without the property, a fork mount) is unknown.
+
+
+def counterweight_up(hour_angle_deg: float, pier_side: str) -> bool:
+    """True when the pier side shows the counterweight-up state."""
+    if pier_side == PIER_WEST:
+        return hour_angle_deg > 0.0
+    if pier_side == PIER_EAST:
+        return hour_angle_deg < 0.0
+    return False
+
+
+def _west_of_meridian(hour_angle_deg: float, pier_side: str) -> bool:
+    """True when the telescope points west of the meridian. On the
+    meridian the pier side decides, and without it the west side."""
+    if hour_angle_deg == 0.0:
+        return pier_side != PIER_WEST
+    return hour_angle_deg > 0.0
+
+
+def ra_rotation_room(
+    hour_angle_deg: float,
+    dec_deg: float,
+    lat_deg: float,
+    min_alt_deg: float = RA_ROTATION_MIN_ALT_DEG,
+    pier_side: str = "",
+) -> tuple[float, float]:
+    """How far the RA axis can turn east and west inside the limits, in
+    degrees. East raises the RA and lowers the hour angle. The telescope
+    points at least min_alt_deg high at both ends.
+
+    The altitude at a fixed declination falls as the hour angle moves away
+    from the meridian. So the lowest altitude of a turn is at one of its
+    ends, and the altitude limit is a limit of the hour angle.
+
+    In the counterweight-up state (counterweight_up) only a turn toward the
+    meridian has room. An unknown pier side uses only the hour angle.
+    """
+    lat, dec = math.radians(lat_deg), math.radians(dec_deg)
+    sin_min_alt = math.sin(math.radians(min_alt_deg))
+    max_ha = RA_ROTATION_MAX_HA_DEG
+    across = math.cos(lat) * math.cos(dec)
+    along = math.sin(lat) * math.sin(dec)
+    if across < 1e-9:
+        # At a pole the altitude does not change with the hour angle.
+        if along < sin_min_alt:
+            return 0.0, 0.0
+    else:
+        cos_ha = (sin_min_alt - along) / across
+        if cos_ha > 1.0:
+            return 0.0, 0.0
+        if cos_ha > -1.0:
+            max_ha = min(max_ha, math.degrees(math.acos(cos_ha)))
+    off_meridian = abs(hour_angle_deg)
+    if off_meridian > max_ha:
+        return 0.0, 0.0
+    away = max_ha - off_meridian
+    toward = max(0.0, off_meridian - RA_ROTATION_MERIDIAN_MARGIN_DEG)
+    if counterweight_up(hour_angle_deg, pier_side):
+        away = 0.0
+    # West of the meridian east is toward it.
+    if _west_of_meridian(hour_angle_deg, pier_side):
+        return toward, away
+    return away, toward
+
+
+def plan_ra_rotation(
+    hour_angle_deg: float,
+    dec_deg: float,
+    lat_deg: float,
+    step_deg: float,
+    count: int,
+    min_step_deg: float,
+    min_alt_deg: float = RA_ROTATION_MIN_ALT_DEG,
+    pier_side: str = "",
+) -> Optional[float]:
+    """The signed angle of each of `count` RA rotations in one direction
+    (positive is east), or None if no direction keeps the limits.
+    ``min_alt_deg`` and ``pier_side`` are as in ra_rotation_room.
+
+    The step is at most step_deg and smaller if the room needs that. If
+    both directions keep the limits, the direction toward the meridian
+    wins: the telescope points higher there.
+    """
+    east_room, west_room = ra_rotation_room(
+        hour_angle_deg, dec_deg, lat_deg, min_alt_deg, pier_side
+    )
+    toward_is_east = _west_of_meridian(hour_angle_deg, pier_side)
+    best: Optional[tuple[tuple[bool, float], float]] = None
+    for sign, room in ((1.0, east_room), (-1.0, west_room)):
+        step = min(step_deg, room / count - RA_ROTATION_OVERSHOOT_DEG)
+        if step < min_step_deg:
+            continue
+        key = ((sign > 0) == toward_is_east, step)
+        if best is None or key > best[0]:
+            best = (key, sign * step)
+    return None if best is None else best[1]
+
+
+# The GoTo start of the polar alignment: the pole distances to try, best
+# first, and the hour angles from the meridian to try, farthest first.
+START_POLE_DISTANCES_DEG = (8.0, 10.0, 7.0, 12.0, 6.0, 15.0, 20.0, 30.0, 45.0, 60.0)
+START_HOUR_ANGLES_DEG = (75.0, 65.0, 55.0, 45.0, 35.0, 25.0, 15.0)
+
+
+def plan_start_position(
+    lat_deg: float,
+    hour_angle_deg: float,
+    step_deg: float,
+    count: int,
+    min_step_deg: float,
+    min_alt_deg: float = RA_ROTATION_MIN_ALT_DEG,
+) -> Optional[tuple[float, float]]:
+    """A start position (hour angle, declination) in degrees for the polar
+    alignment: `count` RA rotations of step_deg fit inside the limits of
+    plan_ra_rotation from there. None if no position has room for
+    rotations of min_step_deg.
+
+    It tries the pole distances of START_POLE_DISTANCES_DEG in order. For
+    each it tries the hour angles of START_HOUR_ANGLES_DEG, first on the
+    side of the meridian of hour_angle_deg (a short slew). The first
+    position with the full step wins, else the position with the largest
+    step. A start far from the meridian gives the turns toward the
+    meridian room. A goto there puts a German equatorial mount on the side
+    with the counterweight down.
+    """
+    pole = 1.0 if lat_deg >= 0.0 else -1.0
+    side = -1.0 if hour_angle_deg < 0.0 else 1.0
+    best: Optional[tuple[float, tuple[float, float]]] = None
+    for distance in START_POLE_DISTANCES_DEG:
+        dec = pole * (90.0 - distance)
+        for sign in (side, -side):
+            for offset in START_HOUR_ANGLES_DEG:
+                hour_angle = sign * offset
+                step = plan_ra_rotation(
+                    hour_angle,
+                    dec,
+                    lat_deg,
+                    step_deg,
+                    count,
+                    min_step_deg,
+                    min_alt_deg,
+                )
+                if step is None:
+                    continue
+                if abs(step) >= step_deg:
+                    return hour_angle, dec
+                if best is None or abs(step) > best[0]:
+                    best = (abs(step), (hour_angle, dec))
+    return None if best is None else best[1]
+
+
+@dataclasses.dataclass
+class RaRotation:
+    """The running RA rotation."""
+
+    start_ra: float
+    # Positive is east (the RA rises).
+    angle_deg: float
+    # The phase before the rotation.
+    previous: MountControlPhases
+    # When the stop went out after the angle, or None while the mount turns.
+    stopped_at: Optional[float] = None
+    # The RA at the last change, and its time, for the wait until still.
+    still_ra: float = 0.0
+    still_since: float = 0.0
 
 
 class MountControlBase:
@@ -391,6 +627,17 @@ class MountControlBase:
         # frame, so REFINE syncs again even when the solve is on target.
         self._sync_stale: bool = False
 
+        # The time.monotonic() at which the mount sent its last position.
+        self._last_position_time: float = 0.0
+        # The running RA rotation, or None. Its timer is _motion_started.
+        self._rotation: Optional[RaRotation] = None
+        # The id and the result (ROTATION_*) of the last rotate_ra command.
+        self._rotation_id: int = 0
+        self._rotation_result: str = ""
+        # True while PiFinder keeps tracking on for the RA rotations of the
+        # polar alignment, with the tracking setting off.
+        self._rotation_tracking = False
+
         # Keep centred. The true field of view of the eyepiece (degrees)
         # from the UI, or None.
         self.tfov_deg: Optional[float] = None
@@ -539,7 +786,7 @@ class MountControlBase:
         Override in subclasses."""
         return False
 
-    def start_motion(self, north: float, east: float) -> bool:
+    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
         """Start moving in the sky direction (north, east) until
         stop_motion. Override in subclasses."""
         return False
@@ -547,6 +794,25 @@ class MountControlBase:
     def stop_motion(self) -> bool:
         """Stop a continuous move. Override in subclasses."""
         return True
+
+    def restore_slew_rate(self) -> None:
+        """Set the slew rate again that start_motion(fastest=True)
+        replaced. Override in subclasses."""
+        pass
+
+    def is_slewing(self) -> bool:
+        """True while a goto runs. Override in subclasses."""
+        return False
+
+    def is_altaz(self) -> bool:
+        """True when the mount reports that it is alt-az. Override in
+        subclasses."""
+        return False
+
+    def pier_side(self) -> str:
+        """PIER_EAST or PIER_WEST as the mount reports it, or empty when
+        it does not report it. Override in subclasses."""
+        return ""
 
     def continuous_motion(self) -> bool:
         """True if start_motion moves in sky directions. If False, a held
@@ -617,8 +883,10 @@ class MountControlBase:
         with a mount message. A parked mount gets the setting at its
         unpark, a mount that is not connected at its connect. Drift
         compensation starts a new window. Tracking off ends keep centred
-        for the target.
+        for the target. The tracking for the RA rotations of the polar
+        alignment ends: the new setting applies.
         """
+        self._rotation_tracking = False
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._start_drift_window()
         if not self.tracking_enabled():
@@ -640,14 +908,22 @@ class MountControlBase:
 
     def check_tracking(self) -> None:
         """With tracking off, stop the tracking again when a move ends: some
-        drivers start tracking at the end of a slew. The main loop calls
-        this."""
+        drivers start tracking at the end of a slew. Not while tracking is
+        on for the RA rotations of the polar alignment. A disconnect or a
+        park ends that tracking: the connect and the unpark apply the
+        tracking setting. The main loop calls this."""
+        if self._rotation_tracking and (
+            not self.mount_connected() or self.mount_parked()
+        ):
+            logger.info("Tracking for the RA rotations ends")
+            self._rotation_tracking = False
         moving = self.slew_active()
         ended = self._was_moving and not moving
         self._was_moving = moving
         if (
             ended
             and self.tracking_off()
+            and not self._rotation_tracking
             and self.mount_connected()
             and not self.mount_parked()
         ):
@@ -874,16 +1150,23 @@ class MountControlBase:
         return 0.1
 
     def _stop_motion(self) -> None:
+        if self._rotation is not None:
+            self._end_rotation(ROTATION_STOPPED)
+            return
         if self._motion_started is not None:
             self._motion_started = None
             if not self.stop_motion():
                 self.warn(_("Move not stopped!"))
 
     def check_motion_timeout(self, now: Optional[float] = None) -> None:
-        """Stop a continuous move that runs longer than MAX_MOTION_S. The
-        time is time.monotonic(), so a clock change does not move the
-        limit."""
+        """Stop a continuous move that runs longer than MAX_MOTION_S, and
+        check a running RA rotation. The main loop calls this in every
+        phase. The time is time.monotonic(), so a clock change does not
+        move the limit."""
         now = time.monotonic() if now is None else now
+        if self._rotation is not None:
+            self._check_rotation(now)
+            return
         if (
             self._motion_started is not None
             and now - self._motion_started > MAX_MOTION_S
@@ -963,6 +1246,7 @@ class MountControlBase:
         logger.debug(f"Mount current position: RA={ra_deg:.4f}°, Dec={dec_deg:.4f}°")
         self.current_ra = ra_deg
         self.current_dec = dec_deg
+        self._last_position_time = time.monotonic()
 
     def mount_target_reached(self) -> None:
         """Notification that the mount has reached the target position and stopped slewing.
@@ -1098,14 +1382,20 @@ class MountControlBase:
             MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE: _("Refining"),
             MountControlPhases.MOUNT_DRIFT_COMPENSATION: _("On target"),
             MountControlPhases.MOUNT_SPIRAL_SEARCH: _("Searching"),
+            MountControlPhases.MOUNT_RA_ROTATION: _("Turning RA"),
         }
-        if self._motion_started is not None:
+        if self._motion_started is not None and self._rotation is None:
             return _("Moving")
         if self.mount_parked():
             return _("Parked")
-        if self.tracking_off() and self.state in (
-            MountControlPhases.MOUNT_TRACKING,
-            MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+        if (
+            self.tracking_off()
+            and not self._rotation_tracking
+            and self.state
+            in (
+                MountControlPhases.MOUNT_TRACKING,
+                MountControlPhases.MOUNT_DRIFT_COMPENSATION,
+            )
         ):
             return _("No tracking")
         text = texts.get(self.state, str(self.state.name))
@@ -1144,6 +1434,14 @@ class MountControlBase:
             slew_rate=self.held_slew_rate(),
             ra_deg=self.current_ra,
             dec_deg=self.current_dec,
+            rotation_id=self._rotation_id,
+            rotation=(
+                ROTATION_TURNING
+                if self._rotation is not None
+                else self._rotation_result
+            ),
+            altaz=self.is_altaz(),
+            pier_side=self.pier_side(),
         )
 
     def publish_status(self) -> None:
@@ -1162,6 +1460,10 @@ class MountControlBase:
             status.error,
             status.parked,
             status.slew_rate,
+            status.rotation_id,
+            status.rotation,
+            status.altaz,
+            status.pier_side,
         )
         age = now - self._status_written
         # The position and the distance change at each position update.
@@ -1306,6 +1608,194 @@ class MountControlBase:
         return success
 
     #
+    # RA rotation for the polar alignment
+    #
+
+    def _hour_angle(self) -> Optional[float]:
+        """The hour angle of the mount position in degrees, or None
+        without the time, a located site or a mount position."""
+        dt = self.shared_state.datetime()
+        location = self.shared_state.location()
+        if dt is None or location is None or not location.lock:
+            return None
+        if self.current_ra is None:
+            return None
+        return wrap180(local_sidereal_deg(dt, location.lon) - self.current_ra)
+
+    def _rotation_fault(self, angle_deg: float) -> str:
+        """Why the mount must not turn its RA axis by the signed angle, or
+        an empty text if it can. Each text also says what the user does."""
+        if self.mount_parked():
+            return _("Mount parked: unpark first")
+        if self.is_altaz():
+            return _("Alt-az mount: turn by hand")
+        if self.state in (
+            MountControlPhases.MOUNT_UNKNOWN,
+            MountControlPhases.MOUNT_INIT_TELESCOPE,
+        ):
+            return _("Mount not ready: wait")
+        if (
+            self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+            or self.is_slewing()
+        ):
+            return _("Mount slewing: wait")
+        if self.current_ra is None or self.current_dec is None:
+            return _("No mount position: wait")
+        hour_angle = self._hour_angle()
+        if hour_angle is None:
+            return _("Wait for GPS lock")
+        limit = self.altitude_limit()
+        min_alt = (
+            RA_ROTATION_MIN_ALT_DEG
+            if limit is None
+            else max(RA_ROTATION_MIN_ALT_DEG, limit)
+        )
+        pier_side = self.pier_side()
+        east_room, west_room = ra_rotation_room(
+            hour_angle,
+            self.current_dec,
+            self.shared_state.location().lat,
+            min_alt,
+            pier_side,
+        )
+        room = east_room if angle_deg > 0 else west_room
+        if room < abs(angle_deg) + RA_ROTATION_OVERSHOOT_DEG:
+            if counterweight_up(hour_angle, pier_side):
+                return _("Flip sides: press 5")
+            return _("No room to turn: aim higher")
+        return ""
+
+    def _start_rotation(self, angle_deg: float, rotation_id: int = 0) -> None:
+        """Turn the RA axis by the signed angle (positive is east). The
+        sender chooses the direction; the limits are checked here."""
+        self._rotation_id = rotation_id
+        self._rotation_result = ROTATION_REFUSED
+        size = max(RA_ROTATION_MIN_DEG, min(RA_ROTATION_MAX_DEG, abs(angle_deg)))
+        angle_deg = size if angle_deg > 0 else -size
+        fault = self._rotation_fault(angle_deg)
+        if fault:
+            logger.warning("RA rotation %+.1f° refused: %s", angle_deg, fault)
+            self.warn(fault)
+            return
+        assert self.current_ra is not None
+        self._start_rotation_tracking()
+        if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, fastest=True):
+            self._rotation_result = ROTATION_FAILED
+            self.restore_slew_rate()
+            self.warn(_("Mount did not move!"))
+            return
+        self._motion_started = time.monotonic()
+        self._motion_alt = None
+        self._rotation = RaRotation(self.current_ra, angle_deg, self.state)
+        self._reset_drift_compensation_data()
+        self.state = MountControlPhases.MOUNT_RA_ROTATION
+        logger.info("RA rotation %+.1f° (positive is east)", angle_deg)
+
+    def _start_rotation_tracking(self) -> None:
+        """With the tracking setting off, turn tracking on for the RA
+        rotations: the sky then stays still in the frame during the
+        captures between them. Tracking stays on until the polar alignment
+        sends end_rotation_tracking, or until a STOP, a park, a disconnect,
+        a connect or a change of the tracking setting."""
+        if self._rotation_tracking or not self.tracking_off():
+            return
+        if not self.set_tracking(True):
+            logger.warning("Tracking for the RA rotations not sent")
+            return
+        self._rotation_tracking = True
+        logger.info("Tracking on for the RA rotations")
+        self.notify(_("Tracking on"))
+
+    def _end_rotation_tracking(self) -> None:
+        """End the tracking of _start_rotation_tracking. A connected mount
+        that is not parked gets the tracking setting again."""
+        if not self._rotation_tracking:
+            return
+        self._rotation_tracking = False
+        if self.mount_connected() and not self.mount_parked():
+            logger.info("Tracking for the RA rotations ends")
+            self.set_tracking(self.tracking_enabled())
+
+    def _end_rotation(self, result: str) -> None:
+        """End the rotation with a result. Stop the motion if it still
+        runs, and set the slew rate from before the rotation again. The
+        phase returns to the one before the rotation."""
+        rotation = self._rotation
+        if rotation is None:
+            return
+        self._rotation = None
+        self._rotation_result = result
+        self._motion_started = None
+        if rotation.stopped_at is None and not self.stop_motion():
+            # The last option: abort all motion of the mount.
+            self.warn(_("Move not stopped!"))
+            self.stop_mount()
+        self.restore_slew_rate()
+        if self.state == MountControlPhases.MOUNT_RA_ROTATION:
+            # The rotation took the mount off a goto target, so drift
+            # compensation and refine do not continue.
+            if rotation.previous == MountControlPhases.MOUNT_STOPPED:
+                self.state = MountControlPhases.MOUNT_STOPPED
+            else:
+                self.state = MountControlPhases.MOUNT_TRACKING
+        logger.info("RA rotation ended: %s", result)
+
+    def _check_rotation(self, now: float) -> None:
+        """Stop the rotation at the angle, on a fault, or when the phase
+        changed. Then wait until the mount is still. This does not depend
+        on the phase."""
+        rotation = self._rotation
+        if rotation is None:
+            return
+        if self.state != MountControlPhases.MOUNT_RA_ROTATION:
+            logger.warning("Phase %s during the RA rotation", self.state.name)
+            self._end_rotation(ROTATION_STOPPED)
+            return
+        if self.current_ra is None:
+            self._end_rotation(ROTATION_STALE)
+            self.warn(_("No mount position"))
+            return
+        if rotation.stopped_at is not None:
+            if abs(wrap180(self.current_ra - rotation.still_ra)) > (
+                RA_ROTATION_STILL_DEG
+            ):
+                rotation.still_ra = self.current_ra
+                rotation.still_since = now
+            if now - rotation.still_since >= RA_ROTATION_STILL_S:
+                self._end_rotation(ROTATION_DONE)
+            elif now - rotation.stopped_at > RA_ROTATION_STILL_TIMEOUT_S:
+                logger.warning("The mount still moves after the stop")
+                self._end_rotation(ROTATION_TIMEOUT)
+                self.warn(_("Mount not still"))
+                self.stop_mount()
+            return
+        started = now if self._motion_started is None else self._motion_started
+        direction = 1.0 if rotation.angle_deg > 0 else -1.0
+        turned = direction * wrap180(self.current_ra - rotation.start_ra)
+        if turned >= abs(rotation.angle_deg):
+            logger.info("RA rotation reached %.1f°", turned)
+            self._motion_started = None
+            rotation.stopped_at = now
+            rotation.still_ra = self.current_ra
+            rotation.still_since = now
+            if not self.stop_motion():
+                self._end_rotation(ROTATION_FAILED)
+                self.warn(_("Move not stopped!"))
+                self.stop_mount()
+        elif turned <= -RA_ROTATION_WRONG_WAY_DEG:
+            logger.warning("RA rotation went the wrong way: %.1f°", turned)
+            self._end_rotation(ROTATION_FAILED)
+            self.warn(_("Wrong RA direction"))
+        elif now - max(self._last_position_time, started) > RA_ROTATION_STALE_S:
+            logger.warning("No mount position during the RA rotation")
+            self._end_rotation(ROTATION_STALE)
+            self.warn(_("No mount position"))
+        elif now - started > RA_ROTATION_TIMEOUT_S:
+            logger.warning("RA rotation stopped after %.0f s", now - started)
+            self._end_rotation(ROTATION_TIMEOUT)
+            self.warn(_("Rotation too slow"))
+
+    #
     # Shared logic and main loop
     #
 
@@ -1440,7 +1930,8 @@ class MountControlBase:
         The only exception is when retrying failed and we need to change the state to MOUNT_INIT_TELESCOPE or MOUNT_STOPPED.
         """
 
-        # Any other command ends a continuous move first.
+        # Any other command ends a continuous move first. Every command
+        # ends an RA rotation.
         if command["type"] not in ("motion_start", "motion_stop"):
             self._stop_motion()
         if command["type"] in RECENTER_ENDING_COMMANDS:
@@ -1504,6 +1995,8 @@ class MountControlBase:
                         "Retrying to stop mount. Attempts left: %d", retry_count
                     )
                     yield
+            # A STOP ends the tracking for the RA rotations.
+            self._end_rotation_tracking()
 
         elif command["type"] == "sync":
             logger.debug("Mount: sync command received")
@@ -1539,6 +2032,12 @@ class MountControlBase:
             if retry_count > 0:
                 self._sync_after_init = None
                 self.notify(_("Mount synced"))
+
+        elif command["type"] == "rotate_ra":
+            self._start_rotation(float(command["angle_deg"]), int(command.get("id", 0)))
+
+        elif command["type"] == "end_rotation_tracking":
+            self._end_rotation_tracking()
 
         elif command["type"] == "goto_target":
             logger.debug("Mount: goto_target command received")
@@ -1691,6 +2190,8 @@ class MountControlBase:
                 self.warn(_("Mount has no park"))
             elif self.park_mount():
                 logger.info("Mount parks")
+                # The unpark applies the tracking setting.
+                self._rotation_tracking = False
                 self._reset_drift_compensation_data()
                 self._parked = True
                 self._sync_after_init = None
@@ -1759,6 +2260,8 @@ class MountControlBase:
             # Do nothing, until we receive a command to initialize the mount.
             return
         if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
+            # The connect applies the tracking setting.
+            self._rotation_tracking = False
             self.init_interrupted = False
             while retry_count > 0 and not self.init_mount(
                 solve_ra_deg=self.init_solve_ra, solve_dec_deg=self.init_solve_dec
@@ -1816,6 +2319,10 @@ class MountControlBase:
             self._sync_first_solve()
             if self.state == MountControlPhases.MOUNT_TRACKING and self._recenter_due():
                 self._start_recenter()
+            return
+
+        elif self.state == MountControlPhases.MOUNT_RA_ROTATION:
+            # check_motion_timeout watches the rotation in every phase.
             return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE:

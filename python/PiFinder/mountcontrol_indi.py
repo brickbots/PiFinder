@@ -41,7 +41,7 @@ from PiFinder.mountcontrol_interface import (
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import MountInfo
+from PiFinder.types.mount import PIER_EAST, PIER_WEST, MountInfo
 
 if TYPE_CHECKING:
 
@@ -83,6 +83,12 @@ FIRMWARE_INFO = "Firmware Info"
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
+# Switches that are on when the driver reports an alt-az mount: the
+# standard INDI mount type, and the mount type of the OnStep driver.
+ALTAZ_SWITCHES = (
+    ("TELESCOPE_MOUNT_TYPE", "ALTAZ"),
+    ("MOUNT_TYPE", "MOUNT_TYPE_ALTAZ"),
+)
 # Time for the driver to define GEOGRAPHIC_COORD after the connection. The
 # telescope simulator defines it a moment after EQUATORIAL_EOD_COORD.
 LOCATION_PROPERTY_WAIT_S = 5.0
@@ -226,6 +232,10 @@ class MountControlIndi(MountControlBase):
         # their labels.
         self.available_slew_rates: List[str] = []
         self.slew_rate_labels: dict[str, str] = {}
+        # The TELESCOPE_SLEW_RATE element that was on before
+        # start_motion(fastest=True), until restore_slew_rate. Empty when no
+        # element was on.
+        self._slew_rate_before: Optional[str] = None
 
         # Location is synced at init and again when it changes.
         self.last_periodic_update: float = 0.0
@@ -893,6 +903,24 @@ class MountControlIndi(MountControlBase):
         small changes at each poll while it tracks."""
         return self.slew_active()
 
+    def is_slewing(self) -> bool:
+        return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
+
+    def is_altaz(self) -> bool:
+        """True when the driver reports an alt-az mount. A driver without
+        a mount type property gives False: the type is then unknown."""
+        if self.device is None:
+            return False
+        return any(self._switch_on(name, element) for name, element in ALTAZ_SWITCHES)
+
+    def pier_side(self) -> str:
+        """The element that is on in TELESCOPE_PIER_SIDE, or empty for a
+        driver without the property or without a side."""
+        if self.device is None:
+            return ""
+        side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
+        return side if side in (PIER_EAST, PIER_WEST) else ""
+
     def adjust_mount_drift_rates(
         self,
         drift_rate_adjustment_ra: float,
@@ -1095,7 +1123,6 @@ class MountControlIndi(MountControlBase):
             return info
         connection, port, baud = self._link()
         track_mode, track_label = self._switch_label("TELESCOPE_TRACK_MODE")
-        pier_side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
         tracking = self.client.get_value(
             self.device, "TELESCOPE_TRACK_STATE", "TRACK_ON"
         )
@@ -1114,7 +1141,7 @@ class MountControlIndi(MountControlBase):
             tracking=tracking if isinstance(tracking, bool) else None,
             track_mode=track_mode,
             track_mode_label=track_label,
-            pier_side=pier_side,
+            pier_side=self.pier_side(),
         )
 
     def held_rate_element(self) -> Optional[str]:
@@ -1134,14 +1161,22 @@ class MountControlIndi(MountControlBase):
             return ""
         return self.slew_rate_labels.get(element, element)
 
-    def start_motion(self, north: float, east: float) -> bool:
+    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. The slew rate follows the step
-        (held_rate_element)."""
+        moves both axes. The slew rate follows the step (held_rate_element),
+        or is the fastest rate. The fastest rate keeps the rate from before
+        for restore_slew_rate."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
-        element = self.held_rate_element()
+        if fastest and self.available_slew_rates:
+            if self._slew_rate_before is None:
+                self._slew_rate_before, _label = self._switch_label(
+                    "TELESCOPE_SLEW_RATE"
+                )
+            element: Optional[str] = self.available_slew_rates[-1]
+        else:
+            element = self.held_rate_element()
         if element is not None:
             self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
@@ -1153,6 +1188,11 @@ class MountControlIndi(MountControlBase):
             moved = self._set_switch("TELESCOPE_MOTION_WE", element) or moved
         logger.info("Continuous move N %+.2f E %+.2f: %s", north, east, moved)
         return moved
+
+    def restore_slew_rate(self) -> None:
+        element, self._slew_rate_before = self._slew_rate_before, None
+        if element and self._set_switch("TELESCOPE_SLEW_RATE", element):
+            logger.info("Slew rate %s again", element)
 
     def continuous_motion(self) -> bool:
         """INDI drivers move an alt-az mount with TELESCOPE_MOTION_NS/WE in
@@ -1259,11 +1299,11 @@ class MountControlIndi(MountControlBase):
         return lat, lon
 
     def slew_active(self) -> bool:
-        """True while a goto, a manual step or a continuous move runs, or
-        the driver reports Busy."""
+        """True while a goto, a manual step, a continuous move or an RA
+        rotation runs, or the driver reports Busy."""
         if self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S:
             return True
-        if self._motion_started is not None:
+        if self._motion_started is not None or self._rotation is not None:
             return True
         if self.device is not None:
             prop = self.client.get_property(self.device, POSITION)

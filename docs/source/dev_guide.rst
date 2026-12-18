@@ -1002,7 +1002,8 @@ Source           The telescope
 ===============  ===============================================================
 ``mount``        follows an INDI mount, normally the INDI telescope simulator.
                  Goto, sync, refine and drift compensation work as on a real
-                 sky. A solve fails while the mount slews.
+                 sky. A solve fails while the mount slews or moves with the
+                 direction keys.
 ``fixed_radec``  is on one J2000 position: ``ra_deg``, ``dec_deg``.
 ``fixed_altaz``  does not move, as a Dobsonian: ``alt_deg``, ``az_deg``. The
                  sky drifts through the view.
@@ -1019,26 +1020,30 @@ The alt/az sources need the observer location. Set ``lat_deg`` and
 
 The other settings apply to all sources:
 
-===================  =========================================================
-Setting              Meaning
-===================  =========================================================
-``description``      One line for the list on the web page.
-``rate_hz``          Solves per second (default 1).
-``offset_ra_deg``,   The pointing error: the telescope points this far from
-``offset_dec_deg``   the source position. Mount control must correct it.
-``noise_arcsec``     The random error of one solve (default 10).
-``failure_rate``     The part of the solves that fail, from 0 to 1.
-``roll_deg``         The roll of the solves.
-``tracking``         False: a ``fixed_radec`` or ``path`` telescope does not
-                     track. It keeps the alt/az of each waypoint from the
-                     time it reaches it, and the sky drifts.
-``at_end``           A ``path``: ``hold`` (default), ``loop`` (slew back to
-                     the first stop, at the mean speed of the other moves),
-                     ``bounce`` (back through the stops) or ``stop``.
-``seed``             The seed of the random numbers, for a repeatable run.
-``events``           Setting changes at a time ``t`` in seconds after the
-                     start, for example clouds.
-===================  =========================================================
+=========================  =========================================================
+Setting                    Meaning
+=========================  =========================================================
+``description``            One line for the list on the web page.
+``rate_hz``                Solves per second (default 1).
+``offset_ra_deg``,         The pointing error: the telescope points this far from
+``offset_dec_deg``         the source position. Mount control must correct it.
+``noise_arcsec``           The random error of one solve (default 10).
+``failure_rate``           The part of the solves that fail, from 0 to 1.
+``roll_deg``               The roll of the solves.
+``tracking``               False: a ``fixed_radec`` or ``path`` telescope does not
+                           track. It keeps the alt/az of each waypoint from the
+                           time it reaches it, and the sky drifts.
+``at_end``                 A ``path``: ``hold`` (default), ``loop`` (slew back to
+                           the first stop, at the mean speed of the other moves),
+                           ``bounce`` (back through the stops) or ``stop``.
+``polar_error_alt_deg``,   The polar error: the polar axis of the mount points
+``polar_error_az_deg``     this much higher and farther east than the pole. It
+                           needs ``latitude_deg`` and ``longitude_deg``, the site
+                           of the mount.
+``seed``                   The seed of the random numbers, for a repeatable run.
+``events``                 Setting changes at a time ``t`` in seconds after the
+                           start, for example clouds.
+=========================  =========================================================
 
 This is ``clouds.pifinder``:
 
