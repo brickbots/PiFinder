@@ -1214,20 +1214,20 @@ focused, and is solving reliably.  When you turn the mount or the platform yours
 sidereal tracking off as well, because the measurement assumes the telescope holds still
 except when you rotate it.
 
-With mount control on and an equatorial GoTo mount connected, the mount turns for you.  The
-first screen then shows **MOUNT PA**.  Capture the first point with **SQUARE**.  The mount
-then turns its right ascension axis by about 30°, and the screen shows **TURNING RA**.  Keep
-clear of the telescope.  When the mount stands still, the PiFinder captures the next point
-by itself.  It turns and captures one more time, for three points.  A turn is smaller when
-the altitude limit needs that, but at least 10°.  If the mount has no room for the turns,
-the PiFinder shows **Start nearer the meridian**.  Press **-** to stop a turn.  If the mount
-does not finish a turn, press **SQUARE** to turn again.
+The tool has two modes.  In the platform mode you turn the platform or the mount yourself.
+In the mount mode an equatorial GoTo mount turns its right ascension axis for you.  The first
+screen shows the mode in its title: **PLATFORM PA** or **MOUNT PA**.
 
-The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
-settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
-After the last capture the mount tracks as the setting says again.  A stop, a park, a
-cancel, or leaving the tool also ends this tracking.  During a turn, the band of the mount
-page shows **TURNING RA**.
+The PiFinder chooses the mode when you press **SQUARE** on the first screen.  It uses the
+mount mode when mount control is on and an equatorial mount is connected.  Otherwise it uses
+the platform mode.  The mode then stays for the whole measurement, and the top right of the
+capture screen shows **MOUNT** or **PLATFORM**.  A mount that you connect later does not
+change the mode.  To change it, press **-** to cancel, and then press **SQUARE** to start
+again.
+
+.. note::
+   The PiFinder cannot turn an alt-az mount around the polar axis.  With an alt-az mount
+   connected, the PiFinder shows **Alt-az mount: turn by hand** and uses the platform mode.
 
 .. image:: images/user_guide/polar_align_intro_docs.png
 
@@ -1238,11 +1238,13 @@ page shows **TURNING RA**.
    the declination axis and slew only in right ascension.  During adjustment, move the axis
    itself with your altitude and azimuth adjusters, not by slewing the telescope.
 
-To take a measurement, open Polar Align and press **SQUARE** to begin, then:
+To take a measurement in the platform mode, open Polar Align and press **SQUARE** to begin,
+then:
 
-1. Aim the telescope near the pole and wait for the screen to report a recent solve.  Press
-   **SQUARE** to capture the first point.  :ref:`user_guide:getting a good measurement`
-   below gives the best aim and sweep for each mount.
+1. Aim the telescope a few degrees away from the pole, not at it.  The screen says **Aim away
+   from the pole**.  Wait for the screen to report a recent solve, and press **SQUARE** to
+   capture the first point.  :ref:`user_guide:getting a good measurement` below gives the
+   best aim and sweep for each mount.
 2. Rotate around the axis by at least about 10°, turning the platform or slewing in right
    ascension only.  Wait for a fresh solve, then press **SQUARE** for the second point.
 3. For a stronger result, rotate farther and capture a third point.  Three points let the
@@ -1253,6 +1255,38 @@ To take a measurement, open Polar Align and press **SQUARE** to begin, then:
 
 If the screen says 'Rotate more', the captures were too close together to pin down the axis.
 Rotate farther and capture again.
+
+To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
+then:
+
+1. Aim the telescope a few degrees away from the pole, as in the platform mode.  Wait for a
+   recent solve, and press **SQUARE** to capture the first point.
+2. The mount turns its right ascension axis, and the screen shows **TURNING RA**.  Keep clear
+   of the telescope.  When the mount stands still, the PiFinder waits 2 seconds and captures
+   the second point by itself.
+3. The mount turns again in the same direction and by the same angle.  The PiFinder then
+   captures the third point.
+
+Each turn is 30° or less, and at least 10°.  Both turns go in one direction, so your aim is
+one end of the sweep.  The PiFinder chooses the direction before the first turn.  When both directions have room, it
+turns toward the meridian, because the telescope points higher there.  The turns stay 3°
+away from the meridian, and the telescope stays above 15° altitude, or above the altitude
+limit of the mount settings when that is higher.  If the mount has no room for the turns,
+the screen shows **Start nearer the meridian**.
+
+A German equatorial mount that tracked past the meridian without a flip has its
+counterweight up.  When the mount reports its pier side, the PiFinder then turns only toward
+the meridian.  If that turn has no room, the screen shows **Counterweight up: goto first**.
+On most mounts, a goto to an object near your aim brings the counterweight down.
+
+Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
+**SQUARE** to turn again, or **-** to cancel.  The same applies when the screen shows **Mount
+lost** or **Mount did not answer**: press **SQUARE** when the mount is back.
+
+The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
+settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
+After the last capture the mount tracks as the setting says again.  A stop, a park, a
+cancel, or leaving the tool also ends this tracking.
 
 Once it has enough rotation, the PiFinder switches to a live readout showing how far the
 axis is from the pole, as push-to offsets in altitude and azimuth.  Turn your altitude and
@@ -1287,7 +1321,9 @@ Press and hold **SQUARE** to open the :ref:`user_guide:quick menu`, which gather
 advanced actions.  **STATS** opens a read-only detail view.  **REDO PT** drops just the
 last point so you can recapture it.  **Roll On/Off** switches between a full three-axis
 fit and an RA/Dec-only fit that ignores camera roll, which is useful after a camera flop.
-:ref:`user_guide:getting a good measurement` covers which fit suits each mount.
+:ref:`user_guide:getting a good measurement` covers which fit suits each mount.  During a
+turn and the capture after it, **REDO PT** keeps the points, and **Roll On/Off** changes only
+the fit after the last capture.
 
 .. image:: images/user_guide/polar_align_marking_menu_docs.png
 
@@ -1309,7 +1345,7 @@ most strongly in camera roll.  Wider sweeps are better in theory, but in practic
 spot is a moderate sweep taken close to the pole, which keeps the PiFinder's attitude nearly
 constant.
 
-On an equatorial mount:
+On an equatorial mount that you turn yourself, in the platform mode:
 
 - Point the declination axis so the telescope sits roughly 7–10° off the mount's polar axis.
   Measure from wherever that axis points now, not from where the true pole is.
@@ -1317,6 +1353,14 @@ On an equatorial mount:
   screen roughly vertical, and the first and last captures 15–22° either side of it.
 - Set Roll Off in the Quick Menu.  Flexure shows up most strongly in roll, so the fit is
   better without it.
+
+On an equatorial mount in the mount mode:
+
+- Point the telescope roughly 7–10° off the mount's polar axis, as above.
+- The mount sweeps two turns of up to 30° each from your aim, so the first capture is one
+  end of the sweep and not the middle.
+- The fit starts with Roll On, as every measurement does.  Set Roll Off in the Quick Menu
+  for the fit without roll.
 
 On an equatorial platform:
 

@@ -21,10 +21,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
+from PiFinder.types.mount import PIER_EAST, PIER_WEST
+
 logger = logging.getLogger("MountControl.RateSigns")
 
 FILE_NAME = "mount_rate_signs.json"
-PIER_SIDES = ("PIER_EAST", "PIER_WEST")
+PIER_SIDES = (PIER_EAST, PIER_WEST)
 DEFAULT_RA_SIGN = -1.0
 DEFAULT_DEC_SIGN = 1.0
 # Measurements in a row that confirm a sign.
@@ -160,10 +162,12 @@ class RateSigns:
         logger.info("Stored rate signs of %s: %s", model, self._stored)
 
     def set_pier(self, pier: Optional[str]) -> bool:
-        """The mount is on this pier side (None: no TELESCOPE_PIER_SIDE).
-        A new side uses its stored signs at once. A side without a stored
+        """The mount is on this pier side (None or empty: no
+        TELESCOPE_PIER_SIDE, as MountControlIndi.pier_side gives it). A
+        new side uses its stored signs at once. A side without a stored
         sign keeps the current sign, not confirmed. True when the side
         changed."""
+        pier = pier or None
         if pier == self.pier:
             return False
         self.pier = pier

@@ -26,6 +26,11 @@ ROTATION_REFUSED = "refused"
 ROTATION_STALE = "stale"
 ROTATION_FAILED = "failed"
 
+# The elements of the INDI property TELESCOPE_PIER_SIDE (MountStatus.pier_side
+# and MountInfo.pier_side).
+PIER_EAST = "PIER_EAST"
+PIER_WEST = "PIER_WEST"
+
 
 @dataclass(frozen=True)
 class MountStatus:
@@ -54,6 +59,8 @@ class MountStatus:
     known. ``rotation_id`` is the id of the last rotate_ra command and
     ``rotation`` is its state (ROTATION_*), empty before the first one.
     ``altaz`` is True when the driver reports an alt-az mount.
+    ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
+    not report it.
     """
 
     phase: str
@@ -76,6 +83,7 @@ class MountStatus:
     rotation_id: int = 0
     rotation: str = ""
     altaz: bool = False
+    pier_side: str = ""
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
@@ -98,7 +106,8 @@ class MountInfo:
     "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
-    ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
+    ``pier_side`` is PIER_EAST or PIER_WEST, as in MountStatus.pier_side
+    (the same reading of the driver). ``synced_at`` is the
     time.time() of the last sync, ``fault_at`` the time of the last fault
     (MountStatus.error).
     """

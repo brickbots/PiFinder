@@ -98,6 +98,8 @@ from PiFinder.object_sequence import ObjectSequence
 from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.mountcontrol_interface import local_sidereal_deg
 from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
     ROTATION_DONE,
     ROTATION_REFUSED,
     ROTATION_TURNING,
@@ -1781,6 +1783,7 @@ class _PolarRig:
         altaz=False,
         phase="MOUNT_TRACKING",
         parked=False,
+        pier_side="",
     ) -> None:
         """Give the wizard a frame: the camera solve at (ra, dec), and the
         mount at mount_ra (the default is the camera RA)."""
@@ -1798,6 +1801,7 @@ class _PolarRig:
             rotation=rotation,
             altaz=altaz,
             parked=parked,
+            pier_side=pier_side,
         )
         solve_time = now + 0.1 if fresh else now - 10
         UIModule.snapshot = StateSnapshot(
@@ -1832,8 +1836,9 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
     ra = (rig.lst_deg - 30.0) % 360.0
     rig.show(ra, fresh=False)
-    assert module._mount_mode()
+    assert module._mount_available()
     module.key_square()  # intro -> aim
+    assert module._mount_mode()
     module.key_square()  # capture point 1
     assert module.state == PAState.WAIT_SOLVE
     rig.show(ra)
@@ -1937,6 +1942,207 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     assert module.state == PAState.AIM
 
 
+def _drawn_texts(module) -> list:
+    """The texts of the next frames, in a list that the test reads."""
+    texts: list = []
+    draw_text = module.draw.text
+
+    def record(xy, text, *args, **kwargs):
+        texts.append(text)
+        return draw_text(xy, text, *args, **kwargs)
+
+    module.draw.text = record
+    return texts
+
+
+@pytest.mark.integration
+def test_polar_align_keeps_the_platform_mode_after_a_late_connect(polar_rig):
+    """The mode is set when the wizard leaves the intro. A mount that
+    connects later does not turn, and its RA does not move the target."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_square()
+    assert module.state == PAState.AIM
+    assert not module._mount_mode()
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert module._mount_available()
+    assert "PLATFORM" in texts and "Rotate platform" not in texts
+    module.key_square()
+    polar_rig.show(ra)
+    assert len(module.solves) == 1
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._mount_ra() is None
+    assert module._mount_ras == [None]
+    texts.clear()
+    polar_rig.show(ra, fresh=False)
+    assert "Rotate platform" in texts
+
+
+@pytest.mark.integration
+def test_polar_align_shows_a_lost_mount(polar_rig):
+    """A mount that goes away during the mount mode: the wizard says so,
+    keeps the mount mode, and offers a new turn or a cancel."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert module._mount_mode() and module._mount_lost()
+    assert "Mount lost." in texts and "MOUNT" in texts
+    assert not any("platform" in text for text in texts)
+
+    # SQUARE does not capture without the mount.
+    module.key_square()
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert len(module.solves) == 1
+
+    # The mount is back: SQUARE turns again with the same plan.
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    again = polar_rig.sent()
+    assert again["angle_deg"] == first["angle_deg"]
+    assert module.state == PAState.ROTATE
+
+    # The mount goes away again, and MINUS cancels the measurement.
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_minus()
+    assert module.state == PAState.INTRO
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    assert module._use_mount is None
+
+
+@pytest.mark.integration
+def test_polar_align_lost_mount_after_a_capture(polar_rig, monkeypatch):
+    """The mount goes away during the capture after a turn: the wizard does
+    not send the next turn, and waits in AIM."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN")
+    assert len(module.solves) == 2
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._rotation_pending
+
+
+@pytest.mark.integration
+def test_polar_align_stops_an_unanswered_turn(polar_rig):
+    """Without a status for its rotate_ra command the wizard stops the
+    mount after MOUNT_ANSWER_SECS and waits in AIM. SQUARE turns again."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+
+    # The status of an older command is no answer.
+    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS + 1.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
+    assert module.state == PAState.ROTATE
+    assert polar_rig.mount_queue.empty()
+
+    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS - 0.1
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
+    assert module.state == PAState.AIM
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    module.message.assert_called_with("Mount did not answer", 2)
+    assert len(module.solves) == 1
+
+    module.key_square()
+    again = polar_rig.sent()
+    assert again["type"] == "rotate_ra" and again["id"] != first["id"]
+    assert module.state == PAState.ROTATE
+    # An answer in time: no stop.
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=again["id"])
+    module._rotation_sent -= 60.0
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=again["id"])
+    assert module.state == PAState.ROTATE
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_polar_align_keeps_the_points_during_a_turn_and_a_capture(
+    polar_rig, monkeypatch
+):
+    """REDO PT does not drop a point while the mount turns or the wizard
+    waits for the capture after a turn, also from STATS. The roll toggle
+    there changes the fit setting only."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Not during a turn", 2)
+    assert module.state == PAState.ROTATE and len(module.solves) == 1
+
+    ra += first["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Not during a capture", 2)
+    assert module.state == PAState.WAIT_SOLVE and len(module.solves) == 1
+
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
+    second = polar_rig.sent()
+    assert module.state == PAState.ROTATE and len(module.solves) == 2
+    # STATS during the second turn computes a result from two points.
+    module.mm_stats(None, None)
+    assert module.state == PAState.STATS and module.result is not None
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Not during a turn", 2)
+    assert len(module.solves) == 2
+    module.mm_toggle_roll(None, None)
+    assert module.ignore_roll
+    assert module.state == PAState.STATS
+    assert polar_rig.mount_queue.empty()
+    module.key_square()
+    assert module.state == PAState.ROTATE
+
+    ra += second["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"])
+    assert module.state == PAState.ADJUST
+    assert module.result["n_points"] == 3 and module.result["ignore_roll"]
+    # After the captures the toggle computes again, and REDO PT drops.
+    module.mm_toggle_roll(None, None)
+    assert not module.result["ignore_roll"]
+    module.mm_redo_point(None, None)
+    assert module.state == PAState.AIM and len(module.solves) == 2
+
+
 @pytest.mark.integration
 def test_polar_align_ends_the_rotation_tracking_at_a_cancel_and_an_exit(polar_rig):
     """The tracking for the rotations stays on between the rotations and
@@ -1979,6 +2185,48 @@ def test_polar_align_refuses_a_start_far_from_the_meridian(polar_rig, hour_angle
     module.message.assert_called_once_with("Start nearer the meridian", 3)
     assert module.solves == []
     assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, pier_side", [(10.0, PIER_WEST), (-10.0, PIER_EAST)]
+)
+def test_polar_align_refuses_a_start_with_the_counterweight_up(
+    polar_rig, hour_angle, pier_side
+):
+    """Past the meridian without a flip only a turn toward the meridian is
+    safe. 10° from the meridian has no room for it."""
+    module = polar_rig.module
+    module.message = Mock()
+    polar_rig.show((polar_rig.lst_deg - hour_angle) % 360.0, pier_side=pier_side)
+    module.key_square()
+    module.key_square()
+    assert module.state == PAState.AIM
+    module.message.assert_called_once_with("Counterweight up: goto first", 3)
+    assert module.solves == []
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, pier_side, angle_deg",
+    [
+        (40.0, PIER_WEST, 12.5),  # counterweight up: toward the meridian
+        (-40.0, PIER_EAST, -12.5),
+        (30.0, PIER_EAST, -21.5),  # counterweight down: as without a side
+        (30.0, "", -21.5),
+    ],
+)
+def test_polar_align_plans_with_the_pier_side(
+    polar_rig, hour_angle, pier_side, angle_deg
+):
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - hour_angle) % 360.0
+    polar_rig.show(ra, fresh=False, pier_side=pier_side)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra, pier_side=pier_side)
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(angle_deg)
 
 
 @pytest.mark.integration

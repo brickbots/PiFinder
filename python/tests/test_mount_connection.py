@@ -485,6 +485,45 @@ def test_continuous_move_uses_the_client_slew_rate(rate, element):
     assert ("switch", "TELESCOPE_SLEW_RATE", element) in client.sent
 
 
+def test_rotation_restores_the_rate_from_before_it():
+    """The RA rotation keeps the rate that is on (2x), turns at the
+    fastest rate and sets 2x again. The held arrow and a client rate do
+    not change the kept rate, and the restore does not change theirs."""
+    client = MotionClient(
+        dict(MOTION_DRIVER, TELESCOPE_SLEW_RATE={"1x": False, "2x": True, "4x": False})
+    )
+    mount = _mount(client, "usb")
+    mount.available_slew_rates = ["1x", "2x", "4x"]
+    mount.step_size = 1.0
+
+    def rates() -> list[str]:
+        return [c[2] for c in client.sent if c[1] == "TELESCOPE_SLEW_RATE"]
+
+    mount.keep_slew_rate()
+    assert mount.start_motion(0.0, 1.0, rate=1.0)
+    # A second start before the restore keeps the first rate. The driver
+    # cache still shows 2x: set_switch does not change it.
+    mount.keep_slew_rate()
+    mount.restore_slew_rate()
+    assert rates() == ["4x", "2x"]
+    # Nothing is kept now: a second restore sends nothing.
+    mount.restore_slew_rate()
+    assert rates() == ["4x", "2x"]
+    # A held arrow and a client select their own rate at each start.
+    client.sent.clear()
+    assert mount.start_motion(1.0, 0.0)
+    assert mount.start_motion(1.0, 0.0, rate=0.0)
+    mount.restore_slew_rate()
+    assert rates() == ["2x", "1x"]
+    # The next rotation keeps the rate that is on then.
+    client.sent.clear()
+    client.props["TELESCOPE_SLEW_RATE"].elements.update({"1x": True, "2x": False})
+    mount.keep_slew_rate()
+    assert mount.start_motion(0.0, -1.0, rate=1.0)
+    mount.restore_slew_rate()
+    assert rates() == ["4x", "1x"]
+
+
 def _run(mount, command):
     for _step in mount._process_command(command, 1, 0.0):
         pass
@@ -515,7 +554,7 @@ def test_mount_uses_the_rate_signs_of_its_pier_side():
     mount = _mount(FakeClient({}), "usb")
     mount.rate_signs = RateSigns(store)
     mount.rate_signs.load("SAL-33")
-    assert mount.pier_side() is None
+    assert mount.pier_side() == ""
     mount._check_pier_side()
     assert (mount.rate_signs.ra.sign, mount.rate_signs.dec.sign) == (-1.0, 1.0)
     mount.client = FakeClient(

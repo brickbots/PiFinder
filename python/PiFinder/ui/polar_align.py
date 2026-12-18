@@ -10,13 +10,15 @@ fixed relative to the platform and rotate only the platform. During
 adjustment, use only the platform's altitude and azimuth adjusters until
 the displayed push-to offsets reach zero.
 
-With mount control on and an equatorial goto mount connected, the mount
-turns its RA axis between the captures (the rotate_ra command), and the
-wizard captures the three points by itself after the first one. The wizard
-chooses the direction and the angle one time, for both rotations. With the
-tracking setting off, the mount process turns tracking on for the
-rotations. The wizard ends that tracking (the end_rotation_tracking
-command) after the last capture, at a cancel and when it leaves the screen.
+With mount control on and an equatorial goto mount connected when the user
+leaves the intro, the wizard runs in mount mode: the mount turns its RA
+axis between the captures (the rotate_ra command), and the wizard captures
+the three points by itself after the first one. The wizard chooses the mode
+at the start of a measurement, and the direction and the angle one time,
+for both rotations. With the tracking setting off, the mount process turns
+tracking on for the rotations. The wizard ends that tracking (the
+end_rotation_tracking command) after the last capture, at a cancel and
+when it leaves the screen.
 """
 
 import math
@@ -30,6 +32,7 @@ from PiFinder import calc_utils
 from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
 from PiFinder.mountcontrol_interface import (
     RA_ROTATION_MIN_ALT_DEG,
+    counterweight_up,
     local_sidereal_deg,
     plan_ra_rotation,
 )
@@ -60,6 +63,11 @@ MOUNT_ROTATION_MIN_DEG = 10.0
 # Mount mode: the capture waits this long after the mount reports that it
 # is still, for a sharp frame.
 MOUNT_SETTLE_SECS = 2.0
+# Mount mode: the mount process answers a rotate_ra command with a status
+# that has its id. It sends a status at least every 2 s and at once on a
+# change, so without that status after this time the command is lost or
+# the mount process hangs.
+MOUNT_ANSWER_SECS = 5.0
 
 
 def wrap180(angle: float) -> float:
@@ -110,6 +118,10 @@ class UIPolarAlign(UIModule):
         # flop). A session-level preference toggled from the marking menu;
         # only affects three-point solves.
         self.ignore_roll = False
+        # Mount mode (True) or platform mode (False) of this measurement,
+        # chosen when the wizard leaves the intro (_start). None on the
+        # intro.
+        self._use_mount: Optional[bool] = None
         # The correction target as a sky position, and the mount RA at
         # each capture (None without a mount). See _target_altaz_at.
         self.target_radec: Optional[Tuple[float, float]] = None
@@ -121,6 +133,8 @@ class UIPolarAlign(UIModule):
         # mount still must do that rotation before the next capture.
         self._rotation_id = 0
         self._rotation_pending = False
+        # Mount mode: the time.time() of the last rotate_ra command.
+        self._rotation_sent = 0.0
         # Mount mode: True from a rotate_ra command until the wizard sends
         # end_rotation_tracking.
         self._mount_turned = False
@@ -151,6 +165,7 @@ class UIPolarAlign(UIModule):
     def _reset(self):
         self._end_rotation_tracking()
         self.state = PAState.INTRO
+        self._use_mount = None
         self.solves = []
         self._mount_ras = []
         self.result = None
@@ -223,14 +238,34 @@ class UIPolarAlign(UIModule):
         status = self.snapshot.mount_status()
         return status if is_connected(status) else None
 
-    def _mount_mode(self) -> bool:
+    def _mount_available(self) -> bool:
         """Mount control is on and a mount is connected that is not
         alt-az. An alt-az mount cannot turn about the polar axis."""
         status = self._connected_mount()
         return status is not None and not status.altaz
 
+    def _mount_mode(self) -> bool:
+        """True when this measurement runs in mount mode."""
+        return bool(self._use_mount)
+
+    def _mount_lost(self) -> bool:
+        """Mount mode, and the mount is not connected now."""
+        return self._mount_mode() and self._connected_mount() is None
+
+    def _start(self) -> None:
+        """Leave the intro. The mode of the measurement is set here and
+        stays until the next intro: a mount that connects later does not
+        change it."""
+        status = self._connected_mount()
+        if status is not None and status.altaz:
+            self.message(_("Alt-az mount: turn by hand"), 3)
+        self._use_mount = self._mount_available()
+        self.state = PAState.AIM
+
     def _mount_ra(self) -> Optional[float]:
-        """The RA that the mount reports, or None without a mount."""
+        """The RA that the mount reports in mount mode, or None."""
+        if not self._mount_mode():
+            return None
         status = self._connected_mount()
         return None if status is None else status.ra_deg
 
@@ -250,18 +285,24 @@ class UIPolarAlign(UIModule):
         ):
             self.message(_("Need GPS lock"), 2)
             return False
-        lst_deg = local_sidereal_deg(dt, location.lon)
+        hour_angle = wrap180(local_sidereal_deg(dt, location.lon) - status.ra_deg)
         self._rotation_step = plan_ra_rotation(
-            wrap180(lst_deg - status.ra_deg),
+            hour_angle,
             status.dec_deg,
             location.lat,
             MOUNT_ROTATION_DEG,
             MAX_POINTS - max(1, len(self.solves)),
             MOUNT_ROTATION_MIN_DEG,
             self._rotation_min_alt(),
+            status.pier_side,
         )
         if self._rotation_step is None:
-            self.message(_("Start nearer the meridian"), 3)
+            if counterweight_up(hour_angle, status.pier_side):
+                # A goto puts a German equatorial mount on the side of the
+                # meridian with the counterweight down.
+                self.message(_("Counterweight up: goto first"), 3)
+            else:
+                self.message(_("Start nearer the meridian"), 3)
             return False
         return True
 
@@ -275,6 +316,11 @@ class UIPolarAlign(UIModule):
         return max(RA_ROTATION_MIN_ALT_DEG, float(min_alt))
 
     def _rotate_mount(self) -> None:
+        if self._mount_lost():
+            self.message(_("Mount lost"), 2)
+            self._rotation_pending = True
+            self.state = PAState.AIM
+            return
         if self._rotation_step is None and not self._plan_rotation():
             self.state = PAState.AIM
             return
@@ -288,19 +334,26 @@ class UIPolarAlign(UIModule):
         )
         self._rotation_pending = True
         self._mount_turned = True
+        self._rotation_sent = time.time()
         self.state = PAState.ROTATE
 
     def _check_rotation(self) -> None:
         """In ROTATE: capture the next point when the mount reports that
         the rotation is done and the mount is still. After any other end
         the wizard waits in AIM, and SQUARE sends the rotation again. The
-        mount process shows the cause."""
+        mount process shows the cause. Without an answer after
+        MOUNT_ANSWER_SECS the wizard sends a stop, so that a late command
+        does not turn the mount, and waits in AIM."""
         status = self._connected_mount()
         if status is None:
-            self.message(_("Mount did not turn"), 2)
+            self.message(_("Mount lost"), 2)
             self.state = PAState.AIM
             return
         if status.rotation_id != self._rotation_id:
+            if time.time() - self._rotation_sent > MOUNT_ANSWER_SECS:
+                self.command_queues["mountcontrol"].put({"type": "stop_movement"})
+                self.message(_("Mount did not answer"), 2)
+                self.state = PAState.AIM
             return
         if status.rotation == ROTATION_TURNING:
             return
@@ -507,7 +560,7 @@ class UIPolarAlign(UIModule):
 
     def _draw_intro(self):
         y = self.display_class.titlebar_height + 6
-        mount = self._mount_mode()
+        mount = self._mount_available()
         self.draw.text(
             (10, y),
             _("MOUNT PA") if mount else _("PLATFORM PA"),
@@ -546,10 +599,28 @@ class UIPolarAlign(UIModule):
             font=self.fonts.bold.font,
             fill=self.colors.get(255),
         )
+        # The mode of this measurement, at the right of the title, on the
+        # baseline of the title.
+        mode = _("MOUNT") if self._mount_mode() else _("PLATFORM")
+        ascent, _descent = self.fonts.bold.font.getmetrics()
+        self.draw.text(
+            (self.display_class.resX - 2, y + ascent),
+            mode,
+            font=self.fonts.base.font,
+            fill=self.colors.get(128),
+            anchor="rs",
+        )
         y += self.fonts.bold.height + 6
 
-        turn = self._rotation_pending and self._mount_mode()
-        if turn:
+        mount = self._mount_mode()
+        turn = mount and self._rotation_pending
+        if self._mount_lost():
+            guidance = [
+                _("Mount lost."),
+                _("Connect it, then"),
+                _("try again."),
+            ]
+        elif turn:
             guidance = [
                 _("The mount did"),
                 _("not finish the"),
@@ -560,6 +631,11 @@ class UIPolarAlign(UIModule):
                 _("Aim away from"),
                 _("the pole, wait"),
                 _("for a solve."),
+            ]
+        elif mount:
+            guidance = [
+                _("Capture at this"),
+                _("position."),
             ]
         elif point_number == 2:
             guidance = [
@@ -746,15 +822,12 @@ class UIPolarAlign(UIModule):
             # Back to wherever stats was opened from.
             self.state = self._stats_return
         elif self.state == PAState.INTRO:
-            status = self._connected_mount()
-            if status is not None and status.altaz:
-                self.message(_("Alt-az mount: turn by hand"), 3)
-            self.state = PAState.AIM
+            self._start()
         elif self.state == PAState.AIM:
             self._capture_or_turn()
         elif self.state == PAState.ADJUST:
             self._reset()
-            self.state = PAState.AIM
+            self._start()
         self.update(force=True)
 
     def _capture_or_turn(self) -> None:
@@ -763,7 +836,10 @@ class UIPolarAlign(UIModule):
         before the next capture. A parked mount does not turn."""
         if self._mount_mode():
             status = self._connected_mount()
-            if status is not None and status.parked:
+            if status is None:
+                self.message(_("Mount lost"), 2)
+                return
+            if status.parked:
                 self.message(_("Mount parked"), 2)
                 return
             if self._rotation_pending:
@@ -823,6 +899,11 @@ class UIPolarAlign(UIModule):
         self.state = PAState.STATS
         return True
 
+    def _flow_state(self) -> PAState:
+        """The state of the capture flow. In STATS it is the state that
+        STATS returns to."""
+        return self._stats_return if self.state == PAState.STATS else self.state
+
     def _update_roll_label(self):
         """Roll option shows the current state: on = roll used in the fit."""
         self.marking_menu.down.label = (
@@ -830,16 +911,31 @@ class UIPolarAlign(UIModule):
         )
 
     def mm_toggle_roll(self, _marking_menu, _menu_item) -> bool:
-        """Toggle the RA/Dec-only (ignore camera roll) fit and recompute."""
+        """Toggle the RA/Dec-only (ignore camera roll) fit and recompute.
+        During a turn or a capture the new fit waits for the compute after
+        the last capture: a compute now would end the capture flow."""
         self.ignore_roll = not self.ignore_roll
         self._update_roll_label()
         self.message(_("Roll Off") if self.ignore_roll else _("Roll On"), 1)
-        if self.result is not None and len(self.solves) >= 2:
+        if (
+            self.result is not None
+            and len(self.solves) >= 2
+            and self._flow_state() not in (PAState.ROTATE, PAState.WAIT_SOLVE)
+        ):
             self._compute()
         return True
 
     def mm_redo_point(self, _marking_menu, _menu_item) -> bool:
-        """Drop just the last captured point and re-aim it."""
+        """Drop just the last captured point and re-aim it. Not during a
+        turn or a capture: the mount turns, or the next capture follows,
+        for the point after the last one."""
+        flow = self._flow_state()
+        if flow == PAState.ROTATE:
+            self.message(_("Not during a turn"), 2)
+            return True
+        if flow == PAState.WAIT_SOLVE:
+            self.message(_("Not during a capture"), 2)
+            return True
         if not self.solves:
             self.message(_("No points"), 1)
             return True

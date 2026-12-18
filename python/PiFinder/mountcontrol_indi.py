@@ -28,7 +28,6 @@ from PiFinder.target_follow import SIDEREAL_DEG_PER_DAY, wrap_degrees
 from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
 from PiFinder.mount_rate_signs import (
     FILE_NAME as RATE_SIGNS_FILE_NAME,
-    PIER_SIDES,
     RateSigns,
     RateSignStore,
 )
@@ -50,7 +49,7 @@ from PiFinder.mountcontrol_interface import (
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import MountInfo
+from PiFinder.types.mount import PIER_EAST, PIER_WEST, MountInfo
 
 if TYPE_CHECKING:
 
@@ -273,6 +272,9 @@ class MountControlIndi(MountControlBase):
         # their labels.
         self.available_slew_rates: List[str] = []
         self.slew_rate_labels: dict[str, str] = {}
+        # The TELESCOPE_SLEW_RATE element that was on at keep_slew_rate,
+        # until restore_slew_rate. Empty when no element was on.
+        self._slew_rate_before: Optional[str] = None
 
         # Location is synced at init and again when it changes.
         self.last_periodic_update: float = 0.0
@@ -944,6 +946,14 @@ class MountControlIndi(MountControlBase):
             return False
         return any(self._switch_on(name, element) for name, element in ALTAZ_SWITCHES)
 
+    def pier_side(self) -> str:
+        """The element that is on in TELESCOPE_PIER_SIDE, or empty for a
+        driver without the property or without a side."""
+        if self.device is None:
+            return ""
+        side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
+        return side if side in (PIER_EAST, PIER_WEST) else ""
+
     def adjust_mount_drift_rates(
         self,
         drift_rate_adjustment_ra: float,
@@ -1151,15 +1161,6 @@ class MountControlIndi(MountControlBase):
                 0.0 if "TRACK_RATE_DE" in reversed_axes else dec_rate_deg_s,
             )
         return reversed_axes is not None
-
-    def pier_side(self) -> Optional[str]:
-        """PIER_EAST or PIER_WEST from TELESCOPE_PIER_SIDE, or None."""
-        if self.device is None:
-            return None
-        for side in PIER_SIDES:
-            if self.client.get_value(self.device, "TELESCOPE_PIER_SIDE", side) is True:
-                return side
-        return None
 
     def _check_pier_side(self) -> None:
         """Use the signs of the current pier side. Some drivers turn the
@@ -1376,7 +1377,6 @@ class MountControlIndi(MountControlBase):
             return info
         connection, port, baud = self._link()
         track_mode, track_label = self._switch_label("TELESCOPE_TRACK_MODE")
-        pier_side, _label = self._switch_label("TELESCOPE_PIER_SIDE")
         tracking = self.client.get_value(
             self.device, "TELESCOPE_TRACK_STATE", "TRACK_ON"
         )
@@ -1395,7 +1395,7 @@ class MountControlIndi(MountControlBase):
             tracking=tracking if isinstance(tracking, bool) else None,
             track_mode=track_mode,
             track_mode_label=track_label,
-            pier_side=pier_side,
+            pier_side=self.pier_side(),
         )
 
     def held_rate_element(self) -> Optional[str]:
@@ -1445,6 +1445,19 @@ class MountControlIndi(MountControlBase):
             moved = self._set_switch("TELESCOPE_MOTION_WE", element) or moved
         logger.info("Continuous move N %+.2f E %+.2f: %s", north, east, moved)
         return moved
+
+    def keep_slew_rate(self) -> None:
+        """Keep the TELESCOPE_SLEW_RATE element that is on now, for
+        restore_slew_rate. A second call before restore_slew_rate keeps the
+        first element: the rate then can be one that PiFinder set for the
+        RA rotation."""
+        if self._slew_rate_before is None:
+            self._slew_rate_before, _label = self._switch_label("TELESCOPE_SLEW_RATE")
+
+    def restore_slew_rate(self) -> None:
+        element, self._slew_rate_before = self._slew_rate_before, None
+        if element and self._set_switch("TELESCOPE_SLEW_RATE", element):
+            logger.info("Slew rate %s again", element)
 
     def continuous_motion(self) -> bool:
         """INDI drivers move an alt-az mount with TELESCOPE_MOTION_NS/WE in
