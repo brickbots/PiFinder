@@ -783,6 +783,17 @@ def test_the_altitude_shows_only_when_it_is_known():
     assert [t[0] for t in _drawn(d, _connected(), state)[0]][-2] == "GoTo M 31?"
 
 
+def test_the_popup_says_follow_for_a_moving_object():
+    d = get_display("headless_176")
+    state = MountPageState()
+    state.ask("goto", NOW, name="ISS", follow=True)
+    values = [t[0] for t in _drawn(d, _connected(), state)[0]]
+    assert values[-2:] == [
+        "Follow ISS?",
+        f"{SQUARE_KEY} Follow, {ICON_UP}{ICON_DOWN} list",
+    ]
+
+
 class _Snapshot:
     def __init__(self, ready):
         self.ready = ready

@@ -410,6 +410,8 @@ Follow a moving object
    Press **5** on a satellite to follow it.  A comet or an asteroid that moves 60
    arcseconds per hour or more also gets a follow.  Other objects, the planets and
    the Moon too, get a normal GoTo.  A follow needs the location and the time.
+   With **Next** or **Prev**, the popup box asks **Follow ISS?** for such an
+   object, with no altitude, and **SQUARE** starts the follow.
 
    A satellite moves fast, so the mount slews to a point ahead of it and waits
    there.  A satellite below the meet altitude gets a meet point on its next pass
