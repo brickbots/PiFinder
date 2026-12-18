@@ -16,6 +16,21 @@ if TYPE_CHECKING:
 # does not run or hangs.
 STATUS_MAX_AGE_S = 5.0
 
+# The state of the last RA rotation (MountStatus.rotation). TURNING lasts
+# until the mount is still again. Only DONE permits a capture.
+ROTATION_TURNING = "turning"
+ROTATION_DONE = "done"
+ROTATION_TIMEOUT = "timeout"
+ROTATION_STOPPED = "stopped"
+ROTATION_REFUSED = "refused"
+ROTATION_STALE = "stale"
+ROTATION_FAILED = "failed"
+
+# The elements of the INDI property TELESCOPE_PIER_SIDE (MountStatus.pier_side
+# and MountInfo.pier_side).
+PIER_EAST = "PIER_EAST"
+PIER_WEST = "PIER_WEST"
+
 
 @dataclass(frozen=True)
 class MountStatus:
@@ -38,6 +53,11 @@ class MountStatus:
     the goto target of date, or None before the first goto.
     ``mount_type`` is the INDI ``TELESCOPE_MOUNT_TYPE`` element of the
     mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
+    ``rotation_id`` is the id of the last rotate_ra command and
+    ``rotation`` is its state (ROTATION_*), empty before the first one.
+    ``altaz`` is True when the driver reports an alt-az mount.
+    ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
+    not report it.
     """
 
     phase: str
@@ -56,6 +76,10 @@ class MountStatus:
     target_ra_deg: Optional[float] = None
     target_dec_deg: Optional[float] = None
     mount_type: str = ""
+    rotation_id: int = 0
+    rotation: str = ""
+    altaz: bool = False
+    pier_side: str = ""
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
