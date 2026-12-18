@@ -899,6 +899,11 @@ class UIPolarAlign(UIModule):
         self.state = PAState.STATS
         return True
 
+    def _flow_state(self) -> PAState:
+        """The state of the capture flow. In STATS it is the state that
+        STATS returns to."""
+        return self._stats_return if self.state == PAState.STATS else self.state
+
     def _update_roll_label(self):
         """Roll option shows the current state: on = roll used in the fit."""
         self.marking_menu.down.label = (
@@ -906,16 +911,31 @@ class UIPolarAlign(UIModule):
         )
 
     def mm_toggle_roll(self, _marking_menu, _menu_item) -> bool:
-        """Toggle the RA/Dec-only (ignore camera roll) fit and recompute."""
+        """Toggle the RA/Dec-only (ignore camera roll) fit and recompute.
+        During a turn or a capture the new fit waits for the compute after
+        the last capture: a compute now would end the capture flow."""
         self.ignore_roll = not self.ignore_roll
         self._update_roll_label()
         self.message(_("Roll Off") if self.ignore_roll else _("Roll On"), 1)
-        if self.result is not None and len(self.solves) >= 2:
+        if (
+            self.result is not None
+            and len(self.solves) >= 2
+            and self._flow_state() not in (PAState.ROTATE, PAState.WAIT_SOLVE)
+        ):
             self._compute()
         return True
 
     def mm_redo_point(self, _marking_menu, _menu_item) -> bool:
-        """Drop just the last captured point and re-aim it."""
+        """Drop just the last captured point and re-aim it. Not during a
+        turn or a capture: the mount turns, or the next capture follows,
+        for the point after the last one."""
+        flow = self._flow_state()
+        if flow == PAState.ROTATE:
+            self.message(_("Not during a turn"), 2)
+            return True
+        if flow == PAState.WAIT_SOLVE:
+            self.message(_("Not during a capture"), 2)
+            return True
         if not self.solves:
             self.message(_("No points"), 1)
             return True

@@ -1947,6 +1947,62 @@ def test_polar_align_stops_an_unanswered_turn(polar_rig):
 
 
 @pytest.mark.integration
+def test_polar_align_keeps_the_points_during_a_turn_and_a_capture(
+    polar_rig, monkeypatch
+):
+    """REDO PT does not drop a point while the mount turns or the wizard
+    waits for the capture after a turn, also from STATS. The roll toggle
+    there changes the fit setting only."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Not during a turn", 2)
+    assert module.state == PAState.ROTATE and len(module.solves) == 1
+
+    ra += first["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Not during a capture", 2)
+    assert module.state == PAState.WAIT_SOLVE and len(module.solves) == 1
+
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
+    second = polar_rig.sent()
+    assert module.state == PAState.ROTATE and len(module.solves) == 2
+    # STATS during the second turn computes a result from two points.
+    module.mm_stats(None, None)
+    assert module.state == PAState.STATS and module.result is not None
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Not during a turn", 2)
+    assert len(module.solves) == 2
+    module.mm_toggle_roll(None, None)
+    assert module.ignore_roll
+    assert module.state == PAState.STATS
+    assert polar_rig.mount_queue.empty()
+    module.key_square()
+    assert module.state == PAState.ROTATE
+
+    ra += second["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"])
+    assert module.state == PAState.ADJUST
+    assert module.result["n_points"] == 3 and module.result["ignore_roll"]
+    # After the captures the toggle computes again, and REDO PT drops.
+    module.mm_toggle_roll(None, None)
+    assert not module.result["ignore_roll"]
+    module.mm_redo_point(None, None)
+    assert module.state == PAState.AIM and len(module.solves) == 2
+
+
+@pytest.mark.integration
 def test_polar_align_ends_the_rotation_tracking_at_a_cancel_and_an_exit(polar_rig):
     """The tracking for the rotations stays on between the rotations and
     ends when the wizard is cancelled or left."""

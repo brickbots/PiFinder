@@ -6,7 +6,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 09:42+0100\n"
+"POT-Creation-Date: 2026-12-18 09:43+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: xxxxxx <xxxxx@xxxxx.com>\n"
 "Language: fr_FR\n"
@@ -3636,22 +3636,32 @@ msgid "Need 2 points"
 msgstr "2 points requis"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:903 PiFinder/ui/polar_align.py:910
+#: PiFinder/ui/polar_align.py:908 PiFinder/ui/polar_align.py:917
 msgid "Roll Off"
 msgstr "Sans Roll"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:903 PiFinder/ui/polar_align.py:910
+#: PiFinder/ui/polar_align.py:908 PiFinder/ui/polar_align.py:917
 msgid "Roll On"
 msgstr "Avec Roll"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:918
+#: PiFinder/ui/polar_align.py:932
+msgid "Not during a turn"
+msgstr "Pas pendant une rotation"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:935
+msgid "Not during a capture"
+msgstr "Pas pendant une capture"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:938
 msgid "No points"
 msgstr "Aucun point"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:925
+#: PiFinder/ui/polar_align.py:945
 msgid "Dropped point"
 msgstr "Point retiré"
 
