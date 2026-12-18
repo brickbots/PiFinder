@@ -30,6 +30,10 @@ def _object_list():
     module.messages = []
     module.message = lambda text, timeout=2: module.messages.append(text)
     module.update = lambda *args, **kwargs: None
+    module.config_object = SimpleNamespace(
+        get_option=lambda option, default=None: default,
+        set_option=lambda option, value: None,
+    )
     return module
 
 
