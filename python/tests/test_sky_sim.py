@@ -287,3 +287,80 @@ def test_path_moves_blurs_and_stops():
     # After the last waypoint the telescope stays there.
     clock[0] += 10
     assert _j2000(sim.next_message()) == pytest.approx((120.0, 0.0), abs=1e-6)
+
+
+# Tours: the scenario files and the saved tours
+
+
+@pytest.fixture
+def user_tours(monkeypatch, tmp_path):
+    monkeypatch.setattr(sky_sim, "USER_SCENARIO_DIR", tmp_path / "sky_sim")
+    return tmp_path / "sky_sim"
+
+
+def test_every_repository_tour_loads_with_a_description(user_tours):
+    tours = sky_sim.list_tours()
+    names = {tour["name"] for tour in tours}
+    assert {"tracking_m31", "tour_summer", "tour_winter"} <= names
+    for tour in tours:
+        assert "error" not in tour, tour
+        assert tour["description"], tour["name"]
+        assert not tour["saved"]
+
+
+def test_a_saved_tour_is_in_the_list_and_loads_by_name(user_tours):
+    values = {"source": "fixed_radec", "ra_deg": 10.0, "dec_deg": 20.0}
+    sky_sim.save_tour("my_tour", values)
+    saved = [tour for tour in sky_sim.list_tours() if tour["saved"]]
+    assert [tour["name"] for tour in saved] == ["my_tour"]
+    assert SkySimSettings.load("my_tour").ra_deg == 10.0
+    assert sky_sim.delete_tour("my_tour")
+    assert not sky_sim.delete_tour("my_tour")
+
+
+@pytest.mark.parametrize(
+    "name, values",
+    [
+        ("tracking_m31", {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}),
+        ("../escape", {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}),
+        ("", {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}),
+        ("no_dec", {"source": "fixed_radec", "ra_deg": 1.0}),
+        ("unknown_key", {"source": "path", "path": [], "speed": 3}),
+        ("not_a_dict", ["source"]),
+    ],
+)
+def test_save_tour_refuses(user_tours, name, values):
+    with pytest.raises(ValueError):
+        sky_sim.save_tour(name, values)
+    assert not list(user_tours.glob("*.json")) if user_tours.exists() else True
+
+
+def test_a_path_from_the_web_page_runs(user_tours):
+    values = {
+        "source": "path",
+        "description": "2 points",
+        "rate_hz": 2.0,
+        "offset_ra_deg": 0.0,
+        "offset_dec_deg": 0.0,
+        "noise_arcsec": 0.0,
+        "path": [
+            {"t": 0, "ra": 10.0, "dec": 20.0},
+            {"t": 10, "ra": 12.0, "dec": 20.0},
+        ],
+    }
+    clock = [1000.0]
+    simulator = SkySimulator(
+        SkySimSettings.from_dict(values),
+        lambda: NOW,
+        clock=lambda: clock[0],
+        name="trajectory",
+    )
+    assert simulator.status()["name"] == "trajectory"
+    assert simulator.status()["source"] == "path"
+    # The path starts at the first solve.
+    assert isinstance(simulator.next_message(), SuccessfulSolve)
+    clock[0] += 5.0
+    message = simulator.next_message()
+    assert isinstance(message, SuccessfulSolve)
+    assert message.camera.RA == pytest.approx(11.0, abs=0.01)
+    assert message.camera.Dec == pytest.approx(20.0, abs=0.01)

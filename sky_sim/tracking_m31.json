@@ -1,5 +1,6 @@
 {
   "source": "fixed_radec",
+  "description": "A tracking telescope on M31.",
   "ra_deg": 10.6847,
   "dec_deg": 41.2687,
   "offset_ra_deg": 0.0,

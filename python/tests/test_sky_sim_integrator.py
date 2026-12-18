@@ -51,3 +51,57 @@ def test_integrator_publishes_the_simulated_pointing(monkeypatch):
     assert pointing is not None, "no solve from the sky simulator"
     assert pointing.RA == pytest.approx(10.6847, abs=0.05)
     assert pointing.Dec == pytest.approx(41.2687, abs=0.05)
+
+
+class Recorder:
+    def __init__(self):
+        self.sky_sim = "unset"
+
+    def set_sky_sim(self, value):
+        self.sky_sim = value
+
+    def datetime(self):
+        return None
+
+    def location(self):
+        return None
+
+
+def test_a_web_command_starts_and_stops_the_simulator():
+    shared_state = Recorder()
+    console = Queue()
+    simulator = integrator._sky_sim_command(
+        ("sky_sim_start", {"name": "tracking_m31"}), None, shared_state, console
+    )
+    assert simulator is not None
+    assert shared_state.sky_sim["name"] == "tracking_m31"
+    custom = {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}
+    simulator = integrator._sky_sim_command(
+        ("sky_sim_start", {"name": "point", "settings": custom}),
+        simulator,
+        shared_state,
+        console,
+    )
+    assert simulator.settings.ra_deg == 1.0
+    assert shared_state.sky_sim["source"] == "fixed_radec"
+    assert (
+        integrator._sky_sim_command(
+            ("sky_sim_stop", None), simulator, shared_state, console
+        )
+        is None
+    )
+    assert shared_state.sky_sim is None
+    kinds = [console.get()[0] for _ in range(3)]
+    assert kinds == ["SIM", "SIM", "SIM"]
+
+
+def test_bad_settings_do_not_start_the_simulator():
+    shared_state = Recorder()
+    console = Queue()
+    bad = {"name": "x", "settings": {"source": "fixed_radec"}}
+    assert (
+        integrator._sky_sim_command(("sky_sim_start", bad), None, shared_state, console)
+        is None
+    )
+    assert shared_state.sky_sim is None
+    assert console.get()[0] == "WARNING"

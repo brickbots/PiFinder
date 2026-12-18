@@ -5570,6 +5570,294 @@ msgstr ""
 msgid "Do It"
 msgstr "Ausführen"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "A trajectory needs 2 points or more."
+msgstr "Eine Bahn braucht 2 Punkte oder mehr."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Bad RA or Dec"
+msgstr "RA oder Dec ungültig"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Blur above (°/s)"
+msgstr "Unschärfe über (°/s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Clear"
+msgstr "Löschen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Click the map for the start point, the waypoints and the end point."
+msgstr "Klicke auf die Karte für Startpunkt, Wegpunkte und Endpunkt."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Dec (J2000)"
+msgstr "Dec (J2000)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Delete the tour?"
+msgstr "Tour löschen?"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Dev"
+msgstr "Dev"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Failure rate (0-1)"
+msgstr "Fehlerrate (0-1)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Faster than the blur limit: solves fail while the telescope moves."
+msgstr "Schneller als die Unschärfegrenze: Lösungen schlagen fehl, solange das Teleskop sich bewegt."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Follow"
+msgstr "Folgen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No location: no horizon, no alt/az tours"
+msgstr "Kein Standort: kein Horizont, keine Alt/Az-Touren"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No pointing"
+msgstr "Keine Ausrichtung"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Noise (arcsec)"
+msgstr "Rauschen (Bogensek.)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Off: solves come from the camera"
+msgstr "Aus: Lösungen kommen von der Kamera"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point"
+msgstr "Zeigen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point and Trajectory use these values. A tour has its own values."
+msgstr "Zeigen und Bahn nutzen diese Werte. Eine Tour hat eigene Werte."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Pointing error Dec (°)"
+msgstr "Ausrichtfehler Dec (°)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Pointing error RA (°)"
+msgstr "Ausrichtfehler RA (°)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "RA (J2000)"
+msgstr "RA (J2000)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Run"
+msgstr "Start"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scope"
+msgstr "Teleskop"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Show"
+msgstr "Anzeigen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky sim error"
+msgstr "Himmelssim. Fehler"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky sim off"
+msgstr "Himmelssim. aus"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky sim on"
+msgstr "Himmelssim. an"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Sky simulator"
+msgstr "Himmelssimulator"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Solves per second"
+msgstr "Lösungen pro Sekunde"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop at each point (s)"
+msgstr "Halt an jedem Punkt (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The total duration must be longer than the stops."
+msgstr "Die Gesamtdauer muss länger als die Halte sein."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Total duration (s)"
+msgstr "Gesamtdauer (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tour name"
+msgstr "Tourname"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tour saved"
+msgstr "Tour gespeichert"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tours"
+msgstr "Touren"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Trajectory"
+msgstr "Bahn"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Undo"
+msgstr "Rückgängig"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Zenith"
+msgstr "Zenit"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Zoom in"
+msgstr "Vergrößern"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Zoom out"
+msgstr "Verkleinern"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "saved"
+msgstr "gespeichert"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click adds waypoint {n} to the trajectory. Run it in the Trajectory tab."
+msgstr "Ein Klick fügt Wegpunkt {n} zur Bahn hinzu. Starte sie im Tab Bahn."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click does nothing."
+msgstr "Ein Klick bewirkt nichts."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click moves the simulated telescope from its pointing to that point at {speed} °/s. Then it tracks."
+msgstr "Ein Klick bewegt das simulierte Teleskop von seiner Ausrichtung mit {speed} °/s zu diesem Punkt. Dann führt es nach."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click on the map, or the RA and Dec below, points the simulated telescope. It then tracks."
+msgstr "Ein Klick auf die Karte oder RA und Dec unten richten das simulierte Teleskop aus. Dann führt es nach."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click sends a GoTo to the mount. The mount syncs on the current solve, then slews. It refuses a target below the altitude limit."
+msgstr "Ein Klick sendet ein GoTo an die Montierung. Sie synchronisiert auf die aktuelle Lösung und schwenkt dann. Ziele unter der Höhengrenze lehnt sie ab."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A click starts the simulator with a tracking telescope at that point. It jumps there at once."
+msgstr "Ein Klick startet den Simulator mit einem nachführenden Teleskop auf diesem Punkt. Es springt sofort dorthin."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Add a waypoint"
+msgstr "Wegpunkt hinzufügen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Click on the map:"
+msgstr "Klick auf die Karte:"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Confirm each GoTo"
+msgstr "Jedes GoTo bestätigen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Drag: move the map. Wheel or pinch: zoom."
+msgstr "Ziehen: Karte bewegen. Rad oder Zwei-Finger: Zoom."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "GoTo with the mount"
+msgstr "GoTo mit der Montierung"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "GoTo {position}?"
+msgstr "GoTo {position}?"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "It replaces the run of {name}."
+msgstr "Es ersetzt den Lauf von {name}."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Jump"
+msgstr "Springen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No mount connected"
+msgstr "Keine Montierung verbunden"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "No mount is connected. Connect one on the Mount page."
+msgstr "Keine Montierung verbunden. Verbinde eine auf der Seite Montierung."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Nothing"
+msgstr "Nichts"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point the simulator"
+msgstr "Simulator ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Slew at the slew speed"
+msgstr "Mit Schwenkgeschwindigkeit schwenken"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Slew speed (°/s)"
+msgstr "Schwenkgeschwindigkeit (°/s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Solves fail during the move: the slew speed is above the blur limit."
+msgstr "Lösungen schlagen während der Bewegung fehl: die Schwenkgeschwindigkeit liegt über der Unschärfegrenze."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop the mount"
+msgstr "Montierung stoppen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The mount is parked. Unpark it on the Mount page."
+msgstr "Die Montierung ist geparkt. Entparke sie auf der Seite Montierung."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The mount moves at once. This can be a real telescope."
+msgstr "Die Montierung bewegt sich sofort. Das kann ein echtes Teleskop sein."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The simulator does not follow the mount now. Run a tour with the mount source, for example clouds."
+msgstr "Der Simulator folgt der Montierung jetzt nicht. Starte eine Tour mit der Quelle mount, zum Beispiel clouds."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The solves come from the camera."
+msgstr "Die Lösungen kommen von der Kamera."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "There is no pointing now, so the telescope jumps."
+msgstr "Es gibt jetzt keine Ausrichtung, also springt das Teleskop."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "You confirm each GoTo before the mount moves."
+msgstr "Du bestätigst jedes GoTo, bevor die Montierung sich bewegt."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "click: GoTo here"
+msgstr "Klick: GoTo hierhin"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "click: add a waypoint"
+msgstr "Klick: Wegpunkt hinzufügen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "click: point here"
+msgstr "Klick: hierhin ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "mount"
+msgstr "Montierung"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

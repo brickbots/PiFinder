@@ -48,6 +48,7 @@ from PiFinder.battery_bq25895 import (
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.calc_utils import sf_utils
+from PiFinder.sky_sim import SKY_SIM_COMMANDS
 from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
@@ -527,6 +528,26 @@ LONG_NUMBER_CODES = {
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
+
+
+def forward_dev_command(command, integrator_queue, mount_queue) -> None:
+    """Send a (name, argument) command of the sky simulator page on: the
+    start and stop of the simulator to the integrator, a GoTo (J2000) and a
+    stop to the mount process."""
+    name, argument = command
+    if name in SKY_SIM_COMMANDS:
+        integrator_queue.put(command)
+    elif name == "mount_goto":
+        mount_queue.put(
+            {
+                "type": "goto_target",
+                "ra": argument["ra"],
+                "dec": argument["dec"],
+                "epoch": "J2000",
+            }
+        )
+    elif name == "mount_stop":
+        mount_queue.put({"type": "stop_movement"})
 
 
 def show_status_message(menu_manager, console, message) -> None:
@@ -1093,7 +1114,14 @@ def main(
                     ui_command = ui_queue.get(block=False)
                 except queue.Empty:
                     ui_command = None
-                if ui_command == "set_brightness":
+                if isinstance(ui_command, tuple):
+                    # The commands of the sky simulator page. A tuple holds
+                    # a dict: test it before the "in" tests below, which
+                    # hash the command.
+                    forward_dev_command(
+                        ui_command, integrator_command_queue, mountcontrol_queue
+                    )
+                elif ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     menu_manager.jump_to_label("recent")

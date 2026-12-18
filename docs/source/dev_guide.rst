@@ -780,8 +780,33 @@ and to record demo videos.
 ``--sky-sim`` takes one of these values:
 
 - ``default``: follow the INDI mount, with the default settings.
-- A scenario name: ``NAME`` loads ``sky_sim/NAME.json`` in the repository.
+- A scenario name: ``NAME`` loads ``sky_sim/NAME.json`` in the repository,
+  or else ``~/PiFinder_data/sky_sim/NAME.json``.
 - The path of a settings file (JSON).
+
+The web page **Dev > Sky simulator** starts and stops the simulator while
+PiFinder runs, also without ``--sky-sim``. It shows a sky map with the live
+pointing (red) and the mount position (green). It has four tabs:
+
+- **Tours**: run or show a scenario of ``sky_sim/`` or a saved tour.
+- **Point**: point a tracking telescope at a clicked position or at an RA
+  and Dec. **Jump** puts it there at once. **Slew** moves it there from the
+  current pointing at the slew speed.
+- **Trajectory**: click the start point, the waypoints and the end point, and
+  give the total duration. The time of each leg is in proportion to its
+  length. **Run** starts the path. **Save** writes it to
+  ``~/PiFinder_data/sky_sim/``.
+- **Settings**: the noise, failure rate, pointing error, solve rate, blur
+  limit and slew speed for Point and Trajectory.
+
+The options under the map select what a click does: nothing, point the
+simulator, add a waypoint, or send a GoTo to the mount. The Point and
+Trajectory tabs select their option. A line under the options tells what the
+next click does. A GoTo needs a connected mount and waits for a confirmation,
+unless **Confirm each GoTo** is off. The simulated sky follows a GoTo only
+with the ``mount`` source, for example the ``clouds`` tour.
+
+While the simulator runs, the title bar shows the hollow camera icon.
 
 The **source** setting tells where the telescope points:
 
@@ -828,6 +853,7 @@ The repository has these scenarios in ``sky_sim/``:
 - ``dobsonian``: a Dobsonian that points south at 45° altitude.
 - ``tracking_m31``: a tracking telescope on M 31.
 - ``pushto_m13``: a push-to from Vega to M 13 in two moves.
+- ``tour_summer``, ``tour_winter``: 20 s on each of five or six objects.
 
 This file is an example of a mount with clouds:
 

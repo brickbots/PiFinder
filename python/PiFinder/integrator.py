@@ -39,12 +39,14 @@ import copy
 import logging
 import queue
 import time
-from typing import Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import quaternion  # numpy-quaternion
 
 import PiFinder.calc_utils as calc_utils
+import PiFinder.i18n  # noqa: F401
 from PiFinder import config
 from PiFinder import state_utils
 from PiFinder.multiproclogging import MultiprocLogging
@@ -57,7 +59,7 @@ from PiFinder.optics import (
 )
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 import PiFinder.pointing_model.quaternion_transforms as qt
-from PiFinder.sky_sim import SkySimSettings, SkySimulator
+from PiFinder.sky_sim import SKY_SIM_COMMANDS, SkySimSettings, SkySimulator
 from PiFinder.telemetry import TelemetryManager
 from PiFinder.types.positioning import (
     FailedSolve,
@@ -69,6 +71,13 @@ from PiFinder.types.positioning import (
     SolveSource,
     SuccessfulSolve,
 )
+
+# Mypy i8n fix
+if TYPE_CHECKING:
+
+    def _(a) -> Any:
+        return a
+
 
 logger = logging.getLogger("IMU.Integrator")
 
@@ -262,13 +271,27 @@ def integrator(
                 SkySimSettings.load(sky_sim),
                 shared_state.datetime,
                 location=shared_state.location,
+                name=Path(sky_sim).stem,
             )
+            shared_state.set_sky_sim(simulator.status())
             logger.info("Solves come from the sky simulator (%s)", sky_sim)
 
         while True:
             state_utils.sleep_for_framerate(shared_state)
 
-            telemetry.poll_commands(command_queue)
+            command = _next_command(command_queue)
+            if command is not None and command[0] in SKY_SIM_COMMANDS:
+                was_simulating = simulator is not None
+                simulator = _sky_sim_command(
+                    command, simulator, shared_state, console_queue
+                )
+                if was_simulating and simulator is None:
+                    # Back to the camera: forget the simulated sky.
+                    estimate = PointingEstimate()
+                    idr.reset()
+                    last_published_time = time.time()
+            elif command is not None:
+                telemetry.handle_command(*command)
 
             pointing_updated = False
 
@@ -517,6 +540,56 @@ def _get_alt_az(ra_deg, dec_deg, location, dt) -> tuple[float | None, float | No
         return None, None
     calc_utils.sf_utils.set_location(location.lat, location.lon, location.altitude)
     return calc_utils.sf_utils.radec_to_altaz(ra_deg, dec_deg, dt)
+
+
+def _next_command(command_queue) -> Optional[tuple]:
+    """The next (name, argument) command, or None. Other items are lost."""
+    if command_queue is None:
+        return None
+    try:
+        command = command_queue.get(block=False)
+    except queue.Empty:
+        return None
+    if isinstance(command, tuple) and len(command) == 2:
+        return command
+    return None
+
+
+def _sky_sim_command(
+    command: tuple, simulator: Optional[SkySimulator], shared_state, console_queue
+) -> Optional[SkySimulator]:
+    """Start or stop the sky simulator from the web page. Return the
+    simulator that runs after the command, or None.
+
+    "sky_sim_start" takes {"name": scenario} or {"name": label, "settings":
+    {...}}. A new simulator replaces the one that runs."""
+    name, arg = command
+    if simulator is not None:
+        simulator.stop()
+        simulator = None
+    if name == "sky_sim_stop":
+        shared_state.set_sky_sim(None)
+        console_queue.put(["SIM", _("Sky sim off")])
+        logger.info("Sky simulator stopped, solves come from the camera")
+        return None
+    try:
+        label = str(arg.get("name", "custom"))
+        if "settings" in arg:
+            settings = SkySimSettings.from_dict(arg["settings"])
+        else:
+            settings = SkySimSettings.load(label)
+    except (AttributeError, OSError, TypeError, ValueError) as e:
+        logger.error("Sky simulator not started: %s", e)
+        shared_state.set_sky_sim(None)
+        console_queue.put(["WARNING", _("Sky sim error")])
+        return None
+    simulator = SkySimulator(
+        settings, shared_state.datetime, location=shared_state.location, name=label
+    )
+    shared_state.set_sky_sim(simulator.status())
+    console_queue.put(["SIM", _("Sky sim on")])
+    logger.info("Solves come from the sky simulator (%s)", label)
+    return simulator
 
 
 def _drain_queue(q):

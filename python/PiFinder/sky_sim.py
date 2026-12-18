@@ -38,7 +38,8 @@ error (a fixed offset that a scenario can change) + noise. A solve also
 fails at the failure rate (clouds, too few stars).
 
 The settings come from a JSON file, or a scenario name: NAME loads
-sky_sim/NAME.json in the repository. "events" change settings at a time in
+sky_sim/NAME.json in the repository, or else ~/PiFinder_data/sky_sim/NAME.json
+(the tours that the web page saves). "events" change settings at a time in
 seconds after the start, for example clouds:
 
     {"rate_hz": 1.0, "offset_ra_deg": 1.5, "offset_dec_deg": -0.8,
@@ -52,6 +53,7 @@ import json
 import logging
 import math
 import random
+import re
 import threading
 import time
 from pathlib import Path
@@ -75,7 +77,12 @@ LOCATION = "GEOGRAPHIC_COORD"
 # slew is a sync. Sidereal tracking keeps the EOD position still.
 SYNC_JUMP_DEG = 0.02
 SOURCES = ("mount", "fixed_radec", "fixed_altaz", "path")
+# The integrator commands of the web page: (name, argument) tuples.
+SKY_SIM_COMMANDS = ("sky_sim_start", "sky_sim_stop")
 SCENARIO_DIR = utils.pifinder_dir / "sky_sim"
+# The tours that the web page saves.
+USER_SCENARIO_DIR = utils.data_dir / "sky_sim"
+TOUR_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 # The time step to measure the speed of a path.
 SPEED_DT_S = 0.2
 
@@ -90,6 +97,8 @@ SourcePosition = Optional[tuple[float, float, bool]]
 @dataclasses.dataclass
 class SkySimSettings:
     source: str = "mount"
+    # One line for the list of tours on the web page.
+    description: str = ""
     rate_hz: float = 1.0
     offset_ra_deg: float = 1.5
     offset_dec_deg: float = -0.8
@@ -121,9 +130,16 @@ class SkySimSettings:
         if source is None or str(source) == "default":
             return cls()
         path = Path(source)
-        if not path.is_file() and (SCENARIO_DIR / f"{source}.json").is_file():
-            path = SCENARIO_DIR / f"{source}.json"
-        values = json.loads(path.read_text())
+        if not path.is_file():
+            path = scenario_path(str(source)) or path
+        return cls.from_dict(json.loads(path.read_text()))
+
+    @classmethod
+    def from_dict(cls, values: dict) -> "SkySimSettings":
+        """From the values of a scenario file. Raise ValueError for unknown
+        settings or a source without the values it needs."""
+        if not isinstance(values, dict):
+            raise ValueError("sky simulator settings must be a JSON object")
         known = {f.name for f in dataclasses.fields(cls)}
         unknown = set(values) - known
         if unknown:
@@ -150,6 +166,71 @@ class SkySimSettings:
                     raise ValueError(
                         f"a path waypoint needs t and ra/dec or alt/az: {point}"
                     )
+
+
+# Tours: the scenario files
+
+
+def scenario_path(name: str) -> Optional[Path]:
+    """The file of a scenario: the repository first, then the saved tours."""
+    if not TOUR_NAME.match(name):
+        return None
+    for folder in (SCENARIO_DIR, USER_SCENARIO_DIR):
+        path = folder / f"{name}.json"
+        if path.is_file():
+            return path
+    return None
+
+
+def list_tours() -> list[dict]:
+    """The scenarios of the repository and the saved tours, sorted by name.
+    A saved tour with the name of a repository scenario is not in the list.
+    A file that does not load is in the list with its "error"."""
+    tours: dict[str, dict] = {}
+    for folder, saved in ((USER_SCENARIO_DIR, True), (SCENARIO_DIR, False)):
+        if not folder.is_dir():
+            continue
+        for path in folder.glob("*.json"):
+            if not TOUR_NAME.match(path.stem):
+                continue
+            tour: dict = {"name": path.stem, "saved": saved}
+            try:
+                values = json.loads(path.read_text())
+                settings = SkySimSettings.from_dict(values)
+                tour.update(
+                    description=settings.description,
+                    source=settings.source,
+                    settings=values,
+                )
+            except (OSError, ValueError, TypeError) as e:
+                tour["error"] = str(e)
+            tours[path.stem] = tour
+    return [tours[name] for name in sorted(tours)]
+
+
+def save_tour(name: str, values: dict) -> Path:
+    """Write a tour to the saved tours. Raise ValueError for a bad name, a
+    repository scenario name or bad settings."""
+    if not TOUR_NAME.match(name):
+        raise ValueError("a tour name has 1 to 40 letters, digits, - or _")
+    if (SCENARIO_DIR / f"{name}.json").is_file():
+        raise ValueError(f"{name} is a built-in tour")
+    SkySimSettings.from_dict(values)
+    USER_SCENARIO_DIR.mkdir(parents=True, exist_ok=True)
+    path = USER_SCENARIO_DIR / f"{name}.json"
+    path.write_text(json.dumps(values, indent=2) + "\n")
+    return path
+
+
+def delete_tour(name: str) -> bool:
+    """Remove a saved tour. False if there is no saved tour of that name."""
+    if not TOUR_NAME.match(name):
+        return False
+    path = USER_SCENARIO_DIR / f"{name}.json"
+    if not path.is_file():
+        return False
+    path.unlink()
+    return True
 
 
 # Coordinates
@@ -227,6 +308,8 @@ class MountSource:
         # The true location of the telescope. Without one, or without a
         # lock, the location of the mount counts as true.
         self._location = location
+        # A client of its own is closed by stop(); a given one is not.
+        self._own_client = client is None
         self._client = client or IndiClient(settings.indi_host, settings.indi_port)
         self._client.add_listener(self._on_property)
         self._lock = threading.Lock()
@@ -338,6 +421,10 @@ class MountSource:
         site_ra = (true_lon - mount_lon + 180.0) % 360.0 - 180.0
         return reported_ra + site_ra - sync_ra, reported_dec - sync_dec
 
+    def stop(self) -> None:
+        if self._own_client:
+            self._client.disconnect()
+
     def position(self, elapsed: float, dt: datetime.datetime) -> SourcePosition:
         mount = self._mount_position()
         if mount is None:
@@ -427,8 +514,12 @@ class SkySimulator:
         client: Optional[IndiClient] = None,
         clock: Callable[[], float] = time.time,
         location: Optional[LocationFn] = None,
+        name: str = "default",
     ):
         self.settings = settings
+        # The scenario name, or "custom" for settings from the web page.
+        self.name = name
+        self.started = clock()
         self._now_utc = now_utc
         self._clock = clock
         self._random = random.Random(settings.seed)
@@ -462,6 +553,19 @@ class SkySimulator:
             logger.warning("Sky simulator: no location for an alt/az source")
             self._no_location_logged = True
         return where
+
+    def stop(self) -> None:
+        """Close the connection to the INDI server of a "mount" source."""
+        if isinstance(self.source, MountSource):
+            self.source.stop()
+
+    def status(self) -> dict:
+        """What the web page and the title bar show while it runs."""
+        return {
+            "name": self.name,
+            "source": self.settings.source,
+            "started": self.started,
+        }
 
     # Scenario
 

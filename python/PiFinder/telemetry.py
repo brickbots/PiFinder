@@ -745,11 +745,11 @@ class TelemetryManager:
         try:
             cmd = command_queue.get(block=False)
             if isinstance(cmd, tuple):
-                self._handle_command(cmd[0], cmd[1])
+                self.handle_command(cmd[0], cmd[1])
         except queue.Empty:
             pass
 
-    def _handle_command(self, cmd_name, cmd_arg):
+    def handle_command(self, cmd_name, cmd_arg):
         """Dispatch a telemetry command."""
         if cmd_name == "telemetry_record_on":
             self._cap_announced = False

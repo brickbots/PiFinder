@@ -1,5 +1,6 @@
 {
   "source": "mount",
+  "description": "Follows the INDI mount. Clouds stop the solves from 40 s to 60 s.",
   "rate_hz": 1.0,
   "offset_ra_deg": 1.5,
   "offset_dec_deg": -0.8,
@@ -7,7 +8,13 @@
   "failure_rate": 0.05,
   "seed": 1,
   "events": [
-    {"t": 40, "failure_rate": 1.0},
-    {"t": 60, "failure_rate": 0.05}
+    {
+      "t": 40,
+      "failure_rate": 1.0
+    },
+    {
+      "t": 60,
+      "failure_rate": 0.05
+    }
   ]
 }

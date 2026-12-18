@@ -381,6 +381,8 @@ class SharedStateObj:
         self.__test_mode = False
         self.__mount_status = None
         self.__mount_info = None
+        # The status of the sky simulator while it runs, else None.
+        self.__sky_sim = None
         self.__publish_all()
 
     def __publish_all(self):
@@ -405,6 +407,7 @@ class SharedStateObj:
         publish("test_mode", self.__test_mode)
         publish("mount_status", self.__mount_status)
         publish("mount_info", self.__mount_info)
+        publish("sky_sim", self.__sky_sim)
 
     def __publish_datetime(self):
         # The stored time and when it was stored: a reader adds the time
@@ -883,3 +886,11 @@ class SharedStateObj:
     def set_mount_info(self, v):
         self.__mount_info = v
         state_snapshot.publish("mount_info", v)
+
+    def sky_sim(self):
+        """The SkySimulator.status() dict while the simulator runs, or None."""
+        return self.__sky_sim
+
+    def set_sky_sim(self, v):
+        self.__sky_sim = v
+        state_snapshot.publish("sky_sim", v)
