@@ -1624,26 +1624,26 @@ class MountControlBase:
 
     def _rotation_fault(self, angle_deg: float) -> str:
         """Why the mount must not turn its RA axis by the signed angle, or
-        an empty text if it can."""
+        an empty text if it can. Each text also says what the user does."""
         if self.mount_parked():
-            return _("Mount parked")
+            return _("Mount parked: unpark first")
         if self.is_altaz():
-            return _("Not equatorial")
+            return _("Alt-az mount: turn by hand")
         if self.state in (
             MountControlPhases.MOUNT_UNKNOWN,
             MountControlPhases.MOUNT_INIT_TELESCOPE,
         ):
-            return _("Mount not ready")
+            return _("Mount not ready: wait")
         if (
             self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
             or self.is_slewing()
         ):
-            return _("Mount is slewing")
+            return _("Mount slewing: wait")
         if self.current_ra is None or self.current_dec is None:
-            return _("No mount position")
+            return _("No mount position: wait")
         hour_angle = self._hour_angle()
         if hour_angle is None:
-            return _("Need GPS lock")
+            return _("Wait for GPS lock")
         limit = self.altitude_limit()
         min_alt = (
             RA_ROTATION_MIN_ALT_DEG
@@ -1661,8 +1661,8 @@ class MountControlBase:
         room = east_room if angle_deg > 0 else west_room
         if room < abs(angle_deg) + RA_ROTATION_OVERSHOOT_DEG:
             if counterweight_up(hour_angle, pier_side):
-                return _("Counterweight up")
-            return _("RA turn not safe")
+                return _("Counterweight up: goto first")
+            return _("No room to turn: aim higher")
         return ""
 
     def _start_rotation(self, angle_deg: float, rotation_id: int = 0) -> None:

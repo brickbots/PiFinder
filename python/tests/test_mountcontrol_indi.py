@@ -1139,7 +1139,10 @@ def test_ra_rotation_is_refused_far_from_the_meridian(indi: int, hour_angle) -> 
         assert plan_ra_rotation(hour_angle, 40.0, 50.85, 30.0, 2, 10.0) is None
         for angle_deg in (30.0, -30.0, 10.0, -10.0):
             assert _rotate(mount, angle_deg, 6) == ROTATION_REFUSED
-        assert mount.console_queue.get_nowait() == ["WARNING", "RA turn not safe"]
+        assert mount.console_queue.get_nowait() == [
+            "WARNING",
+            "No room to turn: aim higher",
+        ]
         time.sleep(1.5)
         assert mount.current_ra == pytest.approx(start[0], abs=0.02)
         assert mount.state == MountControlPhases.MOUNT_TRACKING
@@ -1156,7 +1159,7 @@ def test_ra_rotation_is_refused_during_a_goto(indi: int) -> None:
         assert mount.move_mount_to_target((mount.current_ra - 20.0) % 360.0, 30.0)
         assert mount.is_slewing()
         assert _rotate(mount, -20.0, 8) == ROTATION_REFUSED
-        assert mount.console_queue.get_nowait() == ["WARNING", "Mount is slewing"]
+        assert mount.console_queue.get_nowait() == ["WARNING", "Mount slewing: wait"]
         # The goto goes on to its target.
         assert _wait(lambda: not mount.is_slewing(), 60)
         assert _wait(lambda: abs(mount.current_dec - 30.0) < 0.05, 5)
@@ -1176,7 +1179,10 @@ def test_ra_rotation_is_refused_for_an_altaz_mount(indi: int) -> None:
         assert _wait(mount.is_altaz, 5)
         assert mount.mount_status().altaz
         assert _rotate(mount, -20.0, 9) == ROTATION_REFUSED
-        assert mount.console_queue.get_nowait() == ["WARNING", "Not equatorial"]
+        assert mount.console_queue.get_nowait() == [
+            "WARNING",
+            "Alt-az mount: turn by hand",
+        ]
         mount.start_motion.assert_not_called()
     finally:
         mount.disconnect_mount()
@@ -1210,7 +1216,10 @@ def test_ra_rotation_with_the_counterweight_up(indi: int) -> None:
         assert ra_rotation_room(hour_angle, 40.0, lat, pier_side=PIER_WEST)[1] == 0.0
 
         assert _rotate(mount, -10.0, 11) == ROTATION_REFUSED
-        assert mount.console_queue.get_nowait() == ["WARNING", "Counterweight up"]
+        assert mount.console_queue.get_nowait() == [
+            "WARNING",
+            "Counterweight up: goto first",
+        ]
         assert _rotate(mount, 10.0, 12) == ROTATION_DONE
         end_hour_angle = mount._hour_angle()
         assert end_hour_angle is not None

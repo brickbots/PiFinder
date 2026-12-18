@@ -192,7 +192,7 @@ def test_unsafe_rotation_is_refused(hour_angle, angle_deg):
     rotate(mount, angle_deg)
     mount.start_motion.assert_not_called()
     assert mount.state == MountControlPhases.MOUNT_TRACKING
-    assert mount.warnings() == ["RA turn not safe"]
+    assert mount.warnings() == ["No room to turn: aim higher"]
     status = mount.mount_status()
     assert (status.rotation_id, status.rotation) == (7, ROTATION_REFUSED)
 
@@ -201,12 +201,12 @@ def test_rotation_needs_position_and_site():
     mount = RotatingMount()
     mount.current_ra = None
     rotate(mount, -20.0)
-    assert mount.warnings() == ["No mount position"]
+    assert mount.warnings() == ["No mount position: wait"]
 
     no_lock = Location(lat=LAT, lon=4.35, altitude=50.0, lock=False)
     mount = RotatingMount(location=no_lock)
     rotate(mount, -20.0)
-    assert mount.warnings() == ["Need GPS lock"]
+    assert mount.warnings() == ["Wait for GPS lock"]
     mount.start_motion.assert_not_called()
 
 
@@ -317,7 +317,7 @@ def test_counterweight_up_refuses_a_turn_away_from_the_meridian(location):
     mount.pier = PIER_WEST
     rotate(mount, -20.0)
     mount.start_motion.assert_not_called()
-    assert mount.warnings() == ["Counterweight up"]
+    assert mount.warnings() == ["Counterweight up: goto first"]
     assert mount.mount_status().rotation == ROTATION_REFUSED
 
     rotate(mount, 20.0)
@@ -330,7 +330,7 @@ def test_counterweight_up_east_of_the_meridian():
     mount.pier = PIER_EAST
     rotate(mount, 20.0)
     mount.start_motion.assert_not_called()
-    assert mount.warnings() == ["Counterweight up"]
+    assert mount.warnings() == ["Counterweight up: goto first"]
     rotate(mount, -20.0)
     assert mount.start_motion.call_args.args == (0.0, -1.0)
 
@@ -356,7 +356,7 @@ def test_rotation_is_refused_during_a_goto():
     mount = RotatingMount()
     mount.slewing = True
     rotate(mount, -20.0)
-    assert mount.warnings() == ["Mount is slewing"]
+    assert mount.warnings() == ["Mount slewing: wait"]
     mount.start_motion.assert_not_called()
     assert mount.mount_status().rotation == ROTATION_REFUSED
 
@@ -596,7 +596,7 @@ def test_altaz_mount_is_refused():
     mount.altaz = True
     rotate(mount, -20.0)
     mount.start_motion.assert_not_called()
-    assert mount.warnings() == ["Not equatorial"]
+    assert mount.warnings() == ["Alt-az mount: turn by hand"]
     assert mount.mount_status().altaz is True
     assert mount.mount_status().rotation == ROTATION_REFUSED
 
@@ -606,7 +606,7 @@ def test_parked_mount_is_refused():
     mount._parked = True
     rotate(mount, -20.0)
     mount.start_motion.assert_not_called()
-    assert mount.warnings() == ["Mount parked"]
+    assert mount.warnings() == ["Mount parked: unpark first"]
     assert mount.mount_status().rotation == ROTATION_REFUSED
 
 
@@ -619,7 +619,7 @@ def test_rotation_keeps_the_altitude_limit(limit, turns):
     rotate(mount, -20.0)
     assert mount.start_motion.called is turns
     if not turns:
-        assert mount.warnings() == ["RA turn not safe"]
+        assert mount.warnings() == ["No room to turn: aim higher"]
         assert mount.mount_status().rotation == ROTATION_REFUSED
 
 
