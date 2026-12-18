@@ -189,7 +189,7 @@ cd python/
 uv run pybabel extract -F babel.cfg -c TRANSLATORS -o locale/messages.pot ./PiFinder ./views
 uv run pybabel update  -i locale/messages.pot -d locale
 uv run pybabel compile -d locale
-uv run python -m PiFinder.main -fh --camera debug --keyboard local -x --lang <code>
+cd .. && ./run-dev.sh --lang <code>
 ```
 
 Watch for the strings you touched to render in the target language. If anything still shows in English, the most common causes are: forgot to compile (`.mo` is stale), the string isn't actually wrapped in `_()`, or the entry is still marked `#, fuzzy`.

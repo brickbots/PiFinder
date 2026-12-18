@@ -55,20 +55,22 @@ runner, so they never see your `~/PiFinder_data`. Ruff is pinned in the uv
 dependency, edit `pyproject.toml` and run `uv lock` inside the dev shell. The shell sets `UV_NO_SYNC` and `UV_PROJECT_ENVIRONMENT`
 so `uv` uses the Nix environment and never creates `.venv`.
 
-**Running the application:**
-
-First start the `cedar-detect-server`, which is on the dev shell `PATH` (use
-`-p 50551` when you start it).
-
-```bash
-cd python/
-python -m PiFinder.main [options]
-```
-Usual startup:
+**Running the application:** use `run-dev.sh` from the repository root, on
+macOS, Linux and in WSL2. It is the only supported way to start PiFinder on a
+development computer.
 
 ```bash
-python -m PiFinder.main -fh --camera debug --keyboard local -x
+./run-dev.sh                 # -fh --camera debug --keyboard local -x
+./run-dev.sh --lang de       # extra PiFinder.main options come last and win
 ```
+
+On Windows, `.\run-dev.ps1` starts `run-dev.sh` in WSL2 (the checkout must be
+in the WSL home folder). The script enters the Nix dev shell (`shell.nix`),
+starts `cedar-detect-server -p 50551` from that shell, then PiFinder. It
+refuses to start when ports 50551, 80, 8080 or 4030 are in use, and Ctrl+C or
+closing the window stops every process it started. Do not start PiFinder with
+`uv run` or with a cedar-detect binary from another folder: `bin/` holds only
+the license.
 
 ## Reference Documentation
 
