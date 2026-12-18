@@ -50,9 +50,9 @@ scripts/check.sh unit         # pytest -m unit (also: smoke, integration)
 
 The integration stage skips the web tests, which need Selenium and a running
 PiFinder. The pytest stages run with an empty temporary HOME, as on a CI
-runner, so they never see your `~/PiFinder_data`. Ruff is pinned in the uv `dev` group (0.4.8, the pin of upstream
-main's noxfile). To change a dependency, edit `pyproject.toml` and run `uv lock`
-inside the dev shell. The shell sets `UV_NO_SYNC` and `UV_PROJECT_ENVIRONMENT`
+runner, so they never see your `~/PiFinder_data`. Ruff is pinned in the uv
+`dev` group (0.4.8, the pin of upstream main's noxfile). To change a
+dependency, edit `pyproject.toml` and run `uv lock` inside the dev shell. The shell sets `UV_NO_SYNC` and `UV_PROJECT_ENVIRONMENT`
 so `uv` uses the Nix environment and never creates `.venv`.
 
 **Running the application:**
@@ -176,13 +176,11 @@ Tests use pytest with custom markers for different test types. The smoke tests p
 
 ## Code Quality
 
-- **Linting:** Ruff with Python 3.9 target, Black-compatible formatting
+- **Linting:** Ruff with a Python 3.13 target (`python/pyproject.toml`), Black-compatible formatting
 - **Type Checking:** MyPy with gradual typing adoption
 - **Code Style:** 88-character line length, double quotes, space indentation
 - **Comments:** describe what the code does now, not how it changed. No "previously / no longer / used to / moved from" — history lives in git/jj, not in comments.
 - **I18n Support:** Babel integration for multi-language UI
-
-The codebase follows modern Python practices with type hints, comprehensive testing, and automated code quality checks integrated into the development workflow.
 
 ## NixOS Development
 
