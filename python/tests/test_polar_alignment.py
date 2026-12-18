@@ -23,6 +23,7 @@ from PiFinder.polar_alignment import (
     axis_to_altaz_error,
     correction_target,
     extract_plate_solve,
+    fit_error_arcmin,
     get_platform_adjustments,
     make_solve_2,
     step_sweeps,
@@ -495,6 +496,35 @@ class TestNeighbourSteps:
         dAlt, dAz, *_ = get_platform_adjustments(solves, LAT_NH, LST, min_step_deg=9.99)
         assert dAlt == pytest.approx(1.5, abs=1e-4)
         assert dAz == pytest.approx(3.0, abs=1e-4)
+
+
+@pytest.mark.unit
+class TestFitError:
+    def test_estimate_scales_with_the_sweep(self):
+        assert fit_error_arcmin(1.0, 60.0) == pytest.approx(4.0)
+        assert fit_error_arcmin(1.0, -60.0) == pytest.approx(4.0)
+        assert fit_error_arcmin(1.0, 20.0) == pytest.approx(
+            2.0 / np.sin(np.radians(10))
+        )
+
+    def test_no_estimate_without_a_fit(self):
+        assert np.isnan(fit_error_arcmin(float("nan"), 60.0))
+        assert np.isnan(fit_error_arcmin(1.0, 0.0))
+
+    def test_a_bump_in_dec_gives_a_large_estimate(self):
+        """Points 2 and 3 are 0.5° off in Dec, as after a bump. The axis
+        error is more than 30', and the estimate also says more than 30'.
+        Without the bump the estimate is small."""
+        lst = 100.0
+        solves = _three_solves(lst + 60.0, 45.0, LAT_NH, 1.0, 2.0, 60.0, lst)
+        clean = get_platform_adjustments(solves, LAT_NH, lst)
+        assert fit_error_arcmin(clean[5], clean[2]) < 1.0
+        bumped = [solves[0]] + [
+            (ra, dec + 0.5, roll, t) for ra, dec, roll, t in solves[1:]
+        ]
+        dAlt, dAz, sweep, _, _, fit = get_platform_adjustments(bumped, LAT_NH, lst)
+        assert np.hypot(dAlt - 1.0, dAz - 2.0) * 60.0 > 30.0
+        assert fit_error_arcmin(fit, sweep) > 30.0
 
 
 @pytest.mark.unit

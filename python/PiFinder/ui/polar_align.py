@@ -38,6 +38,7 @@ from PiFinder.mountcontrol_interface import (
 )
 from PiFinder.polar_alignment import (
     correction_target,
+    fit_error_arcmin,
     get_platform_adjustments,
     step_sweeps,
 )
@@ -59,6 +60,10 @@ SOLVE_FRESH_SECS = 5.0
 # The minimum sweep between two neighbour points. A capture closer to the
 # point before it is dropped, and the user must rotate more.
 MIN_STEP_DEG = 10.0
+# The fit rating: "ok" below FIT_OK_ARCMIN of estimated axis error
+# (fit_error_arcmin), "mid" below FIT_MID_ARCMIN, else "bad".
+FIT_OK_ARCMIN = 15.0
+FIT_MID_ARCMIN = 30.0
 # Mount mode: the RA rotation between two captures. The wizard uses a
 # smaller angle when the limits of the mount need that, but not less than
 # the minimum. The minimum is 1° more than MIN_STEP_DEG: tracking turns the
@@ -737,14 +742,18 @@ class UIPolarAlign(UIModule):
         # TRANSLATORS: hint bar; {icon} is the MINUS button glyph
         self._draw_hints(_("{icon} BACK").format(icon=self._MINUS_))
 
-    def _fit_verdict(self, fit) -> str:
+    def _fit_verdict(self, fit, sweep) -> str:
         """Plain-language fit-quality assessment, or "" when unavailable
-        (two-solve has no residual). Shared by the adjust and stats screens."""
-        if math.isnan(fit):
+        (two-solve has no residual). Shared by the adjust and stats screens.
+        The rating uses the axis error that the fit and the sweep give
+        together (fit_error_arcmin): the same fit is worse with a smaller
+        sweep."""
+        error = fit_error_arcmin(fit, sweep)
+        if math.isnan(error):
             return ""
-        if fit < 3:
+        if error < FIT_OK_ARCMIN:
             return _("ok")
-        if fit < 10:
+        if error < FIT_MID_ARCMIN:
             return _("mid")
         return _("bad")
 
@@ -753,7 +762,9 @@ class UIPolarAlign(UIModule):
         if self.result is not None:
             info = f"{self.result['n_points']}" + _("pt")
             info += f" {abs(self.result['sweep']):.0f}°"
-            verdict = self._fit_verdict(self.result["fit_quality"])
+            verdict = self._fit_verdict(
+                self.result["fit_quality"], self.result["sweep"]
+            )
             if verdict:
                 info += " " + verdict
             self.draw.text(
@@ -816,7 +827,11 @@ class UIPolarAlign(UIModule):
         if r["n_points"] >= 3:
             mode = _("RA/Dec") if r["ignore_roll"] else _("3-axis")
         fit = r["fit_quality"]
-        fit_txt = "--" if math.isnan(fit) else f"{fit:.1f} {self._fit_verdict(fit)}"
+        fit_txt = (
+            "--"
+            if math.isnan(fit)
+            else f"{fit:.1f} {self._fit_verdict(fit, r['sweep'])}"
+        )
 
         count = f"{r['n_points']}" + _("pt") + f" {abs(r['sweep']):.0f}°"
         lines = [

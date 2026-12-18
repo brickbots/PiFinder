@@ -2246,3 +2246,19 @@ def test_polar_align_drops_a_point_too_near_the_point_before(platform_rig):
     assert len(module.solves) == 3
     assert module.state == PAState.ADJUST
     assert abs(module.result["sweep"]) == pytest.approx(24.0, abs=0.1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "fit, sweep, verdict",
+    [
+        (0.3, 60.0, "ok"),
+        (5.0, 60.0, "mid"),  # 20'
+        (9.2, 60.0, "bad"),  # 37': the Dec bump of the sky sim test
+        (2.0, 60.0, "ok"),  # 8'
+        (2.0, 20.0, "mid"),  # 23': the same fit with a smaller sweep
+        (float("nan"), 60.0, ""),
+    ],
+)
+def test_polar_align_fit_rating_uses_the_sweep(polar_rig, fit, sweep, verdict):
+    assert polar_rig.module._fit_verdict(fit, sweep) == verdict

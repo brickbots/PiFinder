@@ -1315,8 +1315,11 @@ the PiFinder solves again.
 .. image:: images/user_guide/polar_align_adjust_docs.png
 
 The top line summarises the measurement: the number of points used, the total sweep, and,
-for a three-point solve, a fit rating of ``ok``, ``mid``, or ``bad``.  A poor fit usually
-means something moved between captures that shouldn't have, so it's worth redoing.
+for a three-point solve, a fit rating of ``ok``, ``mid``, or ``bad``.  The rating is an
+estimate of the error in the result.  ``ok`` means less than 15 arcminutes, ``mid`` less than
+30, and ``bad`` 30 or more.  The rating uses the fit and the sweep together, so the same fit
+is worse after a smaller sweep.  A poor fit usually means something moved between captures
+that shouldn't have, for example a bump of the telescope.  Redo the measurement.
 
 Press and hold **SQUARE** to open the :ref:`user_guide:quick menu`, which gathers the
 advanced actions.  **STATS** opens a read-only detail view.  **REDO PT** drops just the
