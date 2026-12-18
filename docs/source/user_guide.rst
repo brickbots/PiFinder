@@ -1241,8 +1241,10 @@ again.
 To take a measurement in the platform mode, open Polar Align and press **SQUARE** to begin,
 then:
 
-1. Aim the telescope a few degrees away from the pole, not at it.  The screen says **Aim away
-   from the pole**.  Wait for the screen to report a recent solve, and press **SQUARE** to
+1. Aim the telescope a few degrees away from the pole, not at it.  The screen shows how far
+   the live solve is from the pole, for example **Pole 8° OK**.  In the platform mode, aim
+   2° to 12° from the pole.  If the line says **far** or **near**, the screen tells you
+   which way to move.  Wait for the screen to report a recent solve, and press **SQUARE** to
    capture the first point.  :ref:`user_guide:getting a good measurement` below gives the
    best aim and sweep for each mount.
 2. Rotate around the axis by at least about 10°, turning the platform or slewing in right
@@ -1260,8 +1262,9 @@ farther and capture again.
 To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
 then:
 
-1. Aim the telescope a few degrees away from the pole, as in the platform mode.  Wait for a
-   recent solve, and press **SQUARE** to capture the first point.
+1. Aim the telescope 6° to 12° from the pole, until the screen shows **OK**, for example
+   **Pole 8° OK**.  Wait for a recent solve, and press **SQUARE** to capture the first
+   point.
 2. The mount turns its right ascension axis, and the screen shows **TURNING RA**.  Keep clear
    of the telescope.  When the mount stands still, the PiFinder waits 2 seconds and captures
    the second point by itself.

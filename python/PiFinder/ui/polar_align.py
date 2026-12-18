@@ -62,6 +62,11 @@ SOLVE_FRESH_SECS = 5.0
 # The minimum sweep between two neighbour points. A capture closer to the
 # point before it is dropped, and the user must rotate more.
 MIN_STEP_DEG = 10.0
+# The aim of point 1: the distance of the camera from the celestial pole,
+# in degrees. In mount mode the best aim is 7° to 10° from the polar axis.
+# A platform also works nearer the pole, but not on it.
+AIM_POLE_MOUNT_DEG = (6.0, 12.0)
+AIM_POLE_PLATFORM_DEG = (2.0, 12.0)
 # The fit rating: "ok" below FIT_OK_ARCMIN of estimated axis error
 # (fit_error_arcmin), "mid" below FIT_MID_ARCMIN, else "bad".
 FIT_OK_ARCMIN = 15.0
@@ -360,6 +365,48 @@ class UIPolarAlign(UIModule):
         if rest is None or since is None:
             return None
         return since >= MOUNT_ROTATION_MIN_DEG, rest >= MOUNT_REST_MIN_DEG
+
+    def _pole_distance(self) -> Optional[float]:
+        """The distance in degrees of a fresh camera solve from the
+        celestial pole of the site (the north pole without a location), or
+        None without a fresh solve. The polar axis of the mount is near
+        that pole."""
+        cam, solve_time = self._camera_solve()
+        if cam is None or solve_time is None or cam.Dec is None:
+            return None
+        if time.time() - solve_time >= SOLVE_FRESH_SECS:
+            return None
+        location = self.snapshot.location()
+        south = location is not None and location.lock and location.lat < 0
+        return 90.0 + cam.Dec if south else 90.0 - cam.Dec
+
+    def _aim_band(self) -> Tuple[float, float]:
+        """The good pole distances of point 1 in this mode."""
+        return AIM_POLE_MOUNT_DEG if self._mount_mode() else AIM_POLE_PLATFORM_DEG
+
+    def _aim_lines(self) -> List[Tuple[str, int]]:
+        """The guidance of point 1, as (text, fill) lines: what to aim at,
+        and the pole distance of the live solve."""
+        low, high = self._aim_band()
+        distance = self._pole_distance()
+        # TRANSLATORS: {low} and {high} are pole distances in degrees
+        aim = _("Aim {low}-{high}° from").format(low=f"{low:.0f}", high=f"{high:.0f}")
+        lines = [(aim, 192), (_("the pole."), 192)]
+        if distance is None:
+            return lines
+        angle = f"{distance:.0f}"
+        if distance > high:
+            lines = [(_("Aim nearer the"), 192), (_("pole."), 192)]
+            # TRANSLATORS: {angle} is the distance from the pole in degrees
+            readout = _("Pole {angle}° far").format(angle=angle)
+        elif distance < low:
+            lines = [(_("Aim farther from"), 192), (_("the pole."), 192)]
+            # TRANSLATORS: {angle} is the distance from the pole in degrees
+            readout = _("Pole {angle}° near").format(angle=angle)
+        else:
+            # TRANSLATORS: {angle} is the distance from the pole in degrees
+            readout = _("Pole {angle}° OK").format(angle=angle)
+        return lines + [(readout, 255)]
 
     def _plan_rotation(self) -> bool:
         """Choose the direction and the angle of the remaining rotations
@@ -763,11 +810,9 @@ class UIPolarAlign(UIModule):
             else:
                 guidance += [_("Cancel and"), _("start again.")]
         elif point_number == 1:
-            guidance = [
-                _("Aim away from"),
-                _("the pole, wait"),
-                _("for a solve."),
-            ]
+            guidance = []
+            for text, fill in self._aim_lines():
+                y = self._draw_lines(y, [text], fill=fill)
         elif mount:
             guidance = [
                 _("Capture at this"),

@@ -2425,3 +2425,47 @@ def test_polar_align_after_a_late_stop_solves_with_two_points(polar_rig, monkeyp
     module.key_number(0)
     assert module.state == PAState.ADJUST
     assert abs(module.result["sweep"]) == pytest.approx(61.0, abs=0.1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "mount_control, dec, readout, advice",
+    [
+        (True, 82.0, "Pole 8° OK", "Aim 6-12° from"),
+        (True, 50.0, "Pole 40° far", "Aim nearer the"),
+        (True, 87.0, "Pole 3° near", "Aim farther from"),
+        (False, 87.0, "Pole 3° OK", "Aim 2-12° from"),
+        (False, 89.5, "Pole 0° near", "Aim farther from"),
+    ],
+)
+def test_polar_align_shows_the_pole_distance_of_the_aim(
+    display, camera_image, catalogs, mount_control, dec, readout, advice
+):
+    """Point 1 shows the distance of the live solve from the pole, and
+    what to do when it is not in the band of the mode."""
+    rig = _PolarRig(display, camera_image, catalogs, mount_control=mount_control)
+    try:
+        module = rig.module
+        ra = (rig.lst_deg - 60.0) % 360.0
+        rig.show(ra, dec=dec, fresh=False)
+        module.key_square()  # intro -> aim
+        assert module._mount_mode() == mount_control
+        texts = _drawn_texts(module)
+        rig.show(ra, dec=dec, fresh=False)
+        assert not any(text.startswith("Pole") for text in texts)
+        texts.clear()
+        rig.show(ra, dec=dec)
+        assert readout in texts and advice in texts
+    finally:
+        rig.close()
+
+
+@pytest.mark.integration
+def test_polar_align_pole_distance_in_the_south(polar_rig, monkeypatch):
+    monkeypatch.setattr(polar_rig.location, "lat", -34.0)
+    module = polar_rig.module
+    polar_rig.show(100.0, dec=-82.0, fresh=False)
+    module.key_square()
+    assert module._pole_distance() is None
+    polar_rig.show(100.0, dec=-82.0)
+    assert module._pole_distance() == pytest.approx(8.0)
