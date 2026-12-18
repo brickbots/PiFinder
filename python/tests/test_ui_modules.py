@@ -1882,7 +1882,7 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
 
     # SQUARE does not capture without the mount.
     module.key_square()
-    module.message.assert_called_with("Mount lost", 2)
+    module.message.assert_called_with("Connect the mount", 2)
     assert module.state == PAState.AIM
     assert polar_rig.mount_queue.empty()
     assert len(module.solves) == 1
@@ -1984,14 +1984,14 @@ def test_polar_align_keeps_the_points_during_a_turn_and_a_capture(
     first = polar_rig.sent()
     assert module.state == PAState.ROTATE
     module.mm_redo_point(None, None)
-    module.message.assert_called_with("Not during a turn", 2)
+    module.message.assert_called_with("Wait for the turn", 2)
     assert module.state == PAState.ROTATE and len(module.solves) == 1
 
     ra += first["angle_deg"]
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
     assert module.state == PAState.WAIT_SOLVE
     module.mm_redo_point(None, None)
-    module.message.assert_called_with("Not during a capture", 2)
+    module.message.assert_called_with("Wait for the capture", 2)
     assert module.state == PAState.WAIT_SOLVE and len(module.solves) == 1
 
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
@@ -2001,7 +2001,7 @@ def test_polar_align_keeps_the_points_during_a_turn_and_a_capture(
     module.mm_stats(None, None)
     assert module.state == PAState.STATS and module.result is not None
     module.mm_redo_point(None, None)
-    module.message.assert_called_with("Not during a turn", 2)
+    module.message.assert_called_with("Wait for the turn", 2)
     assert len(module.solves) == 2
     module.mm_toggle_roll(None, None)
     assert module.ignore_roll
@@ -2155,7 +2155,7 @@ def test_polar_align_does_not_turn_a_parked_mount(polar_rig):
     polar_rig.show(ra, parked=True, fresh=False)
     module.key_square()
     module.key_square()
-    module.message.assert_called_once_with("Mount parked", 2)
+    module.message.assert_called_once_with("Unpark the mount", 2)
     assert module.state == PAState.AIM
     assert module.solves == []
     assert polar_rig.mount_queue.empty()
@@ -2541,3 +2541,33 @@ def test_polar_align_goto_start_only_in_mount_mode(platform_rig):
     assert "5 GOTO START" not in texts
     module.key_number(5)
     assert platform_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_polar_align_refusals_say_what_to_do(polar_rig):
+    """Each refusal names the action, not only the fault."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 75.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()  # intro -> aim, mount mode
+    module.mm_stats(None, None)
+    module.message.assert_called_with("Capture 2 points first", 2)
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Capture a point first", 2)
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_square()
+    module.message.assert_called_with("Connect the mount", 2)
+    module.key_number(5)
+    module.message.assert_called_with("Connect the mount", 2)
+    # Without the location the plan waits for GPS.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "", None, 1.0, "Sim", time.time(), ra_deg=ra
+            ),
+            "solution": _CameraSolve(ra, 30.0, 10.0, time.time() + 0.1),
+        }
+    )
+    module.key_square()
+    module.message.assert_called_with("Wait for GPS lock", 2)

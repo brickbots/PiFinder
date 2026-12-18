@@ -1301,6 +1301,9 @@ lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  In
 the PiFinder sends a stop to the mount.  Thus the mount does not turn by itself when it
 answers again.
 
+When the PiFinder refuses a key press, the screen tells you what to do, for example **Unpark
+the mount**, **Connect the mount** or **Wait for GPS lock**.
+
 The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
 settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
 After the last capture the mount tracks as the setting says again.  A stop, a park, a

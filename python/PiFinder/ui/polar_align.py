@@ -433,7 +433,7 @@ class UIPolarAlign(UIModule):
             or dt is None
             or not self.snapshot.altaz_ready()
         ):
-            self.message(_("Need GPS lock"), 2)
+            self.message(_("Wait for GPS lock"), 2)
             return False
         hour_angle = wrap180(local_sidereal_deg(dt, location.lon) - status.ra_deg)
 
@@ -485,7 +485,7 @@ class UIPolarAlign(UIModule):
             return
         rest = self._rest_of_turn()
         if rest is None:
-            self.message(_("Need GPS lock"), 2)
+            self.message(_("Wait for GPS lock"), 2)
             self._rotation_pending = True
             self.state = PAState.AIM
             return
@@ -625,7 +625,7 @@ class UIPolarAlign(UIModule):
             self._end_rotation_tracking()
             self.state = PAState.ADJUST
         elif not self._gps_ready():
-            self.message(_("Need GPS lock"), 2)
+            self.message(_("Wait for GPS lock"), 2)
             self.state = PAState.AIM
         else:
             # Enough GPS, but too little rotation to determine an axis: drop
@@ -1055,10 +1055,10 @@ class UIPolarAlign(UIModule):
         not in a goto. Else show the cause and return False."""
         status = self._connected_mount()
         if status is None:
-            self.message(_("Mount lost"), 2)
+            self.message(_("Connect the mount"), 2)
             return False
         if status.parked:
-            self.message(_("Mount parked"), 2)
+            self.message(_("Unpark the mount"), 2)
             return False
         if status.phase in MOUNT_GOTO_PHASES:
             self.message(_("Wait: mount moves"), 2)
@@ -1075,7 +1075,7 @@ class UIPolarAlign(UIModule):
         location = self.snapshot.location()
         dt = self.snapshot.datetime()
         if status is None or dt is None or not self.snapshot.altaz_ready():
-            self.message(_("Need GPS lock"), 2)
+            self.message(_("Wait for GPS lock"), 2)
             return
         lst = local_sidereal_deg(dt, location.lon)
         hour_angle = 0.0 if status.ra_deg is None else wrap180(lst - status.ra_deg)
@@ -1113,7 +1113,7 @@ class UIPolarAlign(UIModule):
             if self._rotation_pending:
                 options = self._pending_options()
                 if options is None:
-                    self.message(_("Need GPS lock"), 2)
+                    self.message(_("Wait for GPS lock"), 2)
                     return
                 capture_here, turn = options
                 if not capture_here:
@@ -1187,9 +1187,9 @@ class UIPolarAlign(UIModule):
         if self.result is None:
             # Explain why there's nothing to show, matching the capture flow.
             if len(self.solves) < 2:
-                self.message(_("Need 2 points"), 2)
+                self.message(_("Capture 2 points first"), 2)
             elif not self._gps_ready():
-                self.message(_("Need GPS lock"), 2)
+                self.message(_("Wait for GPS lock"), 2)
             else:
                 self.message(_("Rotate more"), 2)
             return True
@@ -1230,13 +1230,13 @@ class UIPolarAlign(UIModule):
         for the point after the last one."""
         flow = self._flow_state()
         if flow == PAState.ROTATE:
-            self.message(_("Not during a turn"), 2)
+            self.message(_("Wait for the turn"), 2)
             return True
         if flow == PAState.WAIT_SOLVE:
-            self.message(_("Not during a capture"), 2)
+            self.message(_("Wait for the capture"), 2)
             return True
         if not self.solves:
-            self.message(_("No points"), 1)
+            self.message(_("Capture a point first"), 2)
             return True
         self._drop_last_point()
         self.result = None
