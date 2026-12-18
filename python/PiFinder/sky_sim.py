@@ -879,6 +879,17 @@ class PathSource:
                 return candidate
         return self._points[-1]
 
+    def between_stops(self, elapsed: float) -> bool:
+        """True while the telescope moves from one stop to the next, at any
+        speed."""
+        points = self._points
+        for i in range(1, len(points)):
+            if elapsed < points[i]["t"]:
+                return elapsed >= points[0]["t"] and _position_key(
+                    points[i - 1]
+                ) != _position_key(points[i])
+        return False
+
     def position(self, elapsed: float, dt: datetime.datetime) -> SourcePosition:
         now = self._at(elapsed, dt)
         before = self._at(elapsed - SPEED_DT_S, dt)
@@ -916,6 +927,7 @@ class SkySimulator:
         self.target: Optional[dict] = None
         # A path: True while the telescope moves between two stops.
         self.moving = False
+
         # Seconds since the start at the last solve.
         self.elapsed = 0.0
         self._last_imu = 0.0
@@ -952,6 +964,27 @@ class SkySimulator:
             logger.warning("Sky simulator: no location for an alt/az source")
             self._no_location_logged = True
         return where
+
+    def _path_target(self, elapsed: float) -> tuple[Optional[dict], bool]:
+        """The target and "moving" of a path at a time after the start."""
+        if not isinstance(self.source, PathSource):
+            return None, False
+        on_path = self._source_elapsed(elapsed)
+        point = self.source.target(on_path)
+        target = {k: point[k] for k in ("stop", "name", "ra", "dec") if k in point}
+        return target, self.source.between_stops(on_path)
+
+    def poll_target(self) -> bool:
+        """Update the target of a path as soon as it changes, also between
+        two solves, so the PiFinder selects the next object at once. True
+        when it changed."""
+        if self._start is None or not isinstance(self.source, PathSource):
+            return False
+        target, moving = self._path_target(self._clock() - self._start)
+        if (target, moving) == (self.target, self.moving):
+            return False
+        self.target, self.moving = target, moving
+        return True
 
     def stop(self) -> None:
         """Close the connection to the INDI server of a "mount" source."""
@@ -1055,11 +1088,7 @@ class SkySimulator:
         j2000 = calc_utils.jnow_to_j2000(ra, dec, dt)
         self.position = (round(float(j2000[0]), 4), round(float(j2000[1]), 4))
         if isinstance(self.source, PathSource):
-            point = self.source.target(self._source_elapsed(elapsed))
-            self.target = {
-                key: point[key] for key in ("stop", "name", "ra", "dec") if key in point
-            }
-            self.moving = moving
+            self.target, self.moving = self._path_target(elapsed)
         if moving or self._random.random() < self.settings.failure_rate:
             return FailedSolve(
                 diagnostics=SolveDiagnostics(Matches=0),

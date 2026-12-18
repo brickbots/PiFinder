@@ -332,6 +332,9 @@ def integrator(
                         idr.reset()
                         last_published_time = time.time()
                         solve_result = None
+                if simulator is not None and simulator.poll_target():
+                    # The PiFinder selects the next object at once.
+                    shared_state.set_sky_sim(simulator.status())
                 if simulator is not None and _advance_with_sim_imu(
                     estimate, simulator.imu_pointing()
                 ):

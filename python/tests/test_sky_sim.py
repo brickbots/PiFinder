@@ -637,3 +637,29 @@ def test_the_simulated_imu_follows_a_fast_move():
     clock[0] += 10.0
     # The telescope does not move: no IMU update.
     assert simulator.imu_pointing() is None
+
+
+def test_the_target_changes_between_two_solves():
+    clock = [1000.0]
+    path = [
+        {"t": 0, "ra": 10.0, "dec": 20.0, "name": "A"},
+        {"t": 5, "ra": 10.0, "dec": 20.0, "name": "A"},
+        {"t": 25, "ra": 20.0, "dec": 20.0, "name": "B"},
+    ]
+    # 0.5°/s: below the blur limit, the solves do not fail.
+    simulator = _drifting(
+        {"source": "path", "path": path, "rate_hz": 0.1, "blur_deg_s": 2.0}, clock
+    )
+    simulator.next_message()
+    assert simulator.status()["target"]["name"] == "A"
+    assert not simulator.status()["moving"]
+    assert not simulator.poll_target()
+    clock[0] += 5.2
+    # No solve is due (one per 10 s), but the target is B now.
+    assert simulator.next_message() is None
+    assert simulator.poll_target()
+    status = simulator.status()
+    assert status["target"]["name"] == "B"
+    # A slow move: below the blur limit, and still "moving".
+    assert status["moving"]
+    assert not simulator.poll_target()
