@@ -14,8 +14,10 @@ With mount control on and an equatorial goto mount connected when the user
 leaves the intro, the wizard runs in mount mode: the mount turns its RA
 axis between the captures (the rotate_ra command), and the wizard captures
 the three points by itself after the first one. The wizard chooses the mode
-at the start of a measurement, and the direction and the angle one time,
-for both rotations. With the tracking setting off, the mount process turns
+at the start of a measurement, and the direction and the step one time,
+for both rotations. Each turn ends at the plan: the turn to point n + 1
+ends n steps from point 1 (_rest_of_turn). With the tracking setting off,
+the mount process turns
 tracking on for the rotations. The wizard ends that tracking (the
 end_rotation_tracking command) after the last capture, at a cancel and
 when it leaves the screen.
@@ -71,6 +73,9 @@ FIT_MID_ARCMIN = 30.0
 # that turn.
 MOUNT_ROTATION_DEG = 30.0
 MOUNT_ROTATION_MIN_DEG = MIN_STEP_DEG + 1.0
+# Mount mode: a rest of a turn below this angle is no turn. The mount is
+# at the end of the plan for the next point.
+MOUNT_REST_MIN_DEG = 1.0
 # Mount mode: the capture waits this long after the mount reports that it
 # is still, for a sharp frame.
 MOUNT_SETTLE_SECS = 2.0
@@ -137,6 +142,9 @@ class UIPolarAlign(UIModule):
         # each capture (None without a mount). See _target_altaz_at.
         self.target_radec: Optional[Tuple[float, float]] = None
         self._mount_ras: List[Optional[float]] = []
+        # Mount mode: the hour angle of the mount at each capture (None
+        # without a mount position, the time or a located site).
+        self._mount_has: List[Optional[float]] = []
         # Mount mode: the signed angle of each rotation (positive is
         # east), chosen one time for the sequence.
         self._rotation_step: Optional[float] = None
@@ -179,6 +187,7 @@ class UIPolarAlign(UIModule):
         self._use_mount = None
         self.solves = []
         self._mount_ras = []
+        self._mount_has = []
         self.result = None
         self.target_altaz = None
         self.target_radec = None
@@ -188,6 +197,7 @@ class UIPolarAlign(UIModule):
     def _drop_last_point(self) -> None:
         self.solves.pop()
         self._mount_ras.pop()
+        self._mount_has.pop()
 
     def _solve_datetime(self, timestamp: float):
         """UTC datetime of a time.time()-based solve timestamp."""
@@ -232,6 +242,7 @@ class UIPolarAlign(UIModule):
         if solve_time > self.capture_request_time:
             self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_time))
             self._mount_ras.append(self._mount_ra())
+            self._mount_has.append(self._mount_hour_angle())
             if self._last_step_too_small():
                 # The point is too near the point before it.
                 self._drop_last_point()
@@ -293,6 +304,51 @@ class UIPolarAlign(UIModule):
         status = self._connected_mount()
         return None if status is None else status.ra_deg
 
+    def _mount_hour_angle(self) -> Optional[float]:
+        """Mount mode: the hour angle of the mount position in degrees, or
+        None without a mount position, the time or a located site."""
+        status = self._connected_mount() if self._mount_mode() else None
+        dt = self.snapshot.datetime()
+        if (
+            status is None
+            or status.ra_deg is None
+            or dt is None
+            or not self.snapshot.altaz_ready()
+        ):
+            return None
+        lst = local_sidereal_deg(dt, self.snapshot.location().lon)
+        return wrap180(lst - status.ra_deg)
+
+    def _turned_since(self, index: int) -> Optional[float]:
+        """Mount mode: the angle in degrees that the RA axis turned since
+        the capture `index`, positive in the direction of the plan. The
+        hour angle gives it, so tracking counts too: tracking also turns
+        the axis, and the fit sees that turn. None without a plan or
+        without an hour angle."""
+        if self._rotation_step is None or not self._mount_has:
+            return None
+        start = self._mount_has[index]
+        now = self._mount_hour_angle()
+        if start is None or now is None:
+            return None
+        # A turn to the east lowers the hour angle.
+        east = -wrap180(now - start)
+        return east if self._rotation_step > 0 else -east
+
+    def _rest_of_turn(self) -> Optional[float]:
+        """Mount mode: the angle in degrees of the turn to the next point.
+        All turns together stay inside the plan: the turn to point n + 1
+        ends n steps from point 1. A turn is at most one step. A turn that
+        did not finish thus gets only its rest, and a turn past the plan
+        (a late stop) makes the next turn smaller. Zero or less when the
+        mount is at the end of the plan or past it. None as
+        _turned_since."""
+        turned = self._turned_since(0)
+        if turned is None or self._rotation_step is None:
+            return None
+        step = abs(self._rotation_step)
+        return min(step, len(self.solves) * step - turned)
+
     def _plan_rotation(self) -> bool:
         """Choose the direction and the angle of the remaining rotations
         one time. Show a message and return False if the mount cannot do
@@ -348,11 +404,23 @@ class UIPolarAlign(UIModule):
         if self._rotation_step is None and not self._plan_rotation():
             self.state = PAState.AIM
             return
+        rest = self._rest_of_turn()
+        if rest is None:
+            self.message(_("Need GPS lock"), 2)
+            self._rotation_pending = True
+            self.state = PAState.AIM
+            return
+        if rest < MOUNT_REST_MIN_DEG:
+            # The mount is at the end of the plan for the next point.
+            self._rotation_pending = True
+            self.state = PAState.AIM
+            return
+        assert self._rotation_step is not None
         self._rotation_id = time.time_ns() // 1_000_000
         self.command_queues["mountcontrol"].put(
             {
                 "type": "rotate_ra",
-                "angle_deg": self._rotation_step,
+                "angle_deg": math.copysign(rest, self._rotation_step),
                 "id": self._rotation_id,
             }
         )
@@ -364,8 +432,8 @@ class UIPolarAlign(UIModule):
     def _check_rotation(self) -> None:
         """In ROTATE: capture the next point when the mount reports that
         the rotation is done and the mount is still. After any other end
-        the wizard waits in AIM, and SQUARE sends the rotation again. The
-        mount process shows the cause. When the mount is lost, or without
+        the wizard waits in AIM, and SQUARE turns the rest of the turn
+        (_capture_or_turn). The mount process shows the cause. When the mount is lost, or without
         an answer after MOUNT_ANSWER_SECS, the wizard sends a stop and waits
         in AIM. The mount process then drops a rotate_ra command that waits
         in its queue before the stop, and stops a rotation that runs. So
@@ -889,8 +957,15 @@ class UIPolarAlign(UIModule):
                 self.message(_("Mount parked"), 2)
                 return
             if self._rotation_pending:
-                self._rotate_mount()
-                return
+                rest = self._rest_of_turn()
+                if rest is None:
+                    self.message(_("Need GPS lock"), 2)
+                    return
+                if rest >= MOUNT_REST_MIN_DEG:
+                    self._rotate_mount()
+                    return
+                # The mount is at the end of the plan: capture here.
+                self._rotation_pending = False
             if not self.solves and not self._plan_rotation():
                 return
         self.capture_request_time = time.time()

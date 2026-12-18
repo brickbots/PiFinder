@@ -100,6 +100,8 @@ from PiFinder.types.mount import (
     PIER_WEST,
     ROTATION_DONE,
     ROTATION_REFUSED,
+    ROTATION_STALE,
+    ROTATION_STOPPED,
     ROTATION_TURNING,
     MountInfo,
     MountStatus,
@@ -1736,7 +1738,7 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     assert len(module.solves) == 2
     second = rig.sent()
     # The second rotation has the direction and the angle of the first.
-    assert second["angle_deg"] == first["angle_deg"]
+    assert second["angle_deg"] == pytest.approx(first["angle_deg"])
     assert second["id"] != first["id"]
     ra += second["angle_deg"]
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
@@ -1799,7 +1801,7 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     module.key_square()
     assert module.state == PAState.ROTATE
     again = polar_rig.sent()
-    assert again["angle_deg"] == first["angle_deg"]
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"])
     assert len(module.solves) == 1
 
     # MINUS while the mount turns stops the mount. The rotation stays open.
@@ -1889,7 +1891,7 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
     polar_rig.show(ra, fresh=False)
     module.key_square()
     again = polar_rig.sent()
-    assert again["angle_deg"] == first["angle_deg"]
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"])
     assert module.state == PAState.ROTATE
 
     # The mount goes away again, and MINUS cancels the measurement.
@@ -2266,3 +2268,83 @@ def test_polar_align_drops_a_point_too_near_the_point_before(platform_rig):
 )
 def test_polar_align_fit_rating_uses_the_sweep(polar_rig, fit, sweep, verdict):
     assert polar_rig.module._fit_verdict(fit, sweep) == verdict
+
+
+def _start_mount_mode(rig: "_PolarRig", hour_angle: float = -75.0) -> float:
+    """Leave the intro in mount mode and capture point 1 at the hour angle.
+    Return the RA of point 1."""
+    ra = (rig.lst_deg - hour_angle) % 360.0
+    rig.show(ra, fresh=False)
+    rig.module.key_square()  # intro -> aim
+    rig.module.key_square()
+    rig.show(ra)
+    assert len(rig.module.solves) == 1
+    return ra
+
+
+@pytest.mark.integration
+def test_polar_align_turns_only_the_rest_after_a_stop(polar_rig, monkeypatch):
+    """A stop during a turn, then TURN: the mount turns only the rest of the
+    planned turn. The next turn ends at the end of the plan."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    # Hour angle -75° has room for two full steps toward the meridian, to
+    # the west (the RA falls).
+    assert first["angle_deg"] == pytest.approx(-30.0, abs=0.01)
+
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=first["id"], fresh=False)
+    ra -= 25.6
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=first["id"], fresh=False)
+    module.key_minus()
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    assert module.state == PAState.AIM and module._rotation_pending
+
+    polar_rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=first["id"], fresh=False)
+    module.key_square()
+    rest = polar_rig.sent()
+    assert rest["type"] == "rotate_ra"
+    assert rest["angle_deg"] == pytest.approx(-4.4, abs=0.01)
+
+    # The mount turns at least 5°: 0.6° more than the rest.
+    ra -= 5.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=rest["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=rest["id"])
+    assert len(module.solves) == 2
+    # The third turn ends at 60° from point 1.
+    third = polar_rig.sent()
+    assert third["angle_deg"] == pytest.approx(-29.4, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_rest_counts_the_tracking(polar_rig):
+    """Tracking also turns the RA axis: the hour angle grows while the RA
+    stays. Toward the west, that is part of the turn."""
+    module = polar_rig.module
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_REFUSED, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.AIM
+    # 240 s later the mount (tracking) is 1° farther to the west.
+    polar_rig.show(ra, later=240.0, fresh=False)
+    assert module._rest_of_turn() == pytest.approx(
+        30.0 - 240.0 * SIDEREAL_DEG_S, abs=1e-3
+    )
+    module.key_square()
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(-29.0, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_late_stop_does_not_add_to_the_plan(polar_rig, monkeypatch):
+    """A late stop takes the mount past the end of the plan (61° after
+    the first turn). The wizard sends no more turns."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    ra -= 61.0
+    polar_rig.show(ra, rotation=ROTATION_STALE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.AIM
+    assert module._rest_of_turn() == pytest.approx(-31.0, abs=0.01)
+    assert polar_rig.mount_queue.empty()
