@@ -1019,7 +1019,7 @@ class TestTelemetryManager:
         with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
-            mgr._handle_command("telemetry_record_on", None)
+            mgr.handle_command("telemetry_record_on", None)
             try:
                 assert mgr._recorder.enabled
                 assert cq.get_nowait() == "Telemetry: Recording"
@@ -1083,9 +1083,9 @@ class TestTelemetryManager:
         with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
-            mgr._handle_command("telemetry_record_on", None)
+            mgr.handle_command("telemetry_record_on", None)
             cq.get_nowait()  # drain "Recording" msg
-            mgr._handle_command("telemetry_record_off", None)
+            mgr.handle_command("telemetry_record_off", None)
             assert not mgr._recorder.enabled
             assert cq.get_nowait() == "Telemetry: Stopped"
 
@@ -1095,7 +1095,7 @@ class TestTelemetryManager:
 
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         assert mgr.replaying
         assert cq.get_nowait() == "Telemetry: Replay started"
 
@@ -1109,7 +1109,7 @@ class TestTelemetryManager:
         ss = _make_shared_state()
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), ss, cq)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
 
         ss.set_location.assert_called_once()
         loc_arg = ss.set_location.call_args[0][0]
@@ -1134,10 +1134,10 @@ class TestTelemetryManager:
         ss = _make_shared_state(location=original_loc)
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), ss, cq)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         assert mgr.replaying
 
-        mgr._handle_command("replay_stop", None)
+        mgr.handle_command("replay_stop", None)
         assert not mgr.replaying
         restored = ss.set_location.call_args[0][0]
         assert restored.lat == 51.0
@@ -1153,7 +1153,7 @@ class TestTelemetryManager:
 
         ss = _make_shared_state()
         mgr = TelemetryManager(_make_cfg(), ss, queue.Queue())
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
 
         dt_arg = ss.set_datetime.call_args[0][0]
         assert dt_arg == datetime.fromisoformat("2024-01-15T22:30:00")
@@ -1163,7 +1163,7 @@ class TestTelemetryManager:
         cq = queue.Queue()
         cam_q = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq, cam_q)
-        mgr._handle_command("replay", str(tmp_path / "does_not_exist"))
+        mgr.handle_command("replay", str(tmp_path / "does_not_exist"))
         assert not mgr.replaying
         assert cq.get_nowait() == "Telemetry: Replay load failed"
         # The UI stops the camera before sending the command; on a failed
@@ -1178,7 +1178,7 @@ class TestTelemetryManager:
         ]
         _write_session_jsonl(tmp_path / "session.jsonl", events)
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), queue.Queue())
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         first = mgr.next_replay_message()  # malformed → skipped → None
         assert first is None
         second = mgr.next_replay_message()
@@ -1191,10 +1191,10 @@ class TestTelemetryManager:
         cq = queue.Queue()
         cam_q = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq, cam_q)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         cq.get_nowait()  # drain "Replay started"
 
-        mgr._handle_command("replay_stop", None)
+        mgr.handle_command("replay_stop", None)
         assert not mgr.replaying
         assert cq.get_nowait() == "Telemetry: Replay stopped"
         assert cam_q.get_nowait() == "start"
@@ -1210,7 +1210,7 @@ class TestTelemetryManager:
 
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         cq.get_nowait()  # drain "Replay started"
 
         message = mgr.next_replay_message()
@@ -1235,7 +1235,7 @@ class TestTelemetryManager:
 
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         cq.get_nowait()  # drain "Replay started"
 
         message = mgr.next_replay_message()
@@ -1249,7 +1249,7 @@ class TestTelemetryManager:
 
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         cq.get_nowait()  # drain "Replay started"
 
         message = mgr.next_replay_message()
@@ -1263,7 +1263,7 @@ class TestTelemetryManager:
         cq = queue.Queue()
         cam_q = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq, cam_q)
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
         cq.get_nowait()  # drain "Replay started"
 
         # First call returns the event
@@ -1352,7 +1352,7 @@ class TestTelemetryManager:
         cq = queue.Queue()
         mgr = TelemetryManager(_make_cfg(), _make_shared_state(), cq)
         mgr._recorder = MagicMock()
-        mgr._handle_command("replay", str(tmp_path))
+        mgr.handle_command("replay", str(tmp_path))
 
         mgr.record_solve(_make_successful_solve())
         mgr.record_imu(_make_imu_sample())
@@ -1412,7 +1412,7 @@ class TestTelemetryManager:
         mgr = TelemetryManager(cfg, ss, cq)
 
         with patch("PiFinder.telemetry.logger") as mock_logger:
-            mgr._handle_command("replay", str(tmp_path))
+            mgr.handle_command("replay", str(tmp_path))
             mock_logger.warning.assert_called_once()
             assert "EQ" in mock_logger.warning.call_args[0][1]
             assert "Alt/Az" in mock_logger.warning.call_args[0][2]
@@ -1431,7 +1431,7 @@ class TestTelemetryManager:
         mgr = TelemetryManager(cfg, _make_shared_state(), queue.Queue())
 
         with patch("PiFinder.telemetry.logger") as mock_logger:
-            mgr._handle_command("replay", str(tmp_path))
+            mgr.handle_command("replay", str(tmp_path))
             mock_logger.warning.assert_not_called()
 
     def test_flush_polls_target(self, tmp_path):

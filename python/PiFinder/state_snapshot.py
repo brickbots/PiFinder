@@ -74,6 +74,7 @@ SLOT_SIZES: Dict[str, int] = {
     "test_mode": 256,
     "mount_status": 1024,
     "mount_info": 2048,
+    "sky_sim": 1024,
 }
 
 _HEADER = struct.Struct("<QI")  # version, payload length
@@ -274,6 +275,7 @@ DEFAULTS: Dict[str, Any] = {
     "test_mode": False,
     "mount_status": None,
     "mount_info": None,
+    "sky_sim": None,
 }
 
 
@@ -368,6 +370,9 @@ class StateSnapshot:
 
     def mount_info(self):
         return self._values["mount_info"]
+
+    def sky_sim(self):
+        return self._values["sky_sim"]
 
     def datetime(self):
         """The civil datetime, UTC-aware, as ``SharedStateObj.datetime()``:

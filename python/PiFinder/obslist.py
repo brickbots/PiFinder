@@ -306,6 +306,7 @@ def read_list(catalogs: Catalogs, name):
     """
     Reads an observing list file in any supported format.
     Resolves entries against catalogs and returns a catalog list.
+    ``name`` is relative to OBSLIST_DIR, or an absolute path.
     """
     filepath = os.path.join(OBSLIST_DIR, name)
 

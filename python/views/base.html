@@ -23,9 +23,13 @@
         <li><a href="/locations">{{ _('Locations') }}</a></li>
         <li><a href="/equipment">{{ _('Equipment') }}</a></li>
         <li><a href="/mount">{{ _('Mount') }}</a></li>
-        <li><a href="/data">{{ _('Data') }}</a></li>
         <li><a href="/tools">{{ _('Tools') }}</a></li>
+        <li><a class="dropdown-trigger" href="#!" data-target="dev-menu">{{ _('Dev') }}<i class="material-icons right">arrow_drop_down</i></a></li>
+      </ul>
+      <ul id="dev-menu" class="dropdown-content">
+        <li><a href="/dev/skysim">{{ _('Sky simulator') }}</a></li>
         <li><a href="/logs">{{ _('Logs') }}</a></li>
+        <li><a href="/data">{{ _('Data') }}</a></li>
       </ul>
 
       <ul id="nav-mobile" class="sidenav">
@@ -37,9 +41,12 @@
         <li><a href="/locations">{{ _('Locations') }}</a></li>
         <li><a href="/equipment">{{ _('Equipment') }}</a></li>
         <li><a href="/mount">{{ _('Mount') }}</a></li>
-        <li><a href="/data">{{ _('Data') }}</a></li>
         <li><a href="/tools">{{ _('Tools') }}</a></li>
+        <li><div class="divider"></div></li>
+        <li><a class="subheader">{{ _('Dev') }}</a></li>
+        <li><a href="/dev/skysim">{{ _('Sky simulator') }}</a></li>
         <li><a href="/logs">{{ _('Logs') }}</a></li>
+        <li><a href="/data">{{ _('Data') }}</a></li>
       </ul>
       <a href="#" data-target="nav-mobile" class="sidenav-trigger"><i class="material-icons">menu</i></a>
     </div>
