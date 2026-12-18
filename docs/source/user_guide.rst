@@ -1247,17 +1247,18 @@ then:
    which way to move.  Wait for the screen to report a recent solve, and press **SQUARE** to
    capture the first point.  :ref:`user_guide:getting a good measurement` below gives the
    best aim and sweep for each mount.
-2. Rotate around the axis by at least about 10°, turning the platform or slewing in right
+2. Rotate around the axis by at least 5°, turning the platform or slewing in right
    ascension only.  Wait for a fresh solve, then press **SQUARE** for the second point.
-3. For a stronger result, rotate at least 10° farther and capture a third point.  Three
+3. For a stronger result, rotate at least 5° farther and capture a third point.  Three
    points let the PiFinder check how well the captures agree.  To stop at two points
    instead, press **0** to solve now.
 
 .. image:: images/user_guide/polar_align_aim_docs.png
 
-Each point must be at least 10° from the point before it.  If the screen says 'Rotate more',
-the last capture was too close to the point before it, and the PiFinder dropped it.  Rotate
-farther and capture again.
+In the platform mode, each point must be at least 5° from the point before it.  Thus a
+platform with 15° of travel gives 3 points, for example at 0°, 7° and 15°.  If the screen says
+'Rotate more', the last capture was too close to the point before it, and the PiFinder
+dropped it.  Rotate farther and capture again.  Points at equal steps give the best result.
 
 To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
 then:
@@ -1297,12 +1298,15 @@ since the last point, the screen shows the angle, for example **Turned 26°**.  
 go past the planned sweep.  If a turn went too far, the next turn is shorter.  If no room is
 left for the third point, the screen shows **No room to turn**.  Press **0** to solve with
 the points so far.  The same applies when the screen shows **Mount
-lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  In both cases
-the PiFinder sends a stop to the mount.  Thus the mount does not turn by itself when it
-answers again.
+lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  While the mount
+is lost, the hint shows only **CANCEL**.  In both cases the PiFinder sends a stop to the
+mount.  Thus the mount does not turn by itself when it answers again.
 
 When the PiFinder refuses a key press, the screen tells you what to do, for example **Unpark
-the mount**, **Connect the mount** or **Wait for GPS lock**.
+the mount**, **Connect the mount** or **Wait for GPS lock**.  The mount also checks each turn.
+If it refuses a turn, it shows the cause and the action, for example **Mount slewing: wait**,
+**Mount parked: unpark first**, **Counterweight up: goto first** or **No room to turn: aim
+higher**.
 
 The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
 settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.

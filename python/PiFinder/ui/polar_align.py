@@ -61,8 +61,11 @@ MAX_POINTS = 3
 # A camera solve older than this is considered stale for capture/guidance
 SOLVE_FRESH_SECS = 5.0
 # The minimum sweep between two neighbour points. A capture closer to the
-# point before it is dropped, and the user must rotate more.
-MIN_STEP_DEG = 10.0
+# point before it is dropped, and the user must rotate more. A platform
+# turns about 15° in total, so 3 points on a platform need a smaller step
+# than the mount turns.
+MIN_STEP_MOUNT_DEG = 10.0
+MIN_STEP_PLATFORM_DEG = 5.0
 # The aim of point 1: the distance of the camera from the celestial pole,
 # in degrees. In mount mode the best aim is 7° to 10° from the polar axis.
 # A platform also works nearer the pole, but not on it.
@@ -77,11 +80,11 @@ FIT_OK_ARCMIN = 15.0
 FIT_MID_ARCMIN = 30.0
 # Mount mode: the RA rotation between two captures. The wizard uses a
 # smaller angle when the limits of the mount need that, but not less than
-# the minimum. The minimum is 1° more than MIN_STEP_DEG: tracking turns the
-# RA axis a little between two captures, and the sweep of the fit includes
-# that turn.
+# the minimum. The minimum is 1° more than MIN_STEP_MOUNT_DEG: tracking
+# turns the RA axis a little between two captures, and the sweep of the fit
+# includes that turn.
 MOUNT_ROTATION_DEG = 30.0
-MOUNT_ROTATION_MIN_DEG = MIN_STEP_DEG + 1.0
+MOUNT_ROTATION_MIN_DEG = MIN_STEP_MOUNT_DEG + 1.0
 # Mount mode: a rest of a turn below this angle is no turn. The mount is
 # at the end of the plan for the next point.
 MOUNT_REST_MIN_DEG = 1.0
@@ -265,12 +268,17 @@ class UIPolarAlign(UIModule):
             else:
                 self.state = PAState.AIM
 
+    def _min_step_deg(self) -> float:
+        """The minimum sweep between two neighbour points in the mode of
+        this measurement."""
+        return MIN_STEP_MOUNT_DEG if self._mount_mode() else MIN_STEP_PLATFORM_DEG
+
     def _last_step_too_small(self) -> bool:
-        """True when the last point is less than MIN_STEP_DEG from the
+        """True when the last point is less than _min_step_deg from the
         point before it."""
         if len(self.solves) < 2:
             return False
-        return step_sweeps(self.solves[-2:])[0] < MIN_STEP_DEG
+        return step_sweeps(self.solves[-2:])[0] < self._min_step_deg()
 
     def _connected_mount(self) -> Optional[MountStatus]:
         """The status of the connected mount, or None when mount control
@@ -577,7 +585,7 @@ class UIPolarAlign(UIModule):
             lst_deg,
             ignore_roll=self.ignore_roll,
             observation_jyear=jyear,
-            min_step_deg=MIN_STEP_DEG,
+            min_step_deg=self._min_step_deg(),
         )
 
         if math.isnan(axis_ra):
@@ -842,12 +850,12 @@ class UIPolarAlign(UIModule):
             guidance = [
                 _("Rotate platform"),
                 # TRANSLATORS: {step} is the minimum rotation in degrees
-                _("{step}° or more.").format(step=f"{MIN_STEP_DEG:.0f}"),
+                _("{step}° or more.").format(step=f"{self._min_step_deg():.0f}"),
             ]
         else:
             guidance = [
                 # TRANSLATORS: {step} is the minimum rotation in degrees
-                _("Rotate {step}° more").format(step=f"{MIN_STEP_DEG:.0f}"),
+                _("Rotate {step}° more").format(step=f"{self._min_step_deg():.0f}"),
                 _("or solve now."),
             ]
         y = self._draw_lines(y, guidance)
@@ -867,7 +875,11 @@ class UIPolarAlign(UIModule):
             square=self._SQUARE_,
             minus=self._MINUS_,
         )
-        if pending and turn and not capture_here:
+        if self._mount_lost():
+            # SQUARE does nothing until the mount is back.
+            # TRANSLATORS: hint bar; {minus} is the MINUS button glyph
+            capture_hint = _("{minus} CANCEL").format(minus=self._MINUS_)
+        elif pending and turn and not capture_here:
             # TRANSLATORS: hint bar; {square} is the SQUARE button glyph,
             # {minus} is the MINUS button glyph.
             capture_hint = _("{square} TURN  {minus} CANCEL").format(

@@ -1879,6 +1879,9 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
     assert module._mount_mode() and module._mount_lost()
     assert "Mount lost." in texts and "MOUNT" in texts
     assert not any("platform" in text for text in texts)
+    # The hint offers only the cancel: SQUARE needs the mount.
+    assert any("CANCEL" in text for text in texts)
+    assert not any("TURN" in text or "CAPTURE" in text for text in texts)
 
     # SQUARE does not capture without the mount.
     module.key_square()
@@ -2241,8 +2244,9 @@ def _capture_by_hand(rig: "_PolarRig", ra: float) -> None:
 
 @pytest.mark.integration
 def test_polar_align_drops_a_point_too_near_the_point_before(platform_rig):
-    """Platform mode: each point must be MIN_STEP_DEG from the point
-    before it. A nearer capture is dropped with "Rotate more"."""
+    """Platform mode: each point must be MIN_STEP_PLATFORM_DEG from the
+    point before it. A nearer capture is dropped with "Rotate more". Three
+    points fit in the 15° travel of a platform."""
     module = platform_rig.module
     module.message = Mock()
     ra = (platform_rig.lst_deg - 30.0) % 360.0
@@ -2252,27 +2256,27 @@ def test_polar_align_drops_a_point_too_near_the_point_before(platform_rig):
     _capture_by_hand(platform_rig, ra)
     assert len(module.solves) == 1
 
-    _capture_by_hand(platform_rig, ra + 5.0)
+    _capture_by_hand(platform_rig, ra + 3.0)
     assert len(module.solves) == 1
     assert module.state == PAState.AIM
     module.message.assert_called_with("Rotate more", 2)
 
-    _capture_by_hand(platform_rig, ra + 12.0)
+    _capture_by_hand(platform_rig, ra + 7.5)
     assert len(module.solves) == 2
     texts = _drawn_texts(module)
-    platform_rig.show(ra + 12.0, fresh=False)
-    assert "Rotate 10° more" in texts
+    platform_rig.show(ra + 7.5, fresh=False)
+    assert "Rotate 5° more" in texts
 
-    # Point 3 at 5° from point 2: dropped, although it is 17° from point 1.
+    # Point 3 at 2.5° from point 2: dropped, although it is 10° from point 1.
     module.message.reset_mock()
-    _capture_by_hand(platform_rig, ra + 17.0)
+    _capture_by_hand(platform_rig, ra + 10.0)
     assert len(module.solves) == 2
     module.message.assert_called_with("Rotate more", 2)
 
-    _capture_by_hand(platform_rig, ra + 24.0)
+    _capture_by_hand(platform_rig, ra + 15.0)
     assert len(module.solves) == 3
     assert module.state == PAState.ADJUST
-    assert abs(module.result["sweep"]) == pytest.approx(24.0, abs=0.1)
+    assert abs(module.result["sweep"]) == pytest.approx(15.0, abs=0.1)
 
 
 @pytest.mark.integration
