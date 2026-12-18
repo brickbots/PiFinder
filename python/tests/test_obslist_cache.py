@@ -1,8 +1,9 @@
 """
 Observing lists kept in memory: read_list parses a file once while the file
-stays the same, and reads the names of each ArrayCatalog once. Resolution
-runs at every read, so the result follows changed files and changed catalogs,
-and it is the same as a read with nothing kept.
+stays the same, and each ArrayCatalog reads its names once for
+Catalogs.find_name. Resolution runs at every read, so the result follows
+changed files and changed catalogs, and it is the same as a read with nothing
+kept.
 """
 
 import os
@@ -15,8 +16,8 @@ import pytest
 from PiFinder import catalog_arrays, obslist
 from PiFinder.catalogs import ArrayCatalog, Catalog, Catalogs
 from PiFinder.composite_object import CompositeObject
+from PiFinder.designations import name_key, normalize
 from PiFinder.obslist_formats import ObsList, ObsListEntry, write_file
-from PiFinder.ui.ui_utils import normalize
 
 pytestmark = pytest.mark.unit
 
@@ -81,42 +82,41 @@ def arrays(tmp_path_factory):
     return directory / "arrays"
 
 
-def _catalogs(arrays, extra=()):
-    """New ArrayCatalog objects for the arrays, then the catalogs in extra."""
-    catalogs = [
-        ArrayCatalog(columns, np.zeros(len(columns), dtype=bool))
-        for columns in catalog_arrays.open_catalogs(arrays)
-    ]
-    return Catalogs(catalogs + list(extra))
+@pytest.fixture
+def counts():
+    """The file parses and the catalog codes whose names were read."""
+    return {"parse": 0, "names": []}
 
 
 @pytest.fixture(autouse=True)
-def _empty_caches(tmp_path, monkeypatch):
+def _count_and_empty_cache(tmp_path, monkeypatch, counts):
     monkeypatch.setattr(obslist, "OBSLIST_DIR", str(tmp_path))
-    monkeypatch.setattr(obslist, "_parsed_lists", {})
-    monkeypatch.setattr(
-        obslist, "_array_name_indexes", type(obslist._array_name_indexes)()
-    )
-
-
-@pytest.fixture
-def counts(monkeypatch):
-    """Counts file parses and name-index builds (by catalog code)."""
-    counted = {"parse": 0, "index": []}
     read_file = obslist.formats_read_file
-    build = obslist._build_name_index
 
     def counting_read_file(path):
-        counted["parse"] += 1
+        counts["parse"] += 1
         return read_file(path)
 
-    def counting_build(catalog):
-        counted["index"].append(catalog.catalog_code)
-        return build(catalog)
-
     monkeypatch.setattr(obslist, "formats_read_file", counting_read_file)
-    monkeypatch.setattr(obslist, "_build_name_index", counting_build)
-    return counted
+    obslist._parse.cache_clear()
+    yield
+    obslist._parse.cache_clear()
+
+
+def _catalogs(arrays, counts, extra=()):
+    """New ArrayCatalog objects for the arrays, then the catalogs in extra.
+    Each read of all names of an ArrayCatalog adds its code to counts."""
+    catalogs = []
+    for columns in catalog_arrays.open_catalogs(arrays):
+        read = columns.iter_names
+
+        def counting_iter_names(read=read, code=columns.catalog_code):
+            counts["names"].append(code)
+            return read()
+
+        columns.iter_names = counting_iter_names
+        catalogs.append(ArrayCatalog(columns, np.zeros(len(columns), dtype=bool)))
+    return Catalogs(catalogs + list(extra))
 
 
 def _comet(name, sequence=1):
@@ -147,29 +147,38 @@ def _signature(result):
     ]
 
 
-def _old_name_key(name):
+def _reference_name_key(name):
     return (
         re.sub(r"\d+", lambda m: str(int(m.group())), normalize(name)),
         tuple(int(d) for d in re.findall(r"\d+", name)),
     )
 
 
+class _NameDict(dict):
+    """Every name of every catalog in one dict, first name in catalog order
+    wins; find_name is dict.get."""
+
+    def __init__(self, catalogs):
+        super().__init__()
+        for catalog in catalogs.get_catalogs(only_selected=False):
+            for obj in catalog.get_objects():
+                for name in obj.names:
+                    key = _reference_name_key(name)
+                    if key[0] and key not in self:
+                        self[key] = obj
+
+    find_name = dict.get
+
+
 def _read_without_cache(catalogs, filepath):
-    """read_list's resolution with a fresh parse and one dict of every name
-    of every catalog, first name in catalog order wins."""
-    index: dict = {}
-    for catalog in catalogs.get_catalogs(only_selected=False):
-        for obj in catalog.get_objects():
-            for name in obj.names:
-                key = _old_name_key(name)
-                if key[0] and key not in index:
-                    index[key] = obj
+    """read_list's resolution with a fresh parse and a _NameDict."""
+    names = _NameDict(catalogs)
     obs_list = obslist.formats_read_file(filepath)
     objects = []
     for i, entry in enumerate(obs_list.entries):
         obj = obslist.resolve_entry(entry, catalogs)
         if not obj and entry.name:
-            obj = obslist.resolve_by_name(entry.name, index)
+            obj = obslist.resolve_by_name(entry.name, names)
         if not obj and (entry.ra or entry.dec):
             obj = obslist._coordinate_object(entry, i)
         if obj:
@@ -214,36 +223,54 @@ SAMPLE = ObsList(
     ],
 )
 def test_name_key_reads_digit_runs_as_numbers(name):
-    assert obslist._name_key(name) == _old_name_key(name)
+    assert name_key(name) == _reference_name_key(name)
 
 
-def test_second_read_parses_and_indexes_once(tmp_path, arrays, counts):
-    catalogs = _catalogs(arrays)
+def test_find_name_takes_the_first_catalog_and_row(arrays, counts):
+    comets = Catalog("CM", "Comets")
+    comets.add_objects([_comet("Shared Name", 1), _comet("Late Comet", 2)])
+    catalogs = _catalogs(arrays, counts, extra=[comets])
+
+    # X comes before Y, and both come before the comets.
+    shared = catalogs.find_name(name_key("Shared Name"))
+    assert (shared.catalog_code, shared.sequence) == ("X", 3)
+    # Same text as "M 29", other digit runs.
+    minkowski = catalogs.find_name(name_key("M 2-9"))
+    assert (minkowski.catalog_code, minkowski.sequence) == ("X", 1)
+    assert catalogs.find_name(name_key("ngc497")).sequence == 2
+    assert catalogs.find_name(name_key("Late Comet")) is comets.get_objects()[1]
+    assert catalogs.find_name(name_key("Nothing")) is None
+    assert catalogs.find_name(name_key("-")) is None
+    assert sorted(counts["names"]) == ["M", "X", "Y"]
+
+
+def test_second_read_parses_and_reads_names_once(tmp_path, arrays, counts):
+    catalogs = _catalogs(arrays, counts)
     _write_list(tmp_path, "list.txt", ["Andromeda Galaxy", "Mystery Blob"])
 
     first = obslist.read_list(catalogs, "list.txt")
     second = obslist.read_list(catalogs, "list.txt")
 
     assert counts["parse"] == 1
-    assert sorted(counts["index"]) == ["M", "X", "Y"]
+    assert sorted(counts["names"]) == ["M", "X", "Y"]
     assert _signature(first) == _signature(second)
     assert first["catalog_objects"][0].names == ["Andromeda Galaxy", "M 31"]
 
 
-def test_name_index_is_built_once_for_two_lists(tmp_path, arrays, counts):
-    catalogs = _catalogs(arrays)
-    _write_list(tmp_path, "a.txt", ["Andromeda Galaxy"])
-    _write_list(tmp_path, "b.txt", ["Shared Name"])
+def test_names_are_read_once_for_two_lists(tmp_path, arrays, counts):
+    catalogs = _catalogs(arrays, counts)
+    _write_list(tmp_path, "a.txt", ["Andromeda Galaxy", "Mystery Blob"])
+    _write_list(tmp_path, "b.txt", ["Shared Name", "Mystery Blob"])
 
     obslist.read_list(catalogs, "a.txt")
     obslist.read_list(catalogs, "b.txt")
 
     assert counts["parse"] == 2
-    assert sorted(counts["index"]) == ["M", "X", "Y"]
+    assert sorted(counts["names"]) == ["M", "X", "Y"]
 
 
 def test_changed_file_is_parsed_again(tmp_path, arrays, counts):
-    catalogs = _catalogs(arrays)
+    catalogs = _catalogs(arrays, counts)
     path = _write_list(tmp_path, "list.txt", ["M 2-9"])
     assert _signature(obslist.read_list(catalogs, "list.txt"))[0][:2] == ("X", 1)
 
@@ -262,22 +289,43 @@ def test_changed_file_is_parsed_again(tmp_path, arrays, counts):
     assert counts["parse"] == 3
 
 
-def test_new_catalog_objects_get_a_new_index(tmp_path, arrays, counts):
+def test_parsed_lists_are_bounded(tmp_path, arrays, counts):
+    catalogs = _catalogs(arrays, counts)
+    size = obslist._parse.cache_info().maxsize
+    for i in range(size + 1):
+        _write_list(tmp_path, f"list{i}.txt", ["M 31"])
+        obslist.read_list(catalogs, f"list{i}.txt")
+    assert counts["parse"] == size + 1
+
+    # The newest lists are kept; the oldest one is parsed again.
+    obslist.read_list(catalogs, f"list{size}.txt")
+    assert counts["parse"] == size + 1
+    obslist.read_list(catalogs, "list0.txt")
+    assert counts["parse"] == size + 2
+
+
+def test_missing_file_gives_the_read_error(arrays, counts):
+    result = obslist.read_list(_catalogs(arrays, counts), "missing.txt")
+    assert result["result"] == "error"
+    assert counts["parse"] == 1
+
+
+def test_new_catalog_objects_read_their_names(tmp_path, arrays, counts):
     _write_list(tmp_path, "list.txt", ["Andromeda Galaxy"])
-    old = _catalogs(arrays)
+    old = _catalogs(arrays, counts)
     obslist.read_list(old, "list.txt")
 
-    new = _catalogs(arrays)
+    new = _catalogs(arrays, counts)
     result = obslist.read_list(new, "list.txt")
 
-    assert sorted(counts["index"]) == ["M", "M", "X", "X", "Y", "Y"]
+    assert counts["names"] == ["M", "M"]
     messier = new.get_catalog_by_code("M")
     assert result["catalog_objects"][0] is messier.get_object_by_sequence(31)
 
 
 def test_catalog_changes_at_run_time_are_seen(tmp_path, arrays, counts):
     comets = Catalog("CM", "Comets")
-    catalogs = _catalogs(arrays, extra=[comets])
+    catalogs = _catalogs(arrays, counts, extra=[comets])
     _write_list(tmp_path, "list.csv", ["Name,RA,Dec", "C/2023 A3,50.0,5.0"])
     _write_list(tmp_path, "shared.txt", ["Shared Name"])
 
@@ -295,14 +343,14 @@ def test_catalog_changes_at_run_time_are_seen(tmp_path, arrays, counts):
     assert _signature(obslist.read_list(catalogs, "shared.txt"))[0][:2] == ("Y", 1)
 
     assert counts["parse"] == 2
-    assert sorted(counts["index"]) == ["M", "X", "Y"]
+    assert sorted(counts["names"]) == ["M", "X", "Y"]
 
 
 @pytest.mark.parametrize("fmt", sorted(FORMAT_EXTENSIONS))
-def test_results_match_a_read_without_cache(tmp_path, arrays, fmt):
+def test_results_match_a_read_without_cache(tmp_path, arrays, counts, fmt):
     comets = Catalog("CM", "Comets")
     comets.add_object(_comet("Mystery Blob"))
-    catalogs = _catalogs(arrays, extra=[comets])
+    catalogs = _catalogs(arrays, counts, extra=[comets])
     filename = "sample" + FORMAT_EXTENSIONS[fmt]
     write_file(SAMPLE, str(tmp_path / filename), fmt)
 
