@@ -5,10 +5,8 @@
   "epoch": "J2000",
   "objects": [
     {
-      "name": "Vega",
-      "obj_type": "*",
-      "ra": 279.2347,
-      "dec": 38.7837,
+      "catalog_code": "Str",
+      "sequence": 77,
       "notes": "Alpha Lyrae"
     },
     {
@@ -27,10 +25,8 @@
       "notes": "Globular cluster in Hercules"
     },
     {
-      "name": "Albireo",
-      "obj_type": "*",
-      "ra": 292.6803,
-      "dec": 27.9597,
+      "catalog_code": "Str",
+      "sequence": 5,
       "notes": "Double star in Cygnus"
     },
     {

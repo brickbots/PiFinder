@@ -9,12 +9,14 @@
 <div class="card grey darken-2 skysim-status">
   <div class="card-content white-text">
     <div class="skysim-status-line">
+      <a id="sim-run" class="btn-small disabled skysim-run"></a>
       <span id="sim-state" class="sim-off">{{ _('Off: solves come from the camera') }}</span>
+    </div>
+    <div class="skysim-status-line skysim-status-small">
       <span id="sim-pointing"></span>
       <span id="sim-location"></span>
       <span id="sim-time"></span>
       <a class="btn-small grey darken-1" href="/gps">{{ _('Set time and place') }}</a>
-      <a id="sim-stop" class="btn-small red darken-2 hide">{{ _('Stop') }}</a>
     </div>
     <div id="sim-error" class="red-text text-lighten-2"></div>
   </div>
@@ -120,7 +122,7 @@
         </div>
       </div>
       <p id="path-info" class="grey-text"></p>
-      <a class="btn-small" id="path-run">{{ _('Run') }}</a>
+      <a class="btn-small" id="path-run">{{ _('Load') }}</a>
       <a class="btn-small grey darken-1" id="path-undo">{{ _('Undo') }}</a>
       <a class="btn-small grey darken-1" id="path-clear">{{ _('Clear') }}</a>
       <div class="row skysim-form">
@@ -167,9 +169,14 @@
 </div>
 
 <style>
-  .skysim-status { margin-top: 0; }
-  .skysim-status .card-content { padding: 10px 16px; }
-  .skysim-status-line { display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; }
+  /* The status bar with the Run/Stop button stays in view when the page scrolls. */
+  .skysim-status { margin-top: 0; position: sticky; top: 0; z-index: 10; }
+  .skysim-status .card-content { padding: 6px 12px; }
+  .skysim-status-line { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+  .skysim-status-small { font-size: 13px; color: #ccc; margin-top: 2px; }
+  .skysim-status-small .btn-small { height: 24px; line-height: 24px; padding: 0 8px; font-size: 12px; }
+  .skysim-run { min-width: 96px; }
+  .skysim-run.disabled { background-color: #555 !important; color: #999 !important; }
   .sim-on { color: #ffab91; font-weight: bold; }
   .sim-off { color: #bdbdbd; }
   .skysim-map-wrap { position: relative; width: 100%; }
@@ -219,7 +226,10 @@
   var SKYSIM_TEXT = {
     off: {{ _('Off: solves come from the camera')|tojson }},
     run: {{ _('Run')|tojson }},
-    show: {{ _('Show')|tojson }},
+    runName: {{ _('Run {name}')|tojson }},
+    load: {{ _('Load')|tojson }},
+    loadFirst: {{ _('Load a tour, a scenario or a trajectory first.')|tojson }},
+    stop: {{ _('Stop')|tojson }},
     del: {{ _('Delete')|tojson }},
     origins: {
       sky_sim: {{ _('saved')|tojson }},

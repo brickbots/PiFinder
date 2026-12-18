@@ -5,10 +5,8 @@
   "epoch": "J2000",
   "objects": [
     {
-      "name": "Vega",
-      "obj_type": "*",
-      "ra": 279.2347,
-      "dec": 38.7837,
+      "catalog_code": "Str",
+      "sequence": 77,
       "notes": "Alpha Lyrae"
     },
     {

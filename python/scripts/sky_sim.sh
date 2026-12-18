@@ -60,6 +60,17 @@ while [ $# -gt 0 ]; do
     esac
 done
 
+# One PiFinder runs per user (an instance lock), and the web server needs
+# port 8080. Stop here when one runs, before the build and the test home.
+running="$(pgrep -fa 'm PiFinder[.]main' | head -1 || true)"
+if [ -n "$running" ] || (exec 3<>/dev/tcp/127.0.0.1/8080) 2>/dev/null; then
+    echo "Another PiFinder or web server runs on this computer:" >&2
+    echo "  ${running:-a program on port 8080}" >&2
+    echo "Only one PiFinder runs per user. Use that one (http://localhost:8080)," >&2
+    echo "or stop it first. It can belong to another session." >&2
+    exit 1
+fi
+
 if [ "$fresh" = 1 ]; then
     rm -rf -- "$home"
 fi

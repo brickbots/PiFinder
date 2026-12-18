@@ -321,45 +321,53 @@ def test_the_list_path_has_the_object_names(dev_client):
 
 class _Object:
     def __init__(self, name, ra, dec):
-        self.name, self.ra, self.dec = name, ra, dec
+        self.display_name, self.ra, self.dec = name, ra, dec
 
 
 class _UIState:
     def __init__(self, objects):
         self.objects = objects
-        self.recent = []
-        self.pushto = False
 
     def observing_list(self):
         return self.objects
 
-    def add_recent(self, obj):
-        self.recent.append(obj)
 
-    def set_new_pushto(self, value):
-        self.pushto = value
+class _Screen:
+    def __init__(self, item_definition):
+        self.item_definition = item_definition
 
 
 class _MenuManager:
     def __init__(self):
-        self.labels = []
+        self.stack = [_Screen({"label": "obs_list"})]
 
-    def jump_to_label(self, label):
-        self.labels.append(label)
+    def add_to_stack(self, item):
+        self.stack.append(_Screen(item))
+
+    def remove_from_stack(self):
+        self.stack.pop()
 
 
-def test_main_selects_the_tour_object():
-    m13 = _Object("M 13", 250.42, 36.46)
-    ui_state = _UIState([_Object("M 57", 283.4, 33.03), m13])
+def test_main_opens_the_tour_object_with_the_tour_list():
+    m57, m13 = _Object("M 57", 283.4, 33.03), _Object("M 13", 250.42, 36.46)
+    ui_state = _UIState([m57, m13])
     menu = _MenuManager()
-    target = {"name": "M 13", "ra": 250.4235, "dec": 36.4613}
-    assert main.select_tour_object(target, ui_state, menu)
-    assert ui_state.recent == [m13]
-    assert ui_state.pushto is True
-    assert menu.labels == ["recent"]
+    assert main.select_tour_object(
+        {"name": "M 57", "ra": 283.396, "dec": 33.029}, ui_state, menu
+    )
+    assert main.select_tour_object(
+        {"name": "M 13", "ra": 250.4235, "dec": 36.4613}, ui_state, menu
+    )
+    # The second object screen replaces the first one.
+    assert len(menu.stack) == 2
+    item = menu.stack[-1].item_definition
+    assert item["object"] is m13
+    assert item["object_index"] == 1
+    # Next and Prev of the mount page walk the tour list.
+    assert item["object_list"] == [m57, m13]
     far = {"name": "Vega", "ra": 279.23, "dec": 38.78}
     assert not main.select_tour_object(far, ui_state, menu)
-    assert ui_state.recent == [m13]
+    assert len(menu.stack) == 2
 
 
 def test_the_page_switches_win_over_the_sim_file(dev_client):

@@ -663,3 +663,16 @@ def test_the_target_changes_between_two_solves():
     # A slow move: below the blur limit, and still "moving".
     assert status["moving"]
     assert not simulator.poll_target()
+
+
+def test_a_failed_solve_carries_the_time_of_the_last_success():
+    clock = [1000.0]
+    simulator = _path_sim(clock, blur=2.0)
+    first = simulator.next_message()
+    assert isinstance(first, SuccessfulSolve)
+    clock[0] += 5.0
+    failed = simulator.next_message()
+    # 3°/s is above the blur limit: the solve fails, and the mount still
+    # sees the last good solve (it syncs on it before a goto).
+    assert isinstance(failed, FailedSolve)
+    assert failed.last_solve_success == first.last_solve_success == 1000.0

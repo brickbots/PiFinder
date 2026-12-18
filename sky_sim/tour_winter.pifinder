@@ -10,10 +10,8 @@
       "notes": "Orion Nebula"
     },
     {
-      "name": "Betelgeuse",
-      "obj_type": "*",
-      "ra": 88.7929,
-      "dec": 7.4071,
+      "catalog_code": "Str",
+      "sequence": 31,
       "notes": "Alpha Orionis"
     },
     {

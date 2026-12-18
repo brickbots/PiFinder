@@ -538,6 +538,35 @@
       .catch(function (e) { pendingStart = null; showError(e.message); });
   }
 
+  // What the Run button at the top starts: {name, run}, or null.
+  var loaded = null;
+
+  function setLoaded(name, run) {
+    loaded = { name: name, run: run };
+    renderTours();
+    renderRunButton();
+  }
+
+  // One button for all runs: Stop while the simulator runs, else Run of
+  // what is loaded, else a grey Run.
+  function renderRunButton() {
+    var el = document.getElementById("sim-run");
+    var running = Boolean(state && state.sim);
+    el.classList.toggle("red", running);
+    el.classList.toggle("darken-2", running);
+    el.classList.toggle("disabled", !running && !loaded);
+    el.title = !running && !loaded ? T.loadFirst : "";
+    el.textContent = running
+      ? "■ " + T.stop
+      : "▶ " + (loaded ? T.runName.replace("{name}", loaded.name) : T.run);
+  }
+
+  function stopSim() {
+    api("POST", "/dev/skysim/api/stop")
+      .then(function () { window.setTimeout(pollState, 600); })
+      .catch(function (e) { showError(e.message); });
+  }
+
   function settingsValues() {
     var num = function (id) { return parseFloat(document.getElementById(id).value); };
     return {
@@ -698,8 +727,9 @@
         heading(body, tour.kind === "tour" ? T.toursHeading : T.scenariosHeading);
       }
       var row = document.createElement("tr");
-      var running = state && state.sim && state.sim.name === tour.name;
-      if (running || (preview && preview.name === tour.name)) row.className = "selected";
+      var running = Boolean(state && state.sim && state.sim.name === tour.name);
+      var isLoaded = loaded && loaded.name === tour.name;
+      if (running || isLoaded) row.className = "selected";
       var info = cell(row);
       var title = document.createElement("div");
       title.textContent = tour.name + (tour.origin === "repo" ? "" : " (" + T.origins[tour.origin] + ")");
@@ -714,12 +744,14 @@
       var actions = cell(row);
       actions.style.whiteSpace = "nowrap";
       if (!tour.error) {
-        button(actions, T.run, "", function () {
+        // Load: draw it on the map and make it what Run (at the top) starts.
+        button(actions, T.load, isLoaded ? "" : "grey darken-1", function () {
           showTour(tour);
-          if (tour.kind === "tour") startTour(tour);
-          else start({ name: tour.name, tracking: !document.getElementById("earth-turns").checked });
+          setLoaded(tour.name, function () {
+            if (tour.kind === "tour") startTour(tour);
+            else start({ name: tour.name, tracking: !document.getElementById("earth-turns").checked });
+          });
         });
-        button(actions, T.show, "grey darken-1", function () { showTour(tour); });
       }
       if (tour.deletable) {
         button(actions, T.del, "grey darken-3", function () {
@@ -895,7 +927,6 @@
 
   function renderState() {
     var stateEl = document.getElementById("sim-state");
-    var stop = document.getElementById("sim-stop");
     var sim = state.sim;
     if (sim && pendingStart && sim.name === pendingStart.name) pendingStart = null;
     if (pendingStart && performance.now() - pendingStart.at > 8000) pendingStart = null;
@@ -909,7 +940,7 @@
       stateEl.textContent = T.off;
       stateEl.className = "sim-off";
     }
-    stop.classList.toggle("hide", !sim);
+    renderRunButton();
     var p = state.pointing;
     var pointing = p ? fmtRa(p.ra) + " " + fmtDec(p.dec) : T.noPointing;
     if (p && state.location) {
@@ -1099,10 +1130,9 @@
     view.dec = state.pointing.dec;
     requestDraw();
   });
-  on("sim-stop", function () {
-    api("POST", "/dev/skysim/api/stop")
-      .then(function () { window.setTimeout(pollState, 600); })
-      .catch(function (e) { showError(e.message); });
+  on("sim-run", function () {
+    if (state && state.sim) stopSim();
+    else if (loaded) loaded.run();
   });
   on("point-go", function () {
     var ra = parseRa(document.getElementById("point-ra").value);
@@ -1115,14 +1145,25 @@
     view.dec = dec;
     pointAt(mod(ra, 360), dec);
   });
+  // Load the trajectory: Run (at the top) starts it with the points and
+  // the timing that the tab has then.
   on("path-run", function () {
     try {
-      var settings = pathSettings();
-      preview = { name: "trajectory", points: waypoints.slice() };
-      start({ name: "trajectory", settings: settings });
+      pathSettings();
     } catch (e) {
       showError(e.message);
+      return;
     }
+    showError("");
+    setLoaded("trajectory", function () {
+      try {
+        var settings = pathSettings();
+        preview = { name: "trajectory", points: waypoints.slice() };
+        start({ name: "trajectory", settings: settings });
+      } catch (e) {
+        showError(e.message);
+      }
+    });
   });
   on("path-undo", function () { waypoints.pop(); renderWaypoints(); });
   on("path-clear", function () { waypoints = []; renderWaypoints(); });
@@ -1173,6 +1214,7 @@
     api("POST", "/dev/skysim/api/mount_stop").catch(function (e) { showError(e.message); });
   });
   setClickMode("none");
+  renderRunButton();
 
   window.addEventListener("resize", resize);
   resize();

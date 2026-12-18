@@ -5797,10 +5797,6 @@ msgid "Scope"
 msgstr "望远镜"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Show"
-msgstr "显示"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Sky sim error"
 msgstr "天空模拟错误"
 
@@ -6111,6 +6107,14 @@ msgstr "停留在最后一个天体"
 # AI-TRANSLATED (claude): needs human review
 msgid "Stop the simulator"
 msgstr "停止模拟器"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Load a tour, a scenario or a trajectory first."
+msgstr "请先加载巡游、场景或轨迹。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Run {name}"
+msgstr "运行 {name}"
 
 #~ msgid "Integrator"
 #~ msgstr ""

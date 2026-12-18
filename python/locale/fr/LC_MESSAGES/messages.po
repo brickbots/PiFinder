@@ -5805,10 +5805,6 @@ msgid "Scope"
 msgstr "Télescope"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Show"
-msgstr "Afficher"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Sky sim error"
 msgstr "Erreur sim. ciel"
 
@@ -6119,6 +6115,14 @@ msgstr "Rester sur le dernier objet"
 # AI-TRANSLATED (claude): needs human review
 msgid "Stop the simulator"
 msgstr "Arrêter le simulateur"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Load a tour, a scenario or a trajectory first."
+msgstr "Chargez d'abord un parcours, un scénario ou une trajectoire."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Run {name}"
+msgstr "Lancer {name}"
 
 #~ msgid "Integrator"
 #~ msgstr ""

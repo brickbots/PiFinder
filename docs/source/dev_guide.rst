@@ -857,7 +857,9 @@ http://localhost:8080 (password ``solveit``). ``--mount`` also starts
 ``indiserver`` with the INDI telescope simulator and turns mount control on.
 ``--sky-sim NAME`` is optional. ``--fresh`` empties the test home folder.
 Ctrl+C stops PiFinder and ``indiserver``. Agents and scripts drive it with the
-HTTP API: see the "Sky simulator" section of :doc:`api`.
+HTTP API: see the "Sky simulator" section of :doc:`api`. Only one PiFinder
+runs per user on a computer (an instance lock), and it needs port 8080. When
+one runs, also from another session, the script stops with a message.
 
 There are two other ways to start the simulator:
 
@@ -881,15 +883,19 @@ camera icon, as in test mode.
 The web page
 ____________
 
-The **status line** at the top tells what runs: "Starting", then "Running"
-with the time on the path, the object that the telescope is at or moves to,
-and what happens at the end. After the end of a tour that holds, it says
-"Done" and the object that the telescope stays on. It also
+The **status bar** at the top stays in view when the page scrolls. Its
+button starts and stops all runs: grey **Run** while nothing is loaded,
+**Run NAME** after a **Load** in the Tours or Trajectory tab, and red
+**Stop** while the simulator runs (also a Point run, or a run of
+``--sky-sim``). The status tells what runs: "Starting", then "Running" with
+the time on the path, the object that the telescope is at or moves to, and
+what happens at the end. After the end of a tour that holds, it says "Done"
+and the object that the telescope stays on. It also
 shows the pointing, the location and the device time. **Set time and place**
 opens the GPS page, which sets the date, the time and the location. The
 alt/az scenarios, the horizon and **Earth turns** need a location. The fake
-GPS of ``-fh`` gives one. **Stop** stops the simulator. The solves then come
-from the camera again.
+GPS of ``-fh`` gives one. After **Stop**, the solves come from the camera
+again.
 
 The **sky map** works without internet. It shows stars to magnitude 5.5, the
 constellation lines, the Messier objects and the horizon. The red cross is
@@ -933,17 +939,18 @@ Above the tabs are the **timing**, the end of a tour and two switches:
 
 The tabs:
 
-- **Tours**: the tours and then the scenarios. **Show** draws a tour on the
-  map. **Run** starts it. A tour also loads its list on the PiFinder. A tour
-  that the web page saved has **Delete**. The observing lists of the user
-  have no **Delete**.
+- **Tours**: the tours and then the scenarios. **Load** draws one on the map
+  and makes it what **Run** at the top starts. A tour also loads its list on
+  the PiFinder when it runs. A tour that the web page saved has **Delete**.
+  The observing lists of the user have no **Delete**.
 - **Point**: point a tracking telescope at a clicked position, or at an RA
   and Dec that you type. **Jump** puts the telescope there at once. **Slew**
   moves it from the current pointing at the slew speed.
 - **Trajectory**: click the start point, the waypoints and the end point,
   and give the total duration and the stop time at each point. The time of
   each leg is in proportion to its length. The page tells the speed, and
-  tells when it is above the blur limit. **Run** starts the path. **Save**
+  tells when it is above the blur limit. **Load** makes it what **Run** at
+  the top starts, with the points and timing that the tab has then. **Save**
   writes the points as a tour to ``~/PiFinder_data/sky_sim/``, with the
   timing in ``sky_sim``: the stop time, and the one slew speed that gives the
   total duration. So the saved tour runs with the same timing.

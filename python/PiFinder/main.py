@@ -56,6 +56,7 @@ from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui.obs_list import open_observing_list
+from PiFinder.ui.object_details import UIObjectDetails
 
 from PiFinder.state import SharedStateObj, UIState
 
@@ -554,21 +555,33 @@ def forward_dev_command(command, integrator_queue, mount_queue) -> None:
 
 
 def select_tour_object(target: dict, ui_state, menu_manager) -> bool:
-    """Make the object of the observing list nearest to a sky simulator
-    tour target ({"name", "ra", "dec"}, J2000) the target, as a push from
-    SkySafari does. False if no object is within TOUR_SELECT_DEG."""
+    """Open the object of the observing list nearest to a sky simulator
+    tour target ({"name", "ra", "dec"}, J2000), within TOUR_SELECT_DEG. The
+    object screen gets the observing list, so Next and Prev of the mount
+    page walk the tour. It replaces an object screen on top of the stack.
+    False if no object is near."""
     position = (target["ra"], target["dec"])
+    objects = list(ui_state.observing_list() or [])
     best, best_distance = None, TOUR_SELECT_DEG
-    for obj in ui_state.observing_list() or []:
+    for index, obj in enumerate(objects):
         distance = angular_distance((obj.ra, obj.dec), position)
         if distance <= best_distance:
-            best, best_distance = obj, distance
+            best, best_distance = index, distance
     if best is None:
         logger.info("Sky simulator: %s is not in the observing list", target["name"])
         return False
-    ui_state.add_recent(best)
-    ui_state.set_new_pushto(True)
-    menu_manager.jump_to_label("recent")
+    if menu_manager.stack[-1].item_definition.get("label") == "object_details":
+        menu_manager.remove_from_stack()
+    menu_manager.add_to_stack(
+        {
+            "name": objects[best].display_name,
+            "class": UIObjectDetails,
+            "object": objects[best],
+            "object_list": objects,
+            "object_index": best,
+            "label": "object_details",
+        }
+    )
     return True
 
 
@@ -1048,13 +1061,19 @@ def main(
                 # A sky simulator tour of an observing list: select the
                 # object that the telescope is at or moves to.
                 sim_status = UIModule.snapshot.sky_sim()
+                if sim_status and sim_status.get("moving"):
+                    # The simulated telescope moves: on a real PiFinder the
+                    # IMU sees that and keeps it awake.
+                    power_manager.register_activity()
                 tour_target = None
                 if sim_status and sim_status.get("select"):
                     tour_target = sim_status.get("target")
                 if tour_target != last_tour_target:
                     last_tour_target = tour_target
                     if tour_target and "ra" in tour_target:
-                        select_tour_object(tour_target, ui_state, menu_manager)
+                        if select_tour_object(tour_target, ui_state, menu_manager):
+                            # A new object on the screen, as after a key.
+                            power_manager.register_activity()
 
                 # GPS. The GPS process sends many messages a second, and each
                 # one applied is a round trip to the shared state: on a CM4

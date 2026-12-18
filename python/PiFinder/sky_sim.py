@@ -105,6 +105,8 @@ TOUR_KEYS = ("source", "path")
 # the speed between two objects.
 DWELL_S = 20.0
 SLEW_DEG_S = 1.5
+# Star catalogs whose numbers say little: a tour names their stars.
+STAR_NAME_CATALOGS = ("Str", "Nam")
 # The settings of a tour that the caller does not give.
 TOUR_DEFAULTS = {"rate_hz": 2.0, "offset_ra_deg": 0.0, "offset_dec_deg": 0.0}
 # The time step to measure the speed of a path.
@@ -290,13 +292,21 @@ def tour_objects(path: Path) -> list[dict]:
         for entry in obs_list.entries:
             if entry.catalog_code:
                 row = connection.execute(
-                    "SELECT o.ra, o.dec FROM catalog_objects c "
+                    "SELECT o.ra, o.dec, o.id FROM catalog_objects c "
                     "JOIN objects o ON o.id = c.object_id "
                     "WHERE c.catalog_code = ? AND c.sequence = ?",
                     (entry.catalog_code, entry.sequence),
                 ).fetchone()
                 position = None if row is None else (float(row[0]), float(row[1]))
                 name = f"{entry.catalog_code} {entry.sequence}"
+                if row is not None and entry.catalog_code in STAR_NAME_CATALOGS:
+                    common = connection.execute(
+                        "SELECT common_name FROM names WHERE object_id = ? "
+                        "ORDER BY id LIMIT 1",
+                        (row[2],),
+                    ).fetchone()
+                    if common is not None:
+                        name = common[0]
             else:
                 position = (entry.ra, entry.dec)
                 name = entry.name
@@ -925,11 +935,15 @@ class SkySimulator:
         # {"stop", "name", "ra", "dec"} (name and position when it has
         # them), or None.
         self.target: Optional[dict] = None
-        # A path: True while the telescope moves between two stops.
+        # True while the telescope moves: a path between two stops, or a
+        # slewing mount.
         self.moving = False
 
         # Seconds since the start at the last solve.
         self.elapsed = 0.0
+        # The time of the last successful solve. A failed solve carries it,
+        # as a failed solve of the solver does.
+        self._last_success: Optional[float] = None
         self._last_imu = 0.0
         self._now_utc = now_utc
         self._clock = clock
@@ -1089,11 +1103,14 @@ class SkySimulator:
         self.position = (round(float(j2000[0]), 4), round(float(j2000[1]), 4))
         if isinstance(self.source, PathSource):
             self.target, self.moving = self._path_target(elapsed)
+        else:
+            # A slewing mount.
+            self.moving = moving
         if moving or self._random.random() < self.settings.failure_rate:
             return FailedSolve(
                 diagnostics=SolveDiagnostics(Matches=0),
                 last_solve_attempt=now,
-                last_solve_success=None,
+                last_solve_success=self._last_success,
             )
 
         true_ra, true_dec = self.true_pointing(ra, dec)
@@ -1103,6 +1120,7 @@ class SkySimulator:
         true_ra += self._random.gauss(0.0, noise) / cos_dec
         j2000_ra, j2000_dec = calc_utils.jnow_to_j2000(true_ra % 360.0, true_dec, dt)
         pointing = Pointing(RA=j2000_ra, Dec=j2000_dec, Roll=self.settings.roll_deg)
+        self._last_success = now
         return SuccessfulSolve(
             camera=pointing,
             aligned=pointing,

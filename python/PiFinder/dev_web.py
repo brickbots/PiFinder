@@ -127,19 +127,21 @@ def _pointing(shared_state) -> Optional[dict]:
 
 
 def _mount(shared_state, now: datetime.datetime) -> dict:
-    """The mount: connected, parked, its phase text and its J2000 RA/Dec
-    (None before the first position report)."""
+    """The mount: connected, parked, its phase text, its last fault (for
+    example "Target too low") and its J2000 RA/Dec (None before the first
+    position report)."""
     status = shared_state.mount_status()
     mount = {
         "connected": is_connected(status),
         "parked": False,
         "text": "",
+        "error": "",
         "ra": None,
         "dec": None,
     }
     if status is None:
         return mount
-    mount.update(parked=status.parked, text=status.text)
+    mount.update(parked=status.parked, text=status.text, error=status.error)
     if status.ra_deg is not None and status.dec_deg is not None:
         ra, dec = calc_utils.jnow_to_j2000(status.ra_deg, status.dec_deg, now)
         mount.update(ra=float(ra), dec=float(dec))

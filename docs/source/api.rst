@@ -193,7 +193,8 @@ GET /dev/skysim/api/state
     ``select``. ``run``: the settings of the running simulator.
     ``pointing``: the J2000 RA/Dec of the PiFinder (the solves). ``mount``:
     ``connected``, ``parked``, ``text`` (the mount phase, for example
-    "Slewing" or "On target") and its J2000 ``ra``/``dec``. ``location``,
+    "Slewing" or "On target"), ``error`` (the last fault, for example
+    "Target too low") and its J2000 ``ra``/``dec``. ``location``,
     ``utc`` and ``now``.
 
 GET /dev/skysim/api/tours
