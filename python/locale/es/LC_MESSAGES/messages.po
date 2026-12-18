@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 07:08+0100\n"
+"POT-Creation-Date: 2026-12-18 07:19+0100\n"
 "PO-Revision-Date: 2025-01-22 17:58+0100\n"
 "Last-Translator: Claude Code\n"
 "Language: es\n"
@@ -240,13 +240,13 @@ msgstr "Tiempo"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_report.py:91 PiFinder/server.py:1225
-#: PiFinder/ui/menu_structure.py:87 PiFinder/ui/mount_page.py:709
+#: PiFinder/ui/menu_structure.py:87 PiFinder/ui/mount_page.py:810
 #: views/base.html:23 views/base.html:36
 msgid "Mount"
 msgstr "Montura"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:96 PiFinder/ui/mount_page.py:709
+#: PiFinder/mount_report.py:96 PiFinder/ui/mount_page.py:810
 msgid "Link"
 msgstr "Enlace"
 
@@ -402,7 +402,7 @@ msgid "Arrow rate"
 msgstr "Vel. flecha"
 
 #: PiFinder/mount_report.py:177 PiFinder/ui/chart.py:113
-#: PiFinder/ui/menu_structure.py:461 PiFinder/ui/mount_page.py:736
+#: PiFinder/ui/menu_structure.py:461 PiFinder/ui/mount_page.py:837
 msgid "Settings"
 msgstr "Configuración"
 
@@ -668,7 +668,7 @@ msgstr "¡La montura no se movió!"
 #: PiFinder/mountcontrol_interface.py:1483
 #: PiFinder/mountcontrol_interface.py:1684
 #: PiFinder/mountcontrol_interface.py:1700 PiFinder/ui/object_details.py:1211
-#: PiFinder/ui/object_details.py:1263 PiFinder/ui/object_details.py:1285
+#: PiFinder/ui/object_details.py:1278 PiFinder/ui/object_details.py:1300
 msgid "Mount not connected"
 msgstr "Montura sin conexión"
 
@@ -700,7 +700,7 @@ msgstr "¡No se pudo fijar el paso!"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mountcontrol_interface.py:1660
 #: PiFinder/mountcontrol_interface.py:1671 PiFinder/types/mount.py:147
-#: PiFinder/ui/mount_page.py:120 PiFinder/ui/mount_page.py:126
+#: PiFinder/ui/mount_page.py:122 PiFinder/ui/mount_page.py:128
 msgid "Step"
 msgstr "Paso"
 
@@ -2098,7 +2098,7 @@ msgid "USB"
 msgstr "USB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:130 PiFinder/ui/mount_page.py:290
+#: PiFinder/ui/menu_structure.py:130 PiFinder/ui/mount_page.py:296
 #: views/mount.html:85 views/mount.html:187
 msgid "WiFi"
 msgstr "WiFi"
@@ -2743,172 +2743,163 @@ msgid "Restart"
 msgstr "Reiniciar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:116 PiFinder/ui/mount_page.py:274
+#: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:280
 msgid "N"
 msgstr "N"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:116 PiFinder/ui/mount_page.py:274
+#: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:280
 msgid "S"
 msgstr "S"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:116 PiFinder/ui/mount_page.py:275
+#: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:281
 msgid "W"
 msgstr "O"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:116 PiFinder/ui/mount_page.py:275
+#: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:281
 msgid "E"
 msgstr "E"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:118 views/mount.html:12
+#: PiFinder/ui/mount_page.py:120 views/mount.html:12
 msgid "Unpark"
 msgstr "Desaparcar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:118 views/mount.html:16
+#: PiFinder/ui/mount_page.py:120 views/mount.html:16
 msgid "Park"
 msgstr "Aparcar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:122
+#: PiFinder/ui/mount_page.py:124
 msgid "GOTO"
 msgstr "GOTO"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:313 PiFinder/ui/help/content.py:382
-#: PiFinder/ui/mount_page.py:124
+#: PiFinder/ui/mount_page.py:126
 msgid "Next"
 msgstr "Siguiente"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:124 PiFinder/ui/mount_page.py:735
+#: PiFinder/ui/mount_page.py:126 PiFinder/ui/mount_page.py:836
 msgid "Connect"
 msgstr "Conectar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:127
+#: PiFinder/ui/mount_page.py:129
 msgid "STOP"
 msgstr "PARAR"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:133
+#: PiFinder/ui/mount_page.py:135
 msgid "Prev"
 msgstr "Ant."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:133
+#: PiFinder/ui/mount_page.py:135
 msgid "Track"
 msgstr "Seguir"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:149
+#: PiFinder/ui/mount_page.py:151
 msgid "Step reset"
 msgstr "Paso reiniciado"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:149
+#: PiFinder/ui/mount_page.py:151
 #, python-brace-format
 msgid "{percent} of field"
 msgstr "{percent} del campo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:290 views/mount.html:187
+#: PiFinder/ui/mount_page.py:296 views/mount.html:187
 msgid "driver default"
 msgstr "predeterminado"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: question on the 128 px mount page; {name} is the object.
-#: PiFinder/ui/mount_page.py:484
+#. TRANSLATORS: question in the mount confirmation popup; {name} is the
+#. object. The altitude follows it, for example "GoTo M 31? 42°".
+#: PiFinder/ui/mount_page.py:494
 #, python-brace-format
-msgid "GOTO {name}?"
-msgstr "¿GOTO {name}?"
+msgid "GoTo {name}?"
+msgstr "¿GoTo {name}?"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: question on the 128 px mount page. Keep it short.
-#: PiFinder/ui/mount_page.py:488
-msgid "GOTO PREV?"
-msgstr "¿GOTO ANT.?"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:488
-msgid "GOTO NEXT?"
-msgstr "¿GOTO SIG.?"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:496 PiFinder/ui/mount_page.py:685
-msgid "NO STATUS"
-msgstr "SIN ESTADO"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:496
-msgid "No answer yet"
-msgstr "Aún sin respuesta"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:498
-msgid "Press 1 to connect"
-msgstr "Pulse 1 para conectar"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:499 PiFinder/ui/mount_page.py:683
-msgid "NOT CONNECTED"
-msgstr "SIN CONEXIÓN"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:501 PiFinder/ui/mount_page.py:681
-msgid "CONNECTING"
-msgstr "CONECTANDO"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:505
-msgid "step"
-msgstr "paso"
-
-# AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: {up}{down} are the arrow keys that step through the
-#. list, {square} is the square key. Keep it short (128 px).
-#: PiFinder/ui/mount_page.py:556
+#. TRANSLATORS: hint in the mount confirmation popup. {square} is
+#. the square key, {up}{down} are the arrow keys that step through
+#. the list.
+#: PiFinder/ui/mount_page.py:589
 #, python-brace-format
-msgid "{up}{down} list  {square} GOTO"
-msgstr "{up}{down} lista  {square} GOTO"
+msgid "{square} GoTo, {up}{down} list"
+msgstr "{square} GoTo, {up}{down} lista"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:561
-msgid "UNPARK MOUNT?"
-msgstr "¿DESAPARCAR?"
+#: PiFinder/ui/mount_page.py:594
+msgid "Unpark mount?"
+msgstr "¿Desaparcar la montura?"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:561
-msgid "PARK MOUNT?"
-msgstr "¿APARCAR?"
+#: PiFinder/ui/mount_page.py:594
+msgid "Park mount?"
+msgstr "¿Aparcar la montura?"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: {square} is the square key. Keep it short (128 px).
-#: PiFinder/ui/mount_page.py:563
+#: PiFinder/ui/mount_page.py:596
 #, python-brace-format
 msgid "{square} yes, other key no"
 msgstr "{square} sí, otra tecla no"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:693
+#: PiFinder/ui/mount_page.py:606 PiFinder/ui/mount_page.py:786
+msgid "NO STATUS"
+msgstr "SIN ESTADO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:606
+msgid "No answer yet"
+msgstr "Aún sin respuesta"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:608
+msgid "Press 1 to connect"
+msgstr "Pulse 1 para conectar"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:609 PiFinder/ui/mount_page.py:784
+msgid "NOT CONNECTED"
+msgstr "SIN CONEXIÓN"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:611 PiFinder/ui/mount_page.py:782
+msgid "CONNECTING"
+msgstr "CONECTANDO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:615
+msgid "step"
+msgstr "paso"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:794
 msgid "Starting the driver and the mount"
 msgstr "Iniciando el driver y la montura"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:695
+#: PiFinder/ui/mount_page.py:796
 msgid "Mount control does not answer"
 msgstr "El control de montura no responde"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:699
+#: PiFinder/ui/mount_page.py:800
 msgid "No mount selected"
 msgstr "Ninguna montura seleccionada"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:701
+#: PiFinder/ui/mount_page.py:802
 msgid "Ready to connect"
 msgstr "Listo para conectar"
 
@@ -3052,12 +3043,12 @@ msgid "Start of list"
 msgstr "Inicio de la lista"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1254
+#: PiFinder/ui/object_details.py:1269
 msgid "Goto"
 msgstr "Goto"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1289
+#: PiFinder/ui/object_details.py:1304
 msgid "Sync mount"
 msgstr "Sincronizar montura"
 
@@ -5888,4 +5879,16 @@ msgstr "Hacerlo"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Arrows:"
 #~ msgstr "Flechas:"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "GOTO PREV?"
+#~ msgstr "¿GOTO ANT.?"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "GOTO NEXT?"
+#~ msgstr "¿GOTO SIG.?"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "{up}{down} list  {square} GOTO"
+#~ msgstr "{up}{down} lista  {square} GOTO"
 
