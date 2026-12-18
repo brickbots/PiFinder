@@ -30,6 +30,11 @@ Pointing sources ("source" in the settings):
   between two waypoints and stays on the last one. A solve fails while the
   telescope moves faster than "blur_deg_s".
 
+With "tracking": false, "fixed_radec" and "path" simulate a telescope that
+does not track: the earth turns and the sky drifts through the view. The
+telescope keeps the alt/az that a J2000 waypoint has when the telescope
+reaches it, until it moves to the next waypoint.
+
 The alt/az sources need the observer location: "lat_deg" and "lon_deg" in
 the settings, or else the location of PiFinder.
 
@@ -118,6 +123,11 @@ class SkySimSettings:
     # "path"
     path: list = dataclasses.field(default_factory=list)
     blur_deg_s: float = 2.0
+    # "fixed_radec" and "path": False for a telescope that does not track.
+    tracking: bool = True
+    # "path": publish the named waypoint that the telescope is at or moves
+    # to, so the PiFinder selects that object (a tour of an observing list).
+    select_objects: bool = False
     # The observer location for the alt/az sources. None: PiFinder's.
     lat_deg: Optional[float] = None
     lon_deg: Optional[float] = None
@@ -261,6 +271,41 @@ def altaz_to_radec(
     )
     ra = (_gmst_deg(dt) + lon - math.degrees(ha_r)) % 360.0
     return ra, math.degrees(dec_r)
+
+
+def radec_to_altaz(
+    ra: float, dec: float, lat: float, lon: float, dt: datetime.datetime
+) -> tuple[float, float]:
+    """The geometric alt/az in degrees (azimuth from north through east) of
+    a JNow RA/Dec. The inverse of altaz_to_radec."""
+    ha_r = math.radians(_gmst_deg(dt) + lon - ra)
+    dec_r, lat_r = math.radians(dec), math.radians(lat)
+    sin_alt = math.sin(dec_r) * math.sin(lat_r) + math.cos(dec_r) * math.cos(
+        lat_r
+    ) * math.cos(ha_r)
+    alt_r = math.asin(max(-1.0, min(1.0, sin_alt)))
+    az_r = math.atan2(
+        -math.sin(ha_r) * math.cos(dec_r),
+        math.sin(dec_r) * math.cos(lat_r)
+        - math.cos(dec_r) * math.sin(lat_r) * math.cos(ha_r),
+    )
+    return math.degrees(alt_r), math.degrees(az_r) % 360.0
+
+
+def _drift(
+    radec: tuple[float, float],
+    observer: Optional[tuple[float, float]],
+    then: datetime.datetime,
+    now: datetime.datetime,
+) -> tuple[float, float]:
+    """The JNow RA/Dec at ``now`` of a telescope that pointed at the J2000
+    ``radec`` at ``then`` and did not move since. Without an observer: the
+    position of a tracking telescope."""
+    if observer is None:
+        return calc_utils.j2000_to_jnow(*radec, now)
+    ra, dec = calc_utils.j2000_to_jnow(*radec, then)
+    alt, az = radec_to_altaz(ra, dec, *observer, then)
+    return altaz_to_radec(alt, az, *observer, now)
 
 
 def _vector(ra: float, dec: float) -> tuple[float, float, float]:
@@ -435,14 +480,21 @@ class MountSource:
 
 
 class FixedRaDecSource:
-    """A tracking telescope on one J2000 position."""
+    """A telescope on one J2000 position: it tracks, or it keeps the alt/az
+    of the start."""
 
-    def __init__(self, settings: SkySimSettings):
+    def __init__(self, settings: SkySimSettings, location: ObserverFn):
         assert settings.ra_deg is not None and settings.dec_deg is not None
         self._radec = (settings.ra_deg, settings.dec_deg)
+        self._tracking = settings.tracking
+        self._location = location
 
     def position(self, elapsed: float, dt: datetime.datetime) -> SourcePosition:
-        ra, dec = calc_utils.j2000_to_jnow(*self._radec, dt)
+        if self._tracking:
+            ra, dec = calc_utils.j2000_to_jnow(*self._radec, dt)
+        else:
+            start = dt - datetime.timedelta(seconds=elapsed)
+            ra, dec = _drift(self._radec, self._location(), start, dt)
         return ra, dec, False
 
 
@@ -462,18 +514,37 @@ class FixedAltAzSource:
         return ra, dec, False
 
 
+def _position_key(point: dict) -> tuple:
+    if "ra" in point:
+        return ("radec", point["ra"], point["dec"])
+    return ("altaz", point["alt"], point["az"])
+
+
 class PathSource:
     """Timed waypoints, J2000 RA/Dec or alt/az."""
 
     def __init__(self, settings: SkySimSettings, location: ObserverFn):
         self._points = sorted(settings.path, key=lambda p: p["t"])
         self._blur_deg_s = settings.blur_deg_s
+        self._tracking = settings.tracking
         self._location = location
+        # The time the telescope reaches each waypoint: the first of a row of
+        # waypoints on the same position. A telescope that does not track
+        # keeps the alt/az of that time.
+        self._reached: list[float] = []
+        for i, point in enumerate(self._points):
+            same = i > 0 and _position_key(point) == _position_key(self._points[i - 1])
+            self._reached.append(self._reached[-1] if same else point["t"])
 
-    def _point(self, point: dict, dt: datetime.datetime):
+    def _point(self, index: int, elapsed: float, dt: datetime.datetime):
         """A waypoint as JNow RA/Dec in degrees at time dt."""
+        point = self._points[index]
         if "ra" in point:
-            return calc_utils.j2000_to_jnow(point["ra"], point["dec"], dt)
+            radec = (point["ra"], point["dec"])
+            if self._tracking:
+                return calc_utils.j2000_to_jnow(*radec, dt)
+            reached = dt - datetime.timedelta(seconds=elapsed - self._reached[index])
+            return _drift(radec, self._location(), reached, dt)
         where = self._location()
         if where is None:
             return None
@@ -482,15 +553,28 @@ class PathSource:
     def _at(self, elapsed: float, dt: datetime.datetime):
         points = self._points
         if elapsed <= points[0]["t"]:
-            return self._point(points[0], dt)
-        for a, b in zip(points, points[1:]):
+            return self._point(0, elapsed, dt)
+        for i in range(1, len(points)):
+            a, b = points[i - 1], points[i]
             if elapsed < b["t"]:
-                start, end = self._point(a, dt), self._point(b, dt)
+                start = self._point(i - 1, elapsed, dt)
+                end = self._point(i, elapsed, dt)
                 if start is None or end is None:
                     return None
                 fraction = (elapsed - a["t"]) / (b["t"] - a["t"])
                 return interpolate(start, end, fraction)
-        return self._point(points[-1], dt)
+        return self._point(len(points) - 1, elapsed, dt)
+
+    def target(self, elapsed: float) -> Optional[dict]:
+        """The waypoint that the telescope is at or moves to, if it has a
+        "name", else None."""
+        points = self._points
+        point = points[-1]
+        for candidate in points:
+            if elapsed < candidate["t"]:
+                point = candidate
+                break
+        return point if "name" in point else None
 
     def position(self, elapsed: float, dt: datetime.datetime) -> SourcePosition:
         now = self._at(elapsed, dt)
@@ -520,6 +604,12 @@ class SkySimulator:
         # The scenario name, or "custom" for settings from the web page.
         self.name = name
         self.started = clock()
+        # The J2000 RA/Dec where the source points (no pointing error, no
+        # noise), at the last solve, or None.
+        self.position: Optional[tuple[float, float]] = None
+        # With "select_objects": the named waypoint that the telescope is at
+        # or moves to, {"name", "ra", "dec"}, or None.
+        self.target: Optional[dict] = None
         self._now_utc = now_utc
         self._clock = clock
         self._random = random.Random(settings.seed)
@@ -533,7 +623,7 @@ class SkySimulator:
         if settings.source == "mount":
             self.source = MountSource(settings, client, location)
         elif settings.source == "fixed_radec":
-            self.source = FixedRaDecSource(settings)
+            self.source = FixedRaDecSource(settings, self.observer)
         elif settings.source == "fixed_altaz":
             self.source = FixedAltAzSource(settings, self.observer)
         else:
@@ -565,6 +655,9 @@ class SkySimulator:
             "name": self.name,
             "source": self.settings.source,
             "started": self.started,
+            "tracking": self.settings.tracking,
+            "position": self.position,
+            "target": self.target,
         }
 
     # Scenario
@@ -602,6 +695,15 @@ class SkySimulator:
         if position is None:
             return None
         ra, dec, moving = position
+        j2000 = calc_utils.jnow_to_j2000(ra, dec, dt)
+        self.position = (round(float(j2000[0]), 4), round(float(j2000[1]), 4))
+        if self.settings.select_objects and isinstance(self.source, PathSource):
+            point = self.source.target(elapsed)
+            self.target = (
+                None
+                if point is None or "ra" not in point
+                else {"name": point["name"], "ra": point["ra"], "dec": point["dec"]}
+            )
         if moving or self._random.random() < self.settings.failure_rate:
             return FailedSolve(
                 diagnostics=SolveDiagnostics(Matches=0),

@@ -8,20 +8,24 @@ integrator, which makes the solves.
 import csv
 import datetime
 import functools
+import json
 import logging
 import sqlite3
 import time
+from pathlib import Path
 from typing import Callable, Optional
 
 from flask import Flask, jsonify, request
 
-from PiFinder import calc_utils, sky_sim, utils
+from PiFinder import calc_utils, obslist_formats, sky_sim, utils
 from PiFinder.types.mount import is_connected
 
 logger = logging.getLogger("Server.Dev")
 
 # The stars on the sky map: to this magnitude, and the constellation stars.
 CHART_MAG_LIMIT = 5.5
+# An observing list in this format is a tour too.
+LIST_SUFFIX = ".pifinder"
 
 
 def _hip_lines() -> list[tuple[int, int]]:
@@ -146,9 +150,22 @@ def _mount(shared_state, now: datetime.datetime) -> dict:
     return mount
 
 
-def sky_sim_state(shared_state) -> dict:
+def _scenario_values(name: str) -> Optional[dict]:
+    path = sky_sim.scenario_path(name)
+    if path is None:
+        return None
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def sky_sim_state(shared_state, last_start: Optional[dict] = None) -> dict:
     """What the sky simulator page shows: the simulator, the pointing,
-    the mount, the location and the time."""
+    the mount, the location and the time. While the simulator runs, "run"
+    has its settings and the object names of its path waypoints (or
+    None). ``last_start`` is what the page started last: {"name",
+    "settings", "labels"}."""
     location = shared_state.location()
     where = None
     if location is not None and location.lock:
@@ -156,8 +173,21 @@ def sky_sim_state(shared_state) -> dict:
     now = shared_state.datetime()
     if now is None:
         now = datetime.datetime.now(datetime.timezone.utc)
+    sim = shared_state.sky_sim()
+    run = None
+    if sim is not None:
+        if last_start and last_start.get("name") == sim["name"]:
+            run = {
+                "settings": last_start["settings"],
+                "labels": last_start.get("labels"),
+            }
+        else:
+            values = _scenario_values(sim["name"])
+            if values is not None:
+                run = {"settings": values, "labels": None}
     return {
-        "sim": shared_state.sky_sim(),
+        "sim": sim,
+        "run": run,
         "pointing": _pointing(shared_state),
         "mount": _mount(shared_state, now),
         "location": where,
@@ -182,8 +212,9 @@ def goto_argument(body) -> dict:
 
 def start_argument(body) -> dict:
     """The "sky_sim_start" argument of a request body: {"name": tour} or
-    {"name": label, "settings": {...}}. Raise ValueError if the integrator
-    cannot start it."""
+    {"name": label, "settings": {...}}. A tour with "tracking" in the body
+    starts with the tour settings and that tracking. Raise ValueError if
+    the integrator cannot start it."""
     if not isinstance(body, dict):
         raise ValueError("the request needs a JSON object")
     name = str(body.get("name") or "custom")
@@ -193,13 +224,135 @@ def start_argument(body) -> dict:
     if sky_sim.scenario_path(name) is None:
         raise ValueError(f"no tour {name}")
     sky_sim.SkySimSettings.load(name)
+    if "tracking" in body:
+        values = _scenario_values(name) or {}
+        values["tracking"] = bool(body["tracking"])
+        sky_sim.SkySimSettings.from_dict(values)
+        return {"name": name, "settings": values}
     return {"name": name}
+
+
+# Tours from observing lists
+
+
+def _list_folders() -> list[tuple[str, Path]]:
+    """(origin, folder) of the .pifinder tours: the repository scenarios,
+    then the observing lists of the user."""
+    return [
+        ("repo", sky_sim.SCENARIO_DIR),
+        ("obslists", Path(utils.data_dir) / "obslists"),
+    ]
+
+
+def list_file(list_id: str) -> Optional[Path]:
+    """The file of a list tour id "origin:relative/path.pifinder", or None
+    for an unknown id or a path outside its folder."""
+    origin, _sep, relative = list_id.partition(":")
+    for name, folder in _list_folders():
+        if name != origin or not relative.endswith(LIST_SUFFIX):
+            continue
+        path = (folder / relative).resolve()
+        if path.is_file() and path.is_relative_to(folder.resolve()):
+            return path
+    return None
+
+
+def _catalog_position(
+    connection: sqlite3.Connection, code: str, sequence: int
+) -> Optional[tuple[float, float]]:
+    row = connection.execute(
+        "SELECT o.ra, o.dec FROM catalog_objects c "
+        "JOIN objects o ON o.id = c.object_id "
+        "WHERE c.catalog_code = ? AND c.sequence = ?",
+        (code, sequence),
+    ).fetchone()
+    return None if row is None else (float(row[0]), float(row[1]))
+
+
+def list_objects(path: Path) -> list[dict]:
+    """The objects of an observing list with a position: [{"name", "ra",
+    "dec"}] in J2000 degrees, in list order. A catalog entry gets its
+    position from the catalog database. An entry without one is left out."""
+    obs_list = obslist_formats.read_file(str(path))
+    objects = []
+    connection = sqlite3.connect(utils.pifinder_db)
+    try:
+        for entry in obs_list.entries:
+            if entry.catalog_code:
+                position = _catalog_position(
+                    connection, entry.catalog_code, entry.sequence
+                )
+                name = f"{entry.catalog_code} {entry.sequence}"
+            else:
+                position = (entry.ra, entry.dec)
+                name = entry.name
+            if position is not None:
+                objects.append(
+                    {
+                        "name": name,
+                        "ra": round(position[0], 4),
+                        "dec": round(position[1], 4),
+                    }
+                )
+    finally:
+        connection.close()
+    return objects
+
+
+def list_tours() -> list[dict]:
+    """The .pifinder lists as tours, with their objects."""
+    tours = []
+    for origin, folder in _list_folders():
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob(f"*{LIST_SUFFIX}")):
+            relative = path.relative_to(folder).as_posix()
+            tour: dict = {
+                "id": f"{origin}:{relative}",
+                "name": path.stem,
+                "kind": "list",
+                "saved": origin != "repo",
+            }
+            try:
+                tour["objects"] = list_objects(path)
+                tour["description"] = json.loads(path.read_text()).get(
+                    "description", ""
+                )
+            except (OSError, ValueError, sqlite3.Error) as e:
+                tour["error"] = str(e)
+            tours.append(tour)
+    return tours
+
+
+def list_path(objects: list[dict], dwell_s: float, slew_deg_s: float) -> list:
+    """The path waypoints that visit the objects in order: dwell_s on each
+    object, and a move at slew_deg_s between two objects. Each waypoint has
+    the "name" of its object."""
+    if not objects:
+        raise ValueError("the list has no object with a position")
+    if dwell_s < 0 or slew_deg_s <= 0:
+        raise ValueError("the stop time must be 0 or more and the speed above 0")
+    path = []
+    t = 0.0
+    previous = None
+    for obj in objects:
+        position = (obj["ra"], obj["dec"])
+        if previous is not None:
+            t += sky_sim.angular_distance(previous, position) / slew_deg_s
+        waypoint = {"ra": obj["ra"], "dec": obj["dec"], "name": obj["name"]}
+        path.append({"t": round(t, 2), **waypoint})
+        t += dwell_s
+        path.append({"t": round(t, 2), **waypoint})
+        previous = position
+    return path
 
 
 def register_dev_routes(
     app: Flask, shared_state, ui_queue, auth_required: Callable
 ) -> None:
     """Add the Dev pages and their API to the web server."""
+    # What the page started last, for the path on the map.
+    last_start: dict = {}
 
     @app.route("/dev/skysim")
     @auth_required
@@ -216,12 +369,12 @@ def register_dev_routes(
     @app.route("/dev/skysim/api/state")
     @auth_required
     def dev_skysim_state():
-        return jsonify(sky_sim_state(shared_state))
+        return jsonify(sky_sim_state(shared_state, last_start))
 
     @app.route("/dev/skysim/api/tours")
     @auth_required
     def dev_skysim_tours():
-        return jsonify(sky_sim.list_tours())
+        return jsonify(sky_sim.list_tours() + list_tours())
 
     @app.route("/dev/skysim/api/start", methods=["POST"])
     @auth_required
@@ -230,8 +383,43 @@ def register_dev_routes(
             argument = start_argument(request.get_json(silent=True))
         except (OSError, TypeError, ValueError) as e:
             return jsonify({"error": str(e)}), 400
+        settings = argument.get("settings") or _scenario_values(argument["name"])
+        last_start.clear()
+        last_start.update(name=argument["name"], settings=settings, labels=None)
         # The main process sends the command to the integrator.
         ui_queue.put(("sky_sim_start", argument))
+        return jsonify({"ok": True})
+
+    @app.route("/dev/skysim/api/start_list", methods=["POST"])
+    @auth_required
+    def dev_skysim_start_list():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({"error": "the request needs a JSON object"}), 400
+        path = list_file(str(body.get("list", "")))
+        if path is None:
+            return jsonify({"error": "no such observing list"}), 400
+        try:
+            objects = list_objects(path)
+            settings = dict(body.get("settings") or {})
+            settings.update(
+                source="path",
+                description=f"{path.stem}: {len(objects)} objects",
+                path=list_path(
+                    objects,
+                    float(body.get("dwell_s", 20)),
+                    float(body.get("slew_deg_s", 1.5)),
+                ),
+            )
+            sky_sim.SkySimSettings.from_dict(settings)
+        except (OSError, TypeError, ValueError, sqlite3.Error) as e:
+            return jsonify({"error": str(e)}), 400
+        labels = [obj["name"] for obj in objects for _twice in range(2)]
+        last_start.clear()
+        last_start.update(name=path.stem, settings=settings, labels=labels)
+        # The PiFinder shows the list, and the simulator visits its objects.
+        ui_queue.put(("load_obslist", str(path)))
+        ui_queue.put(("sky_sim_start", {"name": path.stem, "settings": settings}))
         return jsonify({"ok": True})
 
     @app.route("/dev/skysim/api/stop", methods=["POST"])

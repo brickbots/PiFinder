@@ -21,6 +21,9 @@
   var preview = null; // {name, points: [{ra, dec}]}
   var trail = [];
   var TRAIL_MAX = 300;
+  // Two waypoints closer than this are one stop (acos is not exact near 1).
+  var SAME_DEG = 1e-4;
+  var lastRunning = null; // the name of the running simulator, for the tour rows
 
   // Sky math
 
@@ -244,6 +247,7 @@
     });
   }
 
+  // A point with a "name" gets the name as its label, else its number.
   function drawPoints(points, color, numbered) {
     for (var i = 1; i < points.length; i++) {
       polyline(greatCircle(points[i - 1], points[i]), color, 2);
@@ -256,8 +260,107 @@
       ctx.beginPath();
       ctx.arc(q.x, q.y, 4, 0, 2 * Math.PI);
       ctx.fill();
-      if (numbered) ctx.fillText(String(i + 1), q.x + 6, q.y - 6);
+      if (p.name) ctx.fillText(p.name, q.x + 6, q.y - 6);
+      else if (numbered) ctx.fillText(String(i + 1), q.x + 6, q.y - 6);
     });
+  }
+
+  // The running tour
+
+  // The waypoints of the running simulator: [{t, ra, dec, name}], or null.
+  function runWaypoints() {
+    if (!state || !state.sim || !state.run || !state.run.settings) return null;
+    var settings = state.run.settings;
+    var labels = state.run.labels;
+    var where = state.location;
+    var lst = where ? lstDeg() : 0;
+    var toRadec = function (p) {
+      if ("ra" in p) return { ra: p.ra, dec: p.dec };
+      return where ? radecOfAltaz(p.alt, p.az, where.lat, lst) : null;
+    };
+    var points = [];
+    if (settings.source === "path") {
+      settings.path.forEach(function (p, i) {
+        var q = toRadec(p);
+        if (!q) return;
+        q.t = p.t;
+        q.name = labels ? labels[i] : null;
+        points.push(q);
+      });
+    } else if (settings.source === "fixed_radec") {
+      points.push({ t: 0, ra: settings.ra_deg, dec: settings.dec_deg, name: null });
+    } else if (settings.source === "fixed_altaz") {
+      var q = toRadec({ alt: settings.alt_deg, az: settings.az_deg });
+      if (q) { q.t = 0; q.name = null; points.push(q); }
+    }
+    return points.length ? points : null;
+  }
+
+  function runElapsed() {
+    return state.now - state.sim.started + (performance.now() - stateAt) / 1000;
+  }
+
+  // Where the telescope is on the path at a time, as the simulator moves
+  // it: a straight line between two waypoints, then on the last one.
+  function plannedAt(points, elapsed) {
+    if (elapsed <= points[0].t) return { at: points[0], index: 0 };
+    for (var i = 1; i < points.length; i++) {
+      var a = points[i - 1], b = points[i];
+      if (elapsed < b.t) {
+        var f = (elapsed - a.t) / (b.t - a.t);
+        var p = between(a, b, f);
+        var still = distance(a, b) < SAME_DEG;
+        return { at: p, index: i, still: still, from: a, to: b };
+      }
+    }
+    return { at: points[points.length - 1], index: points.length - 1, end: true };
+  }
+
+  // The waypoints without the repeat of a stop, for the line and labels.
+  function distinctPoints(points) {
+    return points.filter(function (p, i) {
+      var q = points[i - 1];
+      return !(q && distance(p, q) < SAME_DEG);
+    });
+  }
+
+  function label(p, index) {
+    return p.name || "#" + (index + 1);
+  }
+
+  function progressText(points) {
+    if (points.length < 2) return "";
+    var plan = plannedAt(points, runElapsed());
+    var total = points[points.length - 1].t;
+    var text = Math.round(Math.min(runElapsed(), total)) + " / " + Math.round(total) + " s, ";
+    if (plan.end) return text + T.at.replace("{name}", label(plan.at, points.length - 1));
+    if (plan.still) return text + T.at.replace("{name}", label(plan.from, plan.index - 1));
+    if (plan.index === 0) return text + T.at.replace("{name}", label(points[0], 0));
+    return text + T.to.replace("{name}", label(plan.to, plan.index));
+  }
+
+  function drawRun() {
+    var points = runWaypoints();
+    if (!points) points = [];
+    if (!points.length && !(state && state.sim && state.sim.position)) return;
+    if (points.length) drawPoints(distinctPoints(points), "#ffb74d", true);
+    // The simulator publishes where its telescope is; the plan is the
+    // fallback before the first solve.
+    var at = state.sim.position
+      ? { ra: state.sim.position[0], dec: state.sim.position[1] }
+      : plannedAt(points, runElapsed()).at;
+    var q = project(at.ra, at.dec);
+    if (!q) return;
+    ctx.strokeStyle = "#ffb74d";
+    ctx.lineWidth = 2;
+    ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    ctx.arc(q.x, q.y, 9, 0, 2 * Math.PI);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = "#ffb74d";
+    ctx.font = "11px sans-serif";
+    ctx.fillText(T.telescope, q.x + 11, q.y + 14);
   }
 
   function drawScope() {
@@ -320,7 +423,9 @@
     drawGrid();
     drawChart(lst);
     if (lst !== null) drawHorizon(lst);
-    if (preview) drawPoints(preview.points, "#fff176", true);
+    var running = state && state.sim ? state.sim.name : null;
+    if (preview && preview.name !== running) drawPoints(preview.points, "#fff176", true);
+    drawRun();
     if (waypoints.length || clickMode === "waypoint") drawPoints(waypoints, "#4dd0e1", true);
     drawMount();
     drawScope();
@@ -394,9 +499,28 @@
       .catch(function (e) { showError(e.message); });
   }
 
+  // A tour from an observing list: the PiFinder loads the list, and the
+  // simulator visits its objects with the stop time and the slew speed.
+  function startList(tour) {
+    showError("");
+    trail = [];
+    var dwell = parseFloat(document.getElementById("set-dwell").value);
+    var settings = settingsValues();
+    settings.select_objects = document.getElementById("select-objects").checked;
+    api("POST", "/dev/skysim/api/start_list", {
+      list: tour.id,
+      settings: settings,
+      dwell_s: isNaN(dwell) ? 20 : Math.max(0, dwell),
+      slew_deg_s: slewSpeed()
+    })
+      .then(function () { window.setTimeout(pollState, 600); })
+      .catch(function (e) { showError(e.message); });
+  }
+
   function settingsValues() {
     var num = function (id) { return parseFloat(document.getElementById(id).value); };
     return {
+      tracking: !document.getElementById("earth-turns").checked,
       rate_hz: num("set-rate") || 1,
       noise_arcsec: num("set-noise") || 0,
       failure_rate: Math.max(0, Math.min(1, num("set-failure") || 0)),
@@ -493,7 +617,7 @@
   }
 
   function showTour(tour) {
-    var points = tourPoints(tour.settings);
+    var points = tour.kind === "list" ? tour.objects : tourPoints(tour.settings);
     preview = { name: tour.name, points: points };
     if (points.length) {
       view.ra = points[0].ra;
@@ -525,25 +649,29 @@
     body.innerHTML = "";
     tours.forEach(function (tour) {
       var row = document.createElement("tr");
-      if (preview && preview.name === tour.name) row.className = "selected";
+      var running = state && state.sim && state.sim.name === tour.name;
+      if (running || (preview && preview.name === tour.name)) row.className = "selected";
       var info = cell(row);
       var title = document.createElement("div");
       title.textContent = tour.name + (tour.saved ? " (" + T.saved + ")" : "");
       info.appendChild(title);
       var desc = document.createElement("div");
       desc.className = "tour-desc";
-      desc.textContent = tour.error || tour.description || tour.source;
+      desc.textContent = tour.error || (tour.kind === "list"
+        ? T.listTour.replace("{n}", tour.objects.length) + (tour.description ? " " + tour.description : "")
+        : tour.description || tour.source);
       info.appendChild(desc);
       var actions = cell(row);
       actions.style.whiteSpace = "nowrap";
       if (!tour.error) {
         button(actions, T.run, "", function () {
           showTour(tour);
-          start({ name: tour.name });
+          if (tour.kind === "list") startList(tour);
+          else start({ name: tour.name, tracking: !document.getElementById("earth-turns").checked });
         });
         button(actions, T.show, "grey darken-1", function () { showTour(tour); });
       }
-      if (tour.saved) {
+      if (tour.saved && tour.kind !== "list") {
         button(actions, T.del, "grey darken-3", function () {
           if (!window.confirm(T.deleteAsk + " " + tour.name)) return;
           api("DELETE", "/dev/skysim/api/tours/" + encodeURIComponent(tour.name))
@@ -656,6 +784,7 @@
       } else {
         lines.push(T.helpJump);
       }
+      if (document.getElementById("earth-turns").checked) lines.push(T.helpDrift);
       if (sim) lines.push(T.helpReplaces.replace("{name}", sim.name));
     } else if (clickMode === "waypoint") {
       lines.push(T.helpWaypoint.replace("{n}", waypoints.length + 1));
@@ -703,7 +832,10 @@
     var sim = state.sim;
     if (sim) {
       var seconds = Math.max(0, Math.round(state.now - sim.started));
-      stateEl.textContent = T.on + ": " + sim.name + " (" + sim.source + "), t = " + seconds + " s";
+      var points = runWaypoints();
+      var progress = points ? progressText(points) : "";
+      stateEl.textContent = T.on + ": " + sim.name + " (" + sim.source + "), " +
+        (progress || "t = " + seconds + " s");
       stateEl.className = "sim-on";
       stop.classList.remove("hide");
     } else {
@@ -719,6 +851,8 @@
     }
     document.getElementById("sim-pointing").textContent = pointing;
     renderHelp();
+    document.getElementById("sim-time").textContent =
+      new Date(deviceTime()).toISOString().slice(0, 16).replace("T", " ") + " UTC";
     document.getElementById("sim-location").textContent = state.location
       ? state.location.lat.toFixed(2) + "°, " + state.location.lon.toFixed(2) + "°"
       : T.noLocation;
@@ -744,13 +878,25 @@
         view.ra = p.ra;
         view.dec = p.dec;
       }
+      var runningName = state.sim ? state.sim.name : null;
+      if (runningName !== lastRunning) {
+        lastRunning = runningName;
+        renderTours();
+      }
       renderState();
       requestDraw();
     }).catch(function () {});
   }
 
+  // A running tour first, then the zenith, then the pointing.
   function centerDefault() {
-    if (state.location) {
+    var points = runWaypoints();
+    if (points) {
+      var plan = plannedAt(points, runElapsed());
+      view.ra = plan.at.ra;
+      view.dec = plan.at.dec;
+      view.scale = fullSkyScale() * 1.5;
+    } else if (state.location) {
       centerZenith();
     } else if (state.pointing) {
       view.ra = state.pointing.ra;
@@ -941,7 +1087,7 @@
   Array.prototype.forEach.call(document.querySelectorAll('input[name="point-move"]'), function (r) {
     r.addEventListener("change", renderHelp);
   });
-  ["set-slew", "set-blur", "goto-confirm"].forEach(function (id) {
+  ["set-slew", "set-blur", "goto-confirm", "earth-turns"].forEach(function (id) {
     document.getElementById(id).addEventListener("input", renderHelp);
     document.getElementById(id).addEventListener("change", renderHelp);
   });
@@ -964,4 +1110,7 @@
   loadTours();
   pollState();
   window.setInterval(pollState, 1000);
+  window.setInterval(function () {
+    if (state && state.sim) requestDraw();
+  }, 250);
 })();

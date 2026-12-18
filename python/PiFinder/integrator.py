@@ -319,6 +319,8 @@ def integrator(
                 message = simulator.next_message()
                 if isinstance(message, (SuccessfulSolve, FailedSolve)):
                     solve_result = message
+                    # The web page shows where the simulated telescope is.
+                    shared_state.set_sky_sim(simulator.status())
             else:
                 if was_replaying:
                     # Replay ended — reset to a clean unanchored state.

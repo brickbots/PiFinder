@@ -5635,10 +5635,6 @@ msgid "Point"
 msgstr "Zeigen"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point and Trajectory use these values. A tour has its own values."
-msgstr "Zeigen und Bahn nutzen diese Werte. Eine Tour hat eigene Werte."
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Pointing error Dec (°)"
 msgstr "Ausrichtfehler Dec (°)"
 
@@ -5857,6 +5853,46 @@ msgstr "Klick: hierhin ausrichten"
 # AI-TRANSLATED (claude): needs human review
 msgid "mount"
 msgstr "Montierung"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, {n} objects. Run loads it on the PiFinder."
+msgstr "Beobachtungsliste, {n} Objekte. Start lädt sie auf den PiFinder."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the observing list tours use these values. A JSON tour has its own values."
+msgstr "Zeigen, Bahn und die Beobachtungslisten-Touren nutzen diese Werte. Eine JSON-Tour hat eigene Werte."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "at {name}"
+msgstr "bei {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "to {name}"
+msgstr "zu {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Earth turns: the telescope does not track"
+msgstr "Erde dreht sich: das Teleskop führt nicht nach"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Select each tour object on the PiFinder"
+msgstr "Jedes Tour-Objekt auf dem PiFinder auswählen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Set time and place"
+msgstr "Zeit und Ort setzen"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The earth turns: the telescope does not track, and the sky drifts through the view."
+msgstr "Die Erde dreht sich: das Teleskop führt nicht nach, und der Himmel wandert durch das Bild."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "telescope"
+msgstr "Teleskop"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop time (s)"
+msgstr "Haltezeit (s)"
 
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"

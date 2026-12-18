@@ -5785,10 +5785,6 @@ msgid "Point"
 msgstr "Pointer"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point and Trajectory use these values. A tour has its own values."
-msgstr "Pointer et Trajectoire utilisent ces valeurs. Un parcours a ses propres valeurs."
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Pointing error Dec (°)"
 msgstr "Erreur de pointage Dec (°)"
 
@@ -6007,6 +6003,46 @@ msgstr "clic : pointer ici"
 # AI-TRANSLATED (claude): needs human review
 msgid "mount"
 msgstr "monture"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, {n} objects. Run loads it on the PiFinder."
+msgstr "Liste d'observation, {n} objets. Lancer la charge sur le PiFinder."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the observing list tours use these values. A JSON tour has its own values."
+msgstr "Pointer, Trajectoire et les parcours de listes d'observation utilisent ces valeurs. Un parcours JSON a ses propres valeurs."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "at {name}"
+msgstr "sur {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "to {name}"
+msgstr "vers {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Earth turns: the telescope does not track"
+msgstr "La Terre tourne : le télescope ne suit pas"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Select each tour object on the PiFinder"
+msgstr "Sélectionner chaque objet du parcours sur le PiFinder"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Set time and place"
+msgstr "Régler l'heure et le lieu"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The earth turns: the telescope does not track, and the sky drifts through the view."
+msgstr "La Terre tourne : le télescope ne suit pas, et le ciel dérive dans le champ."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "telescope"
+msgstr "télescope"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop time (s)"
+msgstr "Temps d'arrêt (s)"
 
 #~ msgid "Integrator"
 #~ msgstr ""

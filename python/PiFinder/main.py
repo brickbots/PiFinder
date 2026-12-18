@@ -48,13 +48,14 @@ from PiFinder.battery_bq25895 import (
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.calc_utils import sf_utils
-from PiFinder.sky_sim import SKY_SIM_COMMANDS
+from PiFinder.sky_sim import SKY_SIM_COMMANDS, angular_distance
 from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
+from PiFinder.ui.obs_list import open_observing_list
 
 from PiFinder.state import SharedStateObj, UIState
 
@@ -524,6 +525,8 @@ LONG_NUMBER_CODES = {
     for code, held in ((long_code, False), (hold_code, True))
 }
 
+# A tour object selects the observing list object within this distance.
+TOUR_SELECT_DEG = 0.5
 # Seconds on screen of a [kind, text] console message, by kind.
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
 # ui_queue commands of the web server -> mount process command types.
@@ -548,6 +551,25 @@ def forward_dev_command(command, integrator_queue, mount_queue) -> None:
         )
     elif name == "mount_stop":
         mount_queue.put({"type": "stop_movement"})
+
+
+def select_tour_object(target: dict, ui_state, menu_manager) -> bool:
+    """Make the object of the observing list nearest to a sky simulator
+    tour target ({"name", "ra", "dec"}, J2000) the target, as a push from
+    SkySafari does. False if no object is within TOUR_SELECT_DEG."""
+    position = (target["ra"], target["dec"])
+    best, best_distance = None, TOUR_SELECT_DEG
+    for obj in ui_state.observing_list() or []:
+        distance = angular_distance((obj.ra, obj.dec), position)
+        if distance <= best_distance:
+            best, best_distance = obj, distance
+    if best is None:
+        logger.info("Sky simulator: %s is not in the observing list", target["name"])
+        return False
+    ui_state.add_recent(best)
+    ui_state.set_new_pushto(True)
+    menu_manager.jump_to_label("recent")
+    return True
 
 
 def show_status_message(menu_manager, console, message) -> None:
@@ -973,6 +995,8 @@ def main(
         # never on this estimate.
         low_battery_warner = LowBatteryWarner()
         last_battery_watch = 0.0
+        # The sky simulator tour object that the UI selected last.
+        last_tour_target = None
 
         log_time = True
         # GPS messages waiting to go to the shared state (see the GPS block in
@@ -1020,6 +1044,15 @@ def main(
                 # One read of the shared state for this frame. Screens read
                 # it from UIModule.snapshot.
                 UIModule.snapshot = state_reader.read()
+
+                # A sky simulator tour of an observing list: select the
+                # object that the telescope is at or moves to.
+                sim_status = UIModule.snapshot.sky_sim()
+                tour_target = sim_status.get("target") if sim_status else None
+                if tour_target != last_tour_target:
+                    last_tour_target = tour_target
+                    if tour_target is not None:
+                        select_tour_object(tour_target, ui_state, menu_manager)
 
                 # GPS. The GPS process sends many messages a second, and each
                 # one applied is a round trip to the shared state: on a CM4
@@ -1118,9 +1151,20 @@ def main(
                     # The commands of the sky simulator page. A tuple holds
                     # a dict: test it before the "in" tests below, which
                     # hash the command.
-                    forward_dev_command(
-                        ui_command, integrator_command_queue, mountcontrol_queue
-                    )
+                    if ui_command[0] == "load_obslist":
+                        # A tour from an observing list: the PiFinder shows
+                        # its objects, as the Obs Lists menu does.
+                        open_observing_list(
+                            ui_command[1],
+                            catalogs,
+                            ui_state,
+                            menu_manager.message,
+                            menu_manager.add_to_stack,
+                        )
+                    else:
+                        forward_dev_command(
+                            ui_command, integrator_command_queue, mountcontrol_queue
+                        )
                 elif ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":

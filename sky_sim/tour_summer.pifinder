@@ -1,0 +1,42 @@
+{
+  "version": 1,
+  "name": "Summer sky tour",
+  "description": "Vega, M57, M13, M92, Albireo and M27.",
+  "epoch": "J2000",
+  "objects": [
+    {
+      "name": "Vega",
+      "obj_type": "*",
+      "ra": 279.2347,
+      "dec": 38.7837,
+      "notes": "Alpha Lyrae"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 57,
+      "notes": "Ring Nebula"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 13,
+      "notes": "Hercules Cluster"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 92,
+      "notes": "Globular cluster in Hercules"
+    },
+    {
+      "name": "Albireo",
+      "obj_type": "*",
+      "ra": 292.6803,
+      "dec": 27.9597,
+      "notes": "Double star in Cygnus"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 27,
+      "notes": "Dumbbell Nebula"
+    }
+  ]
+}

@@ -788,7 +788,14 @@ The web page **Dev > Sky simulator** starts and stops the simulator while
 PiFinder runs, also without ``--sky-sim``. It shows a sky map with the live
 pointing (red) and the mount position (green). It has four tabs:
 
-- **Tours**: run or show a scenario of ``sky_sim/`` or a saved tour.
+- **Tours**: run or show a scenario of ``sky_sim/`` or a saved tour. A
+  ``.pifinder`` observing list is a tour too: the lists in ``sky_sim/`` and in
+  ``~/PiFinder_data/obslists/``. **Run** loads the list on the PiFinder, as
+  the Obs Lists menu does. Then the simulated telescope visits the objects in
+  list order, with the stop time and the slew speed of the Settings tab.
+  While a tour runs, the map shows its path, the object names and the
+  position of the simulated telescope (orange). The status line tells the
+  object that the telescope is at or moves to.
 - **Point**: point a tracking telescope at a clicked position or at an RA
   and Dec. **Jump** puts it there at once. **Slew** moves it there from the
   current pointing at the slew speed.
@@ -796,8 +803,23 @@ pointing (red) and the mount position (green). It has four tabs:
   give the total duration. The time of each leg is in proportion to its
   length. **Run** starts the path. **Save** writes it to
   ``~/PiFinder_data/sky_sim/``.
-- **Settings**: the noise, failure rate, pointing error, solve rate, blur
-  limit and slew speed for Point and Trajectory.
+- **Settings**: the noise, failure rate, pointing error, solve rate and blur
+  limit for Point, Trajectory and the list tours.
+
+Above the tabs are the timing and two switches:
+
+- **Slew speed** and **Stop time**: the speed between two objects of a list
+  tour and the time on each object. A Point slew uses the slew speed too.
+- **Earth turns**: the telescope does not track (``"tracking": false``), so
+  the sky drifts through the view. For a JSON tour it replaces the tracking
+  of the tour.
+- **Select each tour object on the PiFinder**: during a list tour, the
+  PiFinder selects the object that the telescope is at or moves to, as a
+  push from SkySafari does. It takes the nearest object of the loaded list,
+  within 0.5°.
+
+**Set time and place** opens the GPS page, which sets the date, the time and
+the location.
 
 The options under the map select what a click does: nothing, point the
 simulator, add a waypoint, or send a GoTo to the mount. The Point and
@@ -843,6 +865,9 @@ Setting              Meaning
 ``failure_rate``     The part of the solves that fail, from 0 to 1.
 ``roll_deg``         The roll of the solves.
 ``seed``             The seed of the random numbers, for a repeatable run.
+``tracking``         False: a ``fixed_radec`` or ``path`` telescope does not
+                     track. It keeps the alt/az of each waypoint from the
+                     time it reaches it, and the sky drifts.
 ``events``           Setting changes at a time ``t`` in seconds after the
                      start, for example clouds.
 ===================  =========================================================
@@ -853,7 +878,8 @@ The repository has these scenarios in ``sky_sim/``:
 - ``dobsonian``: a Dobsonian that points south at 45° altitude.
 - ``tracking_m31``: a tracking telescope on M 31.
 - ``pushto_m13``: a push-to from Vega to M 13 in two moves.
-- ``tour_summer``, ``tour_winter``: 20 s on each of five or six objects.
+- ``tour_summer.pifinder``, ``tour_winter.pifinder``: observing lists of
+  five or six objects.
 
 This file is an example of a mount with clouds:
 

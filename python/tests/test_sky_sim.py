@@ -301,7 +301,7 @@ def user_tours(monkeypatch, tmp_path):
 def test_every_repository_tour_loads_with_a_description(user_tours):
     tours = sky_sim.list_tours()
     names = {tour["name"] for tour in tours}
-    assert {"tracking_m31", "tour_summer", "tour_winter"} <= names
+    assert {"tracking_m31", "clouds", "pushto_m13"} <= names
     for tour in tours:
         assert "error" not in tour, tour
         assert tour["description"], tour["name"]
@@ -364,3 +364,77 @@ def test_a_path_from_the_web_page_runs(user_tours):
     assert isinstance(message, SuccessfulSolve)
     assert message.camera.RA == pytest.approx(11.0, abs=0.01)
     assert message.camera.Dec == pytest.approx(20.0, abs=0.01)
+
+
+def test_radec_to_altaz_is_the_inverse_of_altaz_to_radec():
+    for alt, az in [(10.0, 20.0), (45.0, 180.0), (80.0, 300.0)]:
+        ra, dec = sky_sim.altaz_to_radec(alt, az, 51.0, 4.4, NOW)
+        back = sky_sim.radec_to_altaz(ra, dec, 51.0, 4.4, NOW)
+        assert back == pytest.approx((alt, az), abs=1e-6)
+
+
+def _drifting(values, clock):
+    values = {
+        "offset_ra_deg": 0.0,
+        "offset_dec_deg": 0.0,
+        "noise_arcsec": 0.0,
+        "lat_deg": 51.0,
+        "lon_deg": 4.4,
+        **values,
+    }
+    now = lambda: NOW + datetime.timedelta(seconds=clock[0] - 1000.0)  # noqa: E731
+    return SkySimulator(SkySimSettings.from_dict(values), now, clock=lambda: clock[0])
+
+
+def test_without_tracking_the_sky_drifts():
+    clock = [1000.0]
+    simulator = _drifting(
+        {"source": "fixed_radec", "ra_deg": 83.8, "dec_deg": -5.4, "tracking": False},
+        clock,
+    )
+    first = simulator.next_message()
+    clock[0] += 3600.0
+    later = simulator.next_message()
+    # The telescope keeps its alt/az: one hour later it points 15° east in RA.
+    assert later.camera.RA - first.camera.RA == pytest.approx(15.04, abs=0.05)
+    assert later.camera.Dec == pytest.approx(first.camera.Dec, abs=0.05)
+    assert simulator.status()["tracking"] is False
+
+
+def test_a_tour_publishes_its_position_and_target():
+    clock = [1000.0]
+    path = [
+        {"t": 0, "ra": 10.0, "dec": 20.0, "name": "A"},
+        {"t": 10, "ra": 10.0, "dec": 20.0, "name": "A"},
+        {"t": 20, "ra": 30.0, "dec": 20.0, "name": "B"},
+    ]
+    simulator = _drifting(
+        {"source": "path", "path": path, "select_objects": True}, clock
+    )
+    simulator.next_message()
+    assert simulator.status()["target"] == {"name": "A", "ra": 10.0, "dec": 20.0}
+    assert simulator.status()["position"] == pytest.approx((10.0, 20.0), abs=0.01)
+    clock[0] += 15.0
+    simulator.next_message()
+    # Half way to B, and B is the target.
+    assert simulator.status()["target"]["name"] == "B"
+    assert simulator.status()["position"][0] == pytest.approx(20.0, abs=0.5)
+
+
+def test_without_tracking_a_stop_drifts_and_the_next_object_is_reached():
+    clock = [1000.0]
+    path = [
+        {"t": 0, "ra": 10.0, "dec": 20.0},
+        {"t": 600, "ra": 10.0, "dec": 20.0},
+        {"t": 610, "ra": 30.0, "dec": 20.0},
+    ]
+    simulator = _drifting({"source": "path", "path": path, "tracking": False}, clock)
+    simulator.next_message()
+    clock[0] += 590.0
+    # Ten minutes on the first object: the sky drifted by about 2.5°.
+    drifted = simulator.next_message()
+    assert drifted.camera.RA - 10.0 == pytest.approx(2.46, abs=0.1)
+    clock[0] += 20.0
+    # The telescope arrived on the second object at its time of arrival.
+    arrived = simulator.next_message()
+    assert arrived.camera.RA == pytest.approx(30.0, abs=0.1)

@@ -67,7 +67,7 @@ def test_the_sky_map_data(dev_client):
 def test_start_and_stop_go_through_the_main_process(dev_client):
     server, client = dev_client
     assert (
-        client.post("/dev/skysim/api/start", json={"name": "tour_summer"}).status_code
+        client.post("/dev/skysim/api/start", json={"name": "tracking_m31"}).status_code
         == 200
     )
     point = {"source": "fixed_radec", "ra_deg": 83.8, "dec_deg": -5.4}
@@ -79,7 +79,7 @@ def test_start_and_stop_go_through_the_main_process(dev_client):
     )
     assert client.post("/dev/skysim/api/stop").status_code == 200
     assert _queued(server) == [
-        ("sky_sim_start", {"name": "tour_summer"}),
+        ("sky_sim_start", {"name": "tracking_m31"}),
         ("sky_sim_start", {"name": "point", "settings": point}),
         ("sky_sim_stop", None),
     ]
@@ -195,3 +195,164 @@ def test_main_sends_the_page_commands_on():
     }
     assert mount_queue.get_nowait() == {"type": "stop_movement"}
     assert mount_queue.empty()
+
+
+def test_the_list_tours_have_their_objects(dev_client):
+    _server, client = dev_client
+    tours = client.get("/dev/skysim/api/tours").get_json()
+    summer = [t for t in tours if t.get("id") == "repo:tour_summer.pifinder"][0]
+    assert summer["kind"] == "list"
+    assert not summer["saved"]
+    names = [obj["name"] for obj in summer["objects"]]
+    assert names == ["Vega", "M 57", "M 13", "M 92", "Albireo", "M 27"]
+    ring = summer["objects"][1]
+    assert ring["ra"] == pytest.approx(283.4, abs=0.1)
+    assert ring["dec"] == pytest.approx(33.0, abs=0.1)
+
+
+def test_an_observing_list_of_the_user_is_a_tour(dev_client, tmp_path):
+    _server, client = dev_client
+    folder = tmp_path / "obslists" / "lists"
+    folder.mkdir(parents=True)
+    (folder / "mine.pifinder").write_text(
+        '{"version": 1, "name": "Mine", "objects": ['
+        '{"catalog_code": "M", "sequence": 31}, '
+        '{"catalog_code": "M", "sequence": 9999}]}'
+    )
+    tours = client.get("/dev/skysim/api/tours").get_json()
+    mine = [t for t in tours if t.get("id") == "obslists:lists/mine.pifinder"][0]
+    assert mine["saved"]
+    # M 9999 has no position: it is not on the path.
+    assert [obj["name"] for obj in mine["objects"]] == ["M 31"]
+
+
+def test_a_list_tour_loads_the_list_and_starts_the_path(dev_client):
+    server, client = dev_client
+    response = client.post(
+        "/dev/skysim/api/start_list",
+        json={
+            "list": "repo:tour_winter.pifinder",
+            "settings": {"noise_arcsec": 5},
+            "dwell_s": 10,
+            "slew_deg_s": 2,
+        },
+    )
+    assert response.status_code == 200
+    (load, path_file), (start, argument) = _queued(server)
+    assert load == "load_obslist"
+    assert path_file.endswith("sky_sim/tour_winter.pifinder")
+    assert start == "sky_sim_start"
+    settings = argument["settings"]
+    assert settings["source"] == "path"
+    assert settings["noise_arcsec"] == 5
+    path = settings["path"]
+    # Two waypoints per object: arrive, and leave after the stop.
+    assert len(path) == 10
+    assert path[1]["t"] - path[0]["t"] == pytest.approx(10)
+    # M42 to Betelgeuse is about 14 degrees: 7 s at 2 degrees per second.
+    assert path[2]["t"] - path[1]["t"] == pytest.approx(7.0, abs=0.5)
+
+
+@pytest.mark.parametrize(
+    "list_id",
+    ["repo:nothing.pifinder", "repo:../sky_sim/clouds.json", "obslists:../x.pifinder"],
+)
+def test_an_unknown_list_is_refused(dev_client, list_id):
+    server, client = dev_client
+    response = client.post("/dev/skysim/api/start_list", json={"list": list_id})
+    assert response.status_code == 400
+    assert _queued(server) == []
+
+
+def test_the_state_has_the_running_path(dev_client):
+    server, client = dev_client
+    client.post(
+        "/dev/skysim/api/start_list", json={"list": "repo:tour_summer.pifinder"}
+    )
+    server.shared_state.sky_sim = lambda: {
+        "name": "tour_summer",
+        "source": "path",
+        "started": time.time(),
+    }
+    run = client.get("/dev/skysim/api/state").get_json()["run"]
+    assert run["settings"]["source"] == "path"
+    assert run["labels"][:3] == ["Vega", "Vega", "M 57"]
+    # A run of the --sky-sim option: the scenario file.
+    server.shared_state.sky_sim = lambda: {
+        "name": "tracking_m31",
+        "source": "fixed_radec",
+        "started": time.time(),
+    }
+    run = client.get("/dev/skysim/api/state").get_json()["run"]
+    assert run["settings"]["ra_deg"] == pytest.approx(10.6847)
+    assert run["labels"] is None
+
+
+def test_a_tour_can_run_without_tracking(dev_client):
+    server, client = dev_client
+    response = client.post(
+        "/dev/skysim/api/start", json={"name": "tracking_m31", "tracking": False}
+    )
+    assert response.status_code == 200
+    ((_name, argument),) = _queued(server)
+    assert argument["settings"]["tracking"] is False
+    assert argument["settings"]["ra_deg"] == pytest.approx(10.6847)
+
+
+def test_the_list_path_has_the_object_names(dev_client):
+    server, client = dev_client
+    client.post(
+        "/dev/skysim/api/start_list",
+        json={
+            "list": "repo:tour_summer.pifinder",
+            "settings": {"select_objects": True, "tracking": False},
+        },
+    )
+    _load, (_start, argument) = _queued(server)
+    settings = argument["settings"]
+    assert settings["select_objects"] is True
+    assert settings["tracking"] is False
+    assert [p["name"] for p in settings["path"][:3]] == ["Vega", "Vega", "M 57"]
+
+
+class _Object:
+    def __init__(self, name, ra, dec):
+        self.name, self.ra, self.dec = name, ra, dec
+
+
+class _UIState:
+    def __init__(self, objects):
+        self.objects = objects
+        self.recent = []
+        self.pushto = False
+
+    def observing_list(self):
+        return self.objects
+
+    def add_recent(self, obj):
+        self.recent.append(obj)
+
+    def set_new_pushto(self, value):
+        self.pushto = value
+
+
+class _MenuManager:
+    def __init__(self):
+        self.labels = []
+
+    def jump_to_label(self, label):
+        self.labels.append(label)
+
+
+def test_main_selects_the_tour_object():
+    m13 = _Object("M 13", 250.42, 36.46)
+    ui_state = _UIState([_Object("M 57", 283.4, 33.03), m13])
+    menu = _MenuManager()
+    target = {"name": "M 13", "ra": 250.4235, "dec": 36.4613}
+    assert main.select_tour_object(target, ui_state, menu)
+    assert ui_state.recent == [m13]
+    assert ui_state.pushto is True
+    assert menu.labels == ["recent"]
+    far = {"name": "Vega", "ra": 279.23, "dec": 38.78}
+    assert not main.select_tour_object(far, ui_state, menu)
+    assert ui_state.recent == [m13]

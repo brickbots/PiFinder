@@ -12,6 +12,8 @@
       <span id="sim-state" class="sim-off">{{ _('Off: solves come from the camera') }}</span>
       <span id="sim-pointing"></span>
       <span id="sim-location"></span>
+      <span id="sim-time"></span>
+      <a class="btn-small grey darken-1" href="/gps">{{ _('Set time and place') }}</a>
       <a id="sim-stop" class="btn-small red darken-2 hide">{{ _('Stop') }}</a>
     </div>
     <div id="sim-error" class="red-text text-lighten-2"></div>
@@ -49,6 +51,20 @@
   </div>
 
   <div class="col s12 l4">
+    <div class="skysim-timing">
+      <div class="row skysim-form">
+        <div class="input-field col s6">
+          <input id="set-slew" type="number" min="0.1" step="0.5" value="1.5">
+          <label for="set-slew" class="active">{{ _('Slew speed (°/s)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-dwell" type="number" min="0" step="5" value="20">
+          <label for="set-dwell" class="active">{{ _('Stop time (s)') }}</label>
+        </div>
+      </div>
+      <label class="skysim-switch"><input type="checkbox" id="earth-turns"><span>{{ _('Earth turns: the telescope does not track') }}</span></label>
+      <label class="skysim-switch"><input type="checkbox" id="select-objects" checked><span>{{ _('Select each tour object on the PiFinder') }}</span></label>
+    </div>
     <ul class="tabs tabs-fixed-width grey darken-2" id="skysim-tabs">
       <li class="tab"><a class="active" href="#tab-tours">{{ _('Tours') }}</a></li>
       <li class="tab"><a href="#tab-point">{{ _('Point') }}</a></li>
@@ -112,7 +128,7 @@
     </div>
 
     <div id="tab-settings" class="skysim-tab">
-      <p>{{ _('Point and Trajectory use these values. A tour has its own values.') }}</p>
+      <p>{{ _('Point, Trajectory and the observing list tours use these values. A JSON tour has its own values.') }}</p>
       <div class="row skysim-form">
         <div class="input-field col s6">
           <input id="set-noise" type="number" min="0" step="1" value="10">
@@ -137,10 +153,6 @@
         <div class="input-field col s6">
           <input id="set-blur" type="number" min="0" step="0.5" value="2">
           <label for="set-blur" class="active">{{ _('Blur above (°/s)') }}</label>
-        </div>
-        <div class="input-field col s6">
-          <input id="set-slew" type="number" min="0.1" step="0.5" value="1.5">
-          <label for="set-slew" class="active">{{ _('Slew speed (°/s)') }}</label>
         </div>
       </div>
     </div>
@@ -185,6 +197,9 @@
   .skysim-form { margin-bottom: 0; }
   .skysim-form input { color: #fff; }
   .skysim-save { margin-top: 24px; }
+  .skysim-timing { background: #3a3a3a; padding: 4px 10px 8px; margin-bottom: 8px; color: #ddd; }
+  .skysim-switch { display: block; margin-top: 4px; }
+  .skysim-switch span { color: #ddd !important; font-size: 13px; }
   .tour-desc { color: #aaa; font-size: 12px; }
 </style>
 {% endblock %}
@@ -220,6 +235,11 @@
     cursorGoto: {{ _('click: GoTo here')|tojson }},
     gotoAsk: {{ _('GoTo {position}?')|tojson }},
     mount: {{ _('mount')|tojson }},
+    telescope: {{ _('telescope')|tojson }},
+    helpDrift: {{ _('The earth turns: the telescope does not track, and the sky drifts through the view.')|tojson }},
+    at: {{ _('at {name}')|tojson }},
+    to: {{ _('to {name}')|tojson }},
+    listTour: {{ _('Observing list, {n} objects. Run loads it on the PiFinder.')|tojson }},
     tooFast: {{ _('Faster than the blur limit: solves fail while the telescope moves.')|tojson }},
     tooShort: {{ _('The total duration must be longer than the stops.')|tojson }},
     needTwo: {{ _('A trajectory needs 2 points or more.')|tojson }},

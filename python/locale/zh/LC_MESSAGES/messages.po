@@ -5777,10 +5777,6 @@ msgid "Point"
 msgstr "指向"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point and Trajectory use these values. A tour has its own values."
-msgstr "指向和轨迹使用这些值。巡游有自己的值。"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Pointing error Dec (°)"
 msgstr "指向误差 赤纬 (°)"
 
@@ -5999,6 +5995,46 @@ msgstr "点击：指向此处"
 # AI-TRANSLATED (claude): needs human review
 msgid "mount"
 msgstr "赤道仪"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, {n} objects. Run loads it on the PiFinder."
+msgstr "观测列表，{n} 个天体。运行会将其加载到 PiFinder。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the observing list tours use these values. A JSON tour has its own values."
+msgstr "指向、轨迹和观测列表巡游使用这些值。JSON 巡游有自己的值。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "at {name}"
+msgstr "在 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "to {name}"
+msgstr "前往 {name}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Earth turns: the telescope does not track"
+msgstr "地球自转：望远镜不跟踪"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Select each tour object on the PiFinder"
+msgstr "在 PiFinder 上选中每个巡游天体"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Set time and place"
+msgstr "设置时间和地点"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "The earth turns: the telescope does not track, and the sky drifts through the view."
+msgstr "地球自转：望远镜不跟踪，天空在视野中漂移。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "telescope"
+msgstr "望远镜"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Stop time (s)"
+msgstr "停留时间 (s)"
 
 #~ msgid "Integrator"
 #~ msgstr ""
