@@ -298,10 +298,13 @@ def test_long_press_of_key_one_holds_until_the_release():
     assert tracker.long_press(one, K.LNG_1) == K.HOLD_1
     assert tracker.release(one) == [K.HOLD_END]
     assert tracker.release(one) == []
-    # Other long codes stay as they are, with no HOLD_END.
+    # A key without a long code sends the key itself, with no HOLD_END.
     five = keypad.KEYMAP.index(5)
-    assert tracker.long_press(five, K.NA) == K.NA
+    assert tracker.long_press(five, K.NA) == 5
     assert tracker.release(five) == []
+    # Other long codes stay as they are.
+    square = keypad.KEYMAP.index(K.SQUARE)
+    assert tracker.long_press(square, K.LNG_SQUARE) == K.LNG_SQUARE
 
 
 def _scan_key(keyboard_pi_module, monkeypatch, key, release_tick):
@@ -363,3 +366,43 @@ def test_a_long_press_of_one_sends_only_the_hold(keyboard_pi_module, monkeypatch
     """HOLD_1 while the key is down, HOLD_END at the release, and no 1."""
     events = _scan_key(keyboard_pi_module, monkeypatch, 1, 120)
     assert events == [K.HOLD_1, K.HOLD_END]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("key", [0, 5])
+def test_a_held_key_without_a_long_code_sends_the_key_once(
+    keyboard_pi_module, monkeypatch, key
+):
+    """A held 5 starts a goto and a held 0 stops the mount: the key goes
+    out at the long press, and the release sends nothing more."""
+    assert keypad.LONG_KEYMAP[keypad.KEYMAP.index(key)] == K.NA
+    assert _scan_key(keyboard_pi_module, monkeypatch, key, 120) == [key]
+
+
+@pytest.mark.unit
+def test_long_press_of_key_seven_holds_until_the_release():
+    tracker = keypad.HoldTracker(keypad.KEYMAP)
+    seven = keypad.KEYMAP.index(7)
+    assert keypad.LONG_KEYMAP[seven] == K.LNG_7
+    assert tracker.long_press(seven, K.LNG_7) == K.HOLD_7
+    assert tracker.release(seven) == [K.HOLD_END]
+
+
+@pytest.mark.unit
+def test_each_long_number_key_has_a_long_code_and_a_hold_code():
+    for number, (long_code, hold_code) in K.LONG_NUMBER_KEYS.items():
+        assert keypad.LONG_KEYMAP[keypad.KEYMAP.index(number)] == long_code
+        assert keypad.HoldTracker.LONG_HOLD_CODES[long_code] == hold_code
+        assert number in K.LONG_NUMBER_LETTERS
+
+
+@pytest.mark.unit
+def test_a_long_press_of_seven_sends_only_the_hold(keyboard_pi_module, monkeypatch):
+    """HOLD_7 while the key is down, HOLD_END at the release, and no 7."""
+    events = _scan_key(keyboard_pi_module, monkeypatch, 7, 120)
+    assert events == [K.HOLD_7, K.HOLD_END]
+
+
+@pytest.mark.unit
+def test_a_short_press_of_seven_sends_seven(keyboard_pi_module, monkeypatch):
+    assert _scan_key(keyboard_pi_module, monkeypatch, 7, 20) == [7]

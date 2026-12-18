@@ -2,19 +2,23 @@
 keypad, with each mount function drawn where its key is.
 
     7 Park   8 N    9 Step+
+      Track
     4 W      5 GOTO 6 E
     1 Next   2 S    3 Step-
       Prev
          0 STOP (full width)
 
 Key 7 parks the mount, or unparks a parked mount, after a confirmation with
-the square key. Key 1 shows the next object of the list, and a long press of
-key 1 the previous one. Then the square key confirms a GOTO to it, as key 5
-does. During that confirmation key 1, its long press and the up and down
-arrows step through the list. The cell of key 1 shows "Next" bright and
-"Prev" dim. During a long press the colours change places. Keys 3 and 9 set
-the step, and with it the slew rate of a held arrow. The marking menu syncs
-the mount to the plate solve (SYNC).
+the square key. A long press of key 7 turns the tracking setting on or off.
+Key 1 shows the next object of the list, and a long press of key 1 the
+previous one. Then the square key confirms a GOTO to it, as key 5 does.
+During that confirmation key 1, its long press and the up and down arrows
+step through the list. The cells of keys 1 and 7 show the word of the short
+press bright and the word of the long press dim. During a long press the
+colours change places. When "Unpark" and "Track" do not both fit uncut, the
+cell of a parked mount shows "Unpark" alone. Keys 3 and 9 set the step, and with it the slew rate
+of a held arrow. The marking menu syncs the mount to the plate solve (SYNC),
+and opens the mount status, the mount settings and the help.
 
 The geometry comes from the display resolution and the font metrics, so the
 page fits the 128, 176 and 320 pixel screens.
@@ -60,7 +64,7 @@ ICON_PARK = "\uf288"
 # Keys of the connection screen.
 CONNECT_KEY = 1
 SETTINGS_KEY = 2
-# Park or unpark.
+# Park or unpark, and with a long press tracking on or off.
 PARK_KEY = 7
 # Next object, and with a long press the previous object.
 NEXT_KEY = 1
@@ -94,6 +98,9 @@ KEY_NUMBERS_S = 2.0
 # Keys that need a connected mount.
 _MOVE_KEYS = (2, 3, 4, 5, 6, 7, 8, 9, 0)
 
+# The manual move step as a part of the true field of view.
+STEP_OF_TFOV = 0.2
+
 # Phases that move the mount: the distance bar shows the progress.
 _MOVING_PHASES = ("MOUNT_TARGET_ACQUISITION_MOVE", "MOUNT_TARGET_ACQUISITION_REFINE")
 
@@ -119,6 +126,27 @@ def key_labels(
         3: (ICON_MINUS, _("Step")),
         STOP_KEY: (ICON_STOP, _("STOP")),
     }
+
+
+def long_words() -> dict[int, str]:
+    """Key -> the word of its long press, for the keys that have one."""
+    return {NEXT_KEY: _("Prev"), PARK_KEY: _("Track")}
+
+
+def step_command(tfov: Optional[float]) -> Optional[dict]:
+    """The mount command that sets the manual move step to STEP_OF_TFOV of
+    the true field of view (degrees), or None without a field of view. The
+    field of view also sets the keep centred limit."""
+    if not tfov:
+        return None
+    return {"type": "set_step_size", "step_size": tfov * STEP_OF_TFOV, "tfov": tfov}
+
+
+def step_reset_message() -> str:
+    """The message after a reset of the step to STEP_OF_TFOV of the field."""
+    # No "%" in the msgid: Babel reads "% o" as a placeholder.
+    percent = f"{STEP_OF_TFOV * 100:.0f}%"
+    return _("Step reset") + "\n" + _("{percent} of field").format(percent=percent)
 
 
 @dataclass
@@ -280,6 +308,16 @@ def _fit(text: str, font, width: int) -> str:
     return text if len(text) <= chars else text[: chars - 1] + "…"
 
 
+def _cut(draw, text: str, font, width: int) -> str:
+    """Cut text to the measured width in pixels, with "…" at the end. It
+    also fits wide characters, such as Chinese."""
+    if draw.textlength(text, font=font.font) <= width:
+        return text
+    while text and draw.textlength(text + "…", font=font.font) > width:
+        text = text[:-1]
+    return text + "…"
+
+
 def _centered(draw, box, text: str, font, fill) -> None:
     x0, y0, x1, y1 = box
     width = draw.textlength(text, font=font.font)
@@ -362,26 +400,28 @@ def _rows_size(draw, rows, gap: int) -> tuple[int, int]:
     return width, height
 
 
-def next_cell_rows(
-    draw, next_word: str, prev_word: str, fonts, room_w: int, room_h: int
+def two_word_rows(
+    draw, word: str, long_word: str, fonts, room_w: int, room_h: int
 ) -> list[list[tuple[str, Any]]]:
-    """The text of key 1: rows of (text, font) parts, "Next" first and
-    "Prev" second. "Next" uses the base font, as the labels of the other
-    keys. The first layout whose ink fits in room_w x room_h wins: both
-    words on one row, "Prev" in the small font on that row, the two words
-    on two rows, "Prev" in the small font below, both words in the small
-    font on two rows cut to the width. Else both words in the small font
-    on one row, each cut to half the width."""
+    """The text of a key with a long press: rows of (text, font) parts, the
+    word of the short press first ("Next", "Park") and the word of the long
+    press second ("Prev", "Track"). The first word uses the base font, as
+    the labels of the other keys. The first layout whose ink fits in
+    room_w x room_h wins: both words on one row, the second word in the
+    small font on that row, the two words on two rows, the second word in
+    the small font below, both words in the small font on two rows cut to
+    the width. Else both words in the small font on one row, each cut to
+    half the width."""
     gap = _gap(fonts)
-    next_part = (next_word, fonts.base)
+    first = (word, fonts.base)
     layouts = [
-        [[next_part, (prev_word, fonts.base)]],
-        [[next_part, (prev_word, fonts.small)]],
-        [[next_part], [(prev_word, fonts.base)]],
-        [[next_part], [(prev_word, fonts.small)]],
+        [[first, (long_word, fonts.base)]],
+        [[first, (long_word, fonts.small)]],
+        [[first], [(long_word, fonts.base)]],
+        [[first], [(long_word, fonts.small)]],
         [
-            [(_fit(next_word, fonts.small, room_w), fonts.small)],
-            [(_fit(prev_word, fonts.small, room_w), fonts.small)],
+            [(_cut(draw, word, fonts.small, room_w), fonts.small)],
+            [(_cut(draw, long_word, fonts.small, room_w), fonts.small)],
         ],
     ]
     for rows in layouts:
@@ -391,10 +431,19 @@ def next_cell_rows(
     half = (room_w - gap) // 2
     return [
         [
-            (_fit(next_word, fonts.small, half), fonts.small),
-            (_fit(prev_word, fonts.small, half), fonts.small),
+            (_cut(draw, word, fonts.small, half), fonts.small),
+            (_cut(draw, long_word, fonts.small, half), fonts.small),
         ]
     ]
+
+
+def one_word(draw, word: str, fonts, room_w: int) -> tuple[str, Any]:
+    """(text, font) of a single word in room_w pixels: the base font, the
+    small font, or the small font cut to the width."""
+    for font in (fonts.base, fonts.small):
+        if draw.textlength(word, font=font.font) <= room_w:
+            return word, font
+    return _cut(draw, word, fonts.small, room_w), fonts.small
 
 
 def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fills) -> None:
@@ -533,7 +582,12 @@ def draw_mount_page(
 
     # Keypad map: 3 columns, 3 rows of keys and a full-width STOP row.
     boxes = keypad_boxes(display_class, fonts)
-    labels = key_labels(connected, letters, status is not None and status.parked)
+    parked = status is not None and status.parked
+    labels = key_labels(connected, letters, parked)
+    long_labels = long_words()
+    if not connected:
+        # Key 1 is Connect, with no long press.
+        del long_labels[NEXT_KEY]
     numbers = state.showing_numbers(now)
     # The next step is the highlighted key: GOTO, or Connect without a mount.
     primary_key = GOTO_KEY if connected else NEXT_KEY
@@ -553,22 +607,24 @@ def draw_mount_page(
         usable = live and (connected or key not in _MOVE_KEYS)
         ink = colors.get(0) if filled else (bright if usable else dim)
         room = box[2] - box[0] - 2
-        if key == NEXT_KEY and connected and not numbers:
-            # "Next" and "Prev". The word of a long press is bright.
+        if key in long_labels and not numbers:
+            # "Next" and "Prev", "Park" and "Track". The word of a long
+            # press is bright.
             long = state.showing_long(key, now)
-            next_ink, prev_ink = (dim, ink) if long else (ink, dim)
+            short_ink, long_ink = (dim, ink) if long else (ink, dim)
             if filled:
-                next_ink = prev_ink = ink
+                short_ink = long_ink = ink
             # Inside the outline, with one pixel of air at each side.
-            rows = next_cell_rows(
-                draw,
-                label,
-                _("Prev"),
-                fonts,
-                box[2] - box[0] - 3,
-                box[3] - box[1] - 1,
-            )
-            _draw_rows(draw, box, rows, fonts, (next_ink, prev_ink))
+            room_w, room_h = box[2] - box[0] - 3, box[3] - box[1] - 1
+            rows = two_word_rows(draw, label, long_labels[key], fonts, room_w, room_h)
+            words = (label, long_labels[key])
+            cut = any(text not in words for row in rows for text, _font in row)
+            if key == PARK_KEY and parked and cut:
+                # "Unpark" and "Track" do not both fit: "Unpark" alone.
+                rows = [[one_word(draw, label, fonts, room_w)]]
+                _draw_rows(draw, box, rows, fonts, (short_ink,))
+                return
+            _draw_rows(draw, box, rows, fonts, (short_ink, long_ink))
             return
         # Just after the page opens, the key number takes the icon's place.
         lead = str(key) if numbers else icon

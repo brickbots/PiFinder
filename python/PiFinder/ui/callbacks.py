@@ -22,6 +22,7 @@ from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
 from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.mount_page import step_command, step_reset_message
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
@@ -216,6 +217,16 @@ def mount_reconnect(ui_module: UIModule) -> None:
     if mount_queue is not None:
         mount_queue.put({"type": "init"})
     ui_module.message(_("Reconnecting"), 1)
+
+
+def mount_reset_step(ui_module: UIModule) -> None:
+    """Set the manual move step of the mount to 20 % of the true field of
+    view of the eyepiece, as the mount page does when it opens."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    command = step_command(ui_module.config_object.equipment.calc_tfov())
+    if mount_queue is not None and command is not None:
+        mount_queue.put(command)
+    ui_module.message(step_reset_message(), 1.5)
 
 
 def restart_pifinder(ui_module: UIModule) -> None:
