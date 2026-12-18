@@ -1,6 +1,7 @@
 """Request-level tests of the Dev pages: the sky simulator page and its
 API."""
 
+import json
 import queue
 import time
 
@@ -359,3 +360,39 @@ def test_main_selects_the_tour_object():
     far = {"name": "Vega", "ra": 279.23, "dec": 38.78}
     assert not main.select_tour_object(far, ui_state, menu)
     assert ui_state.recent == [m13]
+
+
+def test_the_page_switches_win_over_the_sim_file(dev_client):
+    server, client = dev_client
+    response = client.post(
+        "/dev/skysim/api/start_tour",
+        json={
+            "tour": "repo:pushto_m13.pifinder",
+            "settings": {"tracking": False, "noise_arcsec": 50},
+            "slew_deg_s": 0.5,
+        },
+    )
+    assert response.status_code == 200
+    _load, (_start, argument) = _queued(server)
+    settings = argument["settings"]
+    assert settings["tracking"] is False
+    # The "sky_sim" settings of the tour win over the other values of the page.
+    assert settings["noise_arcsec"] == 10
+    assert settings["path"][2]["t"] - settings["path"][1]["t"] == pytest.approx(
+        7.5, abs=0.3
+    )
+
+
+def test_a_saved_trajectory_keeps_its_timing(dev_client, tmp_path):
+    _server, client = dev_client
+    response = client.post(
+        "/dev/skysim/api/tours",
+        json={
+            "name": "timed",
+            "objects": [{"ra": 1.0, "dec": 2.0}, {"ra": 3.0, "dec": 2.0}],
+            "sky_sim": {"slew_deg_s": 0.5, "dwell_s": 2},
+        },
+    )
+    assert response.status_code == 200
+    saved = json.loads((tmp_path / "sky_sim" / "timed.pifinder").read_text())
+    assert saved["sky_sim"] == {"slew_deg_s": 0.5, "dwell_s": 2}

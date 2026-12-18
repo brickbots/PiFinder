@@ -1626,10 +1626,10 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--log", help="Log to file", action="store_true")
     parser.add_argument(
         "--sky-sim",
-        help="Take plate solves from the sky simulator: a scenario (JSON) or "
-        "tour (.pifinder) file, the name of one in sky_sim/ of the repository "
-        "or ~/PiFinder_data/sky_sim/, or 'default' (follows the INDI mount). "
-        "See docs/source/dev_guide.rst",
+        help="Take plate solves from the sky simulator: a tour or scenario "
+        "(.pifinder) file, the name of one in sky_sim/ of the repository or "
+        "~/PiFinder_data/sky_sim/, a JSON file of settings, or 'default' "
+        "(follows the INDI mount). See docs/source/dev_guide.rst",
         default=None,
     )
     parser.add_argument(

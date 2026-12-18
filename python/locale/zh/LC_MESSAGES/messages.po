@@ -6033,20 +6033,28 @@ msgid "Stop time (s)"
 msgstr "停留时间 (s)"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point, Trajectory and the tours use these values. A scenario has its own values."
-msgstr "指向、轨迹和巡游使用这些值。场景有自己的值。"
-
-# AI-TRANSLATED (claude): needs human review
-msgid "Scenarios: sky conditions (JSON)"
-msgstr "场景：天空条件 (JSON)"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Tours: observing lists (.pifinder)"
 msgstr "巡游：观测列表 (.pifinder)"
 
 # AI-TRANSLATED (claude): needs human review
 msgid "observing list"
 msgstr "观测列表"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Its sky_sim settings win over the page: {values}."
+msgstr "其 sky_sim 设置优先于页面：{values}。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the tours use these values. The sky_sim settings of a tour or scenario win over them."
+msgstr "指向、轨迹和巡游使用这些值。巡游或场景的 sky_sim 设置优先。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scenarios: sky conditions, no objects"
+msgstr "场景：天空条件，无天体"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, 1 object. Run loads it on the PiFinder."
+msgstr "观测列表，1 个天体。运行会将其加载到 PiFinder。"
 
 #~ msgid "Integrator"
 #~ msgstr ""

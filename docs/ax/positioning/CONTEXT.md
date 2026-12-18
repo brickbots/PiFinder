@@ -183,11 +183,11 @@ _Avoid_: fuser, merger.
 _Avoid_: camera simulator (it makes no frames), replay (that is a telemetry recording).
 
 **Tour** (sky simulator):
-A `.pifinder` observing list that the sky simulator visits in list order, with a stop time on each object and a slew speed between them. It runs as a `path` source (see [ADR 0057](../../adr/0057-sky-simulator-tours-are-observing-lists.md)).
+A `.pifinder` observing list with objects, that the sky simulator visits in list order, with a stop time on each object and a slew speed between them, from its `sky_sim` object or the web page. It runs as a `path` source (see [ADR 0057](../../adr/0057-sky-simulator-tours-are-observing-lists.md)).
 _Avoid_: path (that is the pointing source), trajectory (that is the clicked points on the web page).
 
 **Scenario** (sky simulator):
-A JSON file of sky simulator settings: the pointing source, the pointing error, noise, failures and events. For what a tour cannot hold, such as the `mount` source or clouds.
+A `.pifinder` observing list with no objects, and the sky simulator settings in its `sky_sim` object: the pointing source, the pointing error, noise, failures and events. For what has no objects, such as the `mount` source or a fixed alt/az.
 _Avoid_: tour (that is an observing list).
 
 **Pointing source**:

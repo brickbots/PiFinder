@@ -616,7 +616,7 @@
   }
 
   function showTour(tour) {
-    var points = tour.kind === "tour" ? tour.objects : tourPoints(tour.settings);
+    var points = tour.kind === "tour" ? tour.objects : tourPoints(tour.sky_sim);
     preview = { name: tour.name, points: points };
     if (points.length) {
       view.ra = points[0].ra;
@@ -650,6 +650,19 @@
     body.appendChild(row);
   }
 
+  // The "sky_sim" settings of a tour, which win over the page.
+  function simNote(sim) {
+    if (!sim || !Object.keys(sim).length) return "";
+    var parts = [];
+    if ("slew_deg_s" in sim) parts.push(sim.slew_deg_s + " °/s");
+    if ("dwell_s" in sim) parts.push(sim.dwell_s + " s");
+    var others = Object.keys(sim).filter(function (k) {
+      return ["slew_deg_s", "dwell_s", "description"].indexOf(k) < 0;
+    });
+    if (others.length) parts.push(others.join(", "));
+    return " " + T.simNote.replace("{values}", parts.join(", "));
+  }
+
   function renderTours() {
     var body = document.getElementById("tour-list");
     body.innerHTML = "";
@@ -671,7 +684,8 @@
       var desc = document.createElement("div");
       desc.className = "tour-desc";
       desc.textContent = tour.error || (tour.kind === "tour"
-        ? T.listTour.replace("{n}", tour.objects.length) + (tour.description ? " " + tour.description : "")
+        ? (tour.objects.length === 1 ? T.listTourOne : T.listTour.replace("{n}", tour.objects.length)) +
+          (tour.description ? " " + tour.description : "") + simNote(tour.sky_sim)
         : tour.description || tour.source);
       info.appendChild(desc);
       var actions = cell(row);
@@ -1079,7 +1093,11 @@
       var objects = waypoints.map(function (p, i) {
         return { name: "Point " + (i + 1), ra: round4(p.ra), dec: round4(p.dec) };
       });
-      api("POST", "/dev/skysim/api/tours", { name: name, objects: objects })
+      // One speed for all legs is the same timing as the total duration.
+      var built = buildPath();
+      var dwell = Math.max(0, parseFloat(document.getElementById("path-dwell").value) || 0);
+      var sim = { slew_deg_s: round4(built.speed), dwell_s: dwell };
+      api("POST", "/dev/skysim/api/tours", { name: name, objects: objects, sky_sim: sim })
         .then(function () {
           showError("");
           M.toast({ html: T.savedOk });

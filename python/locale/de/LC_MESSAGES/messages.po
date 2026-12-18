@@ -5891,20 +5891,28 @@ msgid "Stop time (s)"
 msgstr "Haltezeit (s)"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point, Trajectory and the tours use these values. A scenario has its own values."
-msgstr "Zeigen, Bahn und die Touren nutzen diese Werte. Ein Szenario hat eigene Werte."
-
-# AI-TRANSLATED (claude): needs human review
-msgid "Scenarios: sky conditions (JSON)"
-msgstr "Szenarien: Himmelsbedingungen (JSON)"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Tours: observing lists (.pifinder)"
 msgstr "Touren: Beobachtungslisten (.pifinder)"
 
 # AI-TRANSLATED (claude): needs human review
 msgid "observing list"
 msgstr "Beobachtungsliste"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Its sky_sim settings win over the page: {values}."
+msgstr "Seine sky_sim-Einstellungen haben Vorrang vor der Seite: {values}."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the tours use these values. The sky_sim settings of a tour or scenario win over them."
+msgstr "Zeigen, Bahn und die Touren nutzen diese Werte. Die sky_sim-Einstellungen einer Tour oder eines Szenarios haben Vorrang."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scenarios: sky conditions, no objects"
+msgstr "Szenarien: Himmelsbedingungen, ohne Objekte"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, 1 object. Run loads it on the PiFinder."
+msgstr "Beobachtungsliste, 1 Objekt. Start lädt sie auf den PiFinder."
 
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"

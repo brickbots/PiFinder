@@ -777,17 +777,40 @@ users of a PiFinder.
 Tours and scenarios
 ___________________
 
-The simulator takes two kinds of file:
+Tours and scenarios are both ``.pifinder`` observing lists, version 1 (see
+``docs/ax/catalog/obslist-formats/``). The simulator settings are in an
+optional top-level ``sky_sim`` object. Other readers of the format, and the
+Obs Lists menu of the PiFinder, ignore it. So one file is a normal observing
+list and a simulator tour at the same time.
 
-- A **tour** is a ``.pifinder`` observing list (see
-  ``docs/ax/catalog/obslist-formats/``). It tells which objects the
-  telescope visits, in list order. The simulated telescope stops on each
-  object, then slews to the next one. The stop time and the slew speed are
-  not in the file: they come from the web page, or from the defaults (20 s
-  and 1.5 °/s) on the command line.
-- A **scenario** is a JSON file of simulator settings. Use it for what a list
-  cannot hold: a telescope that follows the INDI mount, a fixed alt/az,
-  events in time (clouds), or other noise and failure values.
+- A **tour** is a list with objects. The simulated telescope visits them in
+  list order: it stops on each object, then slews to the next one. Its
+  ``sky_sim`` object is optional. It can set the stop time ``dwell_s``, the
+  slew speed ``slew_deg_s``, and any other setting, such as the noise,
+  ``tracking`` or ``events``. It cannot set ``source`` or ``path``, because
+  the tour makes the path.
+- A **scenario** is a list with no objects (``"objects": []``). Its
+  ``sky_sim`` object has all the settings (see `Scenario files`_). Use it for
+  what has no objects, such as a telescope that follows the INDI mount, or a
+  fixed alt/az.
+
+A tour without ``sky_sim`` settings uses the values of the web page, or the
+defaults on the command line: 20 s on each object and 1.5 °/s. The
+``sky_sim`` settings win over the values of the page. The two switches of the
+page (**Earth turns** and **Select each tour object**) win over the
+``sky_sim`` settings.
+
+This is ``pushto_m13.pifinder``:
+
+.. code-block:: json
+
+    {"version": 1, "name": "Push-to M13",
+     "description": "A push-to from Vega to M13, faster than the blur limit.",
+     "objects": [
+       {"name": "Vega", "obj_type": "*", "ra": 279.2347, "dec": 38.7837},
+       {"catalog_code": "M", "sequence": 13}],
+     "sky_sim": {"slew_deg_s": 3.0, "dwell_s": 15, "blur_deg_s": 2.0,
+                 "noise_arcsec": 10, "seed": 1}}
 
 The simulator finds them in three folders:
 
@@ -796,9 +819,12 @@ Folder                           What it holds
 ===============================  ============================================
 ``sky_sim/`` in the repository   The built-in tours and scenarios. They come
                                  with the software and are read-only.
-``~/PiFinder_data/sky_sim/``     The tours that the web page saves.
+``~/PiFinder_data/sky_sim/``     The tours that the web page saves, with
+                                 their timing in ``sky_sim``.
 ``~/PiFinder_data/obslists/``    The observing lists of the user. Each
-                                 ``.pifinder`` list is a tour too.
+                                 ``.pifinder`` list with objects is a tour
+                                 too. A list with no objects there is not a
+                                 scenario.
 ===============================  ============================================
 
 The built-in tours and scenarios:
@@ -806,8 +832,8 @@ The built-in tours and scenarios:
 - ``tour_summer``: Vega, M57, M13, M92, Albireo and M27.
 - ``tour_winter``: M42, Betelgeuse, M1, M35 and M45.
 - ``tracking_m31``: one object, M31.
-- ``pushto_m13``: Vega and M13. Set the slew speed above the blur limit to see
-  the solves fail while the telescope moves.
+- ``pushto_m13``: Vega and M13, with a slew at 3 °/s in ``sky_sim``. This is
+  above the blur limit, so the solves fail while the telescope moves.
 - ``clouds`` (scenario): the INDI mount, with clouds from 40 s to 60 s.
 - ``dobsonian`` (scenario): a telescope that does not move, at 45° altitude
   to the south.
@@ -830,10 +856,10 @@ There are two ways:
 
       python3 -m PiFinder.main -fh --camera debug -x --sky-sim tour_summer
 
-  ``--sky-sim`` takes a tour or scenario name (from ``sky_sim/`` in the
-  repository, then ``~/PiFinder_data/sky_sim/``), the path of a ``.pifinder``
-  or JSON file, or ``default`` (follow the INDI mount with the default
-  settings).
+  ``--sky-sim`` takes a tour or scenario name (``NAME.pifinder`` in
+  ``sky_sim/`` of the repository, then in ``~/PiFinder_data/sky_sim/``), the
+  path of a ``.pifinder`` file, the path of a JSON file with only the
+  settings, or ``default`` (follow the INDI mount with the default settings).
 
 While the simulator runs, the title bar of the PiFinder shows the hollow
 camera icon, as in test mode.
@@ -895,16 +921,18 @@ The tabs:
   and give the total duration and the stop time at each point. The time of
   each leg is in proportion to its length. The page tells the speed, and
   tells when it is above the blur limit. **Run** starts the path. **Save**
-  writes the points as a tour to ``~/PiFinder_data/sky_sim/``. A saved tour
-  uses the slew speed and the stop time, not the total duration.
+  writes the points as a tour to ``~/PiFinder_data/sky_sim/``, with the
+  timing in ``sky_sim``: the stop time, and the one slew speed that gives the
+  total duration. So the saved tour runs with the same timing.
 - **Settings**: the noise, the failure rate, the pointing error, the solve
-  rate and the blur limit for Point, Trajectory and the tours. A scenario
-  has its own values.
+  rate and the blur limit for Point, Trajectory and the tours. The
+  ``sky_sim`` settings of a tour or scenario win over them.
 
 Scenario files
 ______________
 
-The **source** setting tells where the telescope points:
+The ``sky_sim`` object has the settings below. In a scenario, the
+**source** setting tells where the telescope points:
 
 ===============  ===============================================================
 Source           The telescope
@@ -946,14 +974,16 @@ Setting              Meaning
                      start, for example clouds.
 ===================  =========================================================
 
-This file is the ``clouds`` scenario:
+This is ``clouds.pifinder``:
 
 .. code-block:: json
 
-    {"source": "mount", "offset_ra_deg": 1.5, "offset_dec_deg": -0.8,
-     "noise_arcsec": 10, "failure_rate": 0.05, "seed": 1,
-     "events": [{"t": 40, "failure_rate": 1.0},
-                {"t": 60, "failure_rate": 0.05}]}
+    {"version": 1, "name": "Clouds", "objects": [],
+     "sky_sim": {"source": "mount", "offset_ra_deg": 1.5,
+                 "offset_dec_deg": -0.8, "noise_arcsec": 10,
+                 "failure_rate": 0.05, "seed": 1,
+                 "events": [{"t": 40, "failure_rate": 1.0},
+                            {"t": 60, "failure_rate": 0.05}]}}
 
 Testing mount control
 _____________________

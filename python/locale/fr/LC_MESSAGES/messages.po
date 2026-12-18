@@ -6041,20 +6041,28 @@ msgid "Stop time (s)"
 msgstr "Temps d'arrêt (s)"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point, Trajectory and the tours use these values. A scenario has its own values."
-msgstr "Pointer, Trajectoire et les parcours utilisent ces valeurs. Un scénario a ses propres valeurs."
-
-# AI-TRANSLATED (claude): needs human review
-msgid "Scenarios: sky conditions (JSON)"
-msgstr "Scénarios : conditions du ciel (JSON)"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "Tours: observing lists (.pifinder)"
 msgstr "Parcours : listes d'observation (.pifinder)"
 
 # AI-TRANSLATED (claude): needs human review
 msgid "observing list"
 msgstr "liste d'observation"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Its sky_sim settings win over the page: {values}."
+msgstr "Ses réglages sky_sim l'emportent sur la page : {values}."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the tours use these values. The sky_sim settings of a tour or scenario win over them."
+msgstr "Pointer, Trajectoire et les parcours utilisent ces valeurs. Les réglages sky_sim d'un parcours ou d'un scénario l'emportent."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scenarios: sky conditions, no objects"
+msgstr "Scénarios : conditions du ciel, sans objets"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Observing list, 1 object. Run loads it on the PiFinder."
+msgstr "Liste d'observation, 1 objet. Lancer la charge sur le PiFinder."
 
 #~ msgid "Integrator"
 #~ msgstr ""

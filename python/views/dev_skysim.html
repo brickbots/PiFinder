@@ -128,7 +128,7 @@
     </div>
 
     <div id="tab-settings" class="skysim-tab">
-      <p>{{ _('Point, Trajectory and the tours use these values. A scenario has its own values.') }}</p>
+      <p>{{ _('Point, Trajectory and the tours use these values. The sky_sim settings of a tour or scenario win over them.') }}</p>
       <div class="row skysim-form">
         <div class="input-field col s6">
           <input id="set-noise" type="number" min="0" step="1" value="10">
@@ -218,7 +218,8 @@
       obslists: {{ _('observing list')|tojson }}
     },
     toursHeading: {{ _('Tours: observing lists (.pifinder)')|tojson }},
-    scenariosHeading: {{ _('Scenarios: sky conditions (JSON)')|tojson }},
+    scenariosHeading: {{ _('Scenarios: sky conditions, no objects')|tojson }},
+    simNote: {{ _('Its sky_sim settings win over the page: {values}.')|tojson }},
     noPointing: {{ _('No pointing')|tojson }},
     noLocation: {{ _('No location: no horizon, no alt/az tours')|tojson }},
     helpNone: {{ _('A click does nothing.')|tojson }},
@@ -246,6 +247,7 @@
     at: {{ _('at {name}')|tojson }},
     to: {{ _('to {name}')|tojson }},
     listTour: {{ _('Observing list, {n} objects. Run loads it on the PiFinder.')|tojson }},
+    listTourOne: {{ _('Observing list, 1 object. Run loads it on the PiFinder.')|tojson }},
     tooFast: {{ _('Faster than the blur limit: solves fail while the telescope moves.')|tojson }},
     tooShort: {{ _('The total duration must be longer than the stops.')|tojson }},
     needTwo: {{ _('A trajectory needs 2 points or more.')|tojson }},

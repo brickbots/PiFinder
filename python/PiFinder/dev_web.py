@@ -8,7 +8,6 @@ integrator, which makes the solves.
 import csv
 import datetime
 import functools
-import json
 import logging
 import sqlite3
 import time
@@ -148,15 +147,13 @@ def _mount(shared_state, now: datetime.datetime) -> dict:
 
 
 def _named_values(name: str) -> Optional[dict]:
-    """The settings of a scenario or tour by name (a tour with the default
-    timing), or None."""
+    """The settings of a tour or scenario by name (a tour with its own
+    timing or the defaults), or None."""
     path = sky_sim.scenario_path(name)
     if path is None:
         return None
     try:
-        if path.suffix == sky_sim.TOUR_SUFFIX:
-            return sky_sim.tour_values(path)
-        return json.loads(path.read_text())
+        return sky_sim.named_values(path)
     except (OSError, ValueError, sqlite3.Error):
         return None
 
@@ -282,11 +279,19 @@ def register_dev_routes(
         if path is None:
             return jsonify({"error": "no such tour"}), 400
         try:
+            values = dict(body.get("settings") or {})
+            # The switches of the page win over the "sky_sim" of the tour.
+            switches = {
+                key: values.pop(key)
+                for key in ("tracking", "select_objects")
+                if key in values
+            }
             settings = sky_sim.tour_values(
                 path,
-                dict(body.get("settings") or {}),
+                values,
                 float(body.get("dwell_s", sky_sim.DWELL_S)),
                 float(body.get("slew_deg_s", sky_sim.SLEW_DEG_S)),
+                switches,
             )
             sky_sim.SkySimSettings.from_dict(settings)
         except (OSError, TypeError, ValueError, sqlite3.Error) as e:
@@ -330,7 +335,9 @@ def register_dev_routes(
         if not isinstance(body, dict):
             return jsonify({"error": "the request needs a JSON object"}), 400
         try:
-            sky_sim.save_tour(str(body.get("name", "")), body.get("objects"))
+            sky_sim.save_tour(
+                str(body.get("name", "")), body.get("objects"), body.get("sky_sim")
+            )
         except (OSError, TypeError, ValueError) as e:
             return jsonify({"error": str(e)}), 400
         return jsonify({"ok": True})

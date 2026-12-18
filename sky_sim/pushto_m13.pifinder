@@ -1,7 +1,7 @@
 {
   "version": 1,
   "name": "Push-to M13",
-  "description": "A push-to from Vega to M13. Set the slew speed above the blur limit to see the solves fail while the telescope moves.",
+  "description": "A push-to from Vega to M13, faster than the blur limit: the solves fail during the move.",
   "epoch": "J2000",
   "objects": [
     {
@@ -16,5 +16,12 @@
       "sequence": 13,
       "notes": "Hercules Cluster"
     }
-  ]
+  ],
+  "sky_sim": {
+    "slew_deg_s": 3.0,
+    "dwell_s": 15,
+    "blur_deg_s": 2.0,
+    "noise_arcsec": 10,
+    "seed": 1
+  }
 }

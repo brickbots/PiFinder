@@ -8,7 +8,7 @@ import pytest
 
 from PiFinder import calc_utils
 from PiFinder.indi_client import IndiProperty
-from PiFinder import sky_sim
+from PiFinder import obslist_formats, sky_sim
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
 from PiFinder.state import Location
 from PiFinder.types.positioning import FailedSolve, SuccessfulSolve
@@ -189,8 +189,8 @@ def test_settings_from_file(tmp_path):
 
 
 def test_scenario_by_name_and_bad_sources(tmp_path):
-    """A name loads sky_sim/NAME.json or NAME.pifinder; a source without its
-    values fails."""
+    """A name loads sky_sim/NAME.pifinder: a scenario (no objects) or a tour;
+    a source without its values fails."""
     assert SkySimSettings.load("clouds").events
     assert SkySimSettings.load("dobsonian").source == "fixed_altaz"
     for name in ("tracking_m31", "pushto_m13", "tour_summer"):
@@ -302,7 +302,7 @@ def user_tours(monkeypatch, tmp_path):
 
 def test_every_repository_tour_and_scenario_loads(user_tours):
     entries = {t["id"]: t for t in sky_sim.list_tours() if t["origin"] == "repo"}
-    assert {"repo:clouds.json", "repo:dobsonian.json"} == {
+    assert {"repo:clouds.pifinder", "repo:dobsonian.pifinder"} == {
         i for i, t in entries.items() if t["kind"] == "scenario"
     }
     assert {
@@ -473,3 +473,72 @@ def test_without_tracking_a_stop_drifts_and_the_next_object_is_reached():
     # The telescope arrived on the second object at its time of arrival.
     arrived = simulator.next_message()
     assert arrived.camera.RA == pytest.approx(30.0, abs=0.1)
+
+
+def test_the_sim_file_of_a_tour_sets_its_timing_and_settings(user_tours):
+    tour = sky_sim.scenario_path("pushto_m13")
+    assert tour.suffix == ".pifinder"
+    values = sky_sim.tour_values(tour, {"noise_arcsec": 99, "blur_deg_s": 5.0}, 1, 1)
+    # The "sky_sim" settings win over the values and the timing of the caller.
+    assert values["blur_deg_s"] == 2.0
+    assert values["noise_arcsec"] == 10
+    first_stop, leave, arrive = values["path"][:3]
+    assert leave["t"] - first_stop["t"] == 15
+    # Vega to M13 is about 22.5°: 7.5 s at 3°/s.
+    assert arrive["t"] - leave["t"] == pytest.approx(7.5, abs=0.3)
+    # The overrides (the switches of the page) win over the "sky_sim" settings.
+    values = sky_sim.tour_values(tour, overrides={"tracking": False})
+    assert values["tracking"] is False
+
+
+def test_the_sky_sim_settings_of_a_tour_cannot_set_the_source(user_tours):
+    user_tours.mkdir()
+    path = user_tours / "pair.pifinder"
+    path.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "name": "Pair",
+                "objects": [{"catalog_code": "M", "sequence": 31}],
+                "sky_sim": {"source": "mount"},
+            }
+        )
+    )
+    with pytest.raises(ValueError):
+        sky_sim.tour_values(path)
+    (bad,) = [t for t in sky_sim.list_tours() if t["name"] == "pair"]
+    assert "source" in bad["error"]
+
+
+def test_a_saved_tour_keeps_its_sky_sim_settings(user_tours):
+    points = [{"ra": 10.0, "dec": 20.0}, {"ra": 20.0, "dec": 20.0}]
+    path = sky_sim.save_tour("timed", points, {"slew_deg_s": 2.0, "dwell_s": 5})
+    data = json.loads(path.read_text())
+    assert data["version"] == 1
+    assert data["sky_sim"] == {"slew_deg_s": 2.0, "dwell_s": 5}
+    # The device reads it as a plain observing list.
+    entries = obslist_formats.read_file(str(path)).entries
+    assert [e.name for e in entries] == ["Point 1", "Point 2"]
+    (tour,) = [t for t in sky_sim.list_tours() if t["deletable"]]
+    assert tour["sky_sim"] == {"slew_deg_s": 2.0, "dwell_s": 5}
+    times = [p["t"] for p in SkySimSettings.load("timed").path]
+    assert times == pytest.approx([0, 5, 9.7, 14.7], abs=0.1)
+    # Saved again without timing: no "sky_sim".
+    sky_sim.save_tour("timed", points)
+    assert "sky_sim" not in json.loads(path.read_text())
+    assert sky_sim.delete_tour("timed")
+    assert not list(user_tours.iterdir())
+    with pytest.raises(ValueError):
+        sky_sim.save_tour("bad", points, {"source": "mount"})
+    with pytest.raises(ValueError):
+        sky_sim.save_tour("bad", points, {"speed": 3})
+
+
+def test_a_scenario_in_the_obslists_is_not_listed(user_tours, monkeypatch, tmp_path):
+    monkeypatch.setattr(sky_sim.utils, "data_dir", tmp_path)
+    folder = tmp_path / "obslists"
+    folder.mkdir()
+    (folder / "empty.pifinder").write_text(
+        '{"version": 1, "name": "Empty", "objects": []}'
+    )
+    assert not [t for t in sky_sim.list_tours() if t["origin"] == "obslists"]
