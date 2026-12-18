@@ -1661,7 +1661,7 @@ class MountControlBase:
         room = east_room if angle_deg > 0 else west_room
         if room < abs(angle_deg) + RA_ROTATION_OVERSHOOT_DEG:
             if counterweight_up(hour_angle, pier_side):
-                return _("Counterweight up: goto first")
+                return _("Flip sides: press 5")
             return _("No room to turn: aim higher")
         return ""
 

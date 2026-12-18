@@ -1287,9 +1287,10 @@ the screen tells you what to do:
   turns.
 
 A German equatorial mount that tracked past the meridian without a flip has its
-counterweight up.  When the mount reports its pier side, the PiFinder then turns only toward
-the meridian.  If that turn has no room, the screen shows **Counterweight up: press 5**.
-The GoTo start brings the counterweight down.
+counterweight up.  A turn further in that direction can hit the pier.  When the mount reports
+its pier side, the PiFinder then turns only toward the meridian.  If that turn has no room,
+the screen shows **Flip sides: press 5**.  The GoTo start moves the telescope to the other
+side of the mount, and the counterweight goes down.
 
 Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
 **SQUARE** to turn the rest of the turn, or **-** to cancel.  If the mount turned 11° or more
@@ -1305,8 +1306,7 @@ mount.  Thus the mount does not turn by itself when it answers again.
 When the PiFinder refuses a key press, the screen tells you what to do, for example **Unpark
 the mount**, **Connect the mount** or **Wait for GPS lock**.  The mount also checks each turn.
 If it refuses a turn, it shows the cause and the action, for example **Mount slewing: wait**,
-**Mount parked: unpark first**, **Counterweight up: goto first** or **No room to turn: aim
-higher**.
+**Mount parked: unpark first**, **Flip sides: press 5** or **No room to turn: aim higher**.
 
 The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
 settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.

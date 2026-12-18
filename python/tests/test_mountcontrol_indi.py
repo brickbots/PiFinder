@@ -1218,7 +1218,7 @@ def test_ra_rotation_with_the_counterweight_up(indi: int) -> None:
         assert _rotate(mount, -10.0, 11) == ROTATION_REFUSED
         assert mount.console_queue.get_nowait() == [
             "WARNING",
-            "Counterweight up: goto first",
+            "Flip sides: press 5",
         ]
         assert _rotate(mount, 10.0, 12) == ROTATION_DONE
         end_hour_angle = mount._hour_angle()

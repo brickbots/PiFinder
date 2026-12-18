@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 16:52+0100\n"
+"POT-Creation-Date: 2026-12-18 17:03+0100\n"
 "PO-Revision-Date: 2025-01-22 17:58+0100\n"
 "Last-Translator: Claude Code\n"
 "Language: es\n"
@@ -685,9 +685,9 @@ msgid "Wait for GPS lock"
 msgstr "Espera al GPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1664
-msgid "Counterweight up: goto first"
-msgstr "Contrapeso arriba: GoTo primero"
+#: PiFinder/mountcontrol_interface.py:1664 PiFinder/ui/polar_align.py:467
+msgid "Flip sides: press 5"
+msgstr "Cambiar de lado: pulsar 5"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mountcontrol_interface.py:1665
@@ -3308,11 +3308,6 @@ msgstr "Polo {angle}° cerca"
 #, python-brace-format
 msgid "Pole {angle}° OK"
 msgstr "Polo {angle}° OK"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:467
-msgid "Counterweight up: press 5"
-msgstr "Contrapeso arriba: pulsa 5"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:470
@@ -6318,7 +6313,7 @@ msgstr "Hacerlo"
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Counterweight up: goto first"
-#~ msgstr "Contrapeso arriba: primero GoTo"
+#~ msgstr "Contrapeso arriba: GoTo primero"
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "for a solve."
@@ -6358,4 +6353,8 @@ msgstr "Hacerlo"
 
 #~ msgid "Time: {time}"
 #~ msgstr "Hora: {time}"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Counterweight up: press 5"
+#~ msgstr "Contrapeso arriba: pulsa 5"
 

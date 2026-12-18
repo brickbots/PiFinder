@@ -464,7 +464,7 @@ class UIPolarAlign(UIModule):
             # puts a German equatorial mount on the side with the
             # counterweight down, with room for the turns.
             if counterweight_up(hour_angle, status.pier_side):
-                self.message(_("Counterweight up: press 5"), 3)
+                self.message(_("Flip sides: press 5"), 3)
             elif plan(-90.0) is not None:
                 # Only the altitude limit stops the turns.
                 self.message(_("Too low: aim higher"), 3)

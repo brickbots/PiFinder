@@ -2105,7 +2105,7 @@ def test_polar_align_refuses_a_start_with_the_counterweight_up(
     module.key_square()
     module.key_square()
     assert module.state == PAState.AIM
-    module.message.assert_called_once_with("Counterweight up: press 5", 3)
+    module.message.assert_called_once_with("Flip sides: press 5", 3)
     assert module.solves == []
     assert polar_rig.mount_queue.empty()
 

@@ -317,7 +317,7 @@ def test_counterweight_up_refuses_a_turn_away_from_the_meridian(location):
     mount.pier = PIER_WEST
     rotate(mount, -20.0)
     mount.start_motion.assert_not_called()
-    assert mount.warnings() == ["Counterweight up: goto first"]
+    assert mount.warnings() == ["Flip sides: press 5"]
     assert mount.mount_status().rotation == ROTATION_REFUSED
 
     rotate(mount, 20.0)
@@ -330,7 +330,7 @@ def test_counterweight_up_east_of_the_meridian():
     mount.pier = PIER_EAST
     rotate(mount, 20.0)
     mount.start_motion.assert_not_called()
-    assert mount.warnings() == ["Counterweight up: goto first"]
+    assert mount.warnings() == ["Flip sides: press 5"]
     rotate(mount, -20.0)
     assert mount.start_motion.call_args.args == (0.0, -1.0)
 

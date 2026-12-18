@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 16:52+0100\n"
+"POT-Creation-Date: 2026-12-18 17:03+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -679,9 +679,9 @@ msgid "Wait for GPS lock"
 msgstr "Auf GPS-Fix warten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1664
-msgid "Counterweight up: goto first"
-msgstr "Gegengewicht oben: erst GoTo"
+#: PiFinder/mountcontrol_interface.py:1664 PiFinder/ui/polar_align.py:467
+msgid "Flip sides: press 5"
+msgstr "Seite wechseln: 5 drücken"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mountcontrol_interface.py:1665
@@ -3239,11 +3239,6 @@ msgstr "Pol {angle}° nah"
 #, python-brace-format
 msgid "Pole {angle}° OK"
 msgstr "Pol {angle}° OK"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:467
-msgid "Counterweight up: press 5"
-msgstr "Gegengewicht oben: 5 drücken"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:470
@@ -6261,4 +6256,8 @@ msgstr "Ausführen"
 
 #~ msgid "Time: {time}"
 #~ msgstr "Zeit: {time}"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Counterweight up: press 5"
+#~ msgstr "Gegengewicht oben: 5 drücken"
 
