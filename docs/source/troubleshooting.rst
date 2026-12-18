@@ -399,11 +399,9 @@ Frequently Asked Questions
    mode fully, with accelerometer tracking.
 
 **Can I control my motorized (GoTo) mount with the PiFinder?**
-   Not yet.  This is in active development.  It will rely on INDI support for your mount, so
-   even once the software is ready it may not work with every mount.  Check INDI's
-   supported-mount list at http://drivers.indilib.org/mounts/.  There is no arrival date yet,
-   because it depends on a planned move to a newer OS distribution with a more current version
-   of INDI.
+   Yes, as an experimental feature of the NixOS image.  The PiFinder moves the mount
+   through INDI, so your mount needs an INDI driver.  Check INDI's supported-mount list at
+   http://drivers.indilib.org/mounts/.  See :doc:`mount_control`.
 
 **The operating system clock is wrong.  Does that matter?**
    No.  The PiFinder runs standalone without internet, and the Raspberry Pi has no real-time
