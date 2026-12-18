@@ -365,17 +365,20 @@ class UIPolarAlign(UIModule):
         """In ROTATE: capture the next point when the mount reports that
         the rotation is done and the mount is still. After any other end
         the wizard waits in AIM, and SQUARE sends the rotation again. The
-        mount process shows the cause. Without an answer after
-        MOUNT_ANSWER_SECS the wizard sends a stop, so that a late command
-        does not turn the mount, and waits in AIM."""
+        mount process shows the cause. When the mount is lost, or without
+        an answer after MOUNT_ANSWER_SECS, the wizard sends a stop and waits
+        in AIM. The mount process then drops a rotate_ra command that waits
+        in its queue before the stop, and stops a rotation that runs. So
+        the mount does not turn when the mount process comes back."""
         status = self._connected_mount()
         if status is None:
+            self._stop_rotation()
             self.message(_("Mount lost"), 2)
             self.state = PAState.AIM
             return
         if status.rotation_id != self._rotation_id:
             if time.time() - self._rotation_sent > MOUNT_ANSWER_SECS:
-                self.command_queues["mountcontrol"].put({"type": "stop_movement"})
+                self._stop_rotation()
                 self.message(_("Mount did not answer"), 2)
                 self.state = PAState.AIM
             return
@@ -388,6 +391,12 @@ class UIPolarAlign(UIModule):
         # The frame must start after the mount is still.
         self.capture_request_time = time.time() + MOUNT_SETTLE_SECS
         self.state = PAState.WAIT_SOLVE
+
+    def _stop_rotation(self) -> None:
+        """Send a stop to the mount process."""
+        queue = self.command_queues.get("mountcontrol")
+        if queue is not None:
+            queue.put({"type": "stop_movement"})
 
     def _gps_ready(self) -> bool:
         """True when location/time are available to compute a result."""
@@ -890,7 +899,7 @@ class UIPolarAlign(UIModule):
     def key_minus(self):
         if self.state == PAState.ROTATE:
             # Stop the mount at once; the points so far stay.
-            self.command_queues["mountcontrol"].put({"type": "stop_movement"})
+            self._stop_rotation()
             self.state = PAState.AIM
             self.message(_("Mount stopped"), 1)
             self.update(force=True)

@@ -1809,9 +1809,10 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     module.key_square()
     assert polar_rig.sent()["type"] == "rotate_ra"
 
-    # A mount that goes away ends the wait.
+    # A mount that goes away ends the wait, with a stop.
     polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
     assert module.state == PAState.AIM
+    assert polar_rig.sent() == {"type": "stop_movement"}
 
 
 def _drawn_texts(module) -> list:
@@ -1871,6 +1872,8 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
     polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
     module.message.assert_called_with("Mount lost", 2)
     assert module.state == PAState.AIM
+    # The stop drops the rotation if it still waits for the mount process.
+    assert polar_rig.sent() == {"type": "stop_movement"}
     assert module._mount_mode() and module._mount_lost()
     assert "Mount lost." in texts and "MOUNT" in texts
     assert not any("platform" in text for text in texts)
@@ -1891,6 +1894,7 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
 
     # The mount goes away again, and MINUS cancels the measurement.
     polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    assert polar_rig.sent() == {"type": "stop_movement"}
     module.key_minus()
     assert module.state == PAState.INTRO
     assert polar_rig.sent() == {"type": "end_rotation_tracking"}

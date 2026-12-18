@@ -2,7 +2,7 @@
 
 import datetime
 import inspect
-from queue import Queue
+from queue import Empty, Queue
 from unittest.mock import Mock
 
 import pytest
@@ -629,11 +629,17 @@ def test_room_with_a_higher_altitude_limit():
 
 
 def test_stop_drops_a_waiting_rotation():
+    """The polar alignment sends a stop when the mount process does not
+    answer a rotate_ra command (mount lost, no answer). When the mount
+    process reads its queue again, it runs the stop and never the
+    rotation."""
     mount = RotatingMount()
     mount.mount_queue.put({"type": "rotate_ra", "angle_deg": -20.0, "id": 1})
     mount.mount_queue.put({"type": "stop_movement"})
     assert mount._take_urgent() == {"type": "stop_movement"}
     assert not mount._pending
+    with pytest.raises(Empty):
+        mount._next_command()
 
 
 # Item 7: the names of the attributes.

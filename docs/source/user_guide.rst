@@ -1282,7 +1282,9 @@ On most mounts, a goto to an object near your aim brings the counterweight down.
 
 Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
 **SQUARE** to turn again, or **-** to cancel.  The same applies when the screen shows **Mount
-lost** or **Mount did not answer**: press **SQUARE** when the mount is back.
+lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  In both cases
+the PiFinder sends a stop to the mount.  Thus the mount does not turn by itself when it
+answers again.
 
 The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
 settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
