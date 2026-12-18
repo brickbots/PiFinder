@@ -330,9 +330,10 @@ Advanced
       position.  Values: Off, On.  The default is On.
    Mount Network
       Lets an INDI client such as KStars/Ekos use the mount directly, on port
-      7625.  With this off, only the PiFinder uses the mount, and INDI clients
-      connect to the PiFinder on port 7624.  Values: Off, On.  The default is
-      Off.  See :ref:`mount_control:skysafari`.
+      7625.  The INDI server of the mount runs only while mount control is on.
+      With this off, only the PiFinder uses the mount, and INDI clients connect
+      to the PiFinder on port 7624.  Values: Off, On.  The default is Off.  See
+      :ref:`mount_control:skysafari`.
 IMU Sensit.
    How readily telescope motion switches pointing from a camera solve to the
    motion-sensor estimate.  Values: Off (ignore the sensor), Very Low, Low,
@@ -429,6 +430,13 @@ Experimental
       Tracking
          Values: Off, On (default).  Off: the mount does not track, also after
          a connect, an unpark or a goto.
+      Track Rate
+         Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
+         for the Moon, the solar rate for the Sun, the sidereal rate for all
+         other objects.
+      Max wait
+         Values: 15 min, 30 min (default), 1 h, 2 h.  The longest wait for a
+         satellite at its meet point.
       Connection
          Values: USB, WiFi.
       WiFi Address
