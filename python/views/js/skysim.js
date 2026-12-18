@@ -271,7 +271,6 @@
   function runWaypoints() {
     if (!state || !state.sim || !state.run || !state.run.settings) return null;
     var settings = state.run.settings;
-    var labels = state.run.labels;
     var where = state.location;
     var lst = where ? lstDeg() : 0;
     var toRadec = function (p) {
@@ -280,11 +279,11 @@
     };
     var points = [];
     if (settings.source === "path") {
-      settings.path.forEach(function (p, i) {
+      settings.path.forEach(function (p) {
         var q = toRadec(p);
         if (!q) return;
         q.t = p.t;
-        q.name = labels ? labels[i] : null;
+        q.name = p.name || null;
         points.push(q);
       });
     } else if (settings.source === "fixed_radec") {
@@ -501,14 +500,14 @@
 
   // A tour from an observing list: the PiFinder loads the list, and the
   // simulator visits its objects with the stop time and the slew speed.
-  function startList(tour) {
+  function startTour(tour) {
     showError("");
     trail = [];
     var dwell = parseFloat(document.getElementById("set-dwell").value);
     var settings = settingsValues();
     settings.select_objects = document.getElementById("select-objects").checked;
-    api("POST", "/dev/skysim/api/start_list", {
-      list: tour.id,
+    api("POST", "/dev/skysim/api/start_tour", {
+      tour: tour.id,
       settings: settings,
       dwell_s: isNaN(dwell) ? 20 : Math.max(0, dwell),
       slew_deg_s: slewSpeed()
@@ -617,7 +616,7 @@
   }
 
   function showTour(tour) {
-    var points = tour.kind === "list" ? tour.objects : tourPoints(tour.settings);
+    var points = tour.kind === "tour" ? tour.objects : tourPoints(tour.settings);
     preview = { name: tour.name, points: points };
     if (points.length) {
       view.ra = points[0].ra;
@@ -644,20 +643,34 @@
     parent.appendChild(document.createTextNode(" "));
   }
 
+  function heading(body, text) {
+    var row = document.createElement("tr");
+    var td = cell(row, text, "skysim-heading");
+    td.colSpan = 2;
+    body.appendChild(row);
+  }
+
   function renderTours() {
     var body = document.getElementById("tour-list");
     body.innerHTML = "";
-    tours.forEach(function (tour) {
+    var ordered = tours.filter(function (t) { return t.kind === "tour"; })
+      .concat(tours.filter(function (t) { return t.kind !== "tour"; }));
+    var lastKind = null;
+    ordered.forEach(function (tour) {
+      if (tour.kind !== lastKind) {
+        lastKind = tour.kind;
+        heading(body, tour.kind === "tour" ? T.toursHeading : T.scenariosHeading);
+      }
       var row = document.createElement("tr");
       var running = state && state.sim && state.sim.name === tour.name;
       if (running || (preview && preview.name === tour.name)) row.className = "selected";
       var info = cell(row);
       var title = document.createElement("div");
-      title.textContent = tour.name + (tour.saved ? " (" + T.saved + ")" : "");
+      title.textContent = tour.name + (tour.origin === "repo" ? "" : " (" + T.origins[tour.origin] + ")");
       info.appendChild(title);
       var desc = document.createElement("div");
       desc.className = "tour-desc";
-      desc.textContent = tour.error || (tour.kind === "list"
+      desc.textContent = tour.error || (tour.kind === "tour"
         ? T.listTour.replace("{n}", tour.objects.length) + (tour.description ? " " + tour.description : "")
         : tour.description || tour.source);
       info.appendChild(desc);
@@ -666,12 +679,12 @@
       if (!tour.error) {
         button(actions, T.run, "", function () {
           showTour(tour);
-          if (tour.kind === "list") startList(tour);
+          if (tour.kind === "tour") startTour(tour);
           else start({ name: tour.name, tracking: !document.getElementById("earth-turns").checked });
         });
         button(actions, T.show, "grey darken-1", function () { showTour(tour); });
       }
-      if (tour.saved && tour.kind !== "list") {
+      if (tour.deletable) {
         button(actions, T.del, "grey darken-3", function () {
           if (!window.confirm(T.deleteAsk + " " + tour.name)) return;
           api("DELETE", "/dev/skysim/api/tours/" + encodeURIComponent(tour.name))
@@ -1062,8 +1075,11 @@
   on("path-save", function () {
     var name = document.getElementById("path-name").value.trim();
     try {
-      var settings = pathSettings();
-      api("POST", "/dev/skysim/api/tours", { name: name, settings: settings })
+      if (waypoints.length < 2) throw new Error(T.needTwo);
+      var objects = waypoints.map(function (p, i) {
+        return { name: "Point " + (i + 1), ra: round4(p.ra), dec: round4(p.dec) };
+      });
+      api("POST", "/dev/skysim/api/tours", { name: name, objects: objects })
         .then(function () {
           showError("");
           M.toast({ html: T.savedOk });

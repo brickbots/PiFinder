@@ -189,10 +189,12 @@ def test_settings_from_file(tmp_path):
 
 
 def test_scenario_by_name_and_bad_sources(tmp_path):
-    """A name loads sky_sim/NAME.json; a source without its values fails."""
+    """A name loads sky_sim/NAME.json or NAME.pifinder; a source without its
+    values fails."""
     assert SkySimSettings.load("clouds").events
-    for name in ("dobsonian", "tracking_m31", "pushto_m13"):
-        assert SkySimSettings.load(name).source != "mount"
+    assert SkySimSettings.load("dobsonian").source == "fixed_altaz"
+    for name in ("tracking_m31", "pushto_m13", "tour_summer"):
+        assert SkySimSettings.load(name).source == "path"
     path = tmp_path / "sim.json"
     for values in (
         {"source": "bogus"},
@@ -298,41 +300,74 @@ def user_tours(monkeypatch, tmp_path):
     return tmp_path / "sky_sim"
 
 
-def test_every_repository_tour_loads_with_a_description(user_tours):
-    tours = sky_sim.list_tours()
-    names = {tour["name"] for tour in tours}
-    assert {"tracking_m31", "clouds", "pushto_m13"} <= names
-    for tour in tours:
+def test_every_repository_tour_and_scenario_loads(user_tours):
+    entries = {t["id"]: t for t in sky_sim.list_tours() if t["origin"] == "repo"}
+    assert {"repo:clouds.json", "repo:dobsonian.json"} == {
+        i for i, t in entries.items() if t["kind"] == "scenario"
+    }
+    assert {
+        "repo:tracking_m31.pifinder",
+        "repo:pushto_m13.pifinder",
+        "repo:tour_summer.pifinder",
+        "repo:tour_winter.pifinder",
+    } == {i for i, t in entries.items() if t["kind"] == "tour"}
+    for tour in entries.values():
         assert "error" not in tour, tour
         assert tour["description"], tour["name"]
-        assert not tour["saved"]
+        assert not tour["deletable"]
 
 
-def test_a_saved_tour_is_in_the_list_and_loads_by_name(user_tours):
-    values = {"source": "fixed_radec", "ra_deg": 10.0, "dec_deg": 20.0}
-    sky_sim.save_tour("my_tour", values)
-    saved = [tour for tour in sky_sim.list_tours() if tour["saved"]]
-    assert [tour["name"] for tour in saved] == ["my_tour"]
-    assert SkySimSettings.load("my_tour").ra_deg == 10.0
+def test_a_tour_by_name_has_the_default_timing(user_tours):
+    settings = SkySimSettings.load("tracking_m31")
+    first, last = settings.path
+    assert (first["t"], last["t"]) == (0.0, sky_sim.DWELL_S)
+    assert first["name"] == "M 31"
+    assert first["ra"] == pytest.approx(10.68, abs=0.01)
+    assert settings.offset_ra_deg == 0.0
+
+
+def test_a_saved_tour_is_a_pifinder_list(user_tours):
+    points = [{"ra": 10.0, "dec": 20.0}, {"ra": 12.0, "dec": 21.0, "name": "B"}]
+    path = sky_sim.save_tour("my_tour", points)
+    assert path == user_tours / "my_tour.pifinder"
+    assert json.loads(path.read_text())["version"] == 1
+    saved = [t for t in sky_sim.list_tours() if t["deletable"]]
+    assert [t["id"] for t in saved] == ["sky_sim:my_tour.pifinder"]
+    assert [o["name"] for o in saved[0]["objects"]] == ["Point 1", "B"]
+    assert SkySimSettings.load("my_tour").path[2]["ra"] == pytest.approx(12.0)
     assert sky_sim.delete_tour("my_tour")
     assert not sky_sim.delete_tour("my_tour")
 
 
 @pytest.mark.parametrize(
-    "name, values",
+    "name, points",
     [
-        ("tracking_m31", {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}),
-        ("../escape", {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}),
-        ("", {"source": "fixed_radec", "ra_deg": 1.0, "dec_deg": 2.0}),
-        ("no_dec", {"source": "fixed_radec", "ra_deg": 1.0}),
-        ("unknown_key", {"source": "path", "path": [], "speed": 3}),
-        ("not_a_dict", ["source"]),
+        ("tracking_m31", [{"ra": 1.0, "dec": 2.0}]),
+        ("clouds", [{"ra": 1.0, "dec": 2.0}]),
+        ("../escape", [{"ra": 1.0, "dec": 2.0}]),
+        ("", [{"ra": 1.0, "dec": 2.0}]),
+        ("no_dec", [{"ra": 1.0}]),
+        ("off_sky", [{"ra": 1.0, "dec": 95.0}]),
+        ("empty", []),
+        ("not_a_list", {"ra": 1.0}),
     ],
 )
-def test_save_tour_refuses(user_tours, name, values):
+def test_save_tour_refuses(user_tours, name, points):
     with pytest.raises(ValueError):
-        sky_sim.save_tour(name, values)
-    assert not list(user_tours.glob("*.json")) if user_tours.exists() else True
+        sky_sim.save_tour(name, points)
+    assert not user_tours.exists() or not list(user_tours.iterdir())
+
+
+def test_tour_file_stays_in_its_folder(user_tours):
+    assert sky_sim.tour_file("repo:tour_summer.pifinder") is not None
+    for tour_id in (
+        "repo:nothing.pifinder",
+        "repo:clouds.json",
+        "repo:../docs/ax/catalog/obslist-formats/example.pifinder",
+        "obslists:../x.pifinder",
+        "elsewhere:tour_summer.pifinder",
+    ):
+        assert sky_sim.tour_file(tour_id) is None, tour_id
 
 
 def test_a_path_from_the_web_page_runs(user_tours):

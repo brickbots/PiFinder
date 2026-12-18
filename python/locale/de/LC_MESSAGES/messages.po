@@ -5859,10 +5859,6 @@ msgid "Observing list, {n} objects. Run loads it on the PiFinder."
 msgstr "Beobachtungsliste, {n} Objekte. Start lädt sie auf den PiFinder."
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point, Trajectory and the observing list tours use these values. A JSON tour has its own values."
-msgstr "Zeigen, Bahn und die Beobachtungslisten-Touren nutzen diese Werte. Eine JSON-Tour hat eigene Werte."
-
-# AI-TRANSLATED (claude): needs human review
 msgid "at {name}"
 msgstr "bei {name}"
 
@@ -5893,6 +5889,22 @@ msgstr "Teleskop"
 # AI-TRANSLATED (claude): needs human review
 msgid "Stop time (s)"
 msgstr "Haltezeit (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the tours use these values. A scenario has its own values."
+msgstr "Zeigen, Bahn und die Touren nutzen diese Werte. Ein Szenario hat eigene Werte."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scenarios: sky conditions (JSON)"
+msgstr "Szenarien: Himmelsbedingungen (JSON)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tours: observing lists (.pifinder)"
+msgstr "Touren: Beobachtungslisten (.pifinder)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "observing list"
+msgstr "Beobachtungsliste"
 
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"

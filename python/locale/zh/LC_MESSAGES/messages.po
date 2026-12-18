@@ -6001,10 +6001,6 @@ msgid "Observing list, {n} objects. Run loads it on the PiFinder."
 msgstr "观测列表，{n} 个天体。运行会将其加载到 PiFinder。"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Point, Trajectory and the observing list tours use these values. A JSON tour has its own values."
-msgstr "指向、轨迹和观测列表巡游使用这些值。JSON 巡游有自己的值。"
-
-# AI-TRANSLATED (claude): needs human review
 msgid "at {name}"
 msgstr "在 {name}"
 
@@ -6035,6 +6031,22 @@ msgstr "望远镜"
 # AI-TRANSLATED (claude): needs human review
 msgid "Stop time (s)"
 msgstr "停留时间 (s)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Point, Trajectory and the tours use these values. A scenario has its own values."
+msgstr "指向、轨迹和巡游使用这些值。场景有自己的值。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Scenarios: sky conditions (JSON)"
+msgstr "场景：天空条件 (JSON)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Tours: observing lists (.pifinder)"
+msgstr "巡游：观测列表 (.pifinder)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "observing list"
+msgstr "观测列表"
 
 #~ msgid "Integrator"
 #~ msgstr ""

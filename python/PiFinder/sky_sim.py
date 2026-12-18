@@ -59,12 +59,13 @@ import logging
 import math
 import random
 import re
+import sqlite3
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Optional, Union
 
-from PiFinder import calc_utils, utils
+from PiFinder import calc_utils, obslist_formats, utils
 from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
 from PiFinder.state import Location
 from PiFinder.types.positioning import (
@@ -88,6 +89,14 @@ SCENARIO_DIR = utils.pifinder_dir / "sky_sim"
 # The tours that the web page saves.
 USER_SCENARIO_DIR = utils.data_dir / "sky_sim"
 TOUR_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+TOUR_SUFFIX = ".pifinder"
+SCENARIO_SUFFIX = ".json"
+# The timing of a tour that has no other: the stop time on each object and
+# the speed between two objects.
+DWELL_S = 20.0
+SLEW_DEG_S = 1.5
+# The settings of a tour that the caller does not give.
+TOUR_DEFAULTS = {"rate_hz": 2.0, "offset_ra_deg": 0.0, "offset_dec_deg": 0.0}
 # The time step to measure the speed of a path.
 SPEED_DT_S = 0.2
 
@@ -135,13 +144,15 @@ class SkySimSettings:
 
     @classmethod
     def load(cls, source: Union[str, Path, None]) -> "SkySimSettings":
-        """From a JSON file or a scenario name, or the defaults for None or
-        "default"."""
+        """From a scenario (JSON) or tour (.pifinder) file or name, or the
+        defaults for None or "default". A tour has the default timing."""
         if source is None or str(source) == "default":
             return cls()
         path = Path(source)
         if not path.is_file():
             path = scenario_path(str(source)) or path
+        if path.suffix == TOUR_SUFFIX:
+            return cls.from_dict(tour_values(path))
         return cls.from_dict(json.loads(path.read_text()))
 
     @classmethod
@@ -178,57 +189,203 @@ class SkySimSettings:
                     )
 
 
-# Tours: the scenario files
+# Tours and scenarios
+#
+# A tour is a .pifinder observing list: the objects to visit, in order. A
+# scenario is a JSON file of simulator settings, for what a list cannot hold:
+# the INDI mount, a fixed alt/az, events such as clouds.
+
+
+def _folders() -> list[tuple[str, Path]]:
+    """(origin, folder) of the tours and scenarios: the repository, the
+    tours that the web page saves, and the observing lists of the user."""
+    return [
+        ("repo", SCENARIO_DIR),
+        ("sky_sim", USER_SCENARIO_DIR),
+        ("obslists", Path(utils.data_dir) / "obslists"),
+    ]
 
 
 def scenario_path(name: str) -> Optional[Path]:
-    """The file of a scenario: the repository first, then the saved tours."""
+    """The file of a scenario or tour NAME: NAME.json, else NAME.pifinder,
+    in the repository first, then in the saved tours."""
     if not TOUR_NAME.match(name):
         return None
     for folder in (SCENARIO_DIR, USER_SCENARIO_DIR):
-        path = folder / f"{name}.json"
-        if path.is_file():
+        for suffix in (SCENARIO_SUFFIX, TOUR_SUFFIX):
+            path = folder / f"{name}{suffix}"
+            if path.is_file():
+                return path
+    return None
+
+
+def tour_file(tour_id: str) -> Optional[Path]:
+    """The file of a tour id "origin:relative/path.pifinder", or None for
+    an unknown id or a path outside its folder."""
+    origin, _sep, relative = tour_id.partition(":")
+    for name, folder in _folders():
+        if name != origin or not relative.endswith(TOUR_SUFFIX):
+            continue
+        path = (folder / relative).resolve()
+        if path.is_file() and path.is_relative_to(folder.resolve()):
             return path
     return None
 
 
+def tour_objects(path: Path) -> list[dict]:
+    """The objects of a tour with a position: [{"name", "ra", "dec"}] in
+    J2000 degrees, in list order. A catalog entry gets its position from
+    the catalog database. An entry without one is left out."""
+    obs_list = obslist_formats.read_file(str(path))
+    objects = []
+    connection = sqlite3.connect(utils.pifinder_db)
+    try:
+        for entry in obs_list.entries:
+            if entry.catalog_code:
+                row = connection.execute(
+                    "SELECT o.ra, o.dec FROM catalog_objects c "
+                    "JOIN objects o ON o.id = c.object_id "
+                    "WHERE c.catalog_code = ? AND c.sequence = ?",
+                    (entry.catalog_code, entry.sequence),
+                ).fetchone()
+                position = None if row is None else (float(row[0]), float(row[1]))
+                name = f"{entry.catalog_code} {entry.sequence}"
+            else:
+                position = (entry.ra, entry.dec)
+                name = entry.name
+            if position is not None:
+                objects.append(
+                    {
+                        "name": name,
+                        "ra": round(position[0], 4),
+                        "dec": round(position[1], 4),
+                    }
+                )
+    finally:
+        connection.close()
+    return objects
+
+
+def tour_path(objects: list[dict], dwell_s: float, slew_deg_s: float) -> list:
+    """The path waypoints that visit the objects in order: dwell_s on each
+    object, and a move at slew_deg_s between two objects. Each waypoint has
+    the "name" of its object."""
+    if not objects:
+        raise ValueError("the tour has no object with a position")
+    if dwell_s < 0 or slew_deg_s <= 0:
+        raise ValueError("the stop time must be 0 or more and the speed above 0")
+    path = []
+    t = 0.0
+    previous = None
+    for obj in objects:
+        position = (obj["ra"], obj["dec"])
+        if previous is not None:
+            t += angular_distance(previous, position) / slew_deg_s
+        waypoint = {"ra": obj["ra"], "dec": obj["dec"], "name": obj["name"]}
+        path.append({"t": round(t, 2), **waypoint})
+        t += dwell_s
+        path.append({"t": round(t, 2), **waypoint})
+        previous = position
+    return path
+
+
+def tour_values(
+    path: Path,
+    values: Optional[dict] = None,
+    dwell_s: float = DWELL_S,
+    slew_deg_s: float = SLEW_DEG_S,
+) -> dict:
+    """The settings (as for from_dict) of a "path" source that visits the
+    objects of a tour. ``values`` are the other settings; TOUR_DEFAULTS
+    fill the ones it has not got."""
+    objects = tour_objects(path)
+    result = {**TOUR_DEFAULTS, **(values or {})}
+    result.update(
+        source="path",
+        description=f"{path.stem}: {len(objects)} objects",
+        path=tour_path(objects, dwell_s, slew_deg_s),
+    )
+    return result
+
+
 def list_tours() -> list[dict]:
-    """The scenarios of the repository and the saved tours, sorted by name.
-    A saved tour with the name of a repository scenario is not in the list.
-    A file that does not load is in the list with its "error"."""
-    tours: dict[str, dict] = {}
-    for folder, saved in ((USER_SCENARIO_DIR, True), (SCENARIO_DIR, False)):
+    """The tours and scenarios of all folders. Each has an "id"
+    ("origin:relative path"), a "name", a "kind" ("tour" or "scenario"),
+    its "origin" and "deletable" (a tour that the web page saved). A tour
+    has its "objects", a scenario its "settings". A file that does not
+    load has its "error"."""
+    tours = []
+    for origin, folder in _folders():
         if not folder.is_dir():
             continue
-        for path in folder.glob("*.json"):
-            if not TOUR_NAME.match(path.stem):
-                continue
-            tour: dict = {"name": path.stem, "saved": saved}
-            try:
-                values = json.loads(path.read_text())
-                settings = SkySimSettings.from_dict(values)
-                tour.update(
-                    description=settings.description,
-                    source=settings.source,
-                    settings=values,
-                )
-            except (OSError, ValueError, TypeError) as e:
-                tour["error"] = str(e)
-            tours[path.stem] = tour
-    return [tours[name] for name in sorted(tours)]
+        suffixes = (
+            (TOUR_SUFFIX,) if origin == "obslists" else (TOUR_SUFFIX, SCENARIO_SUFFIX)
+        )
+        for suffix in suffixes:
+            pattern = f"*{suffix}"
+            files = (
+                folder.rglob(pattern) if origin == "obslists" else folder.glob(pattern)
+            )
+            for path in sorted(files):
+                tours.append(_tour_entry(origin, folder, path))
+    return tours
 
 
-def save_tour(name: str, values: dict) -> Path:
-    """Write a tour to the saved tours. Raise ValueError for a bad name, a
-    repository scenario name or bad settings."""
+def _tour_entry(origin: str, folder: Path, path: Path) -> dict:
+    is_tour = path.suffix == TOUR_SUFFIX
+    tour: dict = {
+        "id": f"{origin}:{path.relative_to(folder).as_posix()}",
+        "name": path.stem,
+        "kind": "tour" if is_tour else "scenario",
+        "origin": origin,
+        "deletable": is_tour and origin == "sky_sim",
+    }
+    try:
+        values = json.loads(path.read_text())
+        tour["description"] = values.get("description", "")
+        if is_tour:
+            tour["objects"] = tour_objects(path)
+        else:
+            SkySimSettings.from_dict(values)
+            tour.update(source=values.get("source", "mount"), settings=values)
+    except (OSError, ValueError, TypeError, AttributeError, sqlite3.Error) as e:
+        tour["error"] = str(e)
+    return tour
+
+
+def save_tour(name: str, objects: list) -> Path:
+    """Write a tour of J2000 positions [{"ra", "dec"}, optional "name"] to
+    the saved tours as a .pifinder list. Raise ValueError for a bad name, a
+    repository name or bad positions."""
     if not TOUR_NAME.match(name):
         raise ValueError("a tour name has 1 to 40 letters, digits, - or _")
-    if (SCENARIO_DIR / f"{name}.json").is_file():
+    if any(
+        (SCENARIO_DIR / f"{name}{s}").is_file() for s in (TOUR_SUFFIX, SCENARIO_SUFFIX)
+    ):
         raise ValueError(f"{name} is a built-in tour")
-    SkySimSettings.from_dict(values)
+    if not isinstance(objects, list) or not objects:
+        raise ValueError("a tour needs one point or more")
+    entries = []
+    for i, obj in enumerate(objects):
+        try:
+            ra, dec = float(obj["ra"]), float(obj["dec"])
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"point {i + 1} needs ra and dec")
+        if not (0.0 <= ra < 360.0 and -90.0 <= dec <= 90.0):
+            raise ValueError(f"point {i + 1} is not on the sky")
+        entries.append(
+            obslist_formats.ObsListEntry(
+                name=str(obj.get("name") or f"Point {i + 1}"),
+                ra=ra,
+                dec=dec,
+                obj_type="?",
+            )
+        )
     USER_SCENARIO_DIR.mkdir(parents=True, exist_ok=True)
-    path = USER_SCENARIO_DIR / f"{name}.json"
-    path.write_text(json.dumps(values, indent=2) + "\n")
+    path = USER_SCENARIO_DIR / f"{name}{TOUR_SUFFIX}"
+    obslist_formats.write_file(
+        obslist_formats.ObsList(name=name, entries=entries), str(path), "pifinder"
+    )
     return path
 
 
@@ -236,7 +393,7 @@ def delete_tour(name: str) -> bool:
     """Remove a saved tour. False if there is no saved tour of that name."""
     if not TOUR_NAME.match(name):
         return False
-    path = USER_SCENARIO_DIR / f"{name}.json"
+    path = USER_SCENARIO_DIR / f"{name}{TOUR_SUFFIX}"
     if not path.is_file():
         return False
     path.unlink()

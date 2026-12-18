@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "name": "Push-to M13",
+  "description": "A push-to from Vega to M13. Set the slew speed above the blur limit to see the solves fail while the telescope moves.",
+  "epoch": "J2000",
+  "objects": [
+    {
+      "name": "Vega",
+      "obj_type": "*",
+      "ra": 279.2347,
+      "dec": 38.7837,
+      "notes": "Alpha Lyrae"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 13,
+      "notes": "Hercules Cluster"
+    }
+  ]
+}

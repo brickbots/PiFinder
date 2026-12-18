@@ -67,8 +67,7 @@ def test_the_sky_map_data(dev_client):
 def test_start_and_stop_go_through_the_main_process(dev_client):
     server, client = dev_client
     assert (
-        client.post("/dev/skysim/api/start", json={"name": "tracking_m31"}).status_code
-        == 200
+        client.post("/dev/skysim/api/start", json={"name": "clouds"}).status_code == 200
     )
     point = {"source": "fixed_radec", "ra_deg": 83.8, "dec_deg": -5.4}
     assert (
@@ -79,7 +78,7 @@ def test_start_and_stop_go_through_the_main_process(dev_client):
     )
     assert client.post("/dev/skysim/api/stop").status_code == 200
     assert _queued(server) == [
-        ("sky_sim_start", {"name": "tracking_m31"}),
+        ("sky_sim_start", {"name": "clouds"}),
         ("sky_sim_start", {"name": "point", "settings": point}),
         ("sky_sim_stop", None),
     ]
@@ -104,22 +103,17 @@ def test_a_bad_start_is_refused(dev_client, body):
 
 def test_save_list_and_delete_a_tour(dev_client):
     _server, client = dev_client
-    path = {
-        "source": "path",
-        "path": [{"t": 0, "ra": 1.0, "dec": 2.0}, {"t": 5, "ra": 3.0, "dec": 2.0}],
-    }
-    assert (
-        client.post(
-            "/dev/skysim/api/tours", json={"name": "web_tour", "settings": path}
-        ).status_code
-        == 200
+    points = [{"ra": 1.0, "dec": 2.0}, {"ra": 3.0, "dec": 2.0}]
+    saved = client.post(
+        "/dev/skysim/api/tours", json={"name": "web_tour", "objects": points}
     )
+    assert saved.status_code == 200
     refused = client.post(
-        "/dev/skysim/api/tours", json={"name": "clouds", "settings": path}
+        "/dev/skysim/api/tours", json={"name": "clouds", "objects": points}
     )
     assert refused.status_code == 400
     tours = client.get("/dev/skysim/api/tours").get_json()
-    assert [t["name"] for t in tours if t["saved"]] == ["web_tour"]
+    assert [t["id"] for t in tours if t["deletable"]] == ["sky_sim:web_tour.pifinder"]
     assert client.delete("/dev/skysim/api/tours/web_tour").status_code == 200
     assert client.delete("/dev/skysim/api/tours/web_tour").status_code == 404
 
@@ -201,8 +195,8 @@ def test_the_list_tours_have_their_objects(dev_client):
     _server, client = dev_client
     tours = client.get("/dev/skysim/api/tours").get_json()
     summer = [t for t in tours if t.get("id") == "repo:tour_summer.pifinder"][0]
-    assert summer["kind"] == "list"
-    assert not summer["saved"]
+    assert summer["kind"] == "tour"
+    assert not summer["deletable"]
     names = [obj["name"] for obj in summer["objects"]]
     assert names == ["Vega", "M 57", "M 13", "M 92", "Albireo", "M 27"]
     ring = summer["objects"][1]
@@ -221,7 +215,9 @@ def test_an_observing_list_of_the_user_is_a_tour(dev_client, tmp_path):
     )
     tours = client.get("/dev/skysim/api/tours").get_json()
     mine = [t for t in tours if t.get("id") == "obslists:lists/mine.pifinder"][0]
-    assert mine["saved"]
+    assert mine["origin"] == "obslists"
+    # An observing list of the user is never deleted from this page.
+    assert not mine["deletable"]
     # M 9999 has no position: it is not on the path.
     assert [obj["name"] for obj in mine["objects"]] == ["M 31"]
 
@@ -229,9 +225,9 @@ def test_an_observing_list_of_the_user_is_a_tour(dev_client, tmp_path):
 def test_a_list_tour_loads_the_list_and_starts_the_path(dev_client):
     server, client = dev_client
     response = client.post(
-        "/dev/skysim/api/start_list",
+        "/dev/skysim/api/start_tour",
         json={
-            "list": "repo:tour_winter.pifinder",
+            "tour": "repo:tour_winter.pifinder",
             "settings": {"noise_arcsec": 5},
             "dwell_s": 10,
             "slew_deg_s": 2,
@@ -255,11 +251,11 @@ def test_a_list_tour_loads_the_list_and_starts_the_path(dev_client):
 
 @pytest.mark.parametrize(
     "list_id",
-    ["repo:nothing.pifinder", "repo:../sky_sim/clouds.json", "obslists:../x.pifinder"],
+    ["repo:nothing.pifinder", "repo:clouds.json", "obslists:../x.pifinder"],
 )
-def test_an_unknown_list_is_refused(dev_client, list_id):
+def test_an_unknown_tour_is_refused(dev_client, list_id):
     server, client = dev_client
-    response = client.post("/dev/skysim/api/start_list", json={"list": list_id})
+    response = client.post("/dev/skysim/api/start_tour", json={"tour": list_id})
     assert response.status_code == 400
     assert _queued(server) == []
 
@@ -267,7 +263,7 @@ def test_an_unknown_list_is_refused(dev_client, list_id):
 def test_the_state_has_the_running_path(dev_client):
     server, client = dev_client
     client.post(
-        "/dev/skysim/api/start_list", json={"list": "repo:tour_summer.pifinder"}
+        "/dev/skysim/api/start_tour", json={"tour": "repo:tour_summer.pifinder"}
     )
     server.shared_state.sky_sim = lambda: {
         "name": "tour_summer",
@@ -276,35 +272,42 @@ def test_the_state_has_the_running_path(dev_client):
     }
     run = client.get("/dev/skysim/api/state").get_json()["run"]
     assert run["settings"]["source"] == "path"
-    assert run["labels"][:3] == ["Vega", "Vega", "M 57"]
-    # A run of the --sky-sim option: the scenario file.
+    assert [p["name"] for p in run["settings"]["path"][:3]] == ["Vega", "Vega", "M 57"]
+    # A run of the --sky-sim option: the tour with the default timing.
     server.shared_state.sky_sim = lambda: {
         "name": "tracking_m31",
-        "source": "fixed_radec",
+        "source": "path",
         "started": time.time(),
     }
     run = client.get("/dev/skysim/api/state").get_json()["run"]
-    assert run["settings"]["ra_deg"] == pytest.approx(10.6847)
-    assert run["labels"] is None
+    assert run["settings"]["path"][0]["name"] == "M 31"
+    # A scenario: its file.
+    server.shared_state.sky_sim = lambda: {
+        "name": "dobsonian",
+        "source": "fixed_altaz",
+        "started": time.time(),
+    }
+    run = client.get("/dev/skysim/api/state").get_json()["run"]
+    assert run["settings"]["alt_deg"] == 45.0
 
 
-def test_a_tour_can_run_without_tracking(dev_client):
+def test_a_scenario_can_run_without_tracking(dev_client):
     server, client = dev_client
     response = client.post(
-        "/dev/skysim/api/start", json={"name": "tracking_m31", "tracking": False}
+        "/dev/skysim/api/start", json={"name": "clouds", "tracking": False}
     )
     assert response.status_code == 200
     ((_name, argument),) = _queued(server)
     assert argument["settings"]["tracking"] is False
-    assert argument["settings"]["ra_deg"] == pytest.approx(10.6847)
+    assert argument["settings"]["events"]
 
 
 def test_the_list_path_has_the_object_names(dev_client):
     server, client = dev_client
     client.post(
-        "/dev/skysim/api/start_list",
+        "/dev/skysim/api/start_tour",
         json={
-            "list": "repo:tour_summer.pifinder",
+            "tour": "repo:tour_summer.pifinder",
             "settings": {"select_objects": True, "tracking": False},
         },
     )

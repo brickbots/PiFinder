@@ -769,66 +769,140 @@ Simulating the sky
 
 The sky simulator makes plate solves with no sky and no camera. The
 integrator takes its solves from the simulator instead of the solver. The
-debug camera still runs, but PiFinder does not use its solves. Use the
-simulator to test the screens that need a position, to test mount control,
-and to record demo videos.
+camera still runs, but PiFinder does not use its solves. Use the simulator to
+test the screens that need a position, to test mount control and push-to,
+and to record demo videos. It is a developer tool, not a feature for the
+users of a PiFinder.
 
-.. code-block::
+Tours and scenarios
+___________________
 
-    python3 -m PiFinder.main -fh --camera debug -x --sky-sim dobsonian
+The simulator takes two kinds of file:
 
-``--sky-sim`` takes one of these values:
+- A **tour** is a ``.pifinder`` observing list (see
+  ``docs/ax/catalog/obslist-formats/``). It tells which objects the
+  telescope visits, in list order. The simulated telescope stops on each
+  object, then slews to the next one. The stop time and the slew speed are
+  not in the file: they come from the web page, or from the defaults (20 s
+  and 1.5 °/s) on the command line.
+- A **scenario** is a JSON file of simulator settings. Use it for what a list
+  cannot hold: a telescope that follows the INDI mount, a fixed alt/az,
+  events in time (clouds), or other noise and failure values.
 
-- ``default``: follow the INDI mount, with the default settings.
-- A scenario name: ``NAME`` loads ``sky_sim/NAME.json`` in the repository,
-  or else ``~/PiFinder_data/sky_sim/NAME.json``.
-- The path of a settings file (JSON).
+The simulator finds them in three folders:
 
-The web page **Dev > Sky simulator** starts and stops the simulator while
-PiFinder runs, also without ``--sky-sim``. It shows a sky map with the live
-pointing (red) and the mount position (green). It has four tabs:
+===============================  ============================================
+Folder                           What it holds
+===============================  ============================================
+``sky_sim/`` in the repository   The built-in tours and scenarios. They come
+                                 with the software and are read-only.
+``~/PiFinder_data/sky_sim/``     The tours that the web page saves.
+``~/PiFinder_data/obslists/``    The observing lists of the user. Each
+                                 ``.pifinder`` list is a tour too.
+===============================  ============================================
 
-- **Tours**: run or show a scenario of ``sky_sim/`` or a saved tour. A
-  ``.pifinder`` observing list is a tour too: the lists in ``sky_sim/`` and in
-  ``~/PiFinder_data/obslists/``. **Run** loads the list on the PiFinder, as
-  the Obs Lists menu does. Then the simulated telescope visits the objects in
-  list order, with the stop time and the slew speed of the Settings tab.
-  While a tour runs, the map shows its path, the object names and the
-  position of the simulated telescope (orange). The status line tells the
-  object that the telescope is at or moves to.
-- **Point**: point a tracking telescope at a clicked position or at an RA
-  and Dec. **Jump** puts it there at once. **Slew** moves it there from the
-  current pointing at the slew speed.
-- **Trajectory**: click the start point, the waypoints and the end point, and
-  give the total duration. The time of each leg is in proportion to its
-  length. **Run** starts the path. **Save** writes it to
-  ``~/PiFinder_data/sky_sim/``.
-- **Settings**: the noise, failure rate, pointing error, solve rate and blur
-  limit for Point, Trajectory and the list tours.
+The built-in tours and scenarios:
 
-Above the tabs are the timing and two switches:
+- ``tour_summer``: Vega, M57, M13, M92, Albireo and M27.
+- ``tour_winter``: M42, Betelgeuse, M1, M35 and M45.
+- ``tracking_m31``: one object, M31.
+- ``pushto_m13``: Vega and M13. Set the slew speed above the blur limit to see
+  the solves fail while the telescope moves.
+- ``clouds`` (scenario): the INDI mount, with clouds from 40 s to 60 s.
+- ``dobsonian`` (scenario): a telescope that does not move, at 45° altitude
+  to the south.
 
-- **Slew speed** and **Stop time**: the speed between two objects of a list
-  tour and the time on each object. A Point slew uses the slew speed too.
-- **Earth turns**: the telescope does not track (``"tracking": false``), so
-  the sky drifts through the view. For a JSON tour it replaces the tracking
-  of the tour.
-- **Select each tour object on the PiFinder**: during a list tour, the
-  PiFinder selects the object that the telescope is at or moves to, as a
-  push from SkySafari does. It takes the nearest object of the loaded list,
-  within 0.5°.
+The built-in tours are in the repository and not in ``obslists``, so they do
+not show in the Obs Lists menu of the PiFinder. A tour run from the web page
+loads its list on the PiFinder.
 
-**Set time and place** opens the GPS page, which sets the date, the time and
-the location.
+Start the simulator
+___________________
 
-The options under the map select what a click does: nothing, point the
-simulator, add a waypoint, or send a GoTo to the mount. The Point and
-Trajectory tabs select their option. A line under the options tells what the
-next click does. A GoTo needs a connected mount and waits for a confirmation,
-unless **Confirm each GoTo** is off. The simulated sky follows a GoTo only
-with the ``mount`` source, for example the ``clouds`` tour.
+There are two ways:
 
-While the simulator runs, the title bar shows the hollow camera icon.
+- **The web page** **Dev > Sky simulator** starts and stops the simulator
+  while PiFinder runs. This works on any PiFinder, also on a device, with no
+  restart.
+- **The command line** starts PiFinder with the simulator on:
+
+  .. code-block::
+
+      python3 -m PiFinder.main -fh --camera debug -x --sky-sim tour_summer
+
+  ``--sky-sim`` takes a tour or scenario name (from ``sky_sim/`` in the
+  repository, then ``~/PiFinder_data/sky_sim/``), the path of a ``.pifinder``
+  or JSON file, or ``default`` (follow the INDI mount with the default
+  settings).
+
+While the simulator runs, the title bar of the PiFinder shows the hollow
+camera icon, as in test mode.
+
+The web page
+____________
+
+The **status line** at the top tells if the simulator runs, which tour or
+scenario runs, and the object that the telescope is at or moves to. It also
+shows the pointing, the location and the device time. **Set time and place**
+opens the GPS page, which sets the date, the time and the location. The
+alt/az scenarios, the horizon and **Earth turns** need a location. The fake
+GPS of ``-fh`` gives one. **Stop** stops the simulator. The solves then come
+from the camera again.
+
+The **sky map** works without internet. It shows stars to magnitude 5.5, the
+constellation lines, the Messier objects and the horizon. The red cross is
+the pointing (the solves). The orange line and ring are the running tour and
+the simulated telescope. The green diamond is the mount. Drag to move the
+map. Use the wheel or two fingers to zoom. **Scope** and **Zenith** center
+the map. **Follow** keeps the pointing in the center.
+
+**Click on the map** selects what a click does. A line under the options
+tells what the next click does now.
+
+- **Nothing**: a click does nothing.
+- **Point the simulator**: a telescope that tracks the clicked position.
+- **Add a waypoint**: a point for the trajectory.
+- **GoTo with the mount**: a GoTo of the connected mount to the clicked
+  position. The mount syncs on the current solve, then slews. Each GoTo waits
+  for a confirmation, unless **Confirm each GoTo** is off, because the mount
+  can be a real telescope. **Stop the mount** stops a slew. The simulated sky
+  follows the mount only with a scenario of the ``mount`` source, for example
+  ``clouds``.
+
+Above the tabs are the **timing** and two switches:
+
+- **Slew speed** and **Stop time**: the speed between two objects of a tour,
+  and the time on each object. A slew in the Point tab uses the slew speed
+  too.
+- **Earth turns**: the telescope does not track, so the sky drifts through
+  the view. The telescope keeps the alt/az that an object has when the
+  telescope reaches it. For a scenario it replaces the tracking of the
+  scenario.
+- **Select each tour object on the PiFinder**: during a tour, the PiFinder
+  selects the object that the telescope is at or moves to, as a push from
+  SkySafari does. It takes the nearest object of the loaded list, within 0.5°.
+
+The tabs:
+
+- **Tours**: the tours and then the scenarios. **Show** draws a tour on the
+  map. **Run** starts it. A tour also loads its list on the PiFinder. A tour
+  that the web page saved has **Delete**. The observing lists of the user
+  have no **Delete**.
+- **Point**: point a tracking telescope at a clicked position, or at an RA
+  and Dec that you type. **Jump** puts the telescope there at once. **Slew**
+  moves it from the current pointing at the slew speed.
+- **Trajectory**: click the start point, the waypoints and the end point,
+  and give the total duration and the stop time at each point. The time of
+  each leg is in proportion to its length. The page tells the speed, and
+  tells when it is above the blur limit. **Run** starts the path. **Save**
+  writes the points as a tour to ``~/PiFinder_data/sky_sim/``. A saved tour
+  uses the slew speed and the stop time, not the total duration.
+- **Settings**: the noise, the failure rate, the pointing error, the solve
+  rate and the blur limit for Point, Trajectory and the tours. A scenario
+  has its own values.
+
+Scenario files
+______________
 
 The **source** setting tells where the telescope points:
 
@@ -838,7 +912,7 @@ Source           The telescope
 ``mount``        follows an INDI mount, normally the INDI telescope simulator.
                  Goto, sync, refine and drift compensation work as on a real
                  sky. A solve fails while the mount slews.
-``fixed_radec``  tracks one J2000 position: ``ra_deg``, ``dec_deg``.
+``fixed_radec``  is on one J2000 position: ``ra_deg``, ``dec_deg``.
 ``fixed_altaz``  does not move, as a Dobsonian: ``alt_deg``, ``az_deg``. The
                  sky drifts through the view.
 ``path``         moves along timed waypoints in ``path``. Each waypoint has a
@@ -846,42 +920,33 @@ Source           The telescope
                  or an alt/az position (``alt``, ``az``). The telescope moves in
                  a straight line between two waypoints and stays on the last
                  one. A solve fails while the telescope moves faster than
-                 ``blur_deg_s``.
+                 ``blur_deg_s``. A tour runs as a ``path``.
 ===============  ===============================================================
 
 The alt/az sources need the observer location. Set ``lat_deg`` and
 ``lon_deg``, or the simulator uses the PiFinder location after a GPS lock.
-The fake GPS of ``-fh`` gives a lock.
 
 The other settings apply to all sources:
 
 ===================  =========================================================
 Setting              Meaning
 ===================  =========================================================
+``description``      One line for the list on the web page.
 ``rate_hz``          Solves per second (default 1).
 ``offset_ra_deg``,   The pointing error: the telescope points this far from
 ``offset_dec_deg``   the source position. Mount control must correct it.
 ``noise_arcsec``     The random error of one solve (default 10).
 ``failure_rate``     The part of the solves that fail, from 0 to 1.
 ``roll_deg``         The roll of the solves.
-``seed``             The seed of the random numbers, for a repeatable run.
 ``tracking``         False: a ``fixed_radec`` or ``path`` telescope does not
                      track. It keeps the alt/az of each waypoint from the
                      time it reaches it, and the sky drifts.
+``seed``             The seed of the random numbers, for a repeatable run.
 ``events``           Setting changes at a time ``t`` in seconds after the
                      start, for example clouds.
 ===================  =========================================================
 
-The repository has these scenarios in ``sky_sim/``:
-
-- ``clouds``: the INDI mount, with clouds from 40 s to 60 s.
-- ``dobsonian``: a Dobsonian that points south at 45° altitude.
-- ``tracking_m31``: a tracking telescope on M 31.
-- ``pushto_m13``: a push-to from Vega to M 13 in two moves.
-- ``tour_summer.pifinder``, ``tour_winter.pifinder``: observing lists of
-  five or six objects.
-
-This file is an example of a mount with clouds:
+This file is the ``clouds`` scenario:
 
 .. code-block:: json
 
@@ -890,16 +955,39 @@ This file is an example of a mount with clouds:
      "events": [{"t": 40, "failure_rate": 1.0},
                 {"t": 60, "failure_rate": 0.05}]}
 
+Testing mount control
+_____________________
+
 To test mount control with the ``mount`` source, start ``indiserver`` and
-select the Telescope Simulator as the mount. See :doc:`mount_control`. The
-key script ``scripts/indi_mount_tour.pfs`` records the mount control demo
-video with the demo display.
+select the Telescope Simulator as the mount. See :doc:`mount_control`. Run
+the ``clouds`` scenario, then use **GoTo with the mount** on the map, or a
+GoTo on the PiFinder. The key script ``scripts/indi_mount_tour.pfs`` records
+the mount control demo video with the demo display.
+
+On a desktop without a PiFinder service, start ``indiserver`` with a FIFO and
+give its path in ``INDI_FIFO``:
+
+.. code-block::
+
+    mkfifo /tmp/indi-fifo
+    indiserver -v -f /tmp/indi-fifo &
+    INDI_FIFO=/tmp/indi-fifo INDI_DATA_DIR=<indi>/share/indi \
+        python3 -m PiFinder.main -fh --camera debug -x
+
+Set ``mount_control`` to true and ``mount_control_model`` to
+``"Telescope Simulator"`` in ``~/PiFinder_data/config.json``, or select the
+mount on the Mount page.
+
+Limits
+______
 
 The simulator is not a telemetry replay. A replay plays the solves and IMU
 samples of a recorded night. The simulator makes new solves from a model, and
 it reacts to the mount. It makes no camera frames, so it does not test the
-solver, the SQM or the auto exposure. See
-``docs/adr/0056-sky-simulator-is-a-solve-source.md``.
+solver, the SQM or the auto exposure. It has no simulated IMU, and the roll
+does not follow the field rotation of an alt/az telescope. See
+``docs/adr/0056-sky-simulator-is-a-solve-source.md`` and
+``docs/adr/0057-sky-simulator-tours-are-observing-lists.md``.
 
 
 Developing on the PiFinder itself

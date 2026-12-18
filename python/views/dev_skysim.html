@@ -128,7 +128,7 @@
     </div>
 
     <div id="tab-settings" class="skysim-tab">
-      <p>{{ _('Point, Trajectory and the observing list tours use these values. A JSON tour has its own values.') }}</p>
+      <p>{{ _('Point, Trajectory and the tours use these values. A scenario has its own values.') }}</p>
       <div class="row skysim-form">
         <div class="input-field col s6">
           <input id="set-noise" type="number" min="0" step="1" value="10">
@@ -201,6 +201,7 @@
   .skysim-switch { display: block; margin-top: 4px; }
   .skysim-switch span { color: #ddd !important; font-size: 13px; }
   .tour-desc { color: #aaa; font-size: 12px; }
+  .skysim-table td.skysim-heading { color: #fff; font-weight: bold; background: #2b2b2b; padding-top: 8px; }
 </style>
 {% endblock %}
 
@@ -212,7 +213,12 @@
     run: {{ _('Run')|tojson }},
     show: {{ _('Show')|tojson }},
     del: {{ _('Delete')|tojson }},
-    saved: {{ _('saved')|tojson }},
+    origins: {
+      sky_sim: {{ _('saved')|tojson }},
+      obslists: {{ _('observing list')|tojson }}
+    },
+    toursHeading: {{ _('Tours: observing lists (.pifinder)')|tojson }},
+    scenariosHeading: {{ _('Scenarios: sky conditions (JSON)')|tojson }},
     noPointing: {{ _('No pointing')|tojson }},
     noLocation: {{ _('No location: no horizon, no alt/az tours')|tojson }},
     helpNone: {{ _('A click does nothing.')|tojson }},
