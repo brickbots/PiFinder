@@ -1695,8 +1695,9 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
     ra = (rig.lst_deg - 30.0) % 360.0
     rig.show(ra, fresh=False)
-    assert module._mount_mode()
+    assert module._mount_available()
     module.key_square()  # intro -> aim
+    assert module._mount_mode()
     module.key_square()  # capture point 1
     assert module.state == PAState.WAIT_SOLVE
     rig.show(ra)
@@ -1798,6 +1799,112 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     # A mount that goes away ends the wait.
     polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
     assert module.state == PAState.AIM
+
+
+def _drawn_texts(module) -> list:
+    """The texts of the next frames, in a list that the test reads."""
+    texts: list = []
+    draw_text = module.draw.text
+
+    def record(xy, text, *args, **kwargs):
+        texts.append(text)
+        return draw_text(xy, text, *args, **kwargs)
+
+    module.draw.text = record
+    return texts
+
+
+@pytest.mark.integration
+def test_polar_align_keeps_the_platform_mode_after_a_late_connect(polar_rig):
+    """The mode is set when the wizard leaves the intro. A mount that
+    connects later does not turn, and its RA does not move the target."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_square()
+    assert module.state == PAState.AIM
+    assert not module._mount_mode()
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert module._mount_available()
+    assert "PLATFORM" in texts and "Rotate platform" not in texts
+    module.key_square()
+    polar_rig.show(ra)
+    assert len(module.solves) == 1
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._mount_ra() is None
+    assert module._mount_ras == [None]
+    texts.clear()
+    polar_rig.show(ra, fresh=False)
+    assert "Rotate platform" in texts
+
+
+@pytest.mark.integration
+def test_polar_align_shows_a_lost_mount(polar_rig):
+    """A mount that goes away during the mount mode: the wizard says so,
+    keeps the mount mode, and offers a new turn or a cancel."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert module._mount_mode() and module._mount_lost()
+    assert "Mount lost." in texts and "MOUNT" in texts
+    assert not any("platform" in text for text in texts)
+
+    # SQUARE does not capture without the mount.
+    module.key_square()
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert len(module.solves) == 1
+
+    # The mount is back: SQUARE turns again with the same plan.
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    again = polar_rig.sent()
+    assert again["angle_deg"] == first["angle_deg"]
+    assert module.state == PAState.ROTATE
+
+    # The mount goes away again, and MINUS cancels the measurement.
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_minus()
+    assert module.state == PAState.INTRO
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    assert module._use_mount is None
+
+
+@pytest.mark.integration
+def test_polar_align_lost_mount_after_a_capture(polar_rig, monkeypatch):
+    """The mount goes away during the capture after a turn: the wizard does
+    not send the next turn, and waits in AIM."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN")
+    assert len(module.solves) == 2
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._rotation_pending
 
 
 @pytest.mark.integration
