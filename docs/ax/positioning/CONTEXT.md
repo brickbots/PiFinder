@@ -179,8 +179,16 @@ The process that fuses fresh plate-solves with IMU samples and publishes the res
 _Avoid_: fuser, merger.
 
 **Sky simulator**:
-`sky_sim.SkySimulator`, started with `--sky-sim FILE|NAME|default`. A solve source in the integrator: it replaces the solver output with solves made from a **pointing source** (`mount`, `fixed_radec`, `fixed_altaz`, `path`) plus a **pointing error**, noise, failures and scenario events in time. For tests and demos with no sky (see [ADR 0056](../../adr/0056-sky-simulator-is-a-solve-source.md)).
+`sky_sim.SkySimulator`, started with `--sky-sim FILE|NAME|default` or from the web page **Dev > Sky simulator**. A solve source in the integrator: it replaces the solver output with solves made from a **pointing source** (`mount`, `fixed_radec`, `fixed_altaz`, `path`) plus a **pointing error**, noise, failures and scenario events in time. For tests and demos with no sky (see [ADR 0056](../../adr/0056-sky-simulator-is-a-solve-source.md)).
 _Avoid_: camera simulator (it makes no frames), replay (that is a telemetry recording).
+
+**Tour** (sky simulator):
+A `.pifinder` observing list with objects, that the sky simulator visits in list order, with a stop time on each object and a slew speed between them, from its `sky_sim` object or the web page. It runs as a `path` source (see [ADR 0057](../../adr/0057-sky-simulator-tours-are-observing-lists.md)).
+_Avoid_: path (that is the pointing source), trajectory (that is the clicked points on the web page).
+
+**Scenario** (sky simulator):
+A `.pifinder` observing list with no objects, and the sky simulator settings in its `sky_sim` object: the pointing source, the pointing error, noise, failures and events. For what has no objects, such as the `mount` source or a fixed alt/az.
+_Avoid_: tour (that is an observing list).
 
 **Pointing source**:
 The part of the sky simulator that tells where the telescope points, as a JNow position and whether it moves. Scenario files select it with `"source"`.

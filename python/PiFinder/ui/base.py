@@ -541,11 +541,15 @@ class UIModule:
                     # self.draw.rectangle([115, 2, 125, 14], fill=bg)
 
                     if self._unmoved:
-                        is_test = self.config_object.get_option("test_mode", False)
+                        # In test mode the camera feed is faked, and the sky
+                        # simulator makes the solves. Both show the hollow
+                        # (outline) camera icon as a subtle indicator rather
+                        # than a bright inverted box.
+                        is_test = (
+                            self.config_object.get_option("test_mode", False)
+                            or self.snapshot.sky_sim() is not None
+                        )
                         icon_x = self.display_class.resX * 0.91
-                        # In test mode the camera feed is faked, so show the
-                        # hollow (outline) camera icon as a subtle indicator
-                        # rather than a bright inverted box.
                         self.draw.text(
                             (icon_x, icon_y),
                             self._CAM_ICON_HOLLOW if is_test else self._CAM_ICON,
