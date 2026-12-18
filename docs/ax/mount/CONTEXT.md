@@ -40,6 +40,9 @@ With the `recenter` setting (`mount_control_recenter`), a goto target is **armed
 **Next / Prev**:
 Key 1 on Object Details with a connected mount shows the next object of the list, a long press of key 1 the previous one. The mount page then asks for the square key, which starts the goto as key 5 does.
 
+**Connection screen**:
+The mount page of Object Details without a connected mount (`mount_page.draw_connect_page`). It shows the band text, the reason, the mount and the link, and a menu with Connect and Settings. The menu works like a text menu (`UITextMenu`): UP and DOWN move the selection and stop at the first and the last item, RIGHT selects, LEFT goes back. Connect sends `init`, and Settings opens `mount_settings`. The selection is on Connect each time the page opens. The number keys do nothing there, except 0 (stop). On the other pages of Object Details, key 1 without a connected mount sends `init`.
+
 **Long press of a number key**:
 `KeyboardInterface.LONG_NUMBER_KEYS` lists the number keys with a long press (1 Prev, 7 tracking) and their codes. The keypad sends `HOLD_<n>` at the long press and `HOLD_END` at the release; the other key backends send `LNG_<n>`. The main loop calls `key_long_number(n, held)`. A long press never also sends the short press.
 

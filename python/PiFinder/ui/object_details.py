@@ -34,11 +34,10 @@ from PiFinder import calc_utils
 from PiFinder.mount_settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,
-    CONNECT_KEY,
+    CONNECT_ITEM,
     GOTO_KEY,
     NEXT_KEY,
     PARK_KEY,
-    SETTINGS_KEY,
     MountPageState,
     MountSetup,
     draw_connect_page,
@@ -883,6 +882,28 @@ class UIObjectDetails(UIModule):
 
         return True
 
+    def _on_connection_screen(self) -> bool:
+        """The mount page without a connected mount: a menu with Connect
+        and Settings. UP and DOWN move the selection, RIGHT selects."""
+        return (
+            self.object_display_mode == DM_MOUNT
+            and self.mount_control
+            and not is_connected(self.snapshot.mount_status())
+        )
+
+    def _scroll_connect_menu(self, direction: int) -> None:
+        self._mount_page_state.cancel()
+        self._mount_page_state.scroll_connect_menu(direction)
+
+    def _select_connect_item(self) -> None:
+        """RIGHT on the connection screen: Connect starts the connect,
+        Settings opens the mount settings."""
+        self._mount_page_state.cancel()
+        if self._mount_page_state.connect_item == CONNECT_ITEM:
+            self._mount_command({"type": "init"})
+        else:
+            self.jump_to_label("mount_settings")
+
     def _arrows_move_mount(self) -> bool:
         """On the mount page with a connected mount, the arrows (and the rev 4
         joystick) move the mount. Leave the page with the square key."""
@@ -954,6 +975,9 @@ class UIObjectDetails(UIModule):
     def key_down(self):
         if self._holding():
             return
+        if self._on_connection_screen():
+            self._scroll_connect_menu(1)
+            return
         if self._arrow_in_confirmation(1):
             return
         if self._arrows_move_mount():
@@ -964,6 +988,9 @@ class UIObjectDetails(UIModule):
 
     def key_up(self):
         if self._holding():
+            return
+        if self._on_connection_screen():
+            self._scroll_connect_menu(-1)
             return
         if self._arrow_in_confirmation(-1):
             return
@@ -987,9 +1014,12 @@ class UIObjectDetails(UIModule):
     def key_right(self):
         """
         When right is pressed, move to
-        logging screen
+        logging screen. On the connection screen it selects the item.
         """
         if self._holding():
+            return
+        if self._on_connection_screen():
+            self._select_connect_item()
             return
         if self._arrow_in_confirmation(0):
             return
@@ -1108,16 +1138,9 @@ class UIObjectDetails(UIModule):
             self._mount_command({"type": "stop_movement"})
             self._key_feedback(number, _("Stop mount"))
             return
-        if self.object_display_mode == DM_MOUNT and not is_connected(
-            self.snapshot.mount_status()
-        ):
-            # The connection screen: only Connect and Settings.
-            if number == CONNECT_KEY:
-                self._mount_command({"type": "init"})
-                self._mount_page_state.press(number)
-            elif number == SETTINGS_KEY:
-                self._mount_page_state.press(number)
-                self.jump_to_label("mount_settings")
+        if self._on_connection_screen():
+            # The connection screen is a menu: the arrows select its items.
+            # The number keys other than STOP do nothing.
             return
         if number == NEXT_KEY:
             # A connected mount: the next object, and a GOTO to it after a
