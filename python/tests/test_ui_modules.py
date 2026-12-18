@@ -2129,7 +2129,10 @@ def test_polar_align_plans_with_the_pier_side(
     module.key_square()
     module.key_square()
     polar_rig.show(ra, pier_side=pier_side)
-    assert polar_rig.sent()["angle_deg"] == pytest.approx(angle_deg)
+    # The plan uses the hour angle at the time of the plan. The sky turns
+    # about 0.004° per second while the test runs, so an exact compare
+    # fails on a slow computer.
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(angle_deg, abs=0.01)
 
 
 @pytest.mark.integration
