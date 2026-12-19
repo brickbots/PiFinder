@@ -812,6 +812,8 @@ def test_object_details_mount_keys(
     assert mount_queue.empty()
 
     cfg.set_option("mount_control", True)
+    # The menu sweep of other tests can change the track rate setting too.
+    cfg.set_option("mount_control_track_rate", "auto")
     # 5 (GOTO) last: it opens the mount page.
     for number in (0, 1, 2, 3, 4, 6, 7, 8, 9, 5):
         module.key_number(number)
@@ -824,6 +826,7 @@ def test_object_details_mount_keys(
         "ra": sample_object.ra,
         "dec": sample_object.dec,
         "epoch": "J2000",
+        "track_rate": "sidereal",
     }
     # No connected mount: 1 connects, and 7 (park) sends nothing.
     assert "sync" not in by_type and "park" not in by_type
@@ -1143,6 +1146,35 @@ def test_object_details_next_and_prev(display, camera_image, catalogs, monkeypat
     assert module.object is objects[0]
     module.message.assert_called_with("Start of list", 1)
     assert state.confirming() is None
+
+
+@pytest.mark.integration
+def test_object_details_next_follows_a_moving_object(
+    display, camera_image, catalogs, monkeypatch
+):
+    """Confirmed Next on a moving object (a comet) starts the follow, as
+    key 5 does."""
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    follow = {"type": "follow_target", "kind": "samples", "name": "C/2026 A1"}
+    monkeypatch.setattr(
+        object_details,
+        "follow_command",
+        lambda obj, _dt: follow if obj is objects[1] else None,
+    )
+    module.key_number(1)
+    assert list(mount_queue.queue) == []
+    # The popup says Follow and shows no altitude: the object moves.
+    state = module._mount_page_state
+    assert state.confirm_follow is True
+    assert state.confirm_altitude is None
+    module.cycle_display_mode()
+    assert list(mount_queue.queue) == [follow]
+    # Key 5 on the same object does the same.
+    mount_queue.queue.clear()
+    module.key_number(5)
+    assert list(mount_queue.queue) == [follow]
 
 
 @pytest.mark.integration
