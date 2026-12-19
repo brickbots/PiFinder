@@ -3,7 +3,7 @@
 Manual time/date entry is interpreted in the observer's local timezone, which
 only exists once a location fix is present. Rather than hard-blocking entry from
 the menu, each screen self-gates (see ADR 0019): the user may open the screen,
-but the entry boxes and the set_time / set_datetime callbacks stay inert -- and
+but the entry boxes and the set_datetime callback stay inert -- and
 a "set location first" notice is shown -- until a fix locks; the user backs out
 with LEFT/Cancel. These tests drive the modules directly in the locked and
 unlocked states, asserting the gate logic (key suppression, callback
@@ -67,7 +67,7 @@ _UNLOCKED = Location(lock=False)
 
 
 def test_time_entry_unlocked_is_inert():
-    """No location lock -> digits ignored, RIGHT doesn't chain, no set_time."""
+    """No location lock -> digits ignored, RIGHT doesn't chain."""
     module = _build(UITimeEntry, _UNLOCKED)
 
     assert module._location_locked() is False
@@ -79,12 +79,9 @@ def test_time_entry_unlocked_is_inert():
     module.remove_from_stack.assert_not_called()  # no chain to date entry
     module.add_to_stack.assert_not_called()
 
-    module.inactive()
-    module.custom_callback.assert_not_called()  # set_time suppressed
 
-
-def test_time_entry_locked_accepts_entry_and_fires_callback():
-    """With a lock -> digits land in the boxes and set_time fires on exit."""
+def test_time_entry_locked_accepts_entry():
+    """With a lock -> digits land in the boxes."""
     module = _build(UITimeEntry, _LOCKED)
 
     assert module._location_locked() is True
@@ -93,8 +90,34 @@ def test_time_entry_locked_accepts_entry_and_fires_callback():
     module.key_number(2)
     assert module.boxes[0] == "12"
 
+
+def test_time_entry_sets_no_time_when_it_leaves_the_stack_unconfirmed():
+    """A time that is not confirmed with RIGHT must not reach the clock. The
+    time is set only by the date entry, which gets it from RIGHT here."""
+    module = _build(UITimeEntry, _LOCKED)
+    module.command_queues = {"gps": MagicMock()}
+    module.key_number(1)
+    module.key_number(2)
+
     module.inactive()
-    module.custom_callback.assert_called_once_with(module, "12:00:00")
+
+    module.command_queues["gps"].put.assert_not_called()
+    module.add_to_stack.assert_not_called()
+
+
+def test_time_entry_right_on_a_full_time_opens_the_date_entry():
+    module = _build(UITimeEntry, _LOCKED)
+    for digit in (2, 1, 3, 0, 0, 0):
+        module.key_number(digit)
+    module.current_box = 2
+
+    module.key_right()
+
+    module.remove_from_stack.assert_called_once()
+    item = module.add_to_stack.call_args.args[0]
+    assert item["class"] is UIDateEntry
+    assert item["time_str"] == "21:30:00"
+    assert item["custom_callback"] is callbacks.set_datetime
 
 
 def test_time_entry_gate_message_renders():
@@ -114,7 +137,7 @@ def test_time_entry_shows_utc_when_the_fix_has_no_resolvable_timezone():
     """A lock without a resolvable zone must still name the zone in use.
 
     Location.timezone is Optional -- timezone_at() returns None for
-    coordinates it cannot place. set_time reads the entry as UTC in that case,
+    coordinates it cannot place. set_datetime reads the entry as UTC in that case,
     so the note says UTC; leaving the line blank would hide which zone the
     user's digits are being interpreted against.
     """
@@ -124,11 +147,11 @@ def test_time_entry_shows_utc_when_the_fix_has_no_resolvable_timezone():
     assert "America/New_York" in _drawn_text(_build(UITimeEntry, _LOCKED))
 
 
-def test_set_time_survives_a_fix_with_no_resolvable_timezone():
+def test_set_datetime_survives_a_fix_with_no_resolvable_timezone():
     """The commit path must tolerate what the screen renders.
 
     _location_locked() gates on the fix alone, so a lock whose zone did not
-    resolve reaches set_time on the way out of the screen. pytz.timezone(None)
+    resolve reaches set_datetime on the way out of the screen. pytz.timezone(None)
     raises UnknownTimeZoneError, which would surface as a crash on commit --
     the entry is read as UTC instead, matching what the note now shows.
     """
@@ -138,12 +161,11 @@ def test_set_time_survives_a_fix_with_no_resolvable_timezone():
     ui_module.snapshot = StateSnapshot({"location": Location(lock=True, timezone=None)})
     ui_module.item_definition = {"time_str": "21:30:00"}
 
-    callbacks.set_time(ui_module, "21:30:00")  # must not raise
     callbacks.set_datetime(ui_module, "2026-07-30")  # must not raise
 
     pushed = [call.args[0] for call in gps_queue.put.call_args_list]
-    assert [name for name, _payload in pushed] == ["time_force", "time_force"]
-    assert [str(payload["time"].tzinfo) for _name, payload in pushed] == ["UTC", "UTC"]
+    assert [name for name, _payload in pushed] == ["time_force"]
+    assert [str(payload["time"].tzinfo) for _name, payload in pushed] == ["UTC"]
 
 
 def test_enter_local_time_is_an_extractable_literal():
@@ -190,3 +212,20 @@ def test_date_entry_locked_accepts_entry_and_fires_callback():
     module._confirmed = True
     module.inactive()
     module.custom_callback.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "boxes, cursor",
+    [(["202", "01", "01"], 0), (["2025", "02", "31"], 2)],
+)
+def test_date_entry_does_not_confirm_a_date_that_does_not_exist(boxes, cursor):
+    """RIGHT on the day box keeps the screen open for a short year or a day
+    that the month does not have."""
+    module = _build(UIDateEntry, _LOCKED)
+    module.boxes = list(boxes)
+    module.current_box = 2
+
+    module.key_right()
+
+    assert module._confirmed is False
+    assert module.current_box == cursor

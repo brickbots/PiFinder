@@ -599,7 +599,11 @@ def main(
     manager.start(initializer=attach_writer, initargs=(snapshot_block.spec,))
     with manager:
         shared_state = manager.SharedState()  # type: ignore[attr-defined]
-        state_reader = StateReader(snapshot_block.spec)
+        # BaseManager keeps its process in _process.
+        state_reader = StateReader(
+            snapshot_block.spec,
+            manager_alive=manager._process.is_alive,  # type: ignore[attr-defined]
+        )
         location = shared_state.location()
         ui_state = manager.UIState()  # type: ignore[attr-defined]
         show_fps = show_fps or cfg.get_option("show_fps", False)
@@ -1375,6 +1379,12 @@ if __name__ == "__main__":
             logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
 
     rlogger.info("Starting PiFinder ...")
+    # The device and the Nix dev shell both run Python from the Nix store.
+    if not sys.prefix.startswith("/nix/store/"):
+        rlogger.warning(
+            "Python does not come from the Nix dev shell. Start PiFinder with "
+            "./run-dev.sh (or run-dev.ps1 on Windows)."
+        )
     parser = argparse.ArgumentParser(description="eFinder")
     parser.add_argument(
         "-fh",

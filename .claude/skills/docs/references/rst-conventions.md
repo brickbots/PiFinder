@@ -141,24 +141,24 @@ The content must be indented and separated by a blank line.
 
 ## The toctree
 
-`index.rst` holds the master toctree. New pages must be listed here or they
-become orphans (build warning) and won't appear in navigation:
+`index.rst` holds four hidden toctrees: one for `self`, then "Using your
+PiFinder", "Building & upgrading" and "For developers". New pages must be
+listed in one of them or they become orphans (build warning) and won't appear
+in navigation:
 
 ```
 .. toctree::
    :hidden:
    :maxdepth: 2
-   :caption: Contents:
-   :glob:
+   :caption: Using your PiFinder
 
-   self
    quick_start
    user_guide
    ...
 ```
 
-Add the new page's filename (no extension) in the position that matches its
-place in the reading order.
+Add the new page's filename (no extension) to the toctree for its readers, in
+the position that matches its place in the reading order.
 
 ## Build settings that affect authoring
 
@@ -166,9 +166,10 @@ From `conf.py`:
 - `html_theme = "sphinx_rtd_theme"` — the Read the Docs theme. Two `:width: 45%`
   images sit side by side under it; very wide images get scaled to the content
   column.
-- `extensions = ["sphinx.ext.autosectionlabel", "sphinx_rtd_theme"]`.
+- `extensions = ["sphinx.ext.autosectionlabel", "sphinx_rtd_theme",
+  "sphinxcontrib.mermaid"]`. Mermaid draws the menu trees in `menu_map.rst`.
 - `autosectionlabel_prefix_document = True` — the reason `:ref:` targets are
   `docname:heading`.
 
 Pinned build deps (`source/requirements.txt`): `Sphinx==7.2.6`,
-`sphinx-rtd-theme==1.3.0`.
+`sphinx-rtd-theme==1.3.0`, `sphinxcontrib-mermaid==0.9.2`.

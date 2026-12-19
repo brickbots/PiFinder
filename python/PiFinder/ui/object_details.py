@@ -376,8 +376,14 @@ class UIObjectDetails(UIModule):
                     else:
                         diameter1 = diameter2 = None
 
-                    if diameter1 is None or diameter2 is None:
-                        # No usable object size: pydeepskylog can't compute a
+                    if (
+                        diameter1 is None
+                        or diameter2 is None
+                        or diameter1 <= 0
+                        or diameter2 <= 0
+                    ):
+                        # No usable object size (none, or a size of 0 in the
+                        # catalog): pydeepskylog can't compute a
                         # contrast reserve without diameters — it logs an ERROR
                         # and *returns* (doesn't raise), so the except below
                         # can't suppress it. Skip the call and leave the
@@ -514,6 +520,11 @@ class UIObjectDetails(UIModule):
 
     def active(self):
         self.activation_time = time.time()
+
+    def inactive(self):
+        # Every way off this screen passes here, so the object is recorded
+        # however the screen is left: LEFT, long LEFT, a jump.
+        self.maybe_add_to_recents()
 
     def _check_catalog_initialized(self):
         code = self.object.catalog_code
@@ -821,7 +832,6 @@ class UIObjectDetails(UIModule):
         self.scroll_object(-1)
 
     def key_left(self):
-        self.maybe_add_to_recents()
         return True
 
     def key_right(self):
@@ -829,9 +839,10 @@ class UIObjectDetails(UIModule):
         When right is pressed, move to
         logging screen
         """
-        self.maybe_add_to_recents()
         if not self.snapshot.solution().has_pointing():
             return
+        # An object worth a log entry is worth a place on the recent list.
+        self.ui_state.add_recent(self.object)
         object_item_definition = {
             "name": _("LOG"),
             "class": UILog,
