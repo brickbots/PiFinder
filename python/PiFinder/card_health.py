@@ -2,7 +2,8 @@
 
 The kernel counts the errors that it finds on a btrfs device and shows the
 counters in sysfs. This module reads the counters, the mount state and the
-space values of the root file system and makes one verdict from them.
+space values of the root file system and makes one verdict from them. A
+caller can give another mount point.
 
 read() reads only kernel files (/proc, /sys) and calls statvfs, so it starts
 no read and no write on the card. The verdict shows only the errors that the
@@ -14,6 +15,7 @@ Standard library only: a service that runs as root can import it.
 
 from __future__ import annotations
 
+import argparse
 import os
 import re
 import subprocess
@@ -57,7 +59,7 @@ _GIB = 1024 * _MIB
 
 @dataclass(frozen=True)
 class CardHealth:
-    """The state of the root file system. A value that is not known is None."""
+    """The state of one file system. A value that is not known is None."""
 
     fstype: Optional[str] = None
     device: Optional[str] = None
@@ -129,8 +131,9 @@ def _read_int(path: Path) -> Optional[int]:
         return None
 
 
-def _root_mount() -> tuple[Optional[str], Optional[str], bool]:
-    """The file system type, the device and the read-only state of the root.
+def _mount(mount_point: str) -> tuple[Optional[str], Optional[str], bool]:
+    """The file system type, the device and the read-only state of the mount
+    on `mount_point`.
 
     A file system that the kernel made read-only after an error can show
     "ro" only in the options of the file system, so both option lists count.
@@ -146,10 +149,10 @@ def _root_mount() -> tuple[Optional[str], Optional[str], bool]:
         fs_fields = filesystem.split()
         if not separator or len(mount_fields) < 6 or len(fs_fields) < 3:
             continue
-        if mount_fields[4] != ROOT:
+        if mount_fields[4] != mount_point:
             continue
         options = mount_fields[5].split(",") + fs_fields[2].split(",")
-        # When more than one mount is on the root, the last one is in use.
+        # When more than one mount is on the mount point, the last one is in use.
         found = (fs_fields[0], fs_fields[1], "ro" in options)
     return found
 
@@ -224,9 +227,9 @@ def _btrfs_values(fs: Path) -> dict:
     }
 
 
-def _free_bytes() -> Optional[int]:
+def _free_bytes(mount_point: str) -> Optional[int]:
     try:
-        stat = os.statvfs(ROOT)
+        stat = os.statvfs(mount_point)
     except OSError:
         return None
     return stat.f_bavail * stat.f_frsize
@@ -259,13 +262,15 @@ def kernel_errors(
     return tuple(lines[-limit:])
 
 
-def read(kernel_log: bool = False) -> CardHealth:
+def read(kernel_log: bool = False, mount_point: str = ROOT) -> CardHealth:
     """The health of the card now. Never raises.
 
     With `kernel_log`, also read the kernel messages. That starts a process,
-    so a caller that runs many times each minute leaves it off.
+    so a caller that runs many times each minute leaves it off. `mount_point`
+    is the path where the file system is mounted. The card is on the root.
     """
-    fstype, device, read_only = _root_mount()
+    mount_point = os.path.normpath(mount_point)
+    fstype, device, read_only = _mount(mount_point)
     values: dict = {}
     if fstype == "btrfs" and device:
         fs = _btrfs_dir(device)
@@ -275,7 +280,7 @@ def read(kernel_log: bool = False) -> CardHealth:
         fstype=fstype,
         device=device,
         read_only=read_only,
-        free=_free_bytes(),
+        free=_free_bytes(mount_point),
         kernel_errors=kernel_errors(device) if kernel_log else None,
         **values,
     )
@@ -326,8 +331,16 @@ def report(health: CardHealth) -> str:
     return "\n".join(lines)
 
 
-def main() -> int:
-    print(report(read(kernel_log=True)))
+def main(argv: Optional[list[str]] = None) -> int:
+    parser = argparse.ArgumentParser(description="Print the health of the card.")
+    parser.add_argument(
+        "mount_point",
+        nargs="?",
+        default=ROOT,
+        help="the path where the file system is mounted (default: %(default)s)",
+    )
+    args = parser.parse_args(argv)
+    print(report(read(kernel_log=True, mount_point=args.mount_point)))
     return 0
 
 

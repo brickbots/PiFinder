@@ -153,6 +153,39 @@ def test_the_last_mount_on_the_root_counts(card):
     assert card_health.read().fstype == "btrfs"
 
 
+def test_another_mount_point(card, monkeypatch):
+    """The root is ext4 and the btrfs file system is on /mnt/card."""
+    asked = []
+
+    def _statvfs(path):
+        asked.append(path)
+        return SimpleNamespace(f_bavail=GIB // 4096, f_frsize=4096)
+
+    monkeypatch.setattr(card_health.os, "statvfs", _statvfs)
+    card.mount(
+        "25 1 179:2 / / rw,relatime shared:1 - ext4 /dev/sda1 rw",
+        ROOT_BTRFS.replace("/@root / rw", "/@root /mnt/card rw"),
+    )
+
+    assert card_health.read().fstype == "ext4"
+
+    health = card_health.read(mount_point="/mnt/card/")
+
+    assert health.fstype == "btrfs"
+    assert health.device == DEVICE
+    assert health.verdict == card_health.OK
+    assert health.free == GIB
+    assert asked == ["/", "/mnt/card"]
+
+
+def test_a_mount_point_with_no_mount(card):
+    health = card_health.read(mount_point="/mnt/none")
+
+    assert health.fstype is None
+    assert health.errors is None
+    assert health.verdict == card_health.UNKNOWN
+
+
 def test_the_counters_of_all_devices_are_added(card):
     card.errors(devid=1, read_errs=1)
     card.device("sda1", devid=2, sectors=GIB // 512, read_errs=2, write_errs=4)
@@ -382,8 +415,19 @@ def test_kernel_errors_without_a_journal(monkeypatch, outcome):
 def test_main_prints_the_report(card, monkeypatch, capsys):
     _journal(monkeypatch, "")
 
-    assert card_health.main() == 0
+    assert card_health.main([]) == 0
 
     out = capsys.readouterr().out.splitlines()
     assert out[0] == "Card health: OK"
     assert out[-1] == "kernel log    no BTRFS error in this boot"
+
+
+def test_main_with_a_mount_point(card, monkeypatch, capsys):
+    _journal(monkeypatch, "")
+    card.mount(ROOT_BTRFS.replace("/@root / rw", "/@root /mnt/card rw"))
+
+    assert card_health.main(["/mnt/card"]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "Card health: OK"
+
+    assert card_health.main([]) == 0
+    assert capsys.readouterr().out.splitlines()[0] == "Card health: --"

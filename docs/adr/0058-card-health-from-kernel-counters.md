@@ -22,6 +22,7 @@ btrfs already counts the errors that it finds during normal operation. The kerne
 - **`card_health.report()` gives the same data as text for a person.** The first line has the verdict and its causes. `python -m PiFinder.card_health` prints it.
 - **The kernel messages are optional and do not change the verdict.** `kernel_errors()` gets the BTRFS error messages of this boot from `journalctl`. That starts a process, so the Status screen does not use it. The journal is in memory (`Storage=volatile`), so this also starts no read on the card. The Status screen and the report thus always give the same verdict.
 - **The module uses only the standard library and never raises.** A service that runs as root can import it.
+- **`read()` uses the root by default and accepts another mount point.** The card is always the root file system. The VM test `nixos/tests/card-health` uses the mount point of a second disk, where it can damage a data block.
 
 ## Considered options
 
