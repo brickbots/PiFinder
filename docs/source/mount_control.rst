@@ -79,6 +79,8 @@ On the PiFinder
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
    - **Tracking**: On (default) or Off (see **Tracking** below).
+   - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
+     below).
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
      default.  For another address, use the web interface.
@@ -422,9 +424,51 @@ Tracking
 
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
-   Tracking on uses the sidereal rate.  A parked mount gets the setting when you
-   unpark it.  A mount whose INDI driver has no tracking switch keeps its own
-   tracking: the setting does nothing there.  The default is On.
+   A parked mount gets the setting when you unpark it.  A follow of a moving object
+   controls the tracking itself (see **Follow a moving object** below).  A change
+   during a follow applies at its end.  A mount whose INDI driver has no tracking
+   switch keeps its own tracking.  The setting does nothing there.  The default is
+   On.
+
+Track rate
+   Tracking on uses the stored track rate.  A GoTo stores the rate of its object.
+   With **Track Rate** at **Auto** (default), the Moon gets the lunar rate, the Sun
+   gets the solar rate, and all other objects get the sidereal rate.  **Sidereal**,
+   **Lunar** and **Solar** apply at once and to each GoTo.  **Auto** applies at the
+   next GoTo.  With tracking off, the PiFinder stores the rate and sends it when
+   tracking goes on.  A mount without the lunar or solar mode gets custom rates from
+   the PiFinder.  If the mount cannot track at the rate, the PiFinder shows **No
+   such track rate**, and the mount tracks at the sidereal rate.  The band shows a
+   lunar or solar rate after the state, for example **TRACKING LUNAR**.
+
+Follow a moving object
+   Press **5** on a comet that moves 60 arcseconds per hour or more to follow it.
+   Other objects, the planets and the Moon too, get a normal GoTo.  A follow needs
+   the location and the time.  With **Next** or **Prev**, the popup box asks
+   **Follow C/2026 A1?** for such an object, with no altitude, and **SQUARE**
+   starts the follow.  The band shows the stage of the follow:
+
+   - **FOLLOW SLEW**: the mount slews to the object, or to a point ahead of a fast
+     object.
+   - **FOLLOW IN 12S**: the mount waits for a fast object ahead of it.
+   - **FOLLOWING**: the mount tracks the object with custom track rates.
+   - **FOLLOW PASS**: the mount has no custom track rates.  It holds the aim
+     point, and the object moves across the eyepiece.  Then the mount slews to the
+     object again.
+
+   A follow turns tracking on, also with **Tracking** Off.  In **FOLLOW PASS**,
+   the PiFinder turns tracking off for an object that stays at one altitude and
+   azimuth.  At the end of the follow, the mount tracks as the **Tracking**
+   setting says.
+
+   During a follow, the arrow keys and **2**, **4**, **6** and **8** move the path
+   of the object, not only the mount.  The follow then keeps the object where you
+   put it.
+
+   The follow ends when the object is lower than 5°.  The PiFinder then shows the
+   name and **set**, and the mount stops.  **0**, a GoTo, a park, a sync and a
+   connect also end the follow.  The step keys **3** and **9** and a change of a
+   setting do not end it.
 
 .. _mount-park:
 
@@ -461,6 +505,9 @@ Altitude limit
      when it is below the limit.
    - A held arrow that moves the mount down below the limit stops, with **Altitude
      limit**.
+   - A follow ends at the limit.  An aim point below the limit gives **Target too
+     low**.  An object that goes down below the limit gives **Altitude limit**, and
+     the mount stops.
 
    This check is in addition to the limits of the mount itself.  With **Set mount
    limit** On, the PiFinder also writes the minimum altitude to the mount's own

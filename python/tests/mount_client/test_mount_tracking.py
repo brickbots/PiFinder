@@ -2,6 +2,7 @@
 connect, an unpark, a sync, the end of a slew and a live change, and the
 mount phases while tracking is off."""
 
+import datetime
 import json
 import time
 from pathlib import Path
@@ -10,6 +11,8 @@ from unittest.mock import Mock
 
 import pytest
 
+from PiFinder.mount_client import track_rates
+
 from PiFinder.mount_client import indi_drivers
 
 from PiFinder.mount_client import settings as mount_settings
@@ -17,7 +20,7 @@ from PiFinder.mount_client.indi_client import IndiProperty
 from PiFinder.mount_client.settings import MountSettings
 from PiFinder.mount_client.control_indi import MountControlIndi
 from PiFinder.mount_client.control import MountControlBase, MountControlPhases
-from PiFinder.state import SharedStateObj
+from PiFinder.state import Location, SharedStateObj
 
 pytestmark = pytest.mark.unit
 
@@ -26,6 +29,9 @@ ROOT = Path(__file__).parents[3]
 TRACK_ON = ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON")
 TRACK_OFF = ("switch", "TELESCOPE_TRACK_STATE", "TRACK_OFF")
 SIDEREAL = ("switch", "TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+LUNAR = ("switch", "TELESCOPE_TRACK_MODE", "TRACK_LUNAR")
+CUSTOM = ("switch", "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM")
+LUNAR_MODE = {"TRACK_SIDEREAL": False, "TRACK_LUNAR": True, "TRACK_CUSTOM": False}
 
 DRIVER = {
     "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
@@ -70,7 +76,11 @@ class Client:
         return predicate()
 
     def set_switch(self, device, name, element, on=True):
+        """Record the send. The driver sets a one-of-many switch at once."""
         self.sent.append(("switch", name, element))
+        prop = self.props.get(name)
+        if prop is not None and element in prop.elements:
+            prop.elements = {e: e == element for e in prop.elements}
         return True
 
     def set_switch_off(self, device, name):
@@ -170,8 +180,14 @@ def test_the_menu_item():
 def test_connect_tracks_with_the_setting_on(simulator):
     mount = _mount()
     assert mount.init_mount()
-    assert SIDEREAL in mount.client.sent
-    assert _track_state_sends(mount) == [TRACK_ON]
+    # The mount reports the sidereal track mode: no mode send.
+    assert mount.client.sent == [TRACK_ON]
+
+
+def test_connect_sets_the_sidereal_mode_that_the_mount_does_not_report(simulator):
+    mount = _mount(driver={**DRIVER, "TELESCOPE_TRACK_MODE": LUNAR_MODE})
+    assert mount.init_mount()
+    assert mount.client.sent == [TRACK_ON, SIDEREAL]
 
 
 def test_connect_stops_tracking_with_the_setting_off(simulator):
@@ -266,7 +282,9 @@ def test_on_tracks_sidereal_at_once_without_a_reconnect():
     mount.disconnect_mount = Mock()
     _reload(mount, tracking=True)
     mount.disconnect_mount.assert_not_called()
-    assert mount.client.sent == [SIDEREAL, TRACK_ON]
+    # The custom rates go back to sidereal first.
+    assert mount.client.sent[0][1] == "TELESCOPE_TRACK_RATE"
+    assert mount.client.sent[-2:] == [SIDEREAL, TRACK_ON]
     assert not mount._custom_tracking
     assert _messages(mount) == [["MOUNT", "Tracking on"]]
 
@@ -439,3 +457,172 @@ def test_the_main_loop_stops_tracking_after_a_slew():
     mount.slew_active.return_value = False
     mount.check_tracking()
     mount.set_tracking.assert_called_once_with(False)
+
+
+# The track rate and the tracking setting
+
+LUNAR_DRIVER = {
+    **DRIVER,
+    "TELESCOPE_TRACK_MODE": {
+        "TRACK_SIDEREAL": True,
+        "TRACK_LUNAR": False,
+        "TRACK_CUSTOM": False,
+    },
+}
+
+
+def _goto(mount, rate: str) -> None:
+    """A goto_target command with this track rate."""
+    mount._goto_track_rate = rate
+    assert mount._goto_target(84.0, 22.0)
+
+
+def _mode_sends(mount) -> list:
+    return [
+        c
+        for c in mount.client.sent
+        if c[1] in ("TELESCOPE_TRACK_MODE", "TELESCOPE_TRACK_RATE")
+    ]
+
+
+def test_tracking_on_sends_the_stored_rate_that_the_mount_does_not_report():
+    """Goto the Moon, tracking off, goto a star, tracking on: the mount
+    leaves the lunar mode."""
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.LUNAR)
+    assert _mode_sends(mount) == [LUNAR]
+    _reload(mount, tracking=False)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.client.sent.clear()
+    _goto(mount, track_rates.SIDEREAL)
+    assert _mode_sends(mount) == []
+    assert mount.track_rate == track_rates.SIDEREAL
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.client.sent.clear()
+    _reload(mount, tracking=True)
+    assert mount.client.sent == [TRACK_ON, SIDEREAL]
+    assert mount.reported_track_rate() == track_rates.SIDEREAL
+
+
+def test_a_mode_change_outside_pifinder_gets_the_rate_again():
+    """A hand controller set the lunar mode: a sidereal goto sends the
+    sidereal mode."""
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.client.props["TELESCOPE_TRACK_MODE"].elements = dict(LUNAR_MODE)
+    assert mount.track_rate == track_rates.SIDEREAL
+    _goto(mount, track_rates.SIDEREAL)
+    assert _mode_sends(mount) == [SIDEREAL]
+    # The mount shows the rate now: no second send.
+    _goto(mount, track_rates.SIDEREAL)
+    assert _mode_sends(mount) == [SIDEREAL]
+
+
+def test_custom_rates_of_the_body_count_as_its_rate():
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount.client.props["TELESCOPE_TRACK_MODE"].elements = {
+        "TRACK_SIDEREAL": False,
+        "TRACK_CUSTOM": True,
+    }
+    assert mount.reported_track_rate() is None
+    mount._body_custom_rate = track_rates.LUNAR
+    assert mount.reported_track_rate() == track_rates.LUNAR
+    mount.track_rate = track_rates.LUNAR
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.LUNAR)
+    assert _mode_sends(mount) == []
+
+
+def test_a_mount_without_a_track_mode_always_gets_the_rate():
+    mount = _mount(
+        driver={k: v for k, v in DRIVER.items() if k != "TELESCOPE_TRACK_MODE"}
+    )
+    assert mount.reported_track_rate() is None
+    mount.apply_track_rate = Mock(return_value=True)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.SIDEREAL)
+    _goto(mount, track_rates.SIDEREAL)
+    assert mount.apply_track_rate.call_count == 2
+
+
+def test_a_goto_with_tracking_off_stores_the_rate_for_tracking_on():
+    mount = _mount(tracking=False, driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.LUNAR)
+    assert _mode_sends(mount) == []
+    assert _track_state_sends(mount) == []
+    assert mount.track_rate == track_rates.LUNAR
+    assert ["MOUNT", "Track rate Lunar"] not in _messages(mount)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    assert mount.status_text() == "No tracking Lunar"
+    mount.client.sent.clear()
+    _reload(mount, tracking=True)
+    assert mount.client.sent == [TRACK_ON, LUNAR]
+    assert mount.status_text() == "Tracking Lunar"
+
+
+def test_custom_rates_wait_for_tracking_on(monkeypatch):
+    """A driver without TRACK_LUNAR gets the custom rates of the Moon at
+    tracking on, computed at that moment."""
+    rates = Mock(return_value=(0.0001, 0.0))
+    monkeypatch.setattr(track_rates, "body_rates", rates)
+    mount = _mount(tracking=False)
+    mount.shared_state.location.return_value = Location(
+        lat=50.0, lon=4.0, altitude=0.0, lock=True
+    )
+    mount.shared_state.datetime.return_value = datetime.datetime.now(
+        datetime.timezone.utc
+    )
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.LUNAR)
+    assert _mode_sends(mount) == []
+    rates.assert_not_called()
+    mount.client.sent.clear()
+    _reload(mount, tracking=True)
+    assert mount.client.sent[:2] == [TRACK_ON, CUSTOM]
+    assert mount.client.sent[2][1] == "TELESCOPE_TRACK_RATE"
+    assert mount._body_custom_rate == track_rates.LUNAR
+    rates.assert_called_once()
+
+
+def test_a_second_moon_goto_sends_the_custom_rates_again(monkeypatch):
+    """The goto ends the custom rates with TRACK_SIDEREAL, but the driver
+    replies later. Until then the mode still shows TRACK_CUSTOM, which must
+    not count as the lunar rate of the next goto."""
+    rates = Mock(return_value=(0.0001, 0.0))
+    monkeypatch.setattr(track_rates, "body_rates", rates)
+    mount = _mount()
+    mount.shared_state.location.return_value = Location(
+        lat=50.0, lon=4.0, altitude=0.0, lock=True
+    )
+    mount.shared_state.datetime.return_value = datetime.datetime.now(
+        datetime.timezone.utc
+    )
+    mount.client.props["TELESCOPE_TRACK_MODE"].elements = {
+        "TRACK_SIDEREAL": False,
+        "TRACK_CUSTOM": True,
+    }
+    mount._body_custom_rate = track_rates.LUNAR
+    mount._custom_tracking = True
+    mount.track_rate = track_rates.LUNAR
+
+    def late_reply(device, name, element, on=True):
+        mount.client.sent.append(("switch", name, element))
+        return True
+
+    mount.client.set_switch = late_reply
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.LUNAR)
+    assert CUSTOM in mount.client.sent
+    assert mount._body_custom_rate == track_rates.LUNAR
+
+
+def test_no_custom_rate_updates_while_tracking_is_off():
+    mount = _mount(tracking=False)
+    mount._body_custom_rate = track_rates.LUNAR
+    mount._body_rate_time = 0.0
+    mount._body_rate_values = Mock(return_value={"TRACK_RATE_RA": 15.0})
+    mount.refresh_track_rate()
+    mount._body_rate_values.assert_not_called()
+    assert mount.client.sent == []
