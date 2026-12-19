@@ -1,10 +1,23 @@
 name: Web Integration Tests
+# Runs the Selenium web tests against a PiFinder with fake hardware, each
+# night and on request. A failure on the first run and on the --lf rerun
+# fails the job. If the repository has issues enabled, it also opens an
+# issue.
+#
+# A scheduled workflow runs only from the default branch of the repository.
 
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
+  contents: read
   issues: write
+
+concurrency:
+  group: web-integration-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   web-integration-tests:
@@ -94,6 +107,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "$(gh api "repos/${{ github.repository }}" --jq .has_issues)" != "true" ]; then
+            echo "Issues are off in this repository: no issue."
+            exit 0
+          fi
           gh issue create \
             --title "Web Integration Tests failed — $(date -u '+%Y-%m-%d %H:%M UTC')" \
             --body "Web integration tests failed on both the initial run and the --lf rerun.
