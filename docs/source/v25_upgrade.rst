@@ -109,5 +109,5 @@ or 0.2 at most. Try a lower value once you're out under the stars.
 
 That's it. Congratulations on your new PiFinder v2.5.
 
-See the :doc:`quick_start` for details on focusing and an introduction to the new software
-interface.
+See :ref:`user_guide:focus` in the User Guide for details on focusing, and the
+:doc:`user_guide` for an introduction to the new software interface.
