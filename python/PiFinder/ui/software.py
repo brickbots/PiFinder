@@ -1295,6 +1295,8 @@ class UISoftware(UIModule):
             "label": self._selected_version.get("label"),
             "version": self._selected_version.get("version"),
             "channel": self._selected_version.get("channel"),
+            # The upgrade sends a result report (ADR 0057) only with this.
+            "report": bool(self.config_object.get_option("upgrade_report", False)),
         }
         if not sys_utils.update_software(ref=ref, selection=selection):
             self._phase = "failed"

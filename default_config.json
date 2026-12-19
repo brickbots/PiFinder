@@ -182,6 +182,7 @@
     },
     "imu_threshold_scale": 1,
     "dev_mode": false,
+    "upgrade_report": false,
     "show_fps": false,
     "telemetry_record": false,
     "telemetry_raw_imu": false,

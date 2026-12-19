@@ -600,6 +600,34 @@ in {
   };
 
   # ---------------------------------------------------------------------------
+  # Upgrade result report (ADR 0057)
+  # ---------------------------------------------------------------------------
+  # Sends the result of the last upgrade to the delta server. The upgrade
+  # writes the report file only when the user set Upd Report to On, so this
+  # service does not start on other devices. It runs after the watchdog, which
+  # confirms the new system or goes back to the old one. A send that fails
+  # starts again 3 times, 10 minutes apart. After that, the next boot sends
+  # the report.
+  systemd.services.pifinder-upgrade-report = lib.mkIf (cfg.deltaUrl != "") {
+    description = "PiFinder upgrade result report";
+    after = [ "multi-user.target" "pifinder-watchdog.service" ];
+    wantedBy = [ "multi-user.target" ];
+    unitConfig = {
+      ConditionPathExists = "/var/lib/pifinder/upgrade-report.json";
+      StartLimitIntervalSec = "2h";
+      StartLimitBurst = 4;
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      WorkingDirectory = "/home/pifinder/PiFinder/python";
+      ExecStart = "${pifinderPythonEnv}/bin/python -m PiFinder.upgrade_report";
+      Environment = [ "PIFINDER_DELTA_URL=${cfg.deltaUrl}" ];
+      Restart = "on-failure";
+      RestartSec = "10min";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
   # PiFinder Boot Health Watchdog — self-arming trial/commit
   # ---------------------------------------------------------------------------
   # A generation is on probation until it has passed a health check once

@@ -1174,6 +1174,23 @@ On battery, **Install** shows only when the battery has 20% charge or more.  Bel
 screen asks you to plug in USB-C power.  An update keeps the running version until the
 switch, so a flat battery during the download leaves the PiFinder as it was.
 
+Update Report
+^^^^^^^^^^^^^^^^^^
+
+You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
+select User Pref..., then set Upd Report to On.  The setting is Off until you change it.
+
+When it is On, the PiFinder sends one short message to the PiFinder update server after each
+update.  The message has three items:
+
+* the version before the update,
+* the version that you selected,
+* the result: the update worked, it failed, the SD card was full, or the PiFinder went back
+  to the old version.
+
+The message has no name, no location and no number that identifies your PiFinder.  As with
+each download, the server sees the internet address that the message comes from.
+
 Press **SQUARE** in the list to check for new versions again.
 
 .. note::

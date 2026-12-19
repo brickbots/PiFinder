@@ -25,6 +25,26 @@ A device names itself in the `User-Agent` of its requests, so the server logs ca
 
 Nix sends the same text to `cache.nixos.org`. The version is not in `nix.conf`, because a build does not know its own label: two labels can name one store path.
 
+The `User-Agent` shows that an upgrade starts. It does not show how the upgrade ends. A device with **Upd Report** set to On sends the result ([ADR 0057](../adr/0057-upgrade-result-report-is-opt-in.md)):
+
+```mermaid
+sequenceDiagram
+    participant App as App (Software Upd)
+    participant Up as pifinder-upgrade
+    participant Rep as pifinder-upgrade-report
+    participant D as differ
+    App->>Up: selection file with "report": true
+    Note over Up: write upgrade-report.json (from, to, target)
+    alt The upgrade stops before the reboot
+        Up->>D: POST /update-result (failed or no-space)
+    else The device reboots
+        Note over Rep: after the boot watchdog
+        Rep->>D: POST /update-result (ok or rolled-back)
+    end
+```
+
+The file `/var/lib/pifinder/upgrade-report.json` stays until the differ answers. `pifinder-upgrade-report.service` starts at each boot while the file is there, and tries 4 times, 10 minutes apart.
+
 ```mermaid
 flowchart LR
     subgraph CI[GitHub Actions]

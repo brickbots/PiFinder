@@ -486,6 +486,24 @@ pifinder_menu = {
                                 },
                             ],
                         },
+                        {
+                            # TRANSLATORS: setting: send the result of a
+                            # software update to the PiFinder server
+                            "name": _("Upd Report"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "upgrade_report",
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": False,
+                                },
+                                {
+                                    "name": _("On"),
+                                    "value": True,
+                                },
+                            ],
+                        },
                     ],
                 },
                 {

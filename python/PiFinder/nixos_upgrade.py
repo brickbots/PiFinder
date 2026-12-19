@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates, diagnostics, generations, utils
+from PiFinder import delta_updates, diagnostics, generations, upgrade_report, utils
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -75,9 +75,11 @@ CACHES = (DEV_CACHE, RELEASE_CACHE)
 UPSTREAM_CACHE = "https://cache.nixos.org"
 
 STORE_PATH_RE = re.compile(r"/nix/store/[a-z0-9]+-[A-Za-z0-9._+=?,-]+")
-# The characters that the version keeps in the User-Agent. A label such as
-# "PR#700-381c91f" has a "#", which starts a comment in a nix.conf value.
-_USER_AGENT_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._+-]+")
+# The characters that a version keeps when it goes to a server. A label such
+# as "PR#700-381c91f" has a "#", which starts a comment in a nix.conf value.
+_VERSION_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._+-]+")
+# The delta server refuses a longer version in an upgrade report.
+MAX_VERSION_TOKEN = 64
 
 # nix's --dry-run prints e.g. "(0.0 KiB download, 894.9 MiB unpacked)". Attic
 # narinfos carry no compressed FileSize, so the unpacked figure is the only
@@ -231,17 +233,27 @@ def command(
     return result
 
 
+def version_token(version: str) -> str:
+    """`version` in the form that the servers get: "PR#700-381c91f" becomes
+    "PR-700-381c91f". "Unknown" for a version without a usable character."""
+    token = _VERSION_UNSAFE_RE.sub("-", version).strip("-")
+    return token[:MAX_VERSION_TOKEN] or "Unknown"
+
+
+def running_version_token() -> str:
+    """version_token of the build that runs now. Never raises: the text is
+    for the statistics of the servers only."""
+    try:
+        return version_token(utils.get_version())
+    except Exception as exc:
+        logger.warning("Could not read the running version: %s", exc)
+        return version_token("")
+
+
 def user_agent() -> str:
     """The User-Agent text of this device: "PiFinder/<version>", with the
-    version of the build that runs now. Never raises: the text is for the
-    statistics of the servers only."""
-    try:
-        version = utils.get_version()
-    except Exception as exc:
-        logger.warning("Could not read the version for the User-Agent: %s", exc)
-        version = ""
-    version = _USER_AGENT_UNSAFE_RE.sub("-", version).strip("-")
-    return f"PiFinder/{version or 'Unknown'}"
+    version of the build that runs now."""
+    return f"PiFinder/{running_version_token()}"
 
 
 def identify_requests() -> None:
@@ -711,6 +723,43 @@ def persist_current_build(store_path: str, selection: dict) -> None:
         remember_build_label(store_path, str(data["version"]))
     except OSError as exc:
         logger.warning("Could not persist current build metadata: %s", exc)
+
+
+def begin_report(store_path: str) -> bool:
+    """Record this upgrade for the result report (upgrade_report) when the
+    user set Upd Report to On: the app then puts "report" in the selection.
+    Without it, delete the record of an earlier upgrade. Returns whether this
+    upgrade has a record. Never raises."""
+    try:
+        selection = load_selection()
+        if not selection.get("report") or upgrade_report.report_url() is None:
+            upgrade_report.clear()
+            return False
+        target = selection.get("version") or selection.get("label")
+        # A build without a label reports the start of its store hash.
+        target = target or store_path.rsplit("/", 1)[-1][:8]
+        upgrade_report.begin(
+            running_version_token(), version_token(str(target)), store_path
+        )
+        return True
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not record the upgrade report: %s", exc)
+        return False
+
+
+def end_report(result: str | None) -> None:
+    """Send the report of an upgrade that ends before the reboot. With no
+    result, delete the record: the upgrade did not fail on this device. A
+    report that cannot go now stays for pifinder-upgrade-report.service.
+    Never raises."""
+    try:
+        if result is None:
+            upgrade_report.clear()
+            return
+        upgrade_report.finish(result)
+        upgrade_report.send_pending()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not send the upgrade report: %s", exc)
 
 
 def fallback_system(
@@ -1203,6 +1252,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
     terminal = False
     selected_unavailable = False
     store_path = ""
+    reporting = False
     try:
         write_status("starting")
         stop_btrfs_tidy()
@@ -1210,6 +1260,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         store_path = ref_file.read_text().strip()
         if not valid_store_path(store_path):
             raise UpgradeError(f"invalid store path: {store_path!r}")
+        reporting = begin_report(store_path)
 
         write_status("checking")
         # Open the delta session first: the server starts to patch this step
@@ -1289,12 +1340,16 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         terminal = True
         return 0
     except UnavailableError:
+        if reporting:
+            end_report(None)
         return 1
     except Exception as exc:
         logger.exception("upgrade failed: %s", exc)
         # A build that is gone or a cache that cannot be reached is not a
         # fault of the device: the status says it, and no record is written.
         if terminal or selected_unavailable:
+            if reporting:
+                end_report(None)
             return 1
         if is_no_space(exc):
             # Delete what the failed download left, so that the app and the
@@ -1305,9 +1360,13 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
             status = f"nospace {needed} {free}"
             write_status(status)
             write_diagnostics("update-nospace", status, store_path, exc)
+            if reporting:
+                end_report(upgrade_report.NO_SPACE)
             return 1
         write_status("failed")
         write_diagnostics("update-failed", "failed", store_path, exc)
+        if reporting:
+            end_report(upgrade_report.FAILED)
         return 1
 
 
