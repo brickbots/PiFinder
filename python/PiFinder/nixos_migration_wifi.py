@@ -4,6 +4,9 @@ Runs during the pre-migration phase on Debian, before reboot into the
 initramfs. Keyfiles get staged into the initramfs build dir and the
 init script just copies them into the new rootfs — much safer than
 generating them in busybox shell after the rootfs has been formatted.
+
+pios_wifi.py reads the file and makes each keyfile. wifi_spec.py has the
+rules for a name and a password.
 """
 
 from __future__ import annotations
@@ -16,125 +19,7 @@ import uuid
 from pathlib import Path
 from typing import Callable, Iterable, List, Optional
 
-
-WPA_NETWORK_OPEN = re.compile(r"^\s*network\s*=\s*\{")
-WPA_NETWORK_CLOSE = re.compile(r"^\s*\}")
-WPA_KEY_VALUE = re.compile(r"^\s*([a-zA-Z0-9_]+)\s*=\s*(.*?)\s*$")
-
-HEX_PSK_RE = re.compile(r"^[0-9a-fA-F]{64}$")
-HEX_STRING_RE = re.compile(r"^(?:[0-9a-fA-F]{2})+$")
-
-
-class Network:
-    __slots__ = ("ssid", "psk")
-
-    def __init__(self, ssid: str, psk: Optional[str]) -> None:
-        self.ssid = ssid
-        self.psk = psk
-
-    def __eq__(self, other: object) -> bool:
-        return (
-            isinstance(other, Network)
-            and self.ssid == other.ssid
-            and self.psk == other.psk
-        )
-
-    def __repr__(self) -> str:
-        psk_repr = "None" if self.psk is None else f"<{len(self.psk)}c>"
-        return f"Network(ssid={self.ssid!r}, psk={psk_repr})"
-
-
-def _unquote(value: str) -> str:
-    """Strip a single surrounding pair of double quotes if present."""
-    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
-        return value[1:-1]
-    return value
-
-
-def _parse_ssid(value: str) -> str:
-    """Decode a wpa_supplicant ssid value.
-
-    Quoted values are plain strings. Unquoted values are hex-encoded byte
-    strings per wpa_supplicant syntax — decode them here, or the network
-    name ends up mangled; surrogateescape keeps non-UTF-8 SSID bytes
-    round-trippable into the keyfile byte list.
-    """
-    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
-        return value[1:-1]
-    if HEX_STRING_RE.fullmatch(value):
-        return bytes.fromhex(value).decode("utf-8", "surrogateescape")
-    return value
-
-
-def parse_wpa_supplicant_conf(text: str) -> List[Network]:
-    """Parse the subset of wpa_supplicant.conf we care about.
-
-    Recognises `network={ ... }` blocks containing `ssid=` and `psk=`.
-    Quoted values get their outer quotes stripped. Unquoted PSKs (the
-    64-hex-char pre-shared-key form) are kept verbatim — NetworkManager
-    accepts both. Networks without an SSID are skipped.
-
-    Returns the networks in declaration order.
-    """
-    networks: List[Network] = []
-    in_net = False
-    ssid: Optional[str] = None
-    psk: Optional[str] = None
-
-    for raw_line in text.splitlines():
-        line = raw_line.split("#", 1)[0].strip()
-        if not line:
-            continue
-
-        if WPA_NETWORK_OPEN.match(line):
-            in_net = True
-            ssid = None
-            psk = None
-            continue
-
-        if WPA_NETWORK_CLOSE.match(line):
-            if in_net and ssid is not None:
-                networks.append(Network(ssid=ssid, psk=psk))
-            in_net = False
-            ssid = None
-            psk = None
-            continue
-
-        if not in_net:
-            continue
-
-        match = WPA_KEY_VALUE.match(line)
-        if not match:
-            continue
-        key, value = match.group(1), match.group(2)
-        if key == "ssid":
-            ssid = _parse_ssid(value)
-        elif key == "psk":
-            psk = _unquote(value)
-
-    return networks
-
-
-def ssid_to_bytelist(ssid: str) -> str:
-    """Encode an SSID as a NetworkManager keyfile byte list (`97;112;...`).
-
-    NM's keyfile format documents exactly two ssid forms: a plain string and
-    a semicolon-separated list of DECIMAL byte values. Anything else (hex,
-    0x-prefixed or not) is silently kept as a literal-string SSID, mangling
-    the network name so the device can never join it. surrogateescape
-    restores non-UTF-8 bytes captured from wpa_supplicant's hex ssid form.
-    """
-    return "".join(f"{b};" for b in ssid.encode("utf-8", "surrogateescape"))
-
-
-def escape_keyfile_value(value: str) -> str:
-    """Escape characters that have meaning in NM keyfile values.
-
-    Backslash and semicolon are the only special characters in a plain
-    string value. (The byte-list format uses the semicolon as separator,
-    but we don't use that for the PSK.)
-    """
-    return value.replace("\\", "\\\\").replace(";", "\\;")
+from PiFinder import pios_wifi, wifi_spec
 
 
 _SAFE_FN_CHARS = re.compile(r"[^A-Za-z0-9._-]")
@@ -153,75 +38,23 @@ def sanitize_filename(ssid: str) -> str:
     return cleaned
 
 
-def build_keyfile(
-    ssid: str,
-    psk: Optional[str],
-    connection_uuid: Optional[str] = None,
-) -> str:
-    """Build a NetworkManager keyfile body for a single WiFi connection.
-
-    `psk=None` produces an open-network keyfile (no [wifi-security]).
-    `connection_uuid=None` generates a fresh v4 UUID.
-    """
-    if connection_uuid is None:
-        connection_uuid = str(uuid.uuid4())
-
-    id_escaped = escape_keyfile_value(ssid)
-    ssid_encoded = ssid_to_bytelist(ssid)
-
-    lines = [
-        "[connection]",
-        f"id={id_escaped}",
-        f"uuid={connection_uuid}",
-        "type=wifi",
-        "autoconnect=true",
-        "",
-        "[wifi]",
-        "mode=infrastructure",
-        f"ssid={ssid_encoded}",
-        "",
-    ]
-
-    if psk is not None and psk != "":
-        psk_escaped = escape_keyfile_value(psk)
-        lines.extend(
-            [
-                "[wifi-security]",
-                "key-mgmt=wpa-psk",
-                f"psk={psk_escaped}",
-                "",
-            ]
-        )
-
-    lines.extend(
-        [
-            "[ipv4]",
-            "method=auto",
-            "",
-            "[ipv6]",
-            "method=auto",
-            "",
-        ]
-    )
-    return "\n".join(lines)
-
-
 def emit_keyfiles(
-    networks: Iterable[Network],
+    networks: Iterable[pios_wifi.WpaNetwork],
     output_dir: Path,
     uuid_factory: Callable[[], str] = lambda: str(uuid.uuid4()),
 ) -> List[Path]:
     """Write a keyfile per network into `output_dir`.
 
     Filenames are based on a sanitised SSID; collisions get a numeric
-    suffix. Files are mode 0600. Returns the list of paths written.
+    suffix. Files are mode 0600. A network that cannot be written does not
+    stop the others. Returns the list of paths written.
     """
     output_dir.mkdir(parents=True, exist_ok=True)
     written: List[Path] = []
     used: set = set()
 
     for net in networks:
-        base = sanitize_filename(net.ssid)
+        base = sanitize_filename(wifi_spec.ssid_text(net.ssid))
         name = base
         n = 1
         while name in used:
@@ -230,12 +63,22 @@ def emit_keyfiles(
         used.add(name)
 
         path = output_dir / f"{name}.nmconnection"
-        body = build_keyfile(net.ssid, net.psk, connection_uuid=uuid_factory())
-        path.write_text(body)
-        os.chmod(path, 0o600)
+        try:
+            body = pios_wifi.keyfile(net, connection_uuid=uuid_factory())
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as keyfile:
+                keyfile.write(body)
+            os.chmod(path, 0o600)
+        except (OSError, ValueError) as exc:
+            print(f"No keyfile for the network {name}: {exc}", file=sys.stderr)
+            continue
         written.append(path)
 
     return written
+
+
+def _report(message: str) -> None:
+    print(f"WiFi: {message}", file=sys.stderr)
 
 
 def _main(argv: Optional[List[str]] = None) -> int:
@@ -248,7 +91,7 @@ def _main(argv: Optional[List[str]] = None) -> int:
     parser.add_argument(
         "--wpa-conf",
         required=True,
-        help="Path to the source wpa_supplicant.conf file.",
+        help="Path to the source wpa_supplicant.conf file, or - for stdin.",
     )
     parser.add_argument(
         "--out",
@@ -257,14 +100,18 @@ def _main(argv: Optional[List[str]] = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    src = Path(args.wpa_conf)
-    if not src.exists():
-        print(f"wpa_supplicant.conf not found at {src}", file=sys.stderr)
-        return 0
+    if args.wpa_conf == "-":
+        data = sys.stdin.buffer.read()
+    else:
+        src = Path(args.wpa_conf)
+        if not src.exists():
+            print(f"wpa_supplicant.conf not found at {src}", file=sys.stderr)
+            return 0
+        data = src.read_bytes()
 
-    networks = parse_wpa_supplicant_conf(src.read_text())
+    networks = pios_wifi.client_networks(data, _report)
     if not networks:
-        print(f"No networks parsed from {src}", file=sys.stderr)
+        print(f"No networks parsed from {args.wpa_conf}", file=sys.stderr)
         return 0
 
     written = emit_keyfiles(networks, Path(args.out))

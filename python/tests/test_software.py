@@ -19,6 +19,7 @@ from PiFinder.ui.software import (
     _UNLOCK_SEQUENCE,
     UIMigrationConfirm,
     UIMigrationProgress,
+    UISoftware,
     on_battery,
 )
 from PiFinder.types.hardware import BatteryState, ChargeStatus
@@ -320,6 +321,57 @@ class TestMigrationVersionInfoFromManifest:
         assert _migration_version_info_from_manifest() is None
 
     @patch("PiFinder.ui.software.requests.get")
+    def test_ignores_keys_read_by_2_6_4(self, mock_get, _mock_head):
+        mock_get.return_value = _mock_json_response(
+            _manifest(
+                stable=[
+                    _migration_entry(
+                        "3.0.0",
+                        url_key="migration_v2_url",
+                        sha256_url_key="migration_v2_sha256_url",
+                    )
+                ]
+            )
+        )
+        assert _migration_version_info_from_manifest() is None
+
+    @patch("PiFinder.ui.software.requests.get")
+    def test_null_keys_are_no_tarball(self, mock_get, _mock_head):
+        entry = _migration_entry("3.0.0", with_urls=False)
+        entry[MIGRATION_URL_KEY] = None
+        entry[MIGRATION_SHA256_URL_KEY] = None
+        mock_get.return_value = _mock_json_response(_manifest(stable=[entry]))
+        assert _migration_version_info_from_manifest() is None
+
+    @pytest.mark.parametrize(
+        "channels",
+        [
+            None,
+            [],
+            "text",
+            {"stable": None, "beta": "text", "unstable": 3},
+            {"stable": [None, "text", 3, [], {}]},
+            {"beta": [{"available": True}]},
+        ],
+    )
+    @patch("PiFinder.ui.software.requests.get")
+    def test_odd_manifest_is_no_tarball(self, mock_get, _mock_head, channels):
+        mock_get.return_value = _mock_json_response({"channels": channels})
+        assert _migration_version_info_from_manifest() is None
+
+    @patch("PiFinder.ui.software.requests.get")
+    def test_odd_entries_do_not_hide_a_good_one(self, mock_get, _mock_head):
+        mock_get.return_value = _mock_json_response(
+            {
+                "channels": {
+                    "beta": [None, "text", {"available": True}],
+                    "unstable": [_migration_entry("nixos-abc")],
+                }
+            }
+        )
+        assert _migration_version_info_from_manifest()["version"] == "nixos-abc"
+
+    @patch("PiFinder.ui.software.requests.get")
     def test_none_when_no_migration_entries(self, mock_get, _mock_head):
         mock_get.return_value = _mock_json_response(_manifest())
         assert _migration_version_info_from_manifest() is None
@@ -425,6 +477,124 @@ class TestMigrationProgressBack:
         assert self._screen("Not supported", terminal=True).key_left() is True
 
 
+@pytest.mark.unit
+class TestMigrationProgressStart:
+    @pytest.fixture(autouse=True)
+    def _gettext(self, monkeypatch):
+        monkeypatch.setattr(builtins, "_", lambda text: text, raising=False)
+
+    def _screen(self, display_class_name, resolution):
+        screen = UIMigrationProgress.__new__(UIMigrationProgress)
+        screen._version_info = {"version": "3.1.3", "migration_url": _NIXOS_URL}
+        screen._status = ""
+        screen._terminal_failure = False
+        screen._status_layout = MagicMock()
+        screen.display_class = type(display_class_name, (), {})()
+        screen.display_class.resolution = resolution
+        return screen
+
+    @patch("PiFinder.ui.software.sys_utils")
+    def test_other_display_ends_the_screen(self, mock_sys_utils):
+        screen = self._screen("DisplayST7789", (240, 240))
+        screen._start_migration()
+        mock_sys_utils.start_nixos_migration.assert_not_called()
+        assert screen._status == "Not supported"
+        screen._status_layout.set_text.assert_called_with("Not supported")
+        assert screen._failed()
+
+    @patch("PiFinder.ui.software.sys_utils")
+    def test_start_error_ends_the_screen(self, mock_sys_utils):
+        mock_sys_utils.start_nixos_migration.side_effect = ValueError("no checksum")
+        screen = self._screen("DisplaySSD1351", (128, 128))
+        screen._start_migration()
+        assert screen._status == "Failed: no checksum"
+        assert screen._failed()
+
+    @patch("PiFinder.ui.software.sys_utils")
+    def test_supported_display_starts(self, mock_sys_utils):
+        screen = self._screen("DisplaySSD1351", (128, 128))
+        screen._start_migration()
+        info = mock_sys_utils.start_nixos_migration.call_args.args[0]
+        assert info["display_class"] == "DisplaySSD1351"
+        assert info["display_resolution"] == [128, 128]
+        assert not screen._failed()
+
+    @patch("PiFinder.ui.software.time.sleep")
+    @patch("PiFinder.ui.software.sys_utils")
+    def test_terminal_failure_ignores_stale_progress_file(
+        self, mock_sys_utils, _mock_sleep
+    ):
+        mock_sys_utils.start_nixos_migration.side_effect = ValueError("no checksum")
+        mock_sys_utils.get_migration_progress.return_value = {
+            "percent": 40,
+            "status": "FAILED: stale error",
+        }
+        screen = self._screen("DisplaySSD1351", (128, 128))
+        screen._progress = -1
+        screen.display_class.titlebar_height = 16
+        screen.display_class.resY = 128
+        screen.clear_screen = MagicMock()
+        screen.screen_update = MagicMock()
+        screen.draw = MagicMock()
+        screen.fonts = MagicMock()
+        screen.colors = MagicMock()
+        screen._LEFT_ARROW = "<"
+
+        screen._start_migration()
+        screen.update()
+
+        mock_sys_utils.get_migration_progress.assert_not_called()
+        assert screen._status == "Failed: no checksum"
+        assert screen._progress == -1
+
+
+@pytest.mark.unit
+class TestGateOffer:
+    def _screen(self):
+        screen = UISoftware.__new__(UISoftware)
+        screen._migration_offered = False
+        screen._release_version = "-.-.-"
+        screen._trigger_migration = MagicMock()
+        return screen
+
+    @patch("PiFinder.ui.software.requests.get")
+    @patch("PiFinder.ui.software._migration_version_info_from_manifest")
+    @patch("PiFinder.ui.software._fetch_migration_config")
+    def test_open_gate_offers_one_time(self, mock_config, mock_info, mock_get):
+        mock_config.return_value = {MIGRATION_GATE_FLAG: True}
+        mock_info.return_value = {"version": "3.1.3", "migration_url": _NIXOS_URL}
+        release = MagicMock()
+        release.status_code = 200
+        release.text = "2.6.5\n"
+        mock_get.return_value = release
+        screen = self._screen()
+
+        screen.get_release_version()
+        screen._trigger_migration.assert_called_once_with(mock_info.return_value)
+        assert screen._release_version == "-.-.-"
+
+        # After Cancel the screen checks again. It shows the usual update.
+        screen.get_release_version()
+        screen._trigger_migration.assert_called_once()
+        assert screen._release_version == "2.6.5"
+
+    @patch("PiFinder.ui.software.requests.get")
+    @patch("PiFinder.ui.software._migration_version_info_from_manifest")
+    @patch("PiFinder.ui.software._fetch_migration_config")
+    def test_open_gate_without_tarball(self, mock_config, mock_info, mock_get):
+        mock_config.return_value = {MIGRATION_GATE_FLAG: True}
+        mock_info.return_value = None
+        release = MagicMock()
+        release.status_code = 200
+        release.text = "2.6.5\n"
+        mock_get.return_value = release
+        screen = self._screen()
+
+        screen.get_release_version()
+        screen._trigger_migration.assert_not_called()
+        assert screen._release_version == "2.6.5"
+
+
 def _load_migration_calc():
     path = Path(__file__).parent.parent / "scripts" / "nixos_migration_calc.py"
     spec = importlib.util.spec_from_file_location("nixos_migration_calc", path)
@@ -466,6 +636,7 @@ def test_migration_free_space_decides(free_gib, ok):
         patch.object(calc, "get_ram_mb", return_value=1849),
         patch.object(calc, "get_sd_size_bytes", return_value=15_931_539_456),
         patch.object(calc, "get_free_space_gb", return_value=free_gib),
+        patch.object(calc, "get_kept_download_gb", return_value=0.0),
         patch.object(calc, "get_wifi_mode", return_value="Client"),
         patch.object(calc, "get_root_source", return_value=calc.EXPECTED_ROOT),
         patch.object(
@@ -478,3 +649,29 @@ def test_migration_free_space_decides(free_gib, ok):
     assert checks["all_ok"] is ok
     assert checks["sd_gb"] == 15.9
     assert "sd_ok" not in checks
+
+
+@pytest.mark.unit
+def test_migration_kept_download_counts_as_free(tmp_path):
+    """A second run after a download has less free space and still passes."""
+    calc = _load_migration_calc()
+    tarball = tmp_path / "tarball"
+    part = tmp_path / "tarball.part"
+    tarball.write_bytes(b"x" * 1024)
+    assert calc.get_kept_download_gb((str(tarball), str(part))) == 1024 / 1024**3
+    with (
+        patch.object(calc, "get_model", return_value="Raspberry Pi 4 Model B Rev 1.4"),
+        patch.object(calc, "get_ram_mb", return_value=1849),
+        patch.object(calc, "get_sd_size_bytes", return_value=15_931_539_456),
+        patch.object(calc, "get_free_space_gb", return_value=3.2),
+        patch.object(calc, "get_kept_download_gb", return_value=1.1),
+        patch.object(calc, "get_wifi_mode", return_value="Client"),
+        patch.object(calc, "get_root_source", return_value=calc.EXPECTED_ROOT),
+        patch.object(
+            calc, "get_partition_count", return_value=calc.EXPECTED_PARTITION_COUNT
+        ),
+        patch.object(Path, "is_block_device", return_value=True),
+    ):
+        checks = calc.check_all("DisplaySSD1351", "128x128")
+    assert checks["free_ok"] is True
+    assert checks["free_gb"] == 4.3
