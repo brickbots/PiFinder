@@ -7073,6 +7073,18 @@ msgstr "Historique des observations"
 msgid "logged as"
 msgstr "enregistré comme"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "Observer"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "Configuration"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "Système"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

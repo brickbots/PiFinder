@@ -45,6 +45,7 @@ def mount_status(
     dec_deg: Optional[float] = None,
     parked: bool = False,
     tracking_off: bool = False,
+    track_rate: str = "sidereal",
     target_ra_deg: Optional[float] = None,
     target_dec_deg: Optional[float] = None,
     mount_type: str = "",
@@ -60,6 +61,7 @@ def mount_status(
         error_count=error_count,
         parked=parked,
         tracking_off=tracking_off,
+        track_rate=track_rate,
         ra_deg=ra_deg,
         dec_deg=dec_deg,
         target_ra_deg=target_ra_deg,
@@ -74,6 +76,9 @@ class FakeConfig:
 
     def set_option(self, option, value) -> None:
         self.options[option] = value
+
+    def get_option(self, option, default=None):
+        return self.options.get(option, default)
 
 
 def make_shared_state(phase="MOUNT_STOPPED", solved=True):
@@ -100,7 +105,9 @@ def clock():
 
 @pytest.fixture
 def device(clock):
-    return IndiDevice(make_shared_state(), Queue(), Queue(), clock=clock)
+    return IndiDevice(
+        make_shared_state(), Queue(), Queue(), clock=clock, load_config=FakeConfig
+    )
 
 
 def parse(messages: list[str]) -> list[ET.Element]:
@@ -274,7 +281,14 @@ def test_goto_with_mount_goes_to_mount_control(device, clock):
     answer = goto(device, 5.5, 22.0)
     assert answer[0].get("state") == "Busy"
     commands = drain(device.mount_queue)
-    assert commands == [{"type": "goto_target", "ra": 82.5, "dec": 22.0}]
+    assert commands == [
+        {
+            "type": "goto_target",
+            "ra": 82.5,
+            "dec": 22.0,
+            "track_rate": "sidereal",
+        }
+    ]
     # The PiFinder shows the target too, in J2000.
     ra_j2000, dec_j2000 = calc_utils.jnow_to_j2000(82.5, 22.0, DT)
     assert drain(device.ui_queue) == [
@@ -340,7 +354,12 @@ def test_goto_of_a_parked_mount_is_refused(device):
     assert answer[0].get("message") == "Mount parked"
     # Mount control refuses it too, and shows why on the PiFinder.
     assert drain(device.mount_queue) == [
-        {"type": "goto_target", "ra": 82.5, "dec": 22.0}
+        {
+            "type": "goto_target",
+            "ra": 82.5,
+            "dec": 22.0,
+            "track_rate": "sidereal",
+        }
     ]
 
 
@@ -362,7 +381,12 @@ def test_goto_with_mount_and_no_time_still_moves_the_mount(device):
     answer = goto(device, 5.5, 22.0)
     assert answer[0].get("state") == "Busy"
     assert drain(device.mount_queue) == [
-        {"type": "goto_target", "ra": 82.5, "dec": 22.0}
+        {
+            "type": "goto_target",
+            "ra": 82.5,
+            "dec": 22.0,
+            "track_rate": "sidereal",
+        }
     ]
     assert drain(device.ui_queue) == []
 
@@ -756,34 +780,130 @@ def test_client_park_times_out_with_alert(device, clock):
     assert vector.get("message") == "Mount did not park"
 
 
-def set_track_mode(device: IndiDevice) -> ET.Element:
+def set_track_mode(device: IndiDevice, element: str) -> ET.Element:
+    modes = ("TRACK_SIDEREAL", "TRACK_LUNAR", "TRACK_SOLAR")
     return parse(
         device.handle(
-            new_vector("Switch", "TELESCOPE_TRACK_MODE", {"TRACK_SIDEREAL": "On"})
+            new_vector(
+                "Switch",
+                "TELESCOPE_TRACK_MODE",
+                {mode: "On" if mode == element else "Off" for mode in modes},
+            )
         )
     )[0]
 
 
+def on_elements(elem: ET.Element) -> list[str]:
+    return [name for name, on in values(elem).items() if on == "On"]
+
+
 @pytest.mark.unit
-def test_track_mode_is_sidereal(device):
+@pytest.mark.parametrize(
+    "rate, element",
+    [
+        ("sidereal", "TRACK_SIDEREAL"),
+        ("lunar", "TRACK_LUNAR"),
+        ("solar", "TRACK_SOLAR"),
+    ],
+)
+def test_track_mode_is_the_rate_of_the_mount(device, rate, element):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", track_rate=rate
+    )
     (vector,) = named(device.updates(), "TELESCOPE_TRACK_MODE")
-    assert values(vector) == {"TRACK_SIDEREAL": "On"}
+    assert on_elements(vector) == [element]
     assert vector.get("state") == "Ok"
-    answer = set_track_mode(device)
-    assert answer.get("state") == "Ok"
-    assert drain(device.mount_queue) == []
-    assert drain(device.ui_queue) == []
     assert named(device.updates(), "TELESCOPE_TRACK_MODE") == []
 
 
 @pytest.mark.unit
+def test_track_mode_with_tracking_off_is_the_stored_rate(device):
+    """The rate that tracking on uses. The state stays Ok: the Tracking
+    switch shows Off."""
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", tracking_off=True, track_rate="lunar"
+    )
+    out = device.updates()
+    (vector,) = named(out, "TELESCOPE_TRACK_MODE")
+    assert on_elements(vector) == ["TRACK_LUNAR"]
+    assert vector.get("state") == "Ok"
+    (tracking,) = named(out, "TELESCOPE_TRACK_STATE")
+    assert values(tracking)["TRACK_ON"] == "Off"
+
+
+@pytest.mark.unit
+def test_track_mode_keeps_its_value_without_mount(device):
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", track_rate="solar"
+    )
+    device.updates()
+    device.shared_state.mount_status.return_value = None
+    (vector,) = named(device.updates(), "TELESCOPE_TRACK_MODE")
+    assert on_elements(vector) == ["TRACK_SOLAR"]
+    assert vector.get("state") == "Idle"
+
+
+@pytest.mark.unit
+def test_client_track_mode_sets_the_track_rate_setting(clock):
+    cfg = FakeConfig()
+    cfg.options["mount_control_track_rate"] = "auto"
+    device = IndiDevice(
+        make_shared_state(), Queue(), Queue(), clock=clock, load_config=lambda: cfg
+    )
+    device.updates()
+    answer = set_track_mode(device, "TRACK_LUNAR")
+    assert answer.get("state") == "Ok"
+    assert on_elements(answer) == ["TRACK_LUNAR"]
+    # A fixed rate, through the same path as the PiFinder menu.
+    assert cfg.options == {"mount_control_track_rate": "lunar"}
+    assert drain(device.ui_queue) == ["reload_config"]
+    assert drain(device.mount_queue) == [{"type": "set_track_rate", "rate": "lunar"}]
+    # The client sees Lunar until the mount status shows it, at most
+    # TRACKING_APPLY_S.
+    assert named(device.updates(), "TELESCOPE_TRACK_MODE") == []
+    clock.now += indi_device.TRACKING_APPLY_S + 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, track_rate="lunar"
+    )
+    assert named(device.updates(), "TELESCOPE_TRACK_MODE") == []
+    # A client goto keeps the fixed rate.
+    goto(device, 5.5, 22.0)
+    assert drain(device.mount_queue)[0]["track_rate"] == "lunar"
+
+
+@pytest.mark.unit
+def test_client_track_mode_that_the_mount_does_not_take(clock):
+    cfg = FakeConfig()
+    device = IndiDevice(
+        make_shared_state(), Queue(), Queue(), clock=clock, load_config=lambda: cfg
+    )
+    device.updates()
+    set_track_mode(device, "TRACK_SOLAR")
+    clock.now += indi_device.TRACKING_APPLY_S + 1
+    device.shared_state.mount_status.return_value = mount_status(
+        "MOUNT_TRACKING", clock.now, track_rate="sidereal"
+    )
+    (vector,) = named(device.updates(), "TELESCOPE_TRACK_MODE")
+    assert on_elements(vector) == ["TRACK_SIDEREAL"]
+
+
+@pytest.mark.unit
 def test_track_mode_without_mount(clock):
-    device = IndiDevice(make_shared_state(phase=None), Queue(), Queue(), clock=clock)
+    cfg = FakeConfig()
+    device = IndiDevice(
+        make_shared_state(phase=None),
+        Queue(),
+        Queue(),
+        clock=clock,
+        load_config=lambda: cfg,
+    )
     (vector,) = named(device.updates(), "TELESCOPE_TRACK_MODE")
     assert vector.get("state") == "Idle"
-    answer = set_track_mode(device)
+    answer = set_track_mode(device, "TRACK_LUNAR")
     assert answer.get("state") == "Alert"
     assert answer.get("message") == "No mount"
+    assert cfg.options == {}
+    assert drain(device.mount_queue) == []
     assert named(device.updates(), "TELESCOPE_TRACK_MODE") == []
 
 

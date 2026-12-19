@@ -544,13 +544,16 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
         ({"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True}, "SAL-33", "EQ_GEM"),
         (None, "SAL-33", "EQ_GEM"),
         (None, "AZ-GTi Alt-Az WiFi", "ALTAZ"),
+        ({"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}, "SAL-33", "ALTAZ"),
     ],
 )
 def test_mount_type_for_the_status(elements, label, kind):
-    """The driver TELESCOPE_MOUNT_TYPE, else alt-az from the model label,
-    else EQ_GEM, the INDI default."""
+    """The driver TELESCOPE_MOUNT_TYPE or the OnStep MOUNT_TYPE, else alt-az
+    from the model label, else EQ_GEM, the INDI default."""
     props = dict(MOTION_DRIVER)
-    if elements is not None:
+    if elements is not None and "MOUNT_TYPE_ALTAZ" in elements:
+        props["MOUNT_TYPE"] = elements
+    elif elements is not None:
         props["TELESCOPE_MOUNT_TYPE"] = elements
     mount = _mount(MotionClient(props), "usb")
     mount.settings = MountSettings(True, label, "usb")

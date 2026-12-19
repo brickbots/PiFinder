@@ -7033,6 +7033,18 @@ msgstr "观测历史"
 msgid "logged as"
 msgstr "记录为"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "观测"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "设置"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "系统"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
