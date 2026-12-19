@@ -21,6 +21,8 @@ on:
       - python/pyproject.toml
       - python/uv.lock
       - .github/workflows/devshell-darwin.yml
+      - .github/actions/setup-nix/**
+      - .github/scripts/push_dev_shell.sh
   workflow_dispatch:
 
 concurrency:
@@ -38,23 +40,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: ./.github/actions/setup-nix
         with:
-          determinate: false
-          extra-conf: |
-            extra-substituters = https://cache.pifinder.io/pifinder
-            extra-trusted-public-keys = pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=
-
-      - name: Attic login for push
-        env:
-          ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
-        run: |
-          if [ -z "$ATTIC_TOKEN" ]; then
-            echo "No ATTIC_TOKEN — pull-only via the public substituter"
-            exit 0
-          fi
-          nix profile install nixpkgs#attic-client
-          attic login pifinder https://cache.pifinder.io "$ATTIC_TOKEN"
+          attic-token: ${{ secrets.ATTIC_TOKEN }}
 
       - name: Build the dev shell
         run: nix build .#devShells.aarch64-darwin.default -L --no-link
@@ -63,12 +51,8 @@ jobs:
         env:
           ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
         run: |
-          # mkShell's output records the shell environment, so its closure
-          # holds every package in the shell.
-          DEV_SHELL_PATH=$(nix build .#devShells.aarch64-darwin.default \
-            --json | jq -r '.[].outputs.out')
           if [ -n "$ATTIC_TOKEN" ]; then
-            attic push pifinder:pifinder "$DEV_SHELL_PATH"
+            .github/scripts/push_dev_shell.sh aarch64-darwin
           else
-            echo "No ATTIC_TOKEN — skipping push; build is verify-only"
+            echo "No ATTIC_TOKEN: the build is verify-only"
           fi

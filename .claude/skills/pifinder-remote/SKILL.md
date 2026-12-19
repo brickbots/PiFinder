@@ -4,14 +4,10 @@ description: >-
   Run the PiFinder app headlessly and drive it like a user — launch it with no
   pygame window or physical display, send keypad presses to navigate menus,
   capture the screen as a PNG, read live state (plate solve, location,
-  IMU, SQM), and stop it cleanly. Use this whenever you need to actually
-  operate or observe the running PiFinder UI rather than just read its code:
-  "launch/start/run PiFinder", "navigate to <menu/screen>", "take a screenshot
-  of PiFinder", "press UP/DOWN/SQUARE", "what's on the PiFinder screen", "what
-  is it solving / where is it pointing", "check the UI shows X", "reproduce
-  this UI bug", "drive the PiFinder interface", or "stop/shut down PiFinder".
-  Also use it to verify UI-affecting changes by running the app and looking at
-  the screen.
+  IMU, SQM), and stop it cleanly. Use this whenever a task needs the running
+  PiFinder UI rather than its code: starting or stopping the app, navigating
+  menus or pressing keys, taking screenshots, checking what the screen or the
+  solver shows, reproducing a UI bug, or verifying a UI-affecting change.
 ---
 
 # Driving PiFinder headlessly
@@ -24,9 +20,13 @@ navigate its menus, see exactly what's on screen, read its live state, and shut
 it down, all from the command line.
 
 Everything goes through one helper: **`scripts/pf_remote.py`** (Python standard
-library only — runs under any `python3`; it finds and uses the PiFinder venv
-itself when launching). Run `python3 <skill>/scripts/pf_remote.py -h` for the
-full command list.
+library only, so any `python3` runs it). Run it inside the flake dev shell
+(`nix develop` at the repo root, see CLAUDE.md). `launch` prefers a venv in
+the checkout (`python/venv`, `python/.venv`, `.venv` or `venv`). The dev shell
+makes none, so `launch` runs PiFinder with the interpreter that runs the
+script: the dev shell Python. Delete an old venv that is still in the
+checkout. `cedar-detect-server` comes from the dev shell `PATH`.
+Run `python3 <skill>/scripts/pf_remote.py -h` for the full command list.
 
 ## The loop
 
@@ -108,46 +108,11 @@ the screen is the ground truth, menu order changes between versions.
 
 ## Running in a git worktree
 
-A fresh worktree (one created via `git worktree add` or `EnterWorktree`) is
-missing two things PiFinder needs to start, because git worktrees only check
-out tracked files and don't share git-ignored files or submodule contents with
-the main checkout. Copy them in from the main checkout before the first
-`launch`:
-
-1. **Hipparcos catalog** — `astro_data/hip_main.dat` (~53 MB) is git-ignored
-   (see `python/.gitignore`) but required by `UIChart` / `UIAlign`. The chart
-   screen will crash on construction if it's missing.
-2. **`tetra3` submodule** — `python/PiFinder/tetra3/` is a git submodule
-   (`https://github.com/smroid/cedar-solve`). `git submodule update --init`
-   inside a worktree typically fails ("Unable to find current revision in
-   submodule path") because the submodule's git metadata isn't replicated to
-   the worktree. Copying the populated directory in from the main checkout is
-   the reliable path.
-
-Both copies are one-time per worktree. Run from the worktree root:
-
-```bash
-# Adjust MAIN to point at the main checkout (typically three dirs up from a
-# .claude/worktrees/<name>/ worktree).
-MAIN=../../..
-
-cp "$MAIN/astro_data/hip_main.dat" astro_data/
-cp -R "$MAIN/python/PiFinder/tetra3/." python/PiFinder/tetra3/
-```
-
-**Venv:** the worktree has no venv of its own and `pf_remote.py launch` only
-auto-discovers a venv *inside the repo it was invoked from* (`python/venv`,
-`python/.venv`, `.venv`, `venv`) — it does not cross into the main checkout
-to find one. So activate the main checkout's venv in your shell *before*
-launching, so `pf_remote` inherits it via `sys.executable`:
-
-```bash
-source "$MAIN/python/venv/bin/activate"   # or python/.venv if that's where yours is
-```
-
-Alternatively, point `pf_remote.py` at the main checkout with `--repo
-"$MAIN"` so it finds the venv there — but then it also runs PiFinder from
-that checkout, not your worktree, which defeats the purpose.
+A fresh worktree needs no copy step. `astro_data/hip_main.dat` and
+`astro_data/pifinder_objects.db` are tracked files. The solver (`cedar-solve`)
+is a uv dependency, not a submodule. Start `nix develop` in the worktree, then
+run `pf_remote.py` from it. `--repo PATH` runs PiFinder from another checkout
+instead, with the Python of the current shell.
 
 ## When startup fails
 
@@ -156,13 +121,13 @@ launch in a fresh checkout rebuilds the catalog cache (~90s, one time); later
 launches come up in a few seconds. If it times out:
 
 1. `python3 $S logs` — read the PiFinder/cedar startup logs.
-2. Confirm the venv exists (`python/venv` or `python/.venv`) and the object DB
-   is present (`astro_data/pifinder_objects.db`).
-3. If you're in a git worktree, confirm `astro_data/hip_main.dat` and
-   `python/PiFinder/tetra3/` are populated — see "Running in a git worktree".
-4. The API binds port 80 when it can, else 8080; `launch` probes both and
+2. Confirm that you run `pf_remote.py` inside the dev shell (`nix develop`).
+   Outside it, the PiFinder imports and `cedar-detect-server` are missing.
+   `launch` takes `cedar-detect-server` from the dev shell `PATH`. A
+   `cedar-detect-server*` file in `bin/` takes priority, and the repo has none.
+3. The API binds port 80 when it can, else 8080; `launch` probes both and
    records the winner. Pass `--base-url http://host:port` to override.
-5. If a previous run left something behind, `python3 $S kill` clears it.
+4. If a previous run left something behind, `python3 $S kill` clears it.
 
 ## Notes
 

@@ -43,45 +43,45 @@ jobs:
       FUZZ_SEED: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v5
-        with:
-          enable-cache: true
-      - name: Sync environment
-        run: uv sync --frozen
+      # The flake dev shell, built from python/uv.lock: the same Nix
+      # environment as the nox workflow, developers and the PiFinder.
+      - uses: ./.github/actions/setup-nix
+      - name: Build dev shell
+        run: nix develop ..#default -c true
       # A report command joins and deletes data files with the name
       # ".coverage.*", so each test set has a data file in covdata/.
       - name: Unit tests
         run: |
           mkdir -p covdata
-          uv run coverage run --context=unit --data-file=covdata/unit \
+          nix develop ..#default -c coverage run --context=unit --data-file=covdata/unit \
             -m pytest -q -m unit \
             || echo "::warning::The unit tests failed during the coverage run."
       - name: UI module tests
         run: |
-          uv run coverage run --context=ui-modules --data-file=covdata/ui-modules \
+          nix develop ..#default -c coverage run --context=ui-modules --data-file=covdata/ui-modules \
             -m pytest -q tests/test_ui_modules.py \
             || echo "::warning::The UI module tests failed during the coverage run."
       # The web tests need a Selenium grid, which CI does not have.
       - name: Integration tests
         run: |
-          uv run coverage run --context=integration --data-file=covdata/integration \
+          nix develop ..#default -c coverage run --context=integration --data-file=covdata/integration \
             -m pytest -q -m integration \
             --ignore=tests/test_ui_modules.py --ignore-glob='tests/test_web_*' \
             || echo "::warning::The integration tests failed during the coverage run."
       - name: UI fuzzer
         run: |
-          uv run coverage run --context=fuzz --data-file=covdata/fuzz \
+          nix develop ..#default -c coverage run --context=fuzz --data-file=covdata/fuzz \
             -m tools.ui_fuzz --runs "$FUZZ_RUNS" --seed "$FUZZ_SEED" \
             --out fuzz_findings \
             || echo "::warning::The UI fuzzer had a finding during the coverage run."
       - name: Reports
         run: |
-          uv run coverage combine --keep --data-file=covdata/all \
+          nix develop ..#default -c coverage combine --keep --data-file=covdata/all \
             covdata/unit covdata/ui-modules covdata/integration covdata/fuzz
-          uv run coverage html --data-file=covdata/all -d htmlcov
+          nix develop ..#default -c coverage html --data-file=covdata/all -d htmlcov
           {
             echo '## Line coverage'
-            uv run python -m tools.coverage_summary \
+            nix develop ..#default -c python -m tools.coverage_summary \
               unit=covdata/unit \
               ui-modules=covdata/ui-modules \
               integration=covdata/integration \

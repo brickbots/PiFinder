@@ -40,11 +40,15 @@ from PiFinder.types.hardware import BatteryState, HardwareCapabilities
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.software import UISoftware
 
+# The PWM class of the keypad light, or None where rpi_hardware_pwm is not
+# installed (it is only on the Pi, aarch64).
+_hardware_pwm: Any = None
 try:
     from rpi_hardware_pwm import HardwarePWM
+
+    _hardware_pwm = HardwarePWM
 except ImportError:
-    # Only on the Pi (aarch64).
-    HardwarePWM = None
+    pass
 
 if TYPE_CHECKING:
 
@@ -195,9 +199,9 @@ class KeypadLight:
     def __init__(self, cfg: config.Config, hardware: bool) -> None:
         self.cfg = cfg
         self.pwm = None
-        if hardware and HardwarePWM is not None:
+        if hardware and _hardware_pwm is not None:
             try:
-                self.pwm = HardwarePWM(pwm_channel=1, hz=120)
+                self.pwm = _hardware_pwm(pwm_channel=1, hz=120)
                 self.pwm.start(0)
             except Exception as exc:  # noqa: BLE001 - the light is optional
                 logger.warning("No keypad light: %s", exc)
