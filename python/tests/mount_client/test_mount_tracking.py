@@ -11,7 +11,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder import track_rates
+from PiFinder.mount_client import track_rates
 
 from PiFinder.mount_client import indi_drivers
 

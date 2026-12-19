@@ -5,7 +5,7 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from PiFinder import track_rates
+from PiFinder.mount_client import track_rates
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.composite_object import CompositeObject
 from PiFinder.mount_client.control import MountControlPhases

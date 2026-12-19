@@ -12,7 +12,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Optional
 
-from PiFinder.target_follow import BodyTarget
+from PiFinder.mount_client.target_follow import BodyTarget
 
 SIDEREAL = "sidereal"
 LUNAR = "lunar"

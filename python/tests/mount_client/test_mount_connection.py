@@ -17,7 +17,7 @@ from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import settings as mount_settings
 
 from PiFinder.mount_client import control_indi as mountcontrol_indi
-from PiFinder.mount_rate_signs import RateSigns, RateSignStore
+from PiFinder.mount_client.rate_signs import RateSigns, RateSignStore
 from PiFinder.mount_client.settings import MountSettings, Preset
 from PiFinder.mount_client.indi_client import IndiProperty
 from PiFinder.mount_client.control_indi import MountControlIndi, split_address

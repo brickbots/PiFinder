@@ -24,8 +24,13 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils, satellites
 from PiFinder.observing_nights import zone_for
-from PiFinder import target_follow, track_rates
-from PiFinder.target_follow import FollowStage, TargetFollow, angular_distance
+from PiFinder.mount_client import target_follow
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.target_follow import (
+    FollowStage,
+    TargetFollow,
+    angular_distance,
+)
 from PiFinder.state import SharedStateObj
 from PiFinder.utils import satellite_data_dir
 from PiFinder.types.mount import (
@@ -90,7 +95,7 @@ class MountControlPhases(Enum):
         MOUNT_SPIRAL_SEARCH:
             The mount has been commanded to a spiral search pattern to find a target.
         MOUNT_TARGET_FOLLOW:
-            The mount follows a moving target (see target_follow.py): a goto ahead
+            The mount follows a moving target (see mount_client/target_follow.py): a goto ahead
             of the satellite, then custom track rates or repeated gotos.
         MOUNT_RA_ROTATION:
             The mount turns only its RA axis by a set angle, for the polar

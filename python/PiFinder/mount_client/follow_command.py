@@ -1,7 +1,7 @@
 """The mount command that follows a catalog object which moves.
 
 A satellite, a comet or an asteroid moves against the stars. The mount
-process follows it (see target_follow.py) from a ``follow_target`` command.
+process follows it (see mount_client/target_follow.py) from a ``follow_target`` command.
 The command has all the data of the target, because the mount process has
 no catalogs: the elements of a satellite, or position samples of a comet or
 an asteroid.
@@ -14,7 +14,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from PiFinder import asteroids, calc_utils, comets, satellite_catalog
-from PiFinder.target_follow import FollowPoint, wrap_degrees
+from PiFinder.mount_client.target_follow import FollowPoint, wrap_degrees
 
 logger = logging.getLogger("FollowCommand")
 

@@ -15,7 +15,7 @@ import time
 import pytz
 
 from typing import Any, Callable, TYPE_CHECKING
-from PiFinder import track_rates
+from PiFinder.mount_client import track_rates
 from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
 from PiFinder import timez

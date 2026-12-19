@@ -18,11 +18,11 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from PiFinder import calc_utils, satellites, track_rates
+from PiFinder import calc_utils, satellites
 from PiFinder.mount_client import control_indi as mountcontrol_indi
-from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import indi_drivers, track_rates
 from PiFinder.calc_utils import FastAltAz
-from PiFinder.mount_rate_signs import RateSignStore
+from PiFinder.mount_client.rate_signs import RateSignStore
 from PiFinder.mount_client.report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
 from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
@@ -37,7 +37,7 @@ from PiFinder.mount_client.control import (
     ra_rotation_room,
     wrap180,
 )
-from PiFinder.target_follow import (
+from PiFinder.mount_client.target_follow import (
     MEET_SEARCH_MINUTES,
     FollowPoint,
     FollowStage,

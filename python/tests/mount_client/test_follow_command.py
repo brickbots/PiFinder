@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from PiFinder import follow_command
+from PiFinder.mount_client import follow_command
 from PiFinder.composite_object import CompositeObject
 
 pytestmark = pytest.mark.unit

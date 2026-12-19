@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from PiFinder.mount_rate_signs import AxisSign, RateSigns, RateSignStore
+from PiFinder.mount_client.rate_signs import AxisSign, RateSigns, RateSignStore
 
 pytestmark = pytest.mark.unit
 

@@ -6,7 +6,7 @@ from queue import Queue
 from typing import Collection, Optional
 from unittest.mock import Mock
 
-from PiFinder import track_rates
+from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.control import MountControlBase, MountControlPhases
 from PiFinder.state import Location, SharedStateObj
 

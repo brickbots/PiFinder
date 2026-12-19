@@ -36,8 +36,8 @@ from PiFinder.ui.ui_utils import (
 )
 from PiFinder import calc_utils
 from PiFinder import satellite_catalog
-from PiFinder import track_rates
-from PiFinder.follow_command import follow_command
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.follow_command import follow_command
 from PiFinder.mount_client.settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,

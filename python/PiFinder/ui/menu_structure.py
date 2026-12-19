@@ -25,7 +25,7 @@ from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
 from PiFinder.ui.lm_entry import UILMEntry
 import PiFinder.ui.callbacks as callbacks
-from PiFinder import track_rates
+from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF

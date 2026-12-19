@@ -27,14 +27,14 @@ from PiFinder import config, utils
 from PiFinder.mount_client import indi_drivers
 
 from PiFinder.mount_client import service as mount_service
-from PiFinder import track_rates
-from PiFinder.target_follow import SIDEREAL_DEG_PER_DAY, wrap_degrees
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.target_follow import SIDEREAL_DEG_PER_DAY, wrap_degrees
 from PiFinder.mount_client.indi_client import (
     TELESCOPE_INTERFACE,
     IndiClient,
     IndiProperty,
 )
-from PiFinder.mount_rate_signs import (
+from PiFinder.mount_client.rate_signs import (
     FILE_NAME as RATE_SIGNS_FILE_NAME,
     RateSigns,
     RateSignStore,

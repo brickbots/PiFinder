@@ -14,7 +14,9 @@ import pytest
 from skyfield.api import wgs84
 
 import PiFinder.satellites as satellites
-from PiFinder import main, target_follow, track_rates
+from PiFinder import main
+from PiFinder.mount_client import target_follow
+from PiFinder.mount_client import track_rates
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.mount_client.control import (
     MountControlBase,
@@ -22,7 +24,7 @@ from PiFinder.mount_client.control import (
     meet_text,
     next_pass_text,
 )
-from PiFinder.target_follow import (
+from PiFinder.mount_client.target_follow import (
     BodyTarget,
     FollowStage,
     SampledTarget,
@@ -34,7 +36,7 @@ from mount_fake import LOCATION, FakeMount
 
 pytestmark = pytest.mark.unit
 
-DATA = Path(__file__).parent / "data" / "satellites"
+DATA = Path(__file__).parents[1] / "data" / "satellites"
 
 
 @lru_cache(maxsize=None)

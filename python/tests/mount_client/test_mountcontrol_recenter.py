@@ -13,7 +13,7 @@ from PiFinder.mount_client.control import (
     MountControlBase,
     MountControlPhases,
 )
-from PiFinder import track_rates
+from PiFinder.mount_client import track_rates
 from PiFinder.state import SharedStateObj
 
 pytestmark = pytest.mark.unit
