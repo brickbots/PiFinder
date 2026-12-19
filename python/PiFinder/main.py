@@ -34,11 +34,11 @@ from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
-from PiFinder import goto_target
+from PiFinder.telescope_server import goto_target
 from PiFinder import utils
 from PiFinder import timez
 from PiFinder import keyboard_interface
-from PiFinder import mount_network
+from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
 from PiFinder.types.mount import keeps_awake
@@ -86,9 +86,15 @@ logger = logging.getLogger("main")
 # so the main process does not load tetra3, grpc or flask.
 run_web_server = lazy_import.lazy_function("PiFinder.server", "run_server")
 run_solver = lazy_import.lazy_function("PiFinder.solver", "solver")
-run_pos_server = lazy_import.lazy_function("PiFinder.pos_server", "run_server")
-run_mount_control = lazy_import.lazy_function("PiFinder.mountcontrol_indi", "run")
-run_indi_device = lazy_import.lazy_function("PiFinder.indi_device", "run")
+run_pos_server = lazy_import.lazy_function(
+    "PiFinder.telescope_server.lx200", "run_server"
+)
+run_mount_control = lazy_import.lazy_function(
+    "PiFinder.mount_client.control_indi", "run"
+)
+run_indi_device = lazy_import.lazy_function(
+    "PiFinder.telescope_server.indi_device", "run"
+)
 align_on_radec = lazy_import.lazy_function("PiFinder.ui.align", "align_on_radec")
 
 # The UI uses these modules only after it shows the first screen.
@@ -996,8 +1002,6 @@ def main(
         _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
         _new_filter.load_from_config(cfg)
         catalogs.set_catalog_filter(_new_filter)
-        # The number of the last GoTo target with no catalog object.
-        push_sequence = 0
 
         # The result of a satellite download that the user asked for with
         # "Update now" in the Sat groups menu shows on any screen.
@@ -1017,6 +1021,9 @@ def main(
         # Trigger background loading so catalog is ready when needed
         chart_gen.ensure_catalog_loading()
         logger.info("   Gaia chart background loading started")
+
+        # The number of the last GoTo target with no catalog object.
+        push_sequence = 0
 
         console.write("   Menus")
         console.update()

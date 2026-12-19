@@ -1030,16 +1030,16 @@ Setting                    Meaning
 ``noise_arcsec``           The random error of one solve (default 10).
 ``failure_rate``           The part of the solves that fail, from 0 to 1.
 ``roll_deg``               The roll of the solves.
-``polar_error_alt_deg``,   The polar error: the polar axis of the mount points
-``polar_error_az_deg``     this much higher and farther east than the pole. It
-                           needs ``latitude_deg`` and ``longitude_deg``, the site
-                           of the mount.
 ``tracking``               False: a ``fixed_radec`` or ``path`` telescope does not
                            track. It keeps the alt/az of each waypoint from the
                            time it reaches it, and the sky drifts.
 ``at_end``                 A ``path``: ``hold`` (default), ``loop`` (slew back to
                            the first stop, at the mean speed of the other moves),
                            ``bounce`` (back through the stops) or ``stop``.
+``polar_error_alt_deg``,   The polar error: the polar axis of the mount points
+``polar_error_az_deg``     this much higher and farther east than the pole. It
+                           needs ``latitude_deg`` and ``longitude_deg``, the site
+                           of the mount.
 ``seed``                   The seed of the random numbers, for a repeatable run.
 ``events``                 Setting changes at a time ``t`` in seconds after the
                            start, for example clouds.

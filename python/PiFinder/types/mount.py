@@ -46,17 +46,14 @@ class MountStatus:
     ``slew_rate`` is the name of the driver slew rate that a held arrow
     uses at the current step, or empty when a held arrow does not use one.
     ``tracking_off`` is True when the tracking setting is off and the mount
-    can turn its tracking off. It is False while tracking is on for the RA
-    rotations of the polar alignment. ``track_rate`` is the track rate that
-    the mount uses (track_rates.SIDEREAL, LUNAR or SOLAR), with tracking off
-    the rate that tracking on uses.
+    can turn its tracking off.
 
-    ``ra_deg`` and ``dec_deg`` are the mount position (JNow degrees), or
-    None before the first position report. ``target_ra_deg`` and
-    ``target_dec_deg`` are the goto target of date, or None before the
-    first goto. ``mount_type`` is the INDI ``TELESCOPE_MOUNT_TYPE`` element
-    of the mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not
-    known. ``rotation_id`` is the id of the last rotate_ra command and
+    ``ra_deg`` and ``dec_deg`` are the mount position of date, or None
+    before the first report. ``target_ra_deg`` and ``target_dec_deg`` are
+    the goto target of date, or None before the first goto.
+    ``mount_type`` is the INDI ``TELESCOPE_MOUNT_TYPE`` element of the
+    mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
+    ``rotation_id`` is the id of the last rotate_ra command and
     ``rotation`` is its state (ROTATION_*), empty before the first one.
     ``altaz`` is True when the driver reports an alt-az mount.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
@@ -74,7 +71,6 @@ class MountStatus:
     parked: bool = False
     slew_rate: str = ""
     tracking_off: bool = False
-    track_rate: str = "sidereal"
     ra_deg: Optional[float] = None
     dec_deg: Optional[float] = None
     target_ra_deg: Optional[float] = None
@@ -106,8 +102,7 @@ class MountInfo:
     "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
-    ``pier_side`` is PIER_EAST or PIER_WEST, as in MountStatus.pier_side
-    (the same reading of the driver). ``synced_at`` is the
+    ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
     time.time() of the last sync, ``fault_at`` the time of the last fault
     (MountStatus.error).
     """

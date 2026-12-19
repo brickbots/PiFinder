@@ -27,9 +27,9 @@ let
       fi
     done
   '';
-  # The socket of the PiFinder INDI device (python/PiFinder/indi_device.py).
+  # The socket of the PiFinder INDI device (python/PiFinder/telescope_server/indi_device.py).
   deviceSocket = "/run/pifinder/indi.sock";
-  # Advanced > Mount Network (python/PiFinder/mount_network.py): PiFinder
+  # Advanced > Mount Network (python/PiFinder/mount_client/network.py): PiFinder
   # creates this file, and the firewall then opens the mount server.
   mountNetworkDir = "/var/lib/pifinder/indi";
   mountNetworkFile = "${mountNetworkDir}/mount-network";
@@ -62,7 +62,7 @@ in
     # The mount indiserver runs only while mount control is on: PiFinder
     # creates /var/lib/pifinder/mount/enabled and starts the service, and
     # removes the file and stops the service when mount control goes off
-    # (mount_service.py). The file persists, so the boot does the same.
+    # (mount_client/service.py). The file persists, so the boot does the same.
     # It starts with no driver. PiFinder starts the mount driver that the
     # user selects by writing "start <driver>" to the FIFO, and stops it with
     # "stop <driver>", so a driver change needs no restart of this service.

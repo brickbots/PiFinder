@@ -14,8 +14,9 @@ import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
-from PiFinder import indi_drivers, mount_settings
-from PiFinder.mount_report import report_sections
+from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.report import report_sections
 from PiFinder.types.mount import is_connected, status_lines
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png

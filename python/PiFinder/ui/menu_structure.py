@@ -25,8 +25,10 @@ from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
 from PiFinder.ui.lm_entry import UILMEntry
 import PiFinder.ui.callbacks as callbacks
-from PiFinder import indi_drivers, mount_settings, track_rates
-from PiFinder.mount_settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
 import PiFinder.ui.sat_groups as sat_groups
 
 
@@ -1293,7 +1295,7 @@ pifinder_menu = {
                         },
                         {
                             # A GoTo from SkySafari or Stellarium shows the catalog
-                            # object at its position (goto_target.py).
+                            # object at its position (telescope_server/goto_target.py).
                             "name": _("GoTo Names"),
                             "class": UITextMenu,
                             "select": "single",
@@ -1305,7 +1307,7 @@ pifinder_menu = {
                         },
                         {
                             # The mount INDI server (port 7625) on the network, for
-                            # KStars/Ekos (mount_network.py).
+                            # KStars/Ekos (mount_client/network.py).
                             "name": _("Mount Network"),
                             "class": UITextMenu,
                             "select": "single",

@@ -313,6 +313,7 @@ def polar_align() -> List[Page]:
                 Key("square", _("Next")),
                 Key("minus", _("Cancel")),
                 Key("0", _("Solve Now")),
+                Key("5", _("GoTo/Turn")),
             ),
         ),
         TextPage(
@@ -326,6 +327,7 @@ def polar_align() -> List[Page]:
                 # the title of the first screen: use its translation.
                 _(
                     "MOUNT PA needs mount control on and an equatorial mount. "
+                    "5 sends the mount to a good start. "
                     "Press {square} for the first solve. The mount turns its RA "
                     "axis and takes two more solves."
                 ),
@@ -333,7 +335,8 @@ def polar_align() -> List[Page]:
                 # TURNING RA is a screen title: use its translation.
                 _(
                     "Keep clear of the telescope while TURNING RA shows. "
-                    "{minus} stops the turn. {square} turns again."
+                    "{minus} stops the turn. {square} turns the rest, or "
+                    "captures there after 11° or more. 5 turns the rest."
                 ),
                 _("Then turn the alt and az knobs until the arrows show 0."),
                 # TRANSLATORS: keep {square}. It shows a key icon.

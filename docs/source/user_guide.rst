@@ -1243,47 +1243,72 @@ again.
 To take a measurement in the platform mode, open Polar Align and press **SQUARE** to begin,
 then:
 
-1. Aim the telescope a few degrees away from the pole, not at it.  The screen says **Aim away
-   from the pole**.  Wait for the screen to report a recent solve, and press **SQUARE** to
+1. Aim the telescope a few degrees away from the pole, not at it.  The screen shows how far
+   the live solve is from the pole, for example **Pole 8° OK**.  In the platform mode, aim
+   2° to 12° from the pole.  If the line says **far** or **near**, the screen tells you
+   which way to move.  Wait for the screen to report a recent solve, and press **SQUARE** to
    capture the first point.  :ref:`user_guide:getting a good measurement` below gives the
    best aim and sweep for each mount.
-2. Rotate around the axis by at least about 10°, turning the platform or slewing in right
+2. Rotate around the axis by at least 5°, turning the platform or slewing in right
    ascension only.  Wait for a fresh solve, then press **SQUARE** for the second point.
-3. For a stronger result, rotate farther and capture a third point.  Three points let the
-   PiFinder check how well the captures agree.  To stop at two points instead, press **0**
-   to solve now.
+3. For a stronger result, rotate at least 5° farther and capture a third point.  Three
+   points let the PiFinder check how well the captures agree.  To stop at two points
+   instead, press **0** to solve now.
 
 .. image:: images/user_guide/polar_align_aim_docs.png
 
-If the screen says 'Rotate more', the captures were too close together to pin down the axis.
-Rotate farther and capture again.
+In the platform mode, each point must be at least 5° from the point before it.  Thus a
+platform with 15° of travel gives 3 points, for example at 0°, 7° and 15°.  If the screen says
+'Rotate more', the last capture was too close to the point before it, and the PiFinder
+dropped it.  Rotate farther and capture again.  Points at equal steps give the best result.
 
 To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
 then:
 
-1. Aim the telescope a few degrees away from the pole, as in the platform mode.  Wait for a
-   recent solve, and press **SQUARE** to capture the first point.
+1. Press **5** for the GoTo start.  The mount moves to a start about 8° from the pole, with
+   room for both turns, and the screen shows **The mount moves**.  You can also aim by hand,
+   6° to 12° from the pole, until the screen shows **OK**, for example **Pole 8° OK**.  When
+   the mount stands still, wait for a recent solve, and press **SQUARE** to capture the
+   first point.
 2. The mount turns its right ascension axis, and the screen shows **TURNING RA**.  Keep clear
    of the telescope.  When the mount stands still, the PiFinder waits 2 seconds and captures
    the second point by itself.
 3. The mount turns again in the same direction and by the same angle.  The PiFinder then
    captures the third point.
 
-Each turn is 30° or less, and at least 10°.  Both turns go in one direction, so your aim is
+Each turn is 30° or less, and at least 11°.  Both turns go in one direction, so your aim is
 one end of the sweep.  The PiFinder chooses the direction before the first turn.  When both directions have room, it
 turns toward the meridian, because the telescope points higher there.  The turns stay 3°
 away from the meridian, and the telescope stays above 15° altitude, or above the altitude
 limit of the mount settings when that is higher.  If the mount has no room for the turns,
-the screen shows **Start nearer the meridian**.
+the screen tells you what to do:
+
+- **Too low: aim higher**.  Only the altitude limit stops the turns.  Aim the telescope
+  higher and try again, or press **5** for the GoTo start.
+- **No room to turn: press 5**.  Press **5** for the GoTo start, which has room for both
+  turns.
 
 A German equatorial mount that tracked past the meridian without a flip has its
-counterweight up.  When the mount reports its pier side, the PiFinder then turns only toward
-the meridian.  If that turn has no room, the screen shows **Counterweight up: goto first**.
-On most mounts, a goto to an object near your aim brings the counterweight down.
+counterweight up.  A turn further in that direction can hit the pier.  When the mount reports
+its pier side, the PiFinder then turns only toward the meridian.  If that turn has no room,
+the screen shows **Flip sides: press 5**.  The GoTo start moves the telescope to the other
+side of the mount, and the counterweight goes down.
 
 Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
-**SQUARE** to turn again, or **-** to cancel.  The same applies when the screen shows **Mount
-lost** or **Mount did not answer**: press **SQUARE** when the mount is back.
+**SQUARE** to turn the rest of the turn, or **-** to cancel.  If the mount turned 11° or more
+since the last point, the screen shows the angle, for example **Turned 26°**.  Then press
+**SQUARE** to capture the point there, or **5** to turn the rest.  The turns together never
+go past the planned sweep.  If a turn went too far, the next turn is shorter.  If no room is
+left for the third point, the screen shows **No room to turn**.  Press **0** to solve with
+the points so far.  The same applies when the screen shows **Mount
+lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  While the mount
+is lost, the hint shows only **CANCEL**.  In both cases the PiFinder sends a stop to the
+mount.  Thus the mount does not turn by itself when it answers again.
+
+When the PiFinder refuses a key press, the screen tells you what to do, for example **Unpark
+the mount**, **Connect the mount** or **Wait for GPS lock**.  The mount also checks each turn.
+If it refuses a turn, it shows the cause and the action, for example **Mount slewing: wait**,
+**Mount parked: unpark first**, **Flip sides: press 5** or **No room to turn: aim higher**.
 
 The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
 settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
@@ -1316,8 +1341,11 @@ the PiFinder solves again.
 .. image:: images/user_guide/polar_align_adjust_docs.png
 
 The top line summarises the measurement: the number of points used, the total sweep, and,
-for a three-point solve, a fit rating of ``ok``, ``mid``, or ``bad``.  A poor fit usually
-means something moved between captures that shouldn't have, so it's worth redoing.
+for a three-point solve, a fit rating of ``ok``, ``mid``, or ``bad``.  The rating is an
+estimate of the error in the result.  ``ok`` means less than 15 arcminutes, ``mid`` less than
+30, and ``bad`` 30 or more.  The rating uses the fit and the sweep together, so the same fit
+is worse after a smaller sweep.  A poor fit usually means something moved between captures
+that shouldn't have, for example a bump of the telescope.  Redo the measurement.
 
 Press and hold **SQUARE** to open the :ref:`user_guide:quick menu`, which gathers the
 advanced actions.  **STATS** opens a read-only detail view.  **REDO PT** drops just the
@@ -1358,7 +1386,8 @@ On an equatorial mount that you turn yourself, in the platform mode:
 
 On an equatorial mount in the mount mode:
 
-- Point the telescope roughly 7–10° off the mount's polar axis, as above.
+- Point the telescope roughly 7–10° off the mount's polar axis, as above.  The GoTo start
+  (key **5**) does this for you.
 - The mount sweeps two turns of up to 30° each from your aim, so the first capture is one
   end of the sweep and not the middle.
 - The fit starts with Roll On, as every measurement does.  Set Roll Off in the Quick Menu

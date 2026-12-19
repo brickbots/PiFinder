@@ -6,8 +6,8 @@ from queue import Queue
 from typing import Collection, Optional
 from unittest.mock import Mock
 
-from PiFinder import track_rates
-from PiFinder.mountcontrol_interface import MountControlBase, MountControlPhases
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.control import MountControlBase, MountControlPhases
 from PiFinder.state import Location, SharedStateObj
 
 LOCATION = Location(lat=50.85, lon=4.35, altitude=50.0, lock=True)
