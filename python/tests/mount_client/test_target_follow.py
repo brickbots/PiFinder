@@ -764,6 +764,33 @@ def test_geostationary_follow_without_custom_rates_turns_tracking_off():
     assert mount.set_tracking.call_args_list[-1].args == (True,)
 
 
+def test_geostationary_follow_turns_tracking_off_after_each_goto():
+    """Many drivers track again at the end of a goto. The follow turns
+    tracking off again after each new aim, not only after the first."""
+    now = high_time(80.0, 5.0)
+    command = samples_command("ASTRA 1KR", geostationary_samples(now))
+    mount = start_follow(now, rates_ok=False, command=command)
+    mount.set_tracking = Mock(return_value=True)
+    follow = mount._follow
+    mount.target_reached = True
+    mount.phase()
+    mount.phase()
+    assert follow.stage == FollowStage.PASS
+    assert mount.set_tracking.call_args_list == [((False,),)]
+    # A new aim, and the end of its goto.
+    mount._follow_aim(mount.now)
+    assert follow.stage == FollowStage.AIM
+    mount.target_reached = True
+    mount.phase()
+    mount.now = follow.aim_time + 0.1
+    mount.phase()
+    assert follow.stage == FollowStage.PASS
+    assert mount.set_tracking.call_args_list == [((False,),), ((False,),)]
+    # More pass steps without a goto send nothing.
+    mount.phase()
+    assert mount.set_tracking.call_count == 2
+
+
 def test_comet_follow_without_custom_rates_keeps_tracking():
     mount = start_comet_follow(rates_ok=False)
     mount.set_tracking = Mock(return_value=True)

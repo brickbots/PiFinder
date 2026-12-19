@@ -586,6 +586,38 @@ def test_custom_rates_wait_for_tracking_on(monkeypatch):
     rates.assert_called_once()
 
 
+def test_a_second_moon_goto_sends_the_custom_rates_again(monkeypatch):
+    """The goto ends the custom rates with TRACK_SIDEREAL, but the driver
+    replies later. Until then the mode still shows TRACK_CUSTOM, which must
+    not count as the lunar rate of the next goto."""
+    rates = Mock(return_value=(0.0001, 0.0))
+    monkeypatch.setattr(track_rates, "body_rates", rates)
+    mount = _mount()
+    mount.shared_state.location.return_value = Location(
+        lat=50.0, lon=4.0, altitude=0.0, lock=True
+    )
+    mount.shared_state.datetime.return_value = datetime.datetime.now(
+        datetime.timezone.utc
+    )
+    mount.client.props["TELESCOPE_TRACK_MODE"].elements = {
+        "TRACK_SIDEREAL": False,
+        "TRACK_CUSTOM": True,
+    }
+    mount._body_custom_rate = track_rates.LUNAR
+    mount._custom_tracking = True
+    mount.track_rate = track_rates.LUNAR
+
+    def late_reply(device, name, element, on=True):
+        mount.client.sent.append(("switch", name, element))
+        return True
+
+    mount.client.set_switch = late_reply
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto(mount, track_rates.LUNAR)
+    assert CUSTOM in mount.client.sent
+    assert mount._body_custom_rate == track_rates.LUNAR
+
+
 def test_no_custom_rate_updates_while_tracking_is_off():
     mount = _mount(tracking=False)
     mount._body_custom_rate = track_rates.LUNAR

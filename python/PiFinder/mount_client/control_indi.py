@@ -114,7 +114,7 @@ TIME_PROPERTY_WAIT_S = 1.0
 # (seconds) from the time that the mount got, for example after a GPS fix.
 TIME_RESYNC_S = 2.0
 # The sidereal rate in degrees per second of time.
-SIDEREAL_DEG_PER_S = 360.98564736629 / 86400.0
+SIDEREAL_DEG_PER_S = SIDEREAL_DEG_PER_DAY / 86400.0
 # The sidereal rate of TELESCOPE_TRACK_RATE, in arcseconds per second. With
 # TRACK_RATE_RA at this value the RA of the mount does not change.
 SIDEREAL_RATE_ARCSEC_S = SIDEREAL_DEG_PER_DAY * 3600.0 / 86400.0
@@ -871,9 +871,12 @@ class MountControlIndi(MountControlBase):
 
     def _reset_tracking_rate(self) -> None:
         """Back to the sidereal rate after drift compensation: the custom
-        rates belong to one target."""
+        rates belong to one target. The driver replies later, so the mode
+        can still show TRACK_CUSTOM after the send: it then no longer
+        counts as a body rate (reported_track_rate)."""
         if self._custom_tracking and self.device is not None:
             self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+            self._body_custom_rate = None
         self._custom_tracking = False
         self._last_drift = None
 

@@ -739,6 +739,9 @@ class MountControlBase:
         self._follow_motion: Optional[tuple[float, float, float, float]] = None
         # True while a follow keeps the tracking of the mount off.
         self._follow_tracking_off = False
+        # The aim (TargetFollow.aim_count) after which the follow last turned
+        # tracking off. Many drivers track again at the end of a goto.
+        self._follow_tracking_off_aim = -1
         # The longest wait at a meet point, in minutes (the setting
         # mount_control_max_wait_min).
         self.max_wait_min: float = target_follow.MEET_SEARCH_MINUTES
@@ -1896,6 +1899,7 @@ class MountControlBase:
         # current location and time. No site change comes during it.
         self.update_site()
         self._follow = follow
+        self._follow_tracking_off_aim = -1
         self._follow_offset = (0.0, 0.0)
         self._follow_solve_time = time.time()
         self._follow_motion = None
@@ -2150,11 +2154,14 @@ class MountControlBase:
             return
         follow.stage = FollowStage.PASS
         if (
-            not self._follow_tracking_off
+            self._follow_tracking_off_aim != follow.aim_count
             and target_follow.ground_fixed(point)
             and self.set_tracking(False)
         ):
+            # Once after each goto: many drivers track again at its end.
+            # The follow comes here only after the goto ended.
             self._follow_tracking_off = True
+            self._follow_tracking_off_aim = follow.aim_count
             logger.info("Follow: %s is fixed in alt-az, tracking off", follow.name)
 
     def _follow_step(self, now: Optional[float]) -> None:
