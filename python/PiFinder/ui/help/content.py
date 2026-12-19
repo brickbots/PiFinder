@@ -213,6 +213,41 @@ def menu() -> List[Page]:
     ]
 
 
+def mount() -> List[Page]:
+    return [
+        KeyPage(
+            _("MOUNT HELP"),
+            (
+                Key("0", _("Stop")),
+                Key("1", _("Next/Prev")),
+                Key("5", _("GoTo")),
+                Key("7", _("Park/Track")),
+                Key("3", _("Step -")),
+                Key("9", _("Step +")),
+            ),
+        ),
+        TextPage(
+            _paragraphs(
+                _("Hold 1 for the previous object. Hold 7 to turn tracking on or off."),
+                # TRANSLATORS: keep {square}. It shows a key icon.
+                _("{square} confirms a park or a GoTo."),
+                _(
+                    "2, 4, 6, 8 and the arrows move the mount one step. Hold an "
+                    "arrow to keep it moving. The step sets its speed."
+                ),
+            )
+        ),
+        TextPage(
+            # TRANSLATORS: keep {square}. It shows a key icon. SYNC, STATUS,
+            # SETUP and HELP are the Quick Menu labels: use their translations.
+            _(
+                "Hold {square} for the Quick Menu. SYNC: sync to the last solve. "
+                "STATUS: mount status. SETUP: mount settings. HELP: this help."
+            )
+        ),
+    ]
+
+
 def object_details() -> List[Page]:
     return [
         KeyPage(
@@ -278,13 +313,30 @@ def polar_align() -> List[Page]:
                 Key("square", _("Next")),
                 Key("minus", _("Cancel")),
                 Key("0", _("Solve Now")),
+                Key("5", _("GoTo/Turn")),
             ),
         ),
         TextPage(
             _paragraphs(
                 _(
-                    "Aligns an equatorial platform. Rotate the platform and take "
-                    "two or three solves."
+                    "Aligns the polar axis of an equatorial platform or mount. "
+                    "The first screen shows the mode."
+                ),
+                _("PLATFORM PA: rotate the platform and take two or three solves."),
+                # TRANSLATORS: keep {square}. It shows a key icon. MOUNT PA is
+                # the title of the first screen: use its translation.
+                _(
+                    "MOUNT PA needs mount control on and an equatorial mount. "
+                    "5 sends the mount to a good start. "
+                    "Press {square} for the first solve. The mount turns its RA "
+                    "axis and takes two more solves."
+                ),
+                # TRANSLATORS: keep {square} and {minus}. They show key icons.
+                # TURNING RA is a screen title: use its translation.
+                _(
+                    "Keep clear of the telescope while TURNING RA shows. "
+                    "{minus} stops the turn. {square} turns the rest, or "
+                    "captures there after 11° or more. 5 turns the rest."
                 ),
                 _("Then turn the alt and az knobs until the arrows show 0."),
                 # TRANSLATORS: keep {square}. It shows a key icon.
@@ -370,6 +422,7 @@ HELP: Dict[str, Callable[[], List[Page]]] = {
     "gpsstatus": gpsstatus,
     "log": log,
     "menu": menu,
+    "mount": mount,
     "object_details": object_details,
     "object_list": object_list,
     "polar_align": polar_align,

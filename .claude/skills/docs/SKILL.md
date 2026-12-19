@@ -45,6 +45,7 @@ The page set (registered in `docs/source/index.rst`):
 | `catalogs.rst` | Object catalogs included |
 | `connectivity.rst` | Reaching the device from another device: WiFi modes, web interface, SMB share |
 | `skysafari.rst` | SkySafari / planetarium integration |
+| `mount_control.rst` | GoTo mount control over INDI (experimental, NixOS image only) |
 | `troubleshooting.rst` | Symptom-led fixes and FAQ |
 | `build_guide.rst` | Assembling the hardware |
 | `v25_upgrade.rst` | Upgrading a v2 unit |

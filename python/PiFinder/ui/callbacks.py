@@ -15,12 +15,15 @@ import time
 import pytz
 
 from typing import Any, Callable, TYPE_CHECKING
+from PiFinder.mount_client import track_rates
 from PiFinder import utils, calc_utils
+from PiFinder.mount_client import network as mount_network
 from PiFinder import timez
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
 from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.mount_page import step_command, step_reset_message
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
@@ -209,6 +212,47 @@ def shutdown(ui_module: UIModule) -> None:
     """
     ui_module.message(_("Shutting Down"), 10)
     ui_module.command_queues["ui_queue"].put("play_shutdown_sound")
+
+
+def mount_settings_changed(ui_module: UIModule) -> None:
+    """The mount process applies the new mount settings at once."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None:
+        mount_queue.put({"type": "reload_config"})
+
+
+def mount_track_rate_changed(ui_module: UIModule) -> None:
+    """A fixed track rate applies at once. Auto applies at the next goto."""
+    rate = ui_module.config_object.get_option(track_rates.OPTION, track_rates.AUTO)
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None and rate in track_rates.TRACK_RATES:
+        mount_queue.put({"type": "set_track_rate", "rate": rate})
+
+
+def mount_network_changed(ui_module: UIModule) -> None:
+    """Advanced > Mount Network: the firewall follows the marker file."""
+    mount_network.set_mount_network(
+        bool(ui_module.config_object.get_option("mount_network"))
+    )
+
+
+def mount_reconnect(ui_module: UIModule) -> None:
+    """Connect the mount again, for a mount that shows as connected but
+    does not answer. A parked mount stays parked."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None:
+        mount_queue.put({"type": "init"})
+    ui_module.message(_("Reconnecting"), 1)
+
+
+def mount_reset_step(ui_module: UIModule) -> None:
+    """Set the manual move step of the mount to 20 % of the true field of
+    view of the eyepiece, as the mount page does when it opens."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    command = step_command(ui_module.config_object.equipment.calc_tfov())
+    if mount_queue is not None and command is not None:
+        mount_queue.put(command)
+    ui_module.message(step_reset_message(), 1.5)
 
 
 def restart_pifinder(ui_module: UIModule) -> None:
@@ -493,7 +537,7 @@ def create_custom_object_from_coords(
     # Generate description with coordinates in all supported formats
     description = generate_coordinate_description(ra_deg, dec_deg)
 
-    # Create the CompositeObject following the pattern from pos_server.py
+    # Create the CompositeObject following the pattern from telescope_server/lx200.py
     custom_object = CompositeObject.from_dict(
         {
             "id": -1,

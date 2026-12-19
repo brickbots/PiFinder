@@ -43,6 +43,7 @@ let
     ../../markers
     ../../images/welcome.png
     ../../test_images
+    ../../sky_sim
     ../../LICENSE
   ];
 

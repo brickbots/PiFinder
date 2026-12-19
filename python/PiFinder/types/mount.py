@@ -1,0 +1,185 @@
+"""The live mount control status that the mount process publishes."""
+
+import time
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, Optional
+
+import PiFinder.i18n  # noqa: F401
+
+if TYPE_CHECKING:
+
+    def _(a) -> Any:
+        return a
+
+
+# With mount control on, a status older than this means the mount process
+# does not run or hangs.
+STATUS_MAX_AGE_S = 5.0
+
+# The state of the last RA rotation (MountStatus.rotation). TURNING lasts
+# until the mount is still again. Only DONE permits a capture.
+ROTATION_TURNING = "turning"
+ROTATION_DONE = "done"
+ROTATION_TIMEOUT = "timeout"
+ROTATION_STOPPED = "stopped"
+ROTATION_REFUSED = "refused"
+ROTATION_STALE = "stale"
+ROTATION_FAILED = "failed"
+
+# The elements of the INDI property TELESCOPE_PIER_SIDE (MountStatus.pier_side
+# and MountInfo.pier_side).
+PIER_EAST = "PIER_EAST"
+PIER_WEST = "PIER_WEST"
+
+
+@dataclass(frozen=True)
+class MountStatus:
+    """What the mount does now, for the screen and the web page.
+
+    ``text`` is the short phase text ("Slewing", "Refining 2/3"), already
+    translated by the mount process. ``distance_deg`` is the angle from the
+    mount position to the goto target, or None without a target. ``error``
+    is the last fault ("Mount not found"), empty after a good init.
+    ``error_count`` counts the faults, so a new fault with the same text is
+    different from the last one.
+    ``parked`` is True while the mount is parked or parks.
+    ``slew_rate`` is the name of the driver slew rate that a held arrow
+    uses at the current step, or empty when a held arrow does not use one.
+    ``tracking_off`` is True when the tracking setting is off and the mount
+    can turn its tracking off.
+
+    ``ra_deg`` and ``dec_deg`` are the mount position of date, or None
+    before the first report. ``target_ra_deg`` and ``target_dec_deg`` are
+    the goto target of date, or None before the first goto.
+    ``mount_type`` is the INDI ``TELESCOPE_MOUNT_TYPE`` element of the
+    mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
+    ``rotation_id`` is the id of the last rotate_ra command and
+    ``rotation`` is its state (ROTATION_*), empty before the first one.
+    ``altaz`` is True when the driver reports an alt-az mount.
+    ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
+    not report it.
+    """
+
+    phase: str
+    text: str
+    distance_deg: Optional[float]
+    step_deg: float
+    model: str
+    updated: float
+    error: str = ""
+    error_count: int = 0
+    parked: bool = False
+    slew_rate: str = ""
+    tracking_off: bool = False
+    ra_deg: Optional[float] = None
+    dec_deg: Optional[float] = None
+    target_ra_deg: Optional[float] = None
+    target_dec_deg: Optional[float] = None
+    mount_type: str = ""
+    rotation_id: int = 0
+    rotation: str = ""
+    altaz: bool = False
+    pier_side: str = ""
+
+    def is_stale(self, now: Optional[float] = None) -> bool:
+        now = time.time() if now is None else now
+        return now - self.updated > STATUS_MAX_AGE_S
+
+
+@dataclass(frozen=True)
+class MountInfo:
+    """Details of the mount for the mount status page, from the mount
+    process. They change seldom, so the mount process writes them only
+    when one changes. The INDI values are as the driver reports them, and
+    empty (or None) when the driver does not have them.
+
+    ``connected_at`` is the time.time() of the last good connect, None
+    while no mount is connected. ``connection`` is "serial" or "tcp".
+    ``port`` is the serial port or the network address ("host:port"),
+    ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
+    DRIVER_INFO, the ``firmware_*`` fields from the "Firmware Info"
+    property of OnStep and LX200 drivers. ``mount_type`` is "altaz" or
+    "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
+    ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
+    example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
+    ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
+    time.time() of the last sync, ``fault_at`` the time of the last fault
+    (MountStatus.error).
+    """
+
+    connected_at: Optional[float] = None
+    connection: str = ""
+    port: str = ""
+    baud: str = ""
+    driver: str = ""
+    driver_version: str = ""
+    firmware_name: str = ""
+    firmware_number: str = ""
+    firmware_date: str = ""
+    mount_type: str = ""
+    tracking: Optional[bool] = None
+    track_mode: str = ""
+    track_mode_label: str = ""
+    pier_side: str = ""
+    synced_at: Optional[float] = None
+    fault_at: Optional[float] = None
+
+
+# Phases in which the distance to the target means something. In TRACKING
+# it tells how far a manual move took the mount from the goto target.
+DISTANCE_PHASES = (
+    "MOUNT_TARGET_ACQUISITION_MOVE",
+    "MOUNT_TARGET_ACQUISITION_REFINE",
+    "MOUNT_DRIFT_COMPENSATION",
+    "MOUNT_TRACKING",
+    "MOUNT_TARGET_FOLLOW",
+)
+
+
+# Phases without a connected mount.
+UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
+
+
+def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
+    """True when the mount process has a connected mount and its status is
+    current."""
+    now = time.time() if now is None else now
+    return (
+        status is not None
+        and not status.is_stale(now)
+        and status.phase not in UNCONNECTED_PHASES
+    )
+
+
+def format_step(step_deg: float) -> str:
+    """An angle in the unit that fits it: degrees, arcminutes or arcseconds."""
+    if step_deg >= 1.0:
+        return f"{step_deg:.1f}°"
+    if step_deg >= 1 / 60:
+        return f"{step_deg * 60:.1f}'"
+    return f'{step_deg * 3600:.0f}"'
+
+
+# A plate solve is good to about 20 arcseconds (the median solve RMSE in
+# field telemetry), and the camera alignment adds more. A distance to the
+# target therefore shows whole arcminutes at most.
+def format_distance(distance_deg: float) -> str:
+    """A distance to the target, no finer than the plate solve."""
+    if distance_deg >= 1.0:
+        return f"{distance_deg:.1f}°"
+    if distance_deg >= 1 / 60:
+        return f"{distance_deg * 60:.0f}'"
+    return "<1'"
+
+
+def status_lines(
+    status: Optional[MountStatus], now: Optional[float] = None
+) -> list[str]:
+    """The two status lines: the phase with the distance to the target, and
+    the step. One line if there is no current status."""
+    if status is None or status.is_stale(now):
+        return [_("No mount status")]
+    first = status.text
+    if status.distance_deg is not None and status.phase in DISTANCE_PHASES:
+        first = f"{first} {format_distance(status.distance_deg)}"
+    return [first, _("Step") + " " + format_step(status.step_deg)]

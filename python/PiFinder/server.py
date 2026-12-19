@@ -12,9 +12,14 @@ from datetime import timezone
 import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
+from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.report import report_sections
 from PiFinder import diagnostics
+from PiFinder.types.mount import is_connected, status_lines
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
+from PiFinder.dev_web import register_dev_routes
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -261,6 +266,18 @@ class MockSharedState:
     def location(self):
         return self._location
 
+    def mount_status(self):
+        return None
+
+    def mount_info(self):
+        return None
+
+    def utc_datetime(self):
+        return None
+
+    def local_datetime(self):
+        return None
+
     def screen(self):
         return self._screen_img
 
@@ -269,6 +286,12 @@ class MockSharedState:
 
     def solution(self):
         return self._solution
+
+    def sky_sim(self):
+        return None
+
+    def datetime(self):
+        return None
 
 
 def server_locale():
@@ -322,6 +345,13 @@ class Server:
             "LNG_DOWN": self.ki.LNG_DOWN,
             "LNG_RIGHT": self.ki.LNG_RIGHT,
             "LNG_SQUARE": self.ki.LNG_SQUARE,
+            # The long presses of the number keys: "LNG_1", "LNG_7".
+            **{
+                f"LNG_{number}": long_code
+                for number, (long_code, _hold_code) in (
+                    self.ki.LONG_NUMBER_KEYS.items()
+                )
+            },
             "POWER_BTN": self.ki.POWER_BTN,
         }
 
@@ -1236,6 +1266,115 @@ class Server:
                 return redirect("/observations")
             return redirect(f"/observations/night/{night_key}")
 
+        def render_mount(cfg, error_message=None, form=None, status_message=None):
+            values = mount_settings.MountSettings.from_config(cfg).as_dict()
+            if form is not None:
+                # Show what was typed after an error.
+                values.update({k: form.get(k, "") for k in values})
+                values["enabled"] = form.get("enabled") == "on"
+                values["limit_override"] = form.get("limit_override") == "on"
+                values["recenter"] = form.get("recenter") == "on"
+                values["tracking"] = form.get("tracking") == "on"
+            manufacturers: dict[str, list[str]] = {}
+            for model in indi_drivers.mount_models():
+                manufacturers.setdefault(model.manufacturer, []).append(model.label)
+            status = self.shared_state.mount_status()
+            local_now = self.shared_state.local_datetime()
+            report = report_sections(
+                status,
+                self.shared_state.mount_info(),
+                mount_settings.MountSettings.from_config(cfg),
+                self.shared_state.location(),
+                self.shared_state.utc_datetime(),
+                None if local_now is None else local_now.tzinfo,
+            )
+            return app.jinja_env.get_template("mount.html").render(
+                title=_("Mount"),
+                values=values,
+                manufacturers=manufacturers,
+                usb_ports=mount_settings.usb_port_choices(),
+                baud_rates=mount_settings.BAUD_RATES,
+                min_alt_choices=mount_settings.MIN_ALT_CHOICES,
+                min_alt_off=mount_settings.MIN_ALT_OFF,
+                presets=mount_settings.presets(cfg),
+                clients=mount_settings.wifi_clients(),
+                status_lines=status_lines(status),
+                connected=is_connected(status),
+                parked=status is not None and status.parked,
+                report=report,
+                error_message=error_message,
+                status_message=status_message,
+            )
+
+        def apply_mount_settings(cfg, settings):
+            for option, value in settings.options().items():
+                cfg.set_option(option, value)
+            # The main process reloads the config and the mount process
+            # applies the settings at once.
+            self.ui_queue.put("reload_config")
+
+        @app.route("/mount")
+        @auth_required
+        def mount_page():
+            return render_mount(config.Config())
+
+        @app.route("/mount/update", methods=["POST"])
+        @auth_required
+        def mount_update():
+            cfg = config.Config()
+            try:
+                settings = mount_settings.settings_from_form(request.form)
+                if request.form.get("action") == "save_preset":
+                    preset = mount_settings.save_preset(
+                        cfg, request.form.get("preset_name", ""), settings
+                    )
+                    message = _("Preset {name} saved, settings applied").format(
+                        name=preset.name
+                    )
+                else:
+                    message = _("Settings applied")
+            except ValueError as e:
+                return render_mount(cfg, str(e), request.form)
+            apply_mount_settings(cfg, settings)
+            return render_mount(cfg, status_message=message)
+
+        @app.route("/mount/preset/apply", methods=["POST"])
+        @auth_required
+        def mount_preset_apply():
+            cfg = config.Config()
+            preset = mount_settings.find_preset(cfg, request.form.get("name", ""))
+            if preset is None:
+                return render_mount(cfg, _("Unknown preset"))
+            settings = preset.apply(mount_settings.MountSettings.from_config(cfg))
+            apply_mount_settings(cfg, settings)
+            return render_mount(
+                cfg,
+                status_message=_("Preset {name} applied").format(name=preset.name),
+            )
+
+        @app.route("/mount/park", methods=["POST"])
+        @auth_required
+        def mount_park():
+            # The main process sends the command to the mount process.
+            self.ui_queue.put("mount_park")
+            return render_mount(config.Config(), status_message=_("Parking"))
+
+        @app.route("/mount/unpark", methods=["POST"])
+        @auth_required
+        def mount_unpark():
+            self.ui_queue.put("mount_unpark")
+            return render_mount(config.Config(), status_message=_("Unparking"))
+
+        @app.route("/mount/preset/delete", methods=["POST"])
+        @auth_required
+        def mount_preset_delete():
+            cfg = config.Config()
+            name = request.form.get("name", "")
+            mount_settings.delete_preset(cfg, name)
+            return render_mount(
+                cfg, status_message=_("Preset {name} deleted").format(name=name)
+            )
+
         @app.route("/tools")
         @auth_required
         def tools():
@@ -1566,6 +1705,8 @@ class Server:
             return app.jinja_env.get_template("restart_pifinder.html").render(
                 title=_("Restart PiFinder")
             )
+
+        register_dev_routes(app, self.shared_state, self.ui_queue, auth_required)
 
         @app.route("/key_callback", methods=["POST"])
         @auth_required

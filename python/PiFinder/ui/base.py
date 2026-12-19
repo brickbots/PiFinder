@@ -15,6 +15,7 @@ from PiFinder.displays import DisplayBase
 from PiFinder.config import Config
 from PiFinder.ui.help import help_screens
 from PiFinder.ui.marking_menus import MarkingMenu
+from PiFinder.ui.ui_utils import wrap_words_to_width
 from PiFinder.catalogs import Catalogs
 from PiFinder.state import initial_snapshot
 from PiFinder.state_snapshot import StateSnapshot
@@ -230,17 +231,23 @@ class UIModule:
         """
         pass
 
+    def help_name(self) -> str:
+        """The help to show now: ``__help_name__``. A module whose help
+        depends on its display mode overrides this."""
+        return self.__help_name__
+
     def help(self) -> Union[None, list[Image.Image]]:
         """
         Called when help is selected from the marking menu. Returns the
-        help screens of ``__help_name__`` (a key of ``help.content.HELP``)
+        help screens of ``help_name()`` (a key of ``help.content.HELP``)
         drawn for this display, or None if the module has no help. UP/DOWN
         page through them.
         """
-        if self.__help_name__ == "":
+        name = self.help_name()
+        if name == "":
             return None
         lang = self.config_object.get_option("language", "en")
-        return help_screens(self.__help_name__, self.display_class, lang)
+        return help_screens(name, self.display_class, lang)
 
     def update(self, force=False) -> None:
         """
@@ -299,13 +306,24 @@ class UIModule:
     def message(self, message, timeout: float = 2, size=None):
         """
         Creates a box with text in the center of the screen.
-        Waits timeout in seconds
+        Waits timeout in seconds. A line that is wider than the box goes on
+        to the next line at a space, or inside a word that is wider than the
+        box. The default box grows to hold all lines.
         """
+        font = self.fonts.bold.font
+        box_w = self.display_class.resX - 10 if size is None else size[2] - size[0]
+        # 4 px of air at each side of the text.
+        text_w = box_w - 8
+        lines = []
+        for line in message.split("\n"):
+            lines.extend(wrap_words_to_width(line, font.getlength, text_w) or [""])
+        message = "\n".join(lines)
         if size is None:
             # Centre the popup box on the screen, deriving from the display
             # resolution (was hardcoded to 128: (5, 44, 123, 84)).
-            box_w = self.display_class.resX - 10
             box_h = round(self.display_class.resY * 40 / 128)
+            text_h = self.draw.multiline_textbbox((0, 0), message, font=font)[3]
+            box_h = max(box_h, text_h + 10)
             x0 = 5
             y0 = (self.display_class.resY - box_h) // 2
             size = (x0, y0, x0 + box_w, y0 + box_h)
@@ -319,7 +337,13 @@ class UIModule:
         self.draw.rectangle(size, fill=self.colors.get(0), outline=self.colors.get(128))
 
         line_length = int((size[2] - size[0]) / self.fonts.bold.width)
-        message = " " * int((line_length - len(message)) / 2) + message
+        pad = int((line_length - len(message)) / 2)
+        # Wide characters (Chinese) take more room than the font width: the
+        # padding stops at the right side of the box.
+        first_line = message.split("\n")[0]
+        while pad > 0 and font.getlength(" " * pad + first_line) > text_w:
+            pad -= 1
+        message = " " * max(pad, 0) + message
 
         self.draw.text(
             (size[0] + 4, size[1] + 5),
@@ -517,11 +541,15 @@ class UIModule:
                     # self.draw.rectangle([115, 2, 125, 14], fill=bg)
 
                     if self._unmoved:
-                        is_test = self.config_object.get_option("test_mode", False)
+                        # In test mode the camera feed is faked, and the sky
+                        # simulator makes the solves. Both show the hollow
+                        # (outline) camera icon as a subtle indicator rather
+                        # than a bright inverted box.
+                        is_test = (
+                            self.config_object.get_option("test_mode", False)
+                            or self.snapshot.sky_sim() is not None
+                        )
                         icon_x = self.display_class.resX * 0.91
-                        # In test mode the camera feed is faked, so show the
-                        # hollow (outline) camera icon as a subtle indicator
-                        # rather than a bright inverted box.
                         self.draw.text(
                             (icon_x, icon_y),
                             self._CAM_ICON_HOLLOW if is_test else self._CAM_ICON,
@@ -563,6 +591,11 @@ class UIModule:
     def key_number(self, number):
         pass
 
+    def key_long_number(self, number: int, held: bool = False) -> None:
+        """A long press of a number key. ``held``: the key is still down,
+        and arrow_hold_end comes at the release."""
+        pass
+
     def key_plus(self):
         pass
 
@@ -580,6 +613,14 @@ class UIModule:
         pass
 
     def key_long_right(self):
+        pass
+
+    def arrow_hold(self, direction: str) -> None:
+        """An arrow is held down (keypad scanner). Most screens ignore it."""
+        pass
+
+    def arrow_hold_end(self) -> None:
+        """The held arrow, or the key of a held long press, was released."""
         pass
 
     def key_up(self):
