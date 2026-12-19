@@ -10,6 +10,7 @@ import time
 from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder import calc_utils
+from PiFinder import card_health
 from PiFinder import utils
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll, SpaceCalculatorFixed
 from PiFinder.ui.layout import rows_below_titlebar
@@ -52,6 +53,30 @@ def _format_gps_comms(comms) -> str:
     return f"{name} {age}"
 
 
+def _card_rows(health: card_health.CardHealth) -> dict:
+    """The CARD rows from the health of the card (ADR 0058).
+
+    CARD has the verdict, with RO for a card that is read-only. CARD ERR has
+    0, or each error counter that is not 0 with its first letter (w, r, f,
+    c, g). CARD FREE has the free space.
+    """
+    verdict = health.verdict
+    if health.read_only:
+        verdict += " RO"
+    if health.errors is None:
+        errors = "--"
+    else:
+        counted = [
+            f"{name[0]}{count}" for name, count in health.errors.items() if count
+        ]
+        errors = " ".join(counted) or "0"
+    if health.free is None:
+        free = "--"
+    else:
+        free = card_health.format_size(health.free, short=True)
+    return {"CARD": verdict, "CARD ERR": errors, "CARD FREE": free}
+
+
 class UIStatus(UIModule):
     """
     Displays various status information
@@ -84,9 +109,13 @@ class UIStatus(UIModule):
             "LCL TM": "--",
             "UTC TM": "--",
             "CPU TMP": "--",
+            "CARD": "--",
+            "CARD ERR": "--",
+            "CARD FREE": "--",
         }
 
         self.last_temp_time = 0
+        self.last_card_time = 0
         self.last_IP_time = 0
         self.net = sys_utils.Network()
         self.text_layout = TextLayouter(
@@ -196,6 +225,10 @@ class UIStatus(UIModule):
                 self.status_dict["CPU TMP"] = f"{raw_temp / 1000: >13.1f}"
             except FileNotFoundError:
                 self.status_dict["CPU TMP"] = "Error"
+
+        if time.time() - self.last_card_time > 10:
+            self.last_card_time = time.time()
+            self.status_dict.update(_card_rows(card_health.read()))
 
         if time.time() - self.last_IP_time > 20:
             self.last_IP_time = time.time()
