@@ -163,9 +163,13 @@ def test_target_and_mount_type_are_in_the_status(monkeypatch):
     status = publish.call_args.args[0]
     assert (status.target_ra_deg, status.target_dec_deg) == (None, None)
     assert status.mount_type == ""
-    # A new target goes out at once.
+    # A new target alone goes out at most every STATUS_POSITION_PERIOD_S:
+    # a follow moves the target.
     mount.target_ra, mount.target_dec = 82.5, 22.0
-    clock[0] += 0.1
+    clock[0] += STATUS_POSITION_PERIOD_S / 2
+    mount.publish_status()
+    assert publish.call_count == 1
+    clock[0] += STATUS_POSITION_PERIOD_S
     mount.publish_status()
     assert publish.call_count == 2
     status = publish.call_args.args[0]
@@ -176,6 +180,13 @@ def test_target_and_mount_type_are_in_the_status(monkeypatch):
     mount.publish_status()
     assert publish.call_count == 3
     assert publish.call_args.args[0].mount_type == "ALTAZ"
+    # And a new track rate.
+    assert publish.call_args.args[0].track_rate == "sidereal"
+    mount.track_rate = "lunar"
+    clock[0] += 0.1
+    mount.publish_status()
+    assert publish.call_count == 4
+    assert publish.call_args.args[0].track_rate == "lunar"
 
 
 def test_full_status_fits_the_snapshot_slot():
@@ -185,6 +196,7 @@ def test_full_status_fits_the_snapshot_slot():
         parked=True,
         slew_rate="RATE_CENTERING",
         tracking_off=True,
+        track_rate="sidereal",
         ra_deg=123.456789,
         dec_deg=-45.678912,
         target_ra_deg=234.567891,
