@@ -89,6 +89,12 @@ scenarios, send a GoTo, read the mount phase and the pointing from
 `docs/source/dev_guide.rst` ("Simulating the sky"). Built-in tours and
 scenarios are `.pifinder` files in `sky_sim/`.
 
+**Merge conflicts in `python/locale`:** do not resolve the `.po` and `.mo`
+files by hand. Run `python scripts/merge_translations.py` from `python/` (in
+the dev shell). It keeps the messages of both sides and compiles the `.mo`
+files. Then run the unit tests: `tests/test_i18n_catalogs.py` checks the
+catalogs.
+
 ## Reference Documentation
 
 Before working in an area of the codebase, check whether it has reference docs:
