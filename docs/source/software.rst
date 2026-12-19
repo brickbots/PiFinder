@@ -76,7 +76,7 @@ your WiFi network from the web interface:
    password.
 #. In a web browser, open ``http://pifinder.local``.  If the page does not open, use
    ``http://10.10.10.1``.
-#. Click **Network Setup**.  When the web interface asks for the password, enter ``solveit``.
+#. Click **Setup**, then **Network**.  When the web interface asks for the password, enter ``solveit``.
 #. Add your WiFi network and set the WiFi mode to **Client**.
 
 :ref:`connectivity:connecting to a new wifi network` gives each step with pictures.  Change

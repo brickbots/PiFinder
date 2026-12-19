@@ -52,8 +52,7 @@ main {
 }
 
 /* The top menu. On a wide screen the bar is wider than the page and the
-   links are compact, so they do not run into the logo. Between 993 and
-   1199 px the links do not fit: the menu button shows them. */
+   links are compact, so they do not run into the logo. */
 @media only screen and (min-width: 993px) {
   nav .nav-wrapper.container {
     width: 92%;
@@ -62,15 +61,8 @@ main {
   nav ul.right a {
     padding: 0 10px;
   }
-}
 
-@media only screen and (min-width: 993px) and (max-width: 1199px) {
-  nav ul.hide-on-med-and-down {
-    display: none;
-  }
-
-  nav a.sidenav-trigger {
-    display: block;
-    float: right;
+  nav ul.right a i.material-icons.right {
+    margin-left: 0;
   }
 }

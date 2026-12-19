@@ -8,6 +8,9 @@ import threading
 from enum import Enum
 from typing import Optional, Dict, Any, NamedTuple, List, Union, Callable
 
+from PiFinder.composite_object import CompositeObject
+from PiFinder.designations import NameKey, name_key
+
 logger = logging.getLogger("CatalogBase")
 
 
@@ -162,6 +165,18 @@ class CatalogBase:
 
     def get_count(self) -> int:
         return len(self.__objects)
+
+    def find_name(self, key: NameKey) -> Optional[CompositeObject]:
+        """
+        The first object, in object order, with a name whose name_key is
+        ``key``, or None. It reads the names of the objects at each call, so
+        it sees objects that change at run time.
+        """
+        if key[0]:
+            for obj in self.get_objects():
+                if any(name_key(name) == key for name in obj.names):
+                    return obj
+        return None
 
     def check_sequences(self):
         sequences = [x.sequence for x in self.get_objects()]

@@ -7617,6 +7617,18 @@ msgstr "nicht heruntergeladen"
 msgid "Update selected"
 msgstr "Ausgewählte aktualisieren"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "Beobachten"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "Einrichtung"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "System"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

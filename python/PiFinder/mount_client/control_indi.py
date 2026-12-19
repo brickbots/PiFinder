@@ -1481,12 +1481,12 @@ class MountControlIndi(MountControlBase):
         return bool(ALTAZ_LABEL.search(self.model_label))
 
     def mount_type(self) -> str:
-        """ALTAZ for an alt-az mount (_is_altaz), EQ_FORK when the driver
-        reports a fork, else EQ_GEM, the INDI default. Empty without a
-        driver device."""
+        """ALTAZ for an alt-az mount (is_altaz or _is_altaz), EQ_FORK when
+        the driver reports a fork, else EQ_GEM, the INDI default. Empty
+        without a driver device."""
         if self.device is None:
             return ""
-        if self._is_altaz():
+        if self.is_altaz() or self._is_altaz():
             return "ALTAZ"
         if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
             return "EQ_FORK"

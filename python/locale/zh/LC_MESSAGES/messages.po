@@ -7707,6 +7707,18 @@ msgstr "未下载"
 msgid "Update selected"
 msgstr "更新所选"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "观测"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "设置"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "系统"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
