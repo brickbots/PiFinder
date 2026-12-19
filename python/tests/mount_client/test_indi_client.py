@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from PiFinder.indi_client import (
+from PiFinder.mount_client.indi_client import (
     TELESCOPE_INTERFACE,
     IndiClient,
     IndiProperty,

@@ -45,7 +45,9 @@ run_stage() {
         indi)
             indi="$(nix build --no-link --print-out-paths "$repo_dir#packages.x86_64-linux.indi")"
             PATH="$indi/bin:$PATH" run_pytest -m integration \
-                tests/test_mountcontrol_indi.py tests/test_indi_client.py tests/test_indi_drivers.py
+                tests/mount_client/test_mountcontrol_indi.py \
+                tests/mount_client/test_indi_client.py \
+                tests/mount_client/test_indi_drivers.py
             ;;
         all)
             for stage in lint types smoke unit integration; do

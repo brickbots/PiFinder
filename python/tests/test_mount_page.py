@@ -21,6 +21,7 @@ from PiFinder.ui.mount_page import (
     ICON_DOWN,
     ICON_NEXT,
     ICON_UP,
+    band_texts,
     PARK_CONFIRM_S,
     PRESS_FLASH_S,
     SETTINGS_ITEM,
@@ -406,6 +407,66 @@ def test_link_text():
     assert MountSetup("x", "wifi", "", 9600, "").link_text() == "WiFi driver default"
 
 
+FOLLOW = "MOUNT_TARGET_FOLLOW"
+# The band texts of each follow stage, with the distance to the target.
+FOLLOW_BANDS = [
+    ("slewing", FOLLOW, "Follow slew", 24.6),
+    ("slewing far", FOLLOW, "Follow slew", 124.6),
+    ("wait", FOLLOW, "Follow in 12s", 0.001),
+    ("wait far", FOLLOW, "Follow in 125s", 124.6),
+    ("following", FOLLOW, "Following", 0.001),
+    ("pass", FOLLOW, "Follow pass", 0.001),
+    ("pass end", "MOUNT_TRACKING", "Tracking", 0.001),
+]
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize(
+    "phase,text,distance",
+    [b[1:] for b in FOLLOW_BANDS],
+    ids=[b[0] for b in FOLLOW_BANDS],
+)
+def test_follow_band_shows_the_whole_status(display, phase, text, distance):
+    d = get_display(display)
+    image = Image.new("RGB", (d.resX, d.resY))
+    draw = ImageDraw.Draw(image)
+    status = _status(phase, text, distance)
+    band, shown_distance, rest, detail, _live, _connected = band_texts(
+        draw, d.fonts, d.resX, status, NOW
+    )
+    line = rest + detail
+    # No ellipsis, and each word of the status is on the band or the line
+    # under it, in the same order.
+    assert "…" not in band + line
+    assert f"{band} {line}".upper().split()[: len(text.split())] == (
+        text.upper().split()
+    )
+    assert shown_distance
+    assert line.endswith("step 15.0'")
+    # Each line fits the screen width.
+    room = d.resX - draw.textlength(shown_distance, font=d.fonts.bold.font) - 2
+    assert draw.textlength(band, font=d.fonts.bold.font) <= room
+    assert draw.textlength(line, font=d.fonts.small.font) <= d.resX
+    draw_mount_page(draw, d, d.fonts, d.colors, status, MountPageState(), NOW)
+
+
+@pytest.mark.parametrize(
+    "phase,text,band,rest",
+    [
+        ("MOUNT_DRIFT_COMPENSATION", "No tracking Solar", "NO TRACKING", "Solar"),
+        ("MOUNT_TRACKING", "Tracking Lunar", "TRACKING LUNAR", ""),
+        (FOLLOW, "Follow in 12s", "FOLLOW IN 12S", ""),
+        (FOLLOW, "Follow pass", "FOLLOW PASS", ""),
+    ],
+)
+def test_small_screen_puts_the_rest_under_the_band(phase, text, band, rest):
+    d = get_display("headless")
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    status = _status(phase, text, 0.001)
+    texts = band_texts(draw, d.fonts, d.resX, status, NOW)
+    assert texts[:4] == (band, "<1'", rest, ("  " if rest else "") + "step 15.0'")
+
+
 def test_a_long_key_label_is_cut_to_its_cell():
     d = get_display("headless")
     drawn = []
@@ -714,6 +775,17 @@ def test_the_altitude_shows_only_when_it_is_known():
     assert [t[0] for t in _drawn(d, _connected(), state)[0]][-2] == "GoTo M 31? -4°"
     state.ask("goto", NOW, name="M 31")
     assert [t[0] for t in _drawn(d, _connected(), state)[0]][-2] == "GoTo M 31?"
+
+
+def test_the_popup_says_follow_for_a_moving_object():
+    d = get_display("headless_176")
+    state = MountPageState()
+    state.ask("goto", NOW, name="C/2026 A1", follow=True)
+    values = [t[0] for t in _drawn(d, _connected(), state)[0]]
+    assert values[-2:] == [
+        "Follow C/2026 A1?",
+        f"{SQUARE_KEY} Follow, {ICON_UP}{ICON_DOWN} list",
+    ]
 
 
 class _Snapshot:

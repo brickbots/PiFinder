@@ -31,7 +31,9 @@ from PiFinder.ui.ui_utils import (
     draw_pointing_instructions,
 )
 from PiFinder import calc_utils
-from PiFinder.mount_settings import AUTO_PORT, OPTIONS, MountSettings
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.follow_command import follow_command
+from PiFinder.mount_client.settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
     ARROW_KEYS,
     CONNECT_ITEM,
@@ -1245,11 +1247,15 @@ class UIObjectDetails(UIModule):
         if self.object_display_mode != DM_MOUNT:
             self._open_mount_page()
         self.scroll_object(direction)
+        # A moving object gets a follow: the popup says so, and shows no
+        # altitude, because the object moves.
+        follow = follow_command(self.object, self.snapshot.datetime()) is not None
         state.ask(
             "goto",
             name=self.object.display_name,
             back=direction < 0,
-            altitude=self._object_altitude(),
+            altitude=None if follow else self._object_altitude(),
+            follow=follow,
         )
         self.update()
 
@@ -1268,18 +1274,31 @@ class UIObjectDetails(UIModule):
         return altitude
 
     def _goto_object(self) -> None:
-        """GOTO the object on the screen, and watch the slew and correct it
-        on the mount page."""
-        # Catalog coordinates are J2000; the mount process converts them.
-        self._mount_command(
-            {
-                "type": "goto_target",
-                "ra": self.object.ra,
-                "dec": self.object.dec,
-                "epoch": "J2000",
-            }
-        )
-        self._key_feedback(GOTO_KEY, _("Goto"))
+        """GOTO the object on the screen, or follow it when it moves (a
+        comet), and watch the slew and correct it on the mount page."""
+        follow = follow_command(self.object, self.snapshot.datetime())
+        if follow is not None:
+            # The mount process computes the position of a moving target
+            # itself, ten times a second.
+            self._mount_command(follow)
+            self._key_feedback(GOTO_KEY, _("Follow"))
+        else:
+            # Catalog coordinates are J2000; the mount process converts them.
+            self._mount_command(
+                {
+                    "type": "goto_target",
+                    "ra": self.object.ra,
+                    "dec": self.object.dec,
+                    "epoch": "J2000",
+                    "track_rate": track_rates.rate_for_object(
+                        self.config_object.get_option(
+                            track_rates.OPTION, track_rates.AUTO
+                        ),
+                        self.object,
+                    ),
+                }
+            )
+            self._key_feedback(GOTO_KEY, _("Goto"))
         if self.object_display_mode != DM_MOUNT:
             self._open_mount_page()
 

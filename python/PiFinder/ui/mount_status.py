@@ -2,8 +2,8 @@
 grouped under headers, one short line per value. Up and down scroll."""
 
 from PiFinder.i18n import N_
-from PiFinder.mount_report import Row, report_sections
-from PiFinder.mount_settings import MountSettings
+from PiFinder.mount_client.report import Row, report_sections
+from PiFinder.mount_client.settings import MountSettings
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.layout import rows_below_titlebar
 from PiFinder.ui.ui_utils import SectionedTextLayouter

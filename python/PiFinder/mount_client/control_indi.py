@@ -20,17 +20,32 @@ import re
 import time
 from dataclasses import dataclass, replace
 from multiprocessing import Queue
-from typing import TYPE_CHECKING, Any, Callable, List, Optional, Tuple
+from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
 
-from PiFinder import config, indi_drivers, mount_service
-from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
-from PiFinder.mount_settings import (
+from PiFinder import config, utils
+
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import service as mount_service
+from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.target_follow import SIDEREAL_DEG_PER_DAY, wrap_degrees
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    IndiClient,
+    IndiProperty,
+)
+from PiFinder.mount_client.rate_signs import (
+    FILE_NAME as RATE_SIGNS_FILE_NAME,
+    RateSigns,
+    RateSignStore,
+)
+from PiFinder.mount_client.settings import (
     AUTO_PORT,
     MIN_ALT_OFF,
     MountSettings,
     resolve_usb_port,
 )
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     MountControlBase,
     angular_distance,
     MountControlPhases,
@@ -98,7 +113,31 @@ TIME_PROPERTY_WAIT_S = 1.0
 # (seconds) from the time that the mount got, for example after a GPS fix.
 TIME_RESYNC_S = 2.0
 # The sidereal rate in degrees per second of time.
-SIDEREAL_DEG_PER_S = 360.98564736629 / 86400.0
+SIDEREAL_DEG_PER_S = SIDEREAL_DEG_PER_DAY / 86400.0
+# The sidereal rate of TELESCOPE_TRACK_RATE, in arcseconds per second. With
+# TRACK_RATE_RA at this value the RA of the mount does not change.
+SIDEREAL_RATE_ARCSEC_S = SIDEREAL_DEG_PER_DAY * 3600.0 / 86400.0
+# The sign check of the custom track rates needs this much motion. The
+# follow sets the rates once a second, and the last position report can be
+# some tenths of a second old: the check must fit in less than a second.
+RATE_CHECK_MIN_S = 0.5
+RATE_CHECK_MIN_DEG_S = 0.002
+# A position report older than this is the start of a sign check at the
+# time of the check, not at the time of the report.
+RATE_SAMPLE_MAX_AGE_S = 1.0
+
+
+def _motion_sign(moved_deg_s: float, requested_deg_s: float) -> int:
+    """+1 when the axis moved clearly in the direction of the request, -1
+    when it moved clearly in the opposite direction, else 0."""
+    if (
+        abs(requested_deg_s) < RATE_CHECK_MIN_DEG_S
+        or abs(moved_deg_s) < abs(requested_deg_s) / 2.0
+    ):
+        return 0
+    return 1 if (moved_deg_s > 0) == (requested_deg_s > 0) else -1
+
+
 # A drift grew when it is larger than the last one by this many standard
 # errors of the difference. A wrong axis direction makes the drift grow by
 # the correction gain (0.7), and each drift is at least 4 standard errors
@@ -185,6 +224,7 @@ class MountControlIndi(MountControlBase):
         log_queue: Optional[Queue],
         settings: MountSettings,
         load_settings: Optional[Callable[[], MountSettings]] = None,
+        rate_sign_store: Optional[RateSignStore] = None,
         indi_host: str = "localhost",
         indi_port: int = 7624,
         target_tolerance_deg: float = 0.01,
@@ -214,10 +254,14 @@ class MountControlIndi(MountControlBase):
         self._slew_target: Optional[Tuple[float, float]] = None
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
-        # The direction of each TELESCOPE_TRACK_RATE axis for this driver:
-        # the change of the pointing per unit of rate (see _rate_values).
-        self._ra_rate_sign = -1.0
-        self._dec_rate_sign = 1.0
+        # The signs of the custom track rates of this driver, for each pier
+        # side (set_track_rates, adjust_mount_drift_rates).
+        self.rate_signs = RateSigns(rate_sign_store)
+        self._rate_sample: Optional[tuple] = None
+        # The lunar or solar rate as custom rates, for a driver without
+        # TRACK_LUNAR or TRACK_SOLAR (see refresh_track_rate), or None.
+        self._body_custom_rate: Optional[str] = None
+        self._body_rate_time = 0.0
         # The last drift adjustment and its standard error per axis
         # (ra, ra_se, dec, dec_se), to check the axis directions.
         self._last_drift: Optional[Tuple[float, float, float, float]] = None
@@ -333,8 +377,7 @@ class MountControlIndi(MountControlBase):
         self._last_error = ""
         if not new.enabled or new.model != old.model:
             indi_drivers.stop_driver()
-            self._ra_rate_sign = -1.0
-            self._dec_rate_sign = 1.0
+            self.rate_signs.reset()
         self.settings = new
         replug = False
         if (new.enabled, new.usb_port) != (old.enabled, old.usb_port):
@@ -646,6 +689,7 @@ class MountControlIndi(MountControlBase):
         self.device = found[0]
         self._connection_lost = False
         logger.info("Telescope device: %s", self.device)
+        self.rate_signs.load(self.settings.model)
 
         if not self._switch_on("CONNECTION", "CONNECT") and not self._connect_driver():
             return False
@@ -700,20 +744,12 @@ class MountControlIndi(MountControlBase):
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
 
-    def set_tracking(self, on: bool) -> bool:
-        if self.device is None or not self._has("TELESCOPE_TRACK_STATE"):
-            return False
-        return self._set_switch(
-            "TELESCOPE_TRACK_STATE", "TRACK_ON" if on else "TRACK_OFF"
-        )
-
-    def apply_tracking(self) -> bool:
-        """Set the sidereal track mode, then turn tracking on or off as the
-        tracking setting says. The custom rates of drift compensation end.
+    def send_tracking_setting(self) -> bool:
+        """Turn tracking on or off as the tracking setting says. The custom
+        rates of drift compensation and of a lunar or solar track rate end.
         A driver without TELESCOPE_TRACK_STATE keeps its own tracking.
         Return True if TELESCOPE_TRACK_STATE was sent."""
-        if self._has("TELESCOPE_TRACK_MODE"):
-            self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+        self.restore_sidereal_tracking()
         self._custom_tracking = False
         self._last_drift = None
         return self.set_tracking(self.settings.tracking)
@@ -829,9 +865,12 @@ class MountControlIndi(MountControlBase):
 
     def _reset_tracking_rate(self) -> None:
         """Back to the sidereal rate after drift compensation: the custom
-        rates belong to one target."""
+        rates belong to one target. The driver replies later, so the mode
+        can still show TRACK_CUSTOM after the send: it then no longer
+        counts as a body rate (reported_track_rate)."""
         if self._custom_tracking and self.device is not None:
             self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+            self._body_custom_rate = None
         self._custom_tracking = False
         self._last_drift = None
 
@@ -947,10 +986,7 @@ class MountControlIndi(MountControlBase):
         """
         if self.device is None:
             return False
-        if (
-            self.client.get_value(self.device, "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM")
-            is None
-        ):
+        if not self._has_custom_tracking():
             logger.info("Mount has no custom tracking, no drift compensation")
             return True
         rates = self.client.get_property(self.device, "TELESCOPE_TRACK_RATE")
@@ -961,41 +997,36 @@ class MountControlIndi(MountControlBase):
         dec_rate = rates.elements.get("TRACK_RATE_DE")
         if not isinstance(ra_rate, float) or not isinstance(dec_rate, float):
             return False
+        # The measured drift replaces the minute updates of a body rate.
+        self._body_custom_rate = None
+        # The signs of the current pier side. The last correction on the
+        # other side tells nothing about this side.
+        if self.rate_signs.set_pier(self.pier_side() or None):
+            self._last_drift = None
+            self._rate_sample = None
         self._check_drift_directions(
             drift_rate_adjustment_ra, ra_se, drift_rate_adjustment_dec, dec_se
         )
-        # The first correction after a goto, a new connection or a reload
-        # starts from the sidereal rate. The custom rates that the driver
-        # keeps cancel the drift at an earlier target, or come from its
-        # saved config.
-        base_ra, base_dec = ra_rate, dec_rate
         if not self._custom_tracking:
-            base_ra, base_dec = SIDEREAL_DEG_PER_S * 3600.0, 0.0
-            if not self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"):
-                return False
-            self._custom_tracking = True
+            # The first correction after a goto, a new connection or a reload
+            # starts from the sidereal rate. The custom rates that the driver
+            # keeps cancel the drift at an earlier target, or come from its
+            # saved config. With TRACK_LUNAR or TRACK_SOLAR, the drift is on
+            # top of that rate.
+            base = None
+            if self.track_rate != track_rates.SIDEREAL:
+                base = self._body_rate_values(self.track_rate)
+            if base is None:
+                base = self._rate_values(0.0, 0.0)
+            ra_rate, dec_rate = base["TRACK_RATE_RA"], base["TRACK_RATE_DE"]
+        if not self._enter_custom_tracking():
+            return False
         # TELESCOPE_TRACK_RATE is in arcseconds per second. The pointing
         # must move against the drift.
-        new_ra = base_ra - self._ra_rate_sign * drift_rate_adjustment_ra * 3600.0
-        new_dec = base_dec - self._dec_rate_sign * drift_rate_adjustment_dec * 3600.0
-        # While tracking, an INDI driver ignores a rate that has the opposite
-        # sign of its current rate ("Cannot reverse tracking"), and it sends
-        # no reply. A rate of zero is always accepted, so an axis whose sign
-        # changes goes through zero first.
-        if ra_rate * new_ra < 0 or dec_rate * new_dec < 0:
-            ok = self._set_number(
-                "TELESCOPE_TRACK_RATE",
-                {
-                    "TRACK_RATE_RA": 0.0 if ra_rate * new_ra < 0 else new_ra,
-                    "TRACK_RATE_DE": 0.0 if dec_rate * new_dec < 0 else new_dec,
-                },
-            )
-            if not ok:
-                return False
-        ok = self._set_number(
-            "TELESCOPE_TRACK_RATE",
-            {"TRACK_RATE_RA": new_ra, "TRACK_RATE_DE": new_dec},
-        )
+        signs = self.rate_signs
+        new_ra = ra_rate - signs.ra.sign * drift_rate_adjustment_ra * 3600.0
+        new_dec = dec_rate - signs.dec.sign * drift_rate_adjustment_dec * 3600.0
+        ok = self._set_track_rate_values(new_ra, new_dec) is not None
         if ok:
             self._last_drift = (
                 drift_rate_adjustment_ra,
@@ -1013,16 +1044,245 @@ class MountControlIndi(MountControlBase):
         if self._last_drift is None:
             return
         last_ra, last_ra_se, last_dec, last_dec_se = self._last_drift
+        signs = self.rate_signs
         if _drift_grew(last_ra, last_ra_se, ra_drift, ra_se):
-            self._ra_rate_sign = -self._ra_rate_sign
-            logger.info(
-                "RA track rate direction of this driver: %+.0f", self._ra_rate_sign
-            )
+            signs.turn(signs.ra)
+            logger.info("RA track rate direction of this driver: %+.0f", signs.ra.sign)
         if _drift_grew(last_dec, last_dec_se, dec_drift, dec_se):
-            self._dec_rate_sign = -self._dec_rate_sign
+            signs.turn(signs.dec)
             logger.info(
-                "Dec track rate direction of this driver: %+.0f", self._dec_rate_sign
+                "Dec track rate direction of this driver: %+.0f", signs.dec.sign
             )
+
+    def _has_custom_tracking(self) -> bool:
+        """The driver has the TRACK_CUSTOM track mode."""
+        return (
+            self.device is not None
+            and self.client.get_value(
+                self.device, "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"
+            )
+            is not None
+        )
+
+    def _enter_custom_tracking(self) -> bool:
+        """Switch to the TRACK_CUSTOM track mode, if it is not on. A new
+        custom tracking has no sign check sample yet."""
+        if self._custom_tracking:
+            return True
+        if not self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"):
+            return False
+        self._custom_tracking = True
+        self._rate_sample = None
+        return True
+
+    def _rate_values(self, ra_deg_s: float, dec_deg_s: float) -> dict[str, float]:
+        """TELESCOPE_TRACK_RATE values that make RA and Dec change at these
+        rates (degrees per second), with the signs of this driver."""
+        return {
+            "TRACK_RATE_RA": SIDEREAL_RATE_ARCSEC_S
+            + self.rate_signs.ra.sign * ra_deg_s * 3600.0,
+            "TRACK_RATE_DE": self.rate_signs.dec.sign * dec_deg_s * 3600.0,
+        }
+
+    def _set_track_rate_values(self, ra: float, dec: float) -> Optional[Set[str]]:
+        """Set TELESCOPE_TRACK_RATE (arcseconds per second). Returns the
+        names of the axes whose sign changed (an empty set for none), or
+        None when the driver refuses the rates.
+
+        While tracking, an INDI driver ignores a rate that has the opposite
+        sign of its current rate ("Cannot reverse tracking"), and it sends
+        no reply. A rate of zero is always accepted, so an axis whose sign
+        changes goes through zero first.
+        """
+        if self.device is None:
+            return None
+        rates = self.client.get_property(self.device, "TELESCOPE_TRACK_RATE")
+        current = rates.elements if rates is not None else {}
+        now_ra = current.get("TRACK_RATE_RA")
+        now_dec = current.get("TRACK_RATE_DE")
+        reverse_ra = isinstance(now_ra, float) and now_ra * ra < 0
+        reverse_dec = isinstance(now_dec, float) and now_dec * dec < 0
+        if reverse_ra or reverse_dec:
+            if not self._set_number(
+                "TELESCOPE_TRACK_RATE",
+                {
+                    "TRACK_RATE_RA": 0.0 if reverse_ra else ra,
+                    "TRACK_RATE_DE": 0.0 if reverse_dec else dec,
+                },
+            ):
+                return None
+        if not self._set_number(
+            "TELESCOPE_TRACK_RATE", {"TRACK_RATE_RA": ra, "TRACK_RATE_DE": dec}
+        ):
+            return None
+        reversed_axes = set()
+        if reverse_ra:
+            reversed_axes.add("TRACK_RATE_RA")
+        if reverse_dec:
+            reversed_axes.add("TRACK_RATE_DE")
+        return reversed_axes
+
+    def set_tracking(self, on: bool) -> bool:
+        if self.device is None or not self._has("TELESCOPE_TRACK_STATE"):
+            return False
+        return self._set_switch(
+            "TELESCOPE_TRACK_STATE", "TRACK_ON" if on else "TRACK_OFF"
+        )
+
+    def set_track_rates(self, ra_rate_deg_s: float, dec_rate_deg_s: float) -> bool:
+        """Track a moving object: RA and Dec change at these rates (JNow).
+
+        INDI applies TELESCOPE_TRACK_RATE only in the TRACK_CUSTOM mode. The
+        sign of the rates differs between drivers: in the telescope
+        simulator a TRACK_RATE_RA above sidereal makes the RA decrease, and a
+        positive TRACK_RATE_DE makes the Dec decrease. Each call compares the
+        motion since the last call with the rates of that call, and turns
+        the sign of an axis that moved the wrong way. A mount without
+        TRACK_CUSTOM, or one that refuses the rates, returns False.
+        """
+        if not self._has_custom_tracking() or not self._enter_custom_tracking():
+            return False
+        self._check_pier_side()
+        self._check_rate_signs()
+        values = self._rate_values(ra_rate_deg_s, dec_rate_deg_s)
+        reversed_axes = self._set_track_rate_values(
+            values["TRACK_RATE_RA"], values["TRACK_RATE_DE"]
+        )
+        if reversed_axes is None or (reversed_axes and self._rate_sample is not None):
+            # The motion right after a reversal tells nothing about the sign.
+            self._rate_sample = None
+        elif self._rate_sample is None and self.current_ra is not None:
+            # A new sample measures only the axes that did not reverse now
+            # (a requested rate of zero is not measured). A driver sends no
+            # position while RA and Dec stay the same, as with sidereal
+            # tracking: an old report is the position now.
+            start = self.current_time
+            if time.time() - start > RATE_SAMPLE_MAX_AGE_S:
+                start = time.time()
+            self._rate_sample = (
+                start,
+                self.current_ra,
+                self.current_dec,
+                0.0 if "TRACK_RATE_RA" in reversed_axes else ra_rate_deg_s,
+                0.0 if "TRACK_RATE_DE" in reversed_axes else dec_rate_deg_s,
+            )
+        return reversed_axes is not None
+
+    def _check_pier_side(self) -> None:
+        """Use the signs of the current pier side. Some drivers turn the
+        direction of an axis with the pier side."""
+        if self.rate_signs.set_pier(self.pier_side() or None):
+            self._rate_sample = None
+
+    def _check_rate_signs(self) -> None:
+        """Turn the sign of an axis that moved against the requested rate.
+
+        The motion is measured between two position reports of the driver,
+        over at least RATE_CHECK_MIN_S. See RateSigns: a sign that is not
+        confirmed turns after one measurement against the request, so a
+        fast target is not lost. A confirmed or stored sign turns after two
+        in a row. Two measurements in a row with the request confirm a sign
+        and store it for the pier side.
+        """
+        sample = self._rate_sample
+        if sample is None or self.current_ra is None or self.current_dec is None:
+            return
+        start, ra0, dec0, ra_rate, dec_rate = sample
+        seconds = self.current_time - start
+        if seconds < RATE_CHECK_MIN_S:
+            return
+        self._rate_sample = None
+        ra_moved = wrap_degrees(self.current_ra - ra0) / seconds
+        dec_moved = (self.current_dec - dec0) / seconds
+        self.rate_signs.measure(
+            _motion_sign(ra_moved, ra_rate), _motion_sign(dec_moved, dec_rate)
+        )
+
+    def apply_track_rate(self, rate: str) -> bool:
+        """Sidereal, lunar or solar tracking: the INDI track mode if the
+        driver has it, else custom rates from the ephemeris."""
+        self._body_custom_rate = None
+        if self.device is None:
+            return rate == track_rates.SIDEREAL
+        mode = track_rates.INDI_TRACK_MODES[rate]
+        if rate == track_rates.SIDEREAL:
+            if self._custom_tracking:
+                self.restore_sidereal_tracking()
+            elif self._has("TELESCOPE_TRACK_MODE"):
+                self._set_switch("TELESCOPE_TRACK_MODE", mode)
+            return True
+        if self.client.get_value(self.device, "TELESCOPE_TRACK_MODE", mode) is not None:
+            self.restore_sidereal_tracking()
+            return self._set_switch("TELESCOPE_TRACK_MODE", mode)
+        if not self._has_custom_tracking():
+            return False
+        values = self._body_rate_values(rate)
+        if values is None or not self._enter_custom_tracking():
+            return False
+        if (
+            self._set_track_rate_values(
+                values["TRACK_RATE_RA"], values["TRACK_RATE_DE"]
+            )
+            is None
+        ):
+            return False
+        self._body_custom_rate = rate
+        self._body_rate_time = time.time()
+        logger.info("%s rate as custom track rates: %s", rate, values)
+        return True
+
+    def reported_track_rate(self) -> Optional[str]:
+        """The track rate of the ON element of TELESCOPE_TRACK_MODE.
+        TRACK_CUSTOM counts as the rate of the body whose custom rates
+        PiFinder set (_body_custom_rate). None without the property or for
+        another mode."""
+        if self.device is None:
+            return None
+        prop = self.client.get_property(self.device, "TELESCOPE_TRACK_MODE")
+        if prop is None:
+            return None
+        if prop.elements.get("TRACK_CUSTOM") is True:
+            return self._body_custom_rate
+        for rate, mode in track_rates.INDI_TRACK_MODES.items():
+            if prop.elements.get(mode) is True:
+                return rate
+        return None
+
+    def refresh_track_rate(self) -> None:
+        """The rates of the Moon change in hours: update them every minute.
+        Not while tracking is off."""
+        if self._body_custom_rate is None or self.tracking_off():
+            return
+        if time.time() - self._body_rate_time < track_rates.RATE_STEP_S:
+            return
+        values = self._body_rate_values(self._body_custom_rate)
+        if (
+            values is not None
+            and self._set_track_rate_values(
+                values["TRACK_RATE_RA"], values["TRACK_RATE_DE"]
+            )
+            is not None
+        ):
+            self._body_rate_time = time.time()
+
+    def _body_rate_values(self, rate: str) -> Optional[dict[str, float]]:
+        """TELESCOPE_TRACK_RATE values for the Moon or the Sun, or None."""
+        location = self.shared_state.location()
+        dt = self.shared_state.datetime()
+        if location is None or not location.lock or dt is None:
+            return None
+        rates = track_rates.body_rates(
+            rate, location.lat, location.lon, location.altitude, dt
+        )
+        return None if rates is None else self._rate_values(*rates)
+
+    def restore_sidereal_tracking(self) -> None:
+        self._body_custom_rate = None
+        if self.device is None or not self._custom_tracking:
+            return
+        self._set_track_rate_values(SIDEREAL_RATE_ARCSEC_S, 0.0)
+        self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_SIDEREAL")
+        self._custom_tracking = False
 
     def move_mount_manual(
         self, direction: MountDirections, step_size_deg: float
@@ -1161,22 +1421,33 @@ class MountControlIndi(MountControlBase):
             return ""
         return self.slew_rate_labels.get(element, element)
 
-    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
+    def start_motion(
+        self,
+        north: float,
+        east: float,
+        rate: Optional[float] = None,
+        fastest: bool = False,
+    ) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. The slew rate follows the step (held_rate_element),
-        or is the fastest rate. The fastest rate keeps the rate from before
-        for restore_slew_rate."""
+        moves both axes. rate (0 to 1) selects from the driver's slew rates,
+        slowest to fastest; None selects the rate of the step
+        (held_rate_element). fastest selects the fastest rate and keeps the
+        rate from before for restore_slew_rate."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
-        if fastest and self.available_slew_rates:
+        names = self.available_slew_rates
+        element: Optional[str] = None
+        if fastest and names:
             if self._slew_rate_before is None:
                 self._slew_rate_before, _label = self._switch_label(
                     "TELESCOPE_SLEW_RATE"
                 )
-            element: Optional[str] = self.available_slew_rates[-1]
-        else:
+            element = names[-1]
+        elif rate is None:
             element = self.held_rate_element()
+        elif names:
+            element = names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
         if element is not None:
             self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
@@ -1208,6 +1479,18 @@ class MountControlIndi(MountControlBase):
         ):
             return True
         return bool(ALTAZ_LABEL.search(self.model_label))
+
+    def mount_type(self) -> str:
+        """ALTAZ for an alt-az mount (_is_altaz), EQ_FORK when the driver
+        reports a fork, else EQ_GEM, the INDI default. Empty without a
+        driver device."""
+        if self.device is None:
+            return ""
+        if self._is_altaz():
+            return "ALTAZ"
+        if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
+            return "EQ_FORK"
+        return "EQ_GEM"
 
     def stop_motion(self) -> bool:
         if self.device is None:
@@ -1311,16 +1594,25 @@ class MountControlIndi(MountControlBase):
                 return True
         return False
 
+    def _site_send_blocked(self) -> bool:
+        """True while a new location or time must wait.
+
+        Some drivers stop a slew when the location changes. During a
+        follow, a new location moves the reported RA: the pointing offset
+        of the follow (solve minus mount) and the motion that checks the
+        rate signs would then be wrong, and no solve corrects the offset
+        during a fast pass. The follow itself uses the clock and location
+        of PiFinder, so the mount needs no new site until the follow ends.
+        """
+        return self.slew_active() or self._follow is not None
+
     def update_site(self) -> None:
-        # Some drivers stop a slew when the location changes.
-        if self.slew_active():
+        if self._site_send_blocked():
             return
         self.sync_mount_location_and_time()
 
     def periodic_mount_task(self) -> None:
-        # Some drivers stop a slew when the location changes, so the
-        # location waits until the mount stands still.
-        if self.slew_active():
+        if self._site_send_blocked():
             return
         now = time.monotonic()
         if (
@@ -1354,7 +1646,13 @@ def run(
     if log_queue is not None:
         MultiprocLogging.configurer(log_queue)
     mount_control = MountControlIndi(
-        mount_queue, console_queue, shared_state, log_queue, settings_from_config()
+        mount_queue,
+        console_queue,
+        shared_state,
+        log_queue,
+        settings_from_config(),
+        rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
+        indi_port=indi_drivers.server_port(),
     )
     mount_control.apply_service()
     try:

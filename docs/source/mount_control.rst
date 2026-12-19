@@ -17,9 +17,20 @@ Meade, ZWO AM5 and more.
 
 You do not need a star alignment.  The plate solve tells the mount where it points.
 
+You can also control the mount from SkySafari and other INDI clients (see
+:ref:`mount_control:skysafari and other indi clients`).
+
+OnStep (version 4) and OnStepX use the same INDI driver, **LX200 OnStep**.  We tested
+OnStepX.  The PiFinder sends only standard INDI commands, so OnStep 4 should also
+work.  If it does not, send the logs (see :doc:`troubleshooting`).
+
 
 Connect the mount
 -----------------
+
+Use USB if your mount has it.  A USB mount does not use the WiFi.  Your phone can then
+stay on the PiFinder's own network at the telescope.  At home the PiFinder can join your
+home WiFi for updates.
 
 USB
    Connect a USB cable from the mount controller to the PiFinder.  The port is
@@ -27,12 +38,19 @@ USB
    device that is not a GPS receiver.  If it finds none, or more than one, it shows
    **Select USB port**.  Then select the port yourself.  It is usually
    ``/dev/ttyUSB0`` (most USB-serial cables and ESP32 boards) or ``/dev/ttyACM0``
-   (boards with native USB, such as a Teensy).
+   (boards with native USB, such as a Teensy).  OnStep uses 9600 baud.
 
 WiFi, mount as access point
-   The mount makes its own WiFi network.  OnStepX uses ``192.168.0.1``, port
-   ``9999``.  The SkyWatcher AZ-GTi uses ``192.168.4.1``, port ``11880``.  Join the
-   mount's network from the PiFinder: see :doc:`connectivity` for client mode.
+   The mount makes its own WiFi network.  OnStep and OnStepX use ``192.168.0.1``,
+   port ``9999``.  The SkyWatcher AZ-GTi uses ``192.168.4.1``, port ``11880``.  For
+   another address, type ``host:port`` on the **Mount** page of the web interface.
+   Join the mount's network from the PiFinder: see :doc:`connectivity` for client
+   mode.
+
+   In client mode the PiFinderAP network stops.  To use the web interface or
+   SkySafari, join your phone to the mount's network too, and use the PiFinder's IP
+   address from the Status screen.  The mount's network has no internet, so do
+   software updates at home first.
 
 WiFi, mount in station mode
    The mount joins the PiFinder access point.  The **Mount** page of the web
@@ -61,6 +79,8 @@ On the PiFinder
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
    - **Tracking**: On (default) or Off (see **Tracking** below).
+   - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
+     below).
    - **Connection**: USB or WiFi.
    - **WiFi Address**: the default of a common mount access point, or the driver
      default.  For another address, use the web interface.
@@ -97,6 +117,21 @@ Presets
 
 Use the mount
 -------------
+
+Before the first night
+   - Set the limits in the mount controller: horizon, overhead and meridian.  The
+     PiFinder checks only the minimum altitude (see **Altitude limit** below).  For
+     the other limits it relies on the mount.
+   - The goto speed is the setting of the mount controller.  The PiFinder does not
+     change it.
+   - Set up the mount controller with its own app first if you want, for example
+     OnStep Controller 2.  The controller keeps the settings.  Then close the app
+     fully, so that it is not connected any more.  An app that stays connected to
+     the mount can stop the PiFinder from connecting.
+
+At the start of a night, put the mount at its home position, as the mount controller
+expects.  The PiFinder does not set the home position, and it does not change the
+pointing model of the mount.  Then turn mount control on.
 
 The PiFinder connects the mount when you turn mount control on, and when it boots
 with mount control on.  When the mount is connected, the PiFinder shows **Mount
@@ -365,6 +400,8 @@ Keep centred
    connect or **Tracking** Off ends it for this object, until the next goto.
    Re-centring works in addition to the drift compensation.  The default is Off.
 
+.. _mount-tracking:
+
 Tracking
    With **Tracking** Off (Mount Control settings, or the **Mount** page of the web
    interface), the mount does not track.  The PiFinder stops the tracking after a
@@ -387,9 +424,53 @@ Tracking
 
    When you change the setting, the mount starts or stops tracking at once and the
    PiFinder shows **Tracking on** or **Tracking off**.  The mount stays connected.
-   Tracking on uses the sidereal rate.  A parked mount gets the setting when you
-   unpark it.  A mount whose INDI driver has no tracking switch keeps its own
-   tracking: the setting does nothing there.  The default is On.
+   A parked mount gets the setting when you unpark it.  A follow of a moving object
+   controls the tracking itself (see **Follow a moving object** below).  A change
+   during a follow applies at its end.  A mount whose INDI driver has no tracking
+   switch keeps its own tracking.  The setting does nothing there.  The default is
+   On.
+
+Track rate
+   Tracking on uses the stored track rate.  A GoTo stores the rate of its object.
+   With **Track Rate** at **Auto** (default), the Moon gets the lunar rate, the Sun
+   gets the solar rate, and all other objects get the sidereal rate.  **Sidereal**,
+   **Lunar** and **Solar** apply at once and to each GoTo.  **Auto** applies at the
+   next GoTo.  With tracking off, the PiFinder stores the rate and sends it when
+   tracking goes on.  A mount without the lunar or solar mode gets custom rates from
+   the PiFinder.  If the mount cannot track at the rate, the PiFinder shows **No
+   such track rate**, and the mount tracks at the sidereal rate.  The band shows a
+   lunar or solar rate after the state, for example **TRACKING LUNAR**.
+
+Follow a moving object
+   Press **5** on a comet that moves 60 arcseconds per hour or more to follow it.
+   Other objects, the planets and the Moon too, get a normal GoTo.  A follow needs
+   the location and the time.  With **Next** or **Prev**, the popup box asks
+   **Follow C/2026 A1?** for such an object, with no altitude, and **SQUARE**
+   starts the follow.  The band shows the stage of the follow:
+
+   - **FOLLOW SLEW**: the mount slews to the object, or to a point ahead of a fast
+     object.
+   - **FOLLOW IN 12S**: the mount waits for a fast object ahead of it.
+   - **FOLLOWING**: the mount tracks the object with custom track rates.
+   - **FOLLOW PASS**: the mount has no custom track rates.  It holds the aim
+     point, and the object moves across the eyepiece.  Then the mount slews to the
+     object again.
+
+   A follow turns tracking on, also with **Tracking** Off.  In **FOLLOW PASS**,
+   the PiFinder turns tracking off for an object that stays at one altitude and
+   azimuth.  At the end of the follow, the mount tracks as the **Tracking**
+   setting says.
+
+   During a follow, the arrow keys and **2**, **4**, **6** and **8** move the path
+   of the object, not only the mount.  The follow then keeps the object where you
+   put it.
+
+   The follow ends when the object is lower than 5°.  The PiFinder then shows the
+   name and **set**, and the mount stops.  **0**, a GoTo, a park, a sync and a
+   connect also end the follow.  The step keys **3** and **9** and a change of a
+   setting do not end it.
+
+.. _mount-park:
 
 Park the mount
    Press **7** with a connected mount.  The mount page opens.  For 10 seconds a popup
@@ -410,6 +491,8 @@ Park the mount
    **Mount parked**.  The PiFinder also shows a park that you did with the hand
    controller.  A mount without a park position shows **Mount has no park**.
 
+.. _mount-altitude-limit:
+
 Altitude limit
    The PiFinder does not move the mount below the **Min altitude** (default 0°).  It
    needs the GPS location and the time for this check.  Without them, there is no
@@ -422,6 +505,9 @@ Altitude limit
      when it is below the limit.
    - A held arrow that moves the mount down below the limit stops, with **Altitude
      limit**.
+   - A follow ends at the limit.  An aim point below the limit gives **Target too
+     low**.  An object that goes down below the limit gives **Altitude limit**, and
+     the mount stops.
 
    This check is in addition to the limits of the mount itself.  With **Set mount
    limit** On, the PiFinder also writes the minimum altitude to the mount's own
@@ -452,12 +538,30 @@ What the PiFinder does to keep the mount safe
      the mount.
 
 
+SkySafari and other INDI clients
+--------------------------------
+
+SkySafari 7, KStars and other INDI clients can control the mount through the PiFinder.
+The setup and what each client function does are in :ref:`skysafari:indi connection`.
+
+The client connects to the PiFinder, not to the mount.  The PiFinder holds the
+connection to the mount.  Do not connect SkySafari or another app to the mount
+directly at the same time.
+
+The mount itself is not on the network.  To control the mount directly, for example with
+KStars/Ekos, turn on Mount Network.  From the main menu, select Settings, then Advanced,
+then Mount Network.  While mount control is on, the INDI server of the mount then accepts
+clients on port 7625.  A client there moves the mount without the PiFinder, so the
+PiFinder does not center the object.
+
+
 Troubleshooting
 ---------------
 
 **Mount not found**
    Check the cable or the WiFi network, the port and the baud rate.  For WiFi, check
-   that the PiFinder is on the mount's network.
+   that the PiFinder is on the mount's network, and that no other app (for example
+   OnStep Controller 2) is still connected to the mount.
 
 **No WiFi in driver**
    The driver of the selected mount has no network connection.  Use USB, or select

@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
-from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
     UNCONNECTED_PHASES,
     MountInfo,

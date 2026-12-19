@@ -1,5 +1,5 @@
 """Keep centred: after "On target" of a goto, a target that drifts off
-centre gets one refine round (mountcontrol_interface.py)."""
+centre gets one refine round (mount_client/control.py)."""
 
 import time
 from queue import Queue
@@ -7,12 +7,13 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     RECENTER_DEFAULT_DEG,
     RECENTER_MIN_INTERVAL_S,
     MountControlBase,
     MountControlPhases,
 )
+from PiFinder.mount_client import track_rates
 from PiFinder.state import SharedStateObj
 
 pytestmark = pytest.mark.unit
@@ -28,6 +29,9 @@ T0 = time.time() + 3600.0
 def _mount(enabled: bool = True) -> MountControlBase:
     """A mount on target in DRIFT_COMPENSATION, with keep centred on."""
     mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
+    # No location and no time.
+    mount.shared_state.location.return_value = None
+    mount.shared_state.datetime.return_value = None
     mount.notify = Mock()
     mount.sync_mount = Mock(return_value=True)
     mount.stop_mount = Mock(return_value=True)
@@ -174,6 +178,8 @@ def test_a_solve_before_the_mount_settled_does_not_count():
         {"type": "sync"},
         {"type": "stop_movement"},
         {"type": "park"},
+        {"type": "follow_target", "kind": "samples"},
+        {"type": "set_track_rate", "rate": track_rates.SIDEREAL},
         {"type": "rotate_ra", "angle_deg": 10.0},
     ],
 )
@@ -254,3 +260,27 @@ def test_the_threshold_is_a_quarter_of_the_field():
     _solve(mount, (10.0, 20.3), T0 + 3)
     _solve(mount, (10.0, 20.3), T0 + 4)
     assert _recentring(mount)
+
+
+def test_no_recentre_during_a_follow():
+    mount = _mount()
+    mount._follow = Mock()
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _solve(mount, OFF, T0 + 1)
+    _solve(mount, OFF, T0 + 2)
+    assert not _recentring(mount)
+
+
+def test_a_lunar_track_rate_does_not_arm_it():
+    """The Moon moves off its goto position: no re-centre to that place."""
+    mount = _mount()
+    mount._end_recenter()
+    mount.track_rate = track_rates.LUNAR
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+    mount._refine_after = 0.0
+    _solve(mount, TARGET, T0 + 1)
+    assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+    assert not mount._recenter_armed
+    _solve(mount, OFF, T0 + 2)
+    _solve(mount, OFF, T0 + 3)
+    assert not _recentring(mount)

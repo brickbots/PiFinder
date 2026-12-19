@@ -8,8 +8,8 @@ import time
 from unittest.mock import Mock
 
 # Import the classes we want to test
-from PiFinder.mountcontrol_indi import _drift_grew
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control_indi import _drift_grew
+from PiFinder.mount_client.control import (
     DRIFT_CORRECTION_GAIN,
     DRIFT_WINDOW_MAX_S,
     MountControlBase,
@@ -150,7 +150,7 @@ class TestMountControlPhases:
         # Verify init_mount was called
         self.mount_control.init_mount.assert_called_once()
 
-        # Verify state transition to MOUNT_TRACKING (changed in mountcontrol_interface.py:761)
+        # Verify state transition to MOUNT_TRACKING (changed in mount_client/control.py:761)
         assert self.mount_control.state == MountControlPhases.MOUNT_TRACKING
 
         # Verify no warning messages
@@ -169,7 +169,7 @@ class TestMountControlPhases:
         # Verify init_mount was called twice (first fails, second succeeds)
         assert self.mount_control.init_mount.call_count == 2
 
-        # Verify state transition to MOUNT_TRACKING after successful init (changed in mountcontrol_interface.py:761)
+        # Verify state transition to MOUNT_TRACKING after successful init (changed in mount_client/control.py:761)
         assert self.mount_control.state == MountControlPhases.MOUNT_TRACKING
 
         # Verify no warning messages since it eventually succeeded

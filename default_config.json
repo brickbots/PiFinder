@@ -30,10 +30,13 @@
     "mount_control_connection": "usb",
     "mount_control_address": "",
     "mount_control_arrows": "eyepiece",
+    "mount_control_track_rate": "auto",
     "mount_control_min_alt": 0,
     "mount_control_limit_override": false,
     "mount_control_recenter": false,
     "mount_control_tracking": true,
+    "mount_network": false,
+    "goto_name_lookup": true,
     "filter.selected_catalogs": [
         "NGC",
         "M",

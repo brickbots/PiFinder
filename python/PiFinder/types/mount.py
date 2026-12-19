@@ -40,16 +40,24 @@ class MountStatus:
     translated by the mount process. ``distance_deg`` is the angle from the
     mount position to the goto target, or None without a target. ``error``
     is the last fault ("Mount not found"), empty after a good init.
+    ``error_count`` counts the faults, so a new fault with the same text is
+    different from the last one.
     ``parked`` is True while the mount is parked or parks.
     ``slew_rate`` is the name of the driver slew rate that a held arrow
     uses at the current step, or empty when a held arrow does not use one.
+    ``tracking_off`` is True when the tracking setting is off and the mount
+    can turn its tracking off.
 
-    ``ra_deg`` and ``dec_deg`` are the mount position (JNow degrees), or
-    None before the first position report. ``rotation_id`` is the id of
-    the last rotate_ra command and ``rotation`` is its state (ROTATION_*),
-    empty before the first one. ``altaz`` is True when the driver reports
-    an alt-az mount. ``pier_side`` is PIER_EAST or PIER_WEST, or empty when
-    the driver does not report it.
+    ``ra_deg`` and ``dec_deg`` are the mount position of date, or None
+    before the first report. ``target_ra_deg`` and ``target_dec_deg`` are
+    the goto target of date, or None before the first goto.
+    ``mount_type`` is the INDI ``TELESCOPE_MOUNT_TYPE`` element of the
+    mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
+    ``rotation_id`` is the id of the last rotate_ra command and
+    ``rotation`` is its state (ROTATION_*), empty before the first one.
+    ``altaz`` is True when the driver reports an alt-az mount.
+    ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
+    not report it.
     """
 
     phase: str
@@ -59,10 +67,15 @@ class MountStatus:
     model: str
     updated: float
     error: str = ""
+    error_count: int = 0
     parked: bool = False
     slew_rate: str = ""
+    tracking_off: bool = False
     ra_deg: Optional[float] = None
     dec_deg: Optional[float] = None
+    target_ra_deg: Optional[float] = None
+    target_dec_deg: Optional[float] = None
+    mount_type: str = ""
     rotation_id: int = 0
     rotation: str = ""
     altaz: bool = False
@@ -119,6 +132,7 @@ DISTANCE_PHASES = (
     "MOUNT_TARGET_ACQUISITION_REFINE",
     "MOUNT_DRIFT_COMPENSATION",
     "MOUNT_TRACKING",
+    "MOUNT_TARGET_FOLLOW",
 )
 
 

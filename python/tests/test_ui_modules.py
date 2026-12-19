@@ -94,7 +94,7 @@ from PiFinder.ui.object_list import SortOrder, UIObjectList
 from PiFinder.nearby import NEAREST_LIST_CAP
 from PiFinder.object_sequence import ObjectSequence
 from PiFinder.state_snapshot import StateSnapshot
-from PiFinder.mountcontrol_interface import local_sidereal_deg
+from PiFinder.mount_client.control import local_sidereal_deg
 from PiFinder.types.mount import (
     PIER_EAST,
     PIER_WEST,
@@ -812,6 +812,8 @@ def test_object_details_mount_keys(
     assert mount_queue.empty()
 
     cfg.set_option("mount_control", True)
+    # The menu sweep of other tests can change the track rate setting too.
+    cfg.set_option("mount_control_track_rate", "auto")
     # 5 (GOTO) last: it opens the mount page.
     for number in (0, 1, 2, 3, 4, 6, 7, 8, 9, 5):
         module.key_number(number)
@@ -824,6 +826,7 @@ def test_object_details_mount_keys(
         "ra": sample_object.ra,
         "dec": sample_object.dec,
         "epoch": "J2000",
+        "track_rate": "sidereal",
     }
     # No connected mount: 1 connects, and 7 (park) sends nothing.
     assert "sync" not in by_type and "park" not in by_type
@@ -1143,6 +1146,35 @@ def test_object_details_next_and_prev(display, camera_image, catalogs, monkeypat
     assert module.object is objects[0]
     module.message.assert_called_with("Start of list", 1)
     assert state.confirming() is None
+
+
+@pytest.mark.integration
+def test_object_details_next_follows_a_moving_object(
+    display, camera_image, catalogs, monkeypatch
+):
+    """Confirmed Next on a moving object (a comet) starts the follow, as
+    key 5 does."""
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    follow = {"type": "follow_target", "kind": "samples", "name": "C/2026 A1"}
+    monkeypatch.setattr(
+        object_details,
+        "follow_command",
+        lambda obj, _dt: follow if obj is objects[1] else None,
+    )
+    module.key_number(1)
+    assert list(mount_queue.queue) == []
+    # The popup says Follow and shows no altitude: the object moves.
+    state = module._mount_page_state
+    assert state.confirm_follow is True
+    assert state.confirm_altitude is None
+    module.cycle_display_mode()
+    assert list(mount_queue.queue) == [follow]
+    # Key 5 on the same object does the same.
+    mount_queue.queue.clear()
+    module.key_number(5)
+    assert list(mount_queue.queue) == [follow]
 
 
 @pytest.mark.integration
@@ -1722,7 +1754,10 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     # Hour angle 30° has no room toward the meridian: the mount turns west
     # (RA falls), by less than the 30° that it prefers.
     assert first["type"] == "rotate_ra"
-    assert first["angle_deg"] == pytest.approx(-21.5)
+    # The plan uses the hour angle at the time of the plan. The sky turns
+    # about 0.004° per second while the test runs, so the angles get a
+    # tolerance.
+    assert first["angle_deg"] == pytest.approx(-21.5, abs=0.01)
 
     # The wizard waits for the result of its own command.
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1, fresh=False)
@@ -1738,7 +1773,7 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     assert len(module.solves) == 2
     second = rig.sent()
     # The second rotation has the direction and the angle of the first.
-    assert second["angle_deg"] == pytest.approx(first["angle_deg"])
+    assert second["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
     assert second["id"] != first["id"]
     ra += second["angle_deg"]
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
@@ -1801,7 +1836,7 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     module.key_square()
     assert module.state == PAState.ROTATE
     again = polar_rig.sent()
-    assert again["angle_deg"] == pytest.approx(first["angle_deg"])
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
     assert len(module.solves) == 1
 
     # MINUS while the mount turns stops the mount. The rotation stays open.
@@ -1894,7 +1929,7 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
     polar_rig.show(ra, fresh=False)
     module.key_square()
     again = polar_rig.sent()
-    assert again["angle_deg"] == pytest.approx(first["angle_deg"])
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
     assert module.state == PAState.ROTATE
 
     # The mount goes away again, and MINUS cancels the measurement.

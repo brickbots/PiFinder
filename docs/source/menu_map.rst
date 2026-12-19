@@ -213,6 +213,8 @@ The Settings menu holds every user-configurable item.  See
        ADV --> GPS["GPS Settings"]
        GPS --> GT["GPS Type"]
        GPS --> GB["GPS Baud Rate"]
+       ADV --> GN["GoTo Names"]
+       ADV --> MN["Mount Network"]
 
 User Pref...
    Day-to-day interface preferences.
@@ -305,6 +307,17 @@ Advanced
          Serial speed for the receiver.  rev4 PiFinders carry a 10th-generation
          UBlox receiver and run at 115200.  The older receiver in v3 and v2.5
          PiFinders runs at 9600.
+   GoTo Names
+      A GoTo from SkySafari or Stellarium sends only a position.  With this on,
+      the PiFinder shows the catalog object at that position, for example
+      **M 52**.  With this off, it shows a **PUSH** object with only the
+      position.  Values: Off, On.  The default is On.
+   Mount Network
+      Lets an INDI client such as KStars/Ekos use the mount directly, on port
+      7625.  The INDI server of the mount runs only while mount control is on.
+      With this off, only the PiFinder uses the mount, and INDI clients connect
+      to the PiFinder on port 7624.  Values: Off, On.  The default is Off.  See
+      :ref:`mount_control:skysafari and other indi clients`.
 IMU Sensit.
    How readily telescope motion switches pointing from a camera solve to the
    motion-sensor estimate.  Values: Off (ignore the sensor), Very Low, Low,
@@ -401,6 +414,10 @@ Experimental
       Tracking
          Values: Off, On (default).  Off: the mount does not track, also after
          a connect, an unpark or a goto.
+      Track Rate
+         Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
+         for the Moon, the solar rate for the Sun, the sidereal rate for all
+         other objects.
       Connection
          Values: USB, WiFi.
       WiFi Address
