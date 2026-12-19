@@ -2282,7 +2282,8 @@ class MountControlBase:
         ) or follow.meet_pending(now):
             return False
         if point.alt < target_follow.MIN_ALT_DEG:
-            self.notify(follow.name + " " + _("set"))
+            # TRANSLATORS: the followed object is below the horizon now
+            self.notify(_("{name} set").format(name=follow.name))
         else:
             self.warn(_("Altitude limit"))
         self._end_follow()
