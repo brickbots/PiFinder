@@ -11,16 +11,20 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder import indi_drivers, mount_settings, track_rates
-from PiFinder.indi_client import IndiProperty
-from PiFinder.mount_settings import MountSettings
-from PiFinder.mountcontrol_indi import MountControlIndi
-from PiFinder.mountcontrol_interface import MountControlBase, MountControlPhases
+from PiFinder import track_rates
+
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.indi_client import IndiProperty
+from PiFinder.mount_client.settings import MountSettings
+from PiFinder.mount_client.control_indi import MountControlIndi
+from PiFinder.mount_client.control import MountControlBase, MountControlPhases
 from PiFinder.state import Location, SharedStateObj
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).parent.parent.parent
+ROOT = Path(__file__).parents[3]
 
 TRACK_ON = ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON")
 TRACK_OFF = ("switch", "TELESCOPE_TRACK_STATE", "TRACK_OFF")

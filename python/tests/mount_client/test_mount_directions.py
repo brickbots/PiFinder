@@ -7,8 +7,8 @@ from unittest.mock import Mock
 import pytest
 
 from PiFinder.object_images.image_utils import cardinal_vectors
-from PiFinder.mount_settings import MountSettings
-from PiFinder.mountcontrol_indi import MountControlIndi
+from PiFinder.mount_client.settings import MountSettings
+from PiFinder.mount_client.control_indi import MountControlIndi
 from PiFinder.state import SharedStateObj
 from PiFinder.ui.mount_page import ARROW_KEYS, compass_letter, sky_directions
 

@@ -8,7 +8,7 @@ import pytest
 from PiFinder import track_rates
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.composite_object import CompositeObject
-from PiFinder.mountcontrol_interface import MountControlPhases
+from PiFinder.mount_client.control import MountControlPhases
 from mount_fake import LOCATION, FakeMount
 
 pytestmark = pytest.mark.unit

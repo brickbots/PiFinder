@@ -70,9 +70,15 @@ from typing import Callable, Optional, Union
 
 import numpy as np
 
-from PiFinder import calc_utils, indi_drivers, obslist_formats, utils
+from PiFinder import calc_utils, obslist_formats, utils
+
+from PiFinder.mount_client import indi_drivers
 from PiFinder.polar_alignment import attitude_mat, extract_plate_solve
-from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    IndiClient,
+    IndiProperty,
+)
 from PiFinder.state import Location
 from PiFinder.types.positioning import (
     FailedSolve,

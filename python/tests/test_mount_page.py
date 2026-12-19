@@ -11,7 +11,7 @@ import pytest
 from PIL import Image, ImageDraw
 
 from PiFinder.displays import get_display
-from PiFinder.mountcontrol_interface import meet_text
+from PiFinder.mount_client.control import meet_text
 from PiFinder.target_follow import MeetPoint
 from PiFinder.ui.fonts import Fonts
 from PiFinder.types.mount import MountStatus

@@ -16,7 +16,7 @@ from skyfield.api import wgs84
 import PiFinder.satellites as satellites
 from PiFinder import main, target_follow, track_rates
 from PiFinder.calc_utils import FastAltAz
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     MountControlBase,
     MountControlPhases,
     meet_text,

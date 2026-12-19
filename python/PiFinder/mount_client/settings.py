@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import PiFinder.i18n  # noqa: F401
-from PiFinder import indi_drivers
+from PiFinder.mount_client import indi_drivers
 
 if TYPE_CHECKING:
 

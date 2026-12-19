@@ -17,7 +17,7 @@ import pytz
 from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import track_rates
 from PiFinder import utils, calc_utils
-from PiFinder import mount_network
+from PiFinder.mount_client import network as mount_network
 from PiFinder import timez
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
@@ -537,7 +537,7 @@ def create_custom_object_from_coords(
     # Generate description with coordinates in all supported formats
     description = generate_coordinate_description(ra_deg, dec_deg)
 
-    # Create the CompositeObject following the pattern from pos_server.py
+    # Create the CompositeObject following the pattern from telescope_server/lx200.py
     custom_object = CompositeObject.from_dict(
         {
             "id": -1,

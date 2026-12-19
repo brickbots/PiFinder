@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     STATUS_HEARTBEAT_S,
     STATUS_POSITION_PERIOD_S,
     MountControlBase,
@@ -103,7 +103,7 @@ def test_the_refine_count_never_passes_the_rounds(rounds_done, rounds, text):
 def test_publish_rules(monkeypatch):
     mount = _mount()
     clock = [100.0]
-    monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
+    monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: clock[0])
     publish = mount.shared_state.set_mount_status
     mount.target_ra, mount.target_dec = 10.0, 20.0
 
@@ -134,7 +134,7 @@ def test_publish_rules(monkeypatch):
 def test_position_is_in_the_status_and_written_on_a_move(monkeypatch):
     mount = _mount()
     clock = [100.0]
-    monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
+    monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: clock[0])
     publish = mount.shared_state.set_mount_status
     mount.state = MountControlPhases.MOUNT_TRACKING
     mount.current_ra, mount.current_dec = 10.0, 20.0
@@ -157,7 +157,7 @@ def test_position_is_in_the_status_and_written_on_a_move(monkeypatch):
 def test_target_and_mount_type_are_in_the_status(monkeypatch):
     mount = _mount()
     clock = [100.0]
-    monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
+    monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: clock[0])
     publish = mount.shared_state.set_mount_status
     mount.publish_status()
     status = publish.call_args.args[0]

@@ -16,8 +16,10 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from PiFinder import calc_utils, indi_device
-from PiFinder.indi_device import DEVICE, IndiDevice
+from PiFinder import calc_utils
+
+from PiFinder.telescope_server import indi_device
+from PiFinder.telescope_server.indi_device import DEVICE, IndiDevice
 from PiFinder.types.mount import MountStatus
 
 NOW = 1_800_000_000.0

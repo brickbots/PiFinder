@@ -1,11 +1,11 @@
-"""The catalog object of a GoTo from a planetarium app (PiFinder.goto_target)."""
+"""The catalog object of a GoTo from a planetarium app (PiFinder.telescope_server.goto_target)."""
 
 import math
 import sys
 
 import pytest
 
-from PiFinder import goto_target
+from PiFinder.telescope_server import goto_target
 from PiFinder.composite_object import CompositeObject
 from PiFinder.object_sequence import ObjectSequence
 

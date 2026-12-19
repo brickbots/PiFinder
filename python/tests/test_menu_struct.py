@@ -1,7 +1,7 @@
 import pytest
 
 import PiFinder.i18n  # noqa: F401
-from PiFinder import mount_settings
+from PiFinder.mount_client import settings as mount_settings
 from PiFinder.ui import callbacks, menu_structure
 
 

@@ -22,23 +22,31 @@ from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
 
-from PiFinder import config, indi_drivers, mount_service, utils
+from PiFinder import config, utils
+
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import service as mount_service
 from PiFinder import track_rates
 from PiFinder.target_follow import SIDEREAL_DEG_PER_DAY, wrap_degrees
-from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    IndiClient,
+    IndiProperty,
+)
 from PiFinder.mount_rate_signs import (
     FILE_NAME as RATE_SIGNS_FILE_NAME,
     RateSigns,
     RateSignStore,
 )
-from PiFinder.mount_settings import (
+from PiFinder.mount_client.settings import (
     AUTO_PORT,
     MIN_ALT_OFF,
     MountSettings,
     max_wait_min,
     resolve_usb_port,
 )
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     MountControlBase,
     angular_distance,
     MountControlPhases,

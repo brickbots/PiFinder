@@ -18,21 +18,17 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from PiFinder import (
-    calc_utils,
-    indi_drivers,
-    mountcontrol_indi,
-    satellites,
-    track_rates,
-)
+from PiFinder import calc_utils, satellites, track_rates
+from PiFinder.mount_client import control_indi as mountcontrol_indi
+from PiFinder.mount_client import indi_drivers
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.mount_rate_signs import RateSignStore
-from PiFinder.mount_report import report_sections
+from PiFinder.mount_client.report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
 from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
-from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
-from PiFinder.mountcontrol_indi import POSITION, MountControlIndi
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.control_indi import POSITION, MountControlIndi
+from PiFinder.mount_client.control import (
     RA_ROTATION_OVERSHOOT_DEG,
     MountControlPhases,
     angular_distance,
@@ -1123,7 +1119,9 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
         mount.state = MountControlPhases.MOUNT_TRACKING
         mount.clock = time.time
         element = satellites.parse_elements(
-            (Path(__file__).parent / "data" / "satellites" / "25544.3le").read_text()
+            (
+                Path(__file__).parents[1] / "data" / "satellites" / "25544.3le"
+            ).read_text()
         )[0][0]
         for _step in mount._process_command(
             {
@@ -1164,7 +1162,7 @@ def test_follow_waits_at_the_meet_point_then_tracks(indi: int) -> None:
     and tracks at the meet time. The follow clock is some seconds before
     the meet time of a known pass."""
     element = satellites.parse_elements(
-        (Path(__file__).parent / "data" / "satellites" / "25544.3le").read_text()
+        (Path(__file__).parents[1] / "data" / "satellites" / "25544.3le").read_text()
     )[0][0]
     location = _shared_state().location()
     target = SatelliteTarget(element, location.lat, location.lon, location.altitude)

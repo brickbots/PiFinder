@@ -1,5 +1,5 @@
 """Keep centred: after "On target" of a goto, a target that drifts off
-centre gets one refine round (mountcontrol_interface.py)."""
+centre gets one refine round (mount_client/control.py)."""
 
 import time
 from queue import Queue
@@ -7,7 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     RECENTER_DEFAULT_DEG,
     RECENTER_MIN_INTERVAL_S,
     MountControlBase,

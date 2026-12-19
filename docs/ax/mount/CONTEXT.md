@@ -2,10 +2,12 @@
 
 The Mount context moves a GoTo telescope mount through INDI: it starts the driver of the selected **mount model** in the local `indiserver`, connects the mount, and runs the **mount phases** (goto, refine, tracking). It runs as the **mount process**, which holds `shared_state` and reads the plate solve from it. See [ADR 0053](../../adr/0053-mount-control-over-indi.md).
 
+The code is in `python/PiFinder/mount_client/`, the tests are in `python/tests/mount_client/`. The servers that make PiFinder look like a telescope to planetarium apps (LX200 and the INDI device) are in `python/PiFinder/telescope_server/`.
+
 ## Language
 
 **Mount process**:
-The `multiprocessing.Process` named `"MountControl"` that `main.py` starts at every boot (`mountcontrol_indi.run`). It is idle while mount control is off. It receives commands on `command_queues["mountcontrol"]` and sends screen messages on `console_queue`.
+The `multiprocessing.Process` named `"MountControl"` that `main.py` starts at every boot (`mount_client.control_indi.run`). It is idle while mount control is off. It receives commands on `command_queues["mountcontrol"]` and sends screen messages on `console_queue`.
 _Avoid_: mount thread, mount service (the service is `indiserver`).
 
 **Mount model**:
@@ -20,7 +22,7 @@ _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binar
 _Avoid_: port (for WiFi, say address).
 
 **Mount settings**:
-`mount_settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override, keep centred, tracking. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
+`mount_client.settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override, keep centred, tracking. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
 
 **Preset**:
 A named mount setup (model, connection, port, baud, address) that does not change on/off. Built-in presets cover common defaults. A user preset with the same name (case-insensitive) overrides a built-in one.
@@ -66,7 +68,7 @@ A `["MOUNT", text]` item on `console_queue`: short progress text ("Slewing", "On
 `types.mount.MountStatus` in the `mount_status` snapshot slot: the phase text, the distance from the mount position to the target, the step, the model, the goto target of date, the mount type (`mount_type`, the INDI `TELESCOPE_MOUNT_TYPE` element) and the write time. The mount process writes it when the phase or the step changes, at most once per second when only the distance changes, and at least every 2 s. A status older than 5 s shows as "No mount status". The mount page of Object Details and the web Mount page show it with `status_lines()`. It also has the mount position (`ra_deg`, `dec_deg`): a change of only the position writes it at most every 0.5 s.
 
 **Mount info**:
-`types.mount.MountInfo` in the `mount_info` snapshot slot: the details that change seldom, for the mount status page (`ui/mount_status.py`) and the table of the web Mount page (`mount_report.report_sections`). The time of the last good connect, of the last sync and of the last fault, and the driver values from the INDI client cache: the link, `DRIVER_INFO`, the OnStep "Firmware Info", the mount type, `TELESCOPE_TRACK_STATE`, `TELESCOPE_TRACK_MODE` and `TELESCOPE_PIER_SIDE`. The mount process reads them at most once a second and writes the record only when it changed. A value that the driver does not have gives no line on the page.
+`types.mount.MountInfo` in the `mount_info` snapshot slot: the details that change seldom, for the mount status page (`ui/mount_status.py`) and the table of the web Mount page (`mount_client.report.report_sections`). The time of the last good connect, of the last sync and of the last fault, and the driver values from the INDI client cache: the link, `DRIVER_INFO`, the OnStep "Firmware Info", the mount type, `TELESCOPE_TRACK_STATE`, `TELESCOPE_TRACK_MODE` and `TELESCOPE_PIER_SIDE`. The mount process reads them at most once a second and writes the record only when it changed. A value that the driver does not have gives no line on the page.
 
 **Sky simulator**:
 See the Positioning context. The `mount` source of the sky simulator follows the INDI mount, so goto, sync and refine can be tested with no sky.
@@ -75,7 +77,7 @@ See the Positioning context. The `mount` source of the sky simulator follows the
 A USB-serial chip that both GPS dongles and mount controllers use (CP210x, ATEN, Prolific). gpsd hotplug takes it, except the **mount port**.
 
 **Mount port**:
-The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link, or `auto`: the one USB serial device that is not a GPS, found at each connect. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_service.py`, `nixos/indi.nix`).
+The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link, or `auto`: the one USB serial device that is not a GPS, found at each connect. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_client/service.py`, `nixos/indi.nix`).
 
 **Altitude limit**:
 The minimum altitude of a goto or a manual move (`min_alt`, off at -90). PiFinder checks it itself, in addition to the mount's own limits. With the **limit override**, PiFinder also writes it to the driver's minimum altitude. With a connected mount, the meet altitude of a satellite follow is the higher of `MEET_ALT_DEG` (20°) and the limit plus `MEET_LIMIT_MARGIN_DEG` (1°) (`target_follow.meet_altitude`). The mount process reads it at the start of each follow.
