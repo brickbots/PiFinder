@@ -134,7 +134,15 @@ What you can do from the app:
   and **Max** the fastest.  On an alt-az mount one press moves one step: from 1
   arcminute (Guide) to 5 degrees (Max).
 * **Tracking.**  The Tracking switch sets the **Tracking** setting of mount control (see
-  :ref:`tracking <mount-tracking>`).
+  :ref:`tracking <mount-tracking>`).  The switch shows On while the polar alignment turns
+  tracking on for its RA turns.
+* **Track mode.**  Sidereal, Lunar or Solar sets the **Track Rate** setting of mount
+  control to that rate, and the mount uses it at once.  With tracking off, the mount
+  uses it when tracking goes on.  An INDI client has no **Auto**: select **Auto** on
+  the PiFinder.  The app shows the rate that the mount uses now.  With **Auto** that is
+  the rate of the last GoTo.  With tracking off, the app shows the rate that tracking
+  on uses.  A GoTo from the app uses the **Track Rate** setting, and **Sidereal** with
+  **Auto**.
 * **Park.**  Park and Unpark park and unpark the mount (see
   :ref:`park the mount <mount-park>`).  The PiFinder asks no confirmation.  The app shows
   the park state as busy until the mount reports it.  When the mount cannot park, the app
@@ -157,9 +165,9 @@ When the mount cannot do a command, the app shows an alert:
 A move below the minimum altitude does not start.  The PiFinder shows the reason (see
 :ref:`altitude limit <mount-altitude-limit>`).
 
-The PiFinder device also shows the track mode (sidereal), the GoTo target of date (Slew
-Target) and the mount type of the connected mount (alt-az, fork or German equatorial).
-KStars and other INDI clients show these values.  SkySafari uses only some of them.
+The PiFinder device also shows the GoTo target of date (Slew Target) and the mount type
+of the connected mount (alt-az, fork or German equatorial).  KStars and other INDI
+clients show these values.  SkySafari uses only some of them.
 
 The INDI connection shows only the PiFinder device.  To use the mount itself from an INDI
 client, see :ref:`mount_control:skysafari and other indi clients`.

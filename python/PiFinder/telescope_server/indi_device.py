@@ -27,6 +27,7 @@ from typing import Any, Optional, cast
 from xml.sax.saxutils import escape
 
 from PiFinder import calc_utils, config
+from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.indi_client import (
     TELESCOPE_INTERFACE,
     parse_number,
@@ -58,14 +59,20 @@ MOUNT_MOVED_DEG = 0.05
 # object. The object must be near the camera center, else the user aligned
 # on the wrong object. The camera field of view is about 10 degrees.
 ALIGN_MAX_DEG = 5.0
-# A client Tracking change shows at once. The mount status shows it after
-# the main process and the mount process applied the setting, at most this
-# long after the change.
+# A client Tracking or Track Mode change shows at once. The mount status
+# shows it after the main process and the mount process applied the
+# setting, at most this long after the change.
 TRACKING_APPLY_S = 3.0
 TRACKING_OPTION = "mount_control_tracking"
 # A client Park or Unpark shows Busy until the mount status shows the new
 # park state, at most this long.
 PARK_TIMEOUT_S = 10.0
+# The labels of the TELESCOPE_TRACK_MODE elements (track_rates.INDI_TRACK_MODES).
+TRACK_MODE_LABELS = {
+    track_rates.SIDEREAL: "Sidereal",
+    track_rates.LUNAR: "Lunar",
+    track_rates.SOLAR: "Solar",
+}
 # The elements of TELESCOPE_MOUNT_TYPE, as in the INDI telescope base.
 MOUNT_TYPES = (("ALTAZ", "ALTAZ"), ("EQ_FORK", "Fork (Eq)"), ("EQ_GEM", "GEM"))
 
@@ -185,6 +192,9 @@ class IndiDevice:
         # The Tracking value that a client set, and the time, until the
         # mount status shows it (TRACKING_APPLY_S).
         self._tracking_request: Optional[tuple[bool, float]] = None
+        # The track rate that a client set, and the time, until the mount
+        # status shows it (TRACKING_APPLY_S).
+        self._track_rate_request: Optional[tuple[str, float]] = None
         self._goto_time: Optional[float] = None
         # The error_count of the mount status when the goto started.
         self._goto_errors = 0
@@ -310,7 +320,14 @@ class IndiDevice:
                     "Track Mode",
                     main,
                     "OneOfMany",
-                    [("TRACK_SIDEREAL", "Sidereal", True)],
+                    [
+                        (
+                            track_rates.INDI_TRACK_MODES[rate],
+                            TRACK_MODE_LABELS[rate],
+                            rate == track_rates.SIDEREAL,
+                        )
+                        for rate in track_rates.TRACK_RATES
+                    ],
                 ),
                 _switch(
                     "TELESCOPE_PARK",
@@ -510,7 +527,14 @@ class IndiDevice:
             # JNow, the coordinates of date that the mount uses. Mount control
             # refuses a goto of a parked mount and a goto below the altitude
             # limit, and shows why on the PiFinder.
-            self._send_mount({"type": "goto_target", "ra": ra_deg, "dec": dec_deg})
+            self._send_mount(
+                {
+                    "type": "goto_target",
+                    "ra": ra_deg,
+                    "dec": dec_deg,
+                    "track_rate": self._goto_track_rate(),
+                }
+            )
             if self._mount_parked():
                 vector.state = "Alert"
                 return [self.set_vector(vector, "Mount parked")]
@@ -610,11 +634,52 @@ class IndiDevice:
         return [self.set_vector(vector)]
 
     def _new_track_mode(self, vector: Vector, values: dict) -> list[str]:
-        """A client write changes nothing: the sidereal rate is the only
-        track mode."""
+        """A client track mode sets the Track Rate setting to that rate, as
+        the PiFinder menu does: the mount process applies it at once, with
+        tracking off at the next tracking on. INDI has no Auto element, so
+        a client sets a fixed rate."""
         if not self._mount_connected():
             return self._answer(vector, "No mount")
+        self._set_switches(vector, values)
+        rate = next(
+            (
+                rate
+                for rate, mode in track_rates.INDI_TRACK_MODES.items()
+                if vector.values[mode]
+            ),
+            None,
+        )
+        if rate is None:
+            return self._answer(vector)
+        logger.info("Client sets the Track Rate setting to %s", rate)
+        self.load_config().set_option(track_rates.OPTION, rate)
+        # The main process reloads the config, so the menu shows the rate.
+        self.ui_queue.put("reload_config")
+        self._send_mount({"type": "set_track_rate", "rate": rate})
+        self._track_rate_request = (rate, self.clock())
         return self._answer(vector)
+
+    def _goto_track_rate(self) -> str:
+        """The track rate of a client goto: a fixed Track Rate setting, else
+        sidereal. The device does not know the object of a client goto."""
+        setting = self.load_config().get_option(track_rates.OPTION, track_rates.AUTO)
+        return track_rates.rate_for_object(setting, None)
+
+    def _track_rate_shown(self) -> Optional[str]:
+        """The track rate of the mount status (MountStatus.track_rate), or
+        None without a mount. A client change shows at once, until the
+        mount status shows it or TRACKING_APPLY_S passed."""
+        status = self._mount_status()
+        if status is None or not self._mount_connected():
+            self._track_rate_request = None
+            return None
+        rate = status.track_rate
+        if self._track_rate_request is not None:
+            wanted, since = self._track_rate_request
+            if rate != wanted and self.clock() - since < TRACKING_APPLY_S:
+                return wanted
+            self._track_rate_request = None
+        return rate
 
     def _new_park(self, vector: Vector, values: dict) -> list[str]:
         """A client Park or Unpark goes to mount control. The PiFinder asks
@@ -633,9 +698,11 @@ class IndiDevice:
         return self._answer(vector)
 
     def _tracking_shown(self) -> bool:
-        """True when the mount tracks: connected, not parked and the
-        Tracking setting on. A client change shows at once, until the mount
-        status shows it or TRACKING_APPLY_S passed."""
+        """True when the mount tracks: connected, not parked, and the
+        Tracking setting on or tracking on for the RA rotations of the
+        polar alignment (MountStatus.tracking_off). A client change shows
+        at once, until the mount status shows it or TRACKING_APPLY_S
+        passed."""
         status = self._mount_status()
         on = (
             status is not None
@@ -721,10 +788,18 @@ class IndiDevice:
 
     def _refresh_mount(self) -> None:
         """The track mode, the goto target and the mount type from the
-        mount status."""
+        mount status. Without a mount the track mode keeps its last value.
+        With tracking off it is the rate that tracking on uses, and its
+        state stays Ok: TELESCOPE_TRACK_STATE shows that the mount does not
+        track."""
         status = self._mount_status()
         connected = self._mount_connected()
-        self.vectors["TELESCOPE_TRACK_MODE"].state = "Ok" if connected else "Idle"
+        mode = self.vectors["TELESCOPE_TRACK_MODE"]
+        rate = self._track_rate_shown()
+        if rate in track_rates.INDI_TRACK_MODES:
+            for each, element in track_rates.INDI_TRACK_MODES.items():
+                mode.values[element] = each == rate
+        mode.state = "Ok" if connected else "Idle"
 
         target = self.vectors["TARGET_EOD_COORD"]
         target.state = "Idle"

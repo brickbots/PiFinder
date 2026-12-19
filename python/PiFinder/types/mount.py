@@ -46,7 +46,10 @@ class MountStatus:
     ``slew_rate`` is the name of the driver slew rate that a held arrow
     uses at the current step, or empty when a held arrow does not use one.
     ``tracking_off`` is True when the tracking setting is off and the mount
-    can turn its tracking off.
+    can turn its tracking off. It is False while tracking is on for the RA
+    rotations of the polar alignment. ``track_rate`` is the track rate that
+    the mount uses (track_rates.SIDEREAL, LUNAR or SOLAR), with tracking off
+    the rate that tracking on uses.
 
     ``ra_deg`` and ``dec_deg`` are the mount position of date, or None
     before the first report. ``target_ra_deg`` and ``target_dec_deg`` are
@@ -71,6 +74,7 @@ class MountStatus:
     parked: bool = False
     slew_rate: str = ""
     tracking_off: bool = False
+    track_rate: str = "sidereal"
     ra_deg: Optional[float] = None
     dec_deg: Optional[float] = None
     target_ra_deg: Optional[float] = None
