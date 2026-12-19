@@ -223,18 +223,17 @@ step 7.
    down. Below 6 is good focus. About 4.5 is as good as it gets, unless the air is very
    steady.
 
-   .. PHOTO NEEDED: the lens close up, with the lock ring loose and then tight against the
-      lens holder. The qs_lock_ring diagram stands in until the photos exist.
-
-   .. image:: images/quick_start/qs_lock_ring.*
-      :width: 330px
-      :alt: A sketch, not to scale. 1: focus with the lock ring loose on the thread
-            between the lens holder and the lens, and turn the lens. 2: then turn the lock
-            ring by hand until it is tight against the lens holder. 3: check the HFD number
-            again.
-
 #. The lock ring ships loose. Seen from the front of the lens, turn it clockwise by hand
-   until it is tight against the lens holder. Check the HFD number again.
+   until it is tight against the lens holder. Check the HFD number again. The picture
+   below shows the lock ring in the locked position.
+
+   .. figure:: images/quick_start/rev4_lock_ring.jpeg
+      :width: 360px
+      :alt: The lens of a rev4 PiFinder, close up. The knurled lock ring is on the lens,
+            tight against the lens holder.
+
+      The lock ring is the knurled ring behind the front of the lens. Here it is in the
+      locked position, tight against the lens holder.
 
 The lock ring holds the focus through transport. To change the focus later, loosen the lock
 ring first. For the Focus screen in full, see :ref:`user_guide:focus`.

@@ -360,21 +360,18 @@ The Lock Ring
 -------------
 
 The rev4 lens has a knurled lock ring on its thread, between the lens holder and the
-aperture ring of the lens.  The lock ring ships loose.
+aperture ring of the lens.
 
-.. image:: images/quick_start/qs_lock_ring.*
-   :width: 330px
-   :alt: A sketch, not to scale, in three numbered steps. 1, focus with the lock ring
-         loose on the thread between the lens holder and the lens, and turn the lens. 2,
-         turn the lock ring by hand until it is tight against the lens holder. 3, check the
-         HFD number again.
+.. figure:: images/quick_start/rev4_lock_ring.jpeg
+   :width: 360px
+   :alt: The lens of a rev4 PiFinder, close up. The knurled lock ring is on the lens,
+         tight against the lens holder.
 
-.. PHOTO NEEDED: the rev4 lens close up, first with the lock ring loose on the thread, then
-   with the lock ring tight against the lens holder.  It belongs beside or in place of the
-   lock ring diagram above.
+   The lock ring is the knurled ring behind the front of the lens.  Here it is in the
+   locked position, tight against the lens holder.
 
-Focus first, then lock.  If you tighten the lock ring before you focus under the stars, you
-lock in the bench focus, which is good but not sharp.
+The lock ring ships loose.  Focus first, then lock.  If you tighten the lock ring before
+you focus under the stars, you lock in the bench focus, which is good but not sharp.
 
 The lock ring holds the focus through transport, so you do not focus again each time you
 move the telescope.  To change the focus later, loosen the lock ring, focus the lens, then
