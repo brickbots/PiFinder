@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from PiFinder.mount_client import control as mountcontrol_interface
+from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.control import (
     RA_ROTATION_STALE_S,
     MountControlBase,
@@ -817,6 +818,50 @@ def test_a_tracking_setting_change_ends_the_tracking_for_the_rotations():
     assert not mount._rotation_tracking
     mount.command({"type": "end_rotation_tracking"})
     assert ("tracking", False) not in mount.calls
+
+
+def _with_rates(mount: RotatingMount, reported=None) -> RotatingMount:
+    """apply_track_rate goes to mount.calls. The mount reports the track
+    rate ``reported`` (None: no report)."""
+    mount.apply_track_rate = Mock(
+        side_effect=lambda rate: mount.calls.append(("rate", rate)) or True
+    )
+    mount.reported_track_rate = Mock(return_value=reported)
+    return mount
+
+
+def test_the_rotations_track_at_the_sidereal_rate():
+    """A stored lunar rate stays stored: the mount tracks at the sidereal
+    rate for the rotations, and the status shows no lunar rate."""
+    mount = _with_rates(_untracked(RotatingMount()))
+    mount.track_rate = track_rates.LUNAR
+    rotate(mount, -10.0)
+    assert mount.calls == [
+        ("tracking", True),
+        ("rate", track_rates.SIDEREAL),
+        ("motion", (0.0, -1.0)),
+    ]
+    assert mount.track_rate == track_rates.LUNAR
+    _rotation_done(mount)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    assert mount.status_text() == "Tracking"
+    # The INDI device shows that the mount tracks, at the sidereal rate.
+    status = mount.mount_status()
+    assert not status.tracking_off
+    assert status.track_rate == track_rates.SIDEREAL
+    assert mount.calls.count(("rate", track_rates.SIDEREAL)) == 1
+    mount.command({"type": "end_rotation_tracking"})
+    assert mount.calls[-1] == ("tracking", False)
+    assert mount.track_rate == track_rates.LUNAR
+    status = mount.mount_status()
+    assert status.tracking_off
+    assert status.track_rate == track_rates.LUNAR
+
+
+def test_a_mount_at_the_sidereal_rate_gets_no_rate():
+    mount = _with_rates(_untracked(RotatingMount()), reported=track_rates.SIDEREAL)
+    rotate(mount, -10.0)
+    assert mount.calls == [("tracking", True), ("motion", (0.0, -1.0))]
 
 
 def test_tracking_on_setting_sends_no_extra_commands():
