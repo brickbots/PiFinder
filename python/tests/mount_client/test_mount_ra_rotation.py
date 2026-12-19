@@ -533,12 +533,13 @@ def test_mount_that_never_stands_still_is_aborted():
     mount = RotatingMount()
     started = rotate(mount, -20.0)
     mount.turn(-20.5, started + 1)
-    now = started + 1
+    # Half a second off the limit, so float rounding cannot decide the step.
+    now = started + 1.5
     while mount._rotation is not None and now < started + 60:
         now += 1.0
         mount.turn(-0.1, now)
     assert now == pytest.approx(
-        started + 2 + mountcontrol_interface.RA_ROTATION_STILL_TIMEOUT_S
+        started + 1.5 + mountcontrol_interface.RA_ROTATION_STILL_TIMEOUT_S
     )
     mount.stop_mount.assert_called_once()
     assert mount.warnings() == ["Mount not still"]
