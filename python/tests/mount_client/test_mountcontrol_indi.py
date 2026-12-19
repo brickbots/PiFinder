@@ -18,13 +18,17 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from PiFinder import calc_utils, indi_drivers, mountcontrol_indi
-from PiFinder.mount_report import report_sections
+from PiFinder import calc_utils
+
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import control_indi as mountcontrol_indi
+from PiFinder.mount_client.report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
 from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
-from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
-from PiFinder.mountcontrol_indi import POSITION, MountControlIndi
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.control_indi import POSITION, MountControlIndi
+from PiFinder.mount_client.control import (
     RA_ROTATION_OVERSHOOT_DEG,
     MountControlPhases,
     local_sidereal_deg,

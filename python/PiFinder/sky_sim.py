@@ -71,8 +71,14 @@ from typing import Callable, Optional, Union
 import numpy as np
 
 from PiFinder import calc_utils, obslist_formats, utils
+
+from PiFinder.mount_client import indi_drivers
 from PiFinder.polar_alignment import attitude_mat, extract_plate_solve
-from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    IndiClient,
+    IndiProperty,
+)
 from PiFinder.state import Location
 from PiFinder.types.positioning import (
     FailedSolve,
@@ -151,7 +157,7 @@ class SkySimSettings:
     seed: Optional[int] = None
     # "mount"
     indi_host: str = "localhost"
-    indi_port: int = 7624
+    indi_port: int = dataclasses.field(default_factory=indi_drivers.server_port)
     # "fixed_radec" (J2000)
     ra_deg: Optional[float] = None
     dec_deg: Optional[float] = None

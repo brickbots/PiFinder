@@ -94,7 +94,7 @@ from PiFinder.ui.object_list import SortOrder, UIObjectList
 from PiFinder.nearby import NEAREST_LIST_CAP
 from PiFinder.object_sequence import ObjectSequence
 from PiFinder.state_snapshot import StateSnapshot
-from PiFinder.mountcontrol_interface import local_sidereal_deg
+from PiFinder.mount_client.control import local_sidereal_deg
 from PiFinder.types.mount import (
     PIER_EAST,
     PIER_WEST,

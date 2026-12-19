@@ -7,11 +7,11 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder.indi_client import IndiProperty
-from PiFinder.mount_report import format_duration, report_sections
-from PiFinder.mount_settings import MIN_ALT_OFF, MountSettings
-from PiFinder.mountcontrol_indi import MountControlIndi
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.indi_client import IndiProperty
+from PiFinder.mount_client.report import format_duration, report_sections
+from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.control_indi import MountControlIndi
+from PiFinder.mount_client.control import (
     INFO_PERIOD_S,
     MountControlBase,
     MountControlPhases,
@@ -195,7 +195,7 @@ def test_the_info_is_read_once_a_second_and_written_when_it_changes():
 def test_the_fault_time_is_the_time_the_fault_came(monkeypatch):
     mount = _base()
     clock = [500.0]
-    monkeypatch.setattr("PiFinder.mountcontrol_interface.time.time", lambda: clock[0])
+    monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: clock[0])
     mount.publish_status()
     assert mount.mount_info().fault_at is None
     mount.warn("Mount not found")

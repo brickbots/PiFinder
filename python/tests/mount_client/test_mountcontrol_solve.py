@@ -9,7 +9,7 @@ from unittest.mock import Mock
 import pytest
 
 from PiFinder import calc_utils
-from PiFinder.mountcontrol_interface import MountControlBase, MountControlPhases
+from PiFinder.mount_client.control import MountControlBase, MountControlPhases
 from PiFinder.state import SharedStateObj
 from PiFinder.types.positioning import (
     Pointing,

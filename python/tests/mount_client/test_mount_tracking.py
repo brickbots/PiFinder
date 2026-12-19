@@ -10,16 +10,18 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder import indi_drivers, mount_settings
-from PiFinder.indi_client import IndiProperty
-from PiFinder.mount_settings import MountSettings
-from PiFinder.mountcontrol_indi import MountControlIndi
-from PiFinder.mountcontrol_interface import MountControlBase, MountControlPhases
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.indi_client import IndiProperty
+from PiFinder.mount_client.settings import MountSettings
+from PiFinder.mount_client.control_indi import MountControlIndi
+from PiFinder.mount_client.control import MountControlBase, MountControlPhases
 from PiFinder.state import SharedStateObj
 
 pytestmark = pytest.mark.unit
 
-ROOT = Path(__file__).parent.parent.parent
+ROOT = Path(__file__).parents[3]
 
 TRACK_ON = ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON")
 TRACK_OFF = ("switch", "TELESCOPE_TRACK_STATE", "TRACK_OFF")
@@ -419,6 +421,14 @@ def test_the_status_shows_that_tracking_is_off(state, text):
     mount.tracking_enabled.return_value = True
     if text == "No tracking":
         assert mount.status_text() != text
+
+
+def test_the_mount_status_tells_that_tracking_is_off():
+    # The INDI device shows the tracking of the mount to its clients.
+    assert _mount(tracking=False).mount_status().tracking_off
+    assert not _mount(tracking=True).mount_status().tracking_off
+    mount = _mount(tracking=False, driver=NO_TRACK_STATE)
+    assert not mount.mount_status().tracking_off
 
 
 def test_the_main_loop_stops_tracking_after_a_slew():

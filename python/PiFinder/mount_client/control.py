@@ -151,9 +151,19 @@ class MountDirectionsEquatorial(MountDirections):
 # changes, at most this often when only the distance changes, and at least
 # this often as a sign of life.
 STATUS_DISTANCE_PERIOD_S = 1.0
+# At most this often when only the mount position changes: the SkySafari
+# cursor follows the mount while plate solving cannot (telescope_server/indi_device.py).
+STATUS_POSITION_PERIOD_S = 0.5
 # A continuous move (a held arrow) stops after this time, if the release
 # never comes.
 MAX_MOTION_S = 30.0
+
+# The slew rate of a client (0 slowest to 1 fastest) and the step, on a log
+# scale from 1 arcminute to 5 degrees: the step of an alt-az mount for the
+# rate of a client (rate_step_deg), and the slew rate of a held arrow for the
+# step (step_rate).
+RATE_STEP_MIN_DEG = 1.0 / 60.0
+RATE_STEP_MAX_DEG = 5.0
 # Commands that end a slow mount connect, and that a STOP or exit runs
 # before the command that runs now.
 INTERRUPTING_COMMANDS = ("stop_movement", "exit", "reload_config")
@@ -198,11 +208,6 @@ RECENTER_ENDING_COMMANDS = (
     "unpark",
     "init",
 )
-# The slew rate of a held arrow follows the step on a log scale: a step of
-# RATE_STEP_MIN_DEG or less selects the slowest rate of the driver, a step
-# of RATE_STEP_MAX_DEG or more the fastest.
-RATE_STEP_MIN_DEG = 1.0 / 60.0
-RATE_STEP_MAX_DEG = 5.0
 # Drift compensation fits a line when the solves span this part of the
 # drift window.
 DRIFT_WINDOW_FILL = 0.8
@@ -277,6 +282,12 @@ def step_rate(step_deg: float) -> float:
         RATE_STEP_MAX_DEG / RATE_STEP_MIN_DEG
     )
     return min(1.0, rate)
+
+
+def rate_step_deg(rate: float) -> float:
+    """The step of an alt-az mount for a slew rate from 0 to 1."""
+    rate = max(0.0, min(1.0, rate))
+    return RATE_STEP_MIN_DEG * (RATE_STEP_MAX_DEG / RATE_STEP_MIN_DEG) ** rate
 
 
 def angular_distance(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
@@ -561,6 +572,8 @@ class MountControlBase:
 
         # The last fault, for the status (cleared by a good init).
         self._last_error = ""
+        # The number of faults (warn) since the start.
+        self._error_count = 0
         # When the running continuous move started (time.monotonic()), or
         # None.
         self._motion_started: Optional[float] = None
@@ -584,7 +597,8 @@ class MountControlBase:
         self._was_moving = False
         # The last status written to the shared state (publish_status).
         self._status_key: Optional[tuple] = None
-        self._status_moving: Optional[tuple] = None
+        self._status_distance: Optional[float] = None
+        self._status_position: tuple = (None, None)
         self._status_written: float = 0.0
         # The time.time() of the last good connect, of the last sync, and of
         # the last fault (_fault_text) for MountInfo.
@@ -786,9 +800,17 @@ class MountControlBase:
         Override in subclasses."""
         return False
 
-    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
+    def start_motion(
+        self,
+        north: float,
+        east: float,
+        rate: Optional[float] = None,
+        fastest: bool = False,
+    ) -> bool:
         """Start moving in the sky direction (north, east) until
-        stop_motion. Override in subclasses."""
+        stop_motion. rate is the slew rate from 0 (slowest) to 1 (fastest),
+        or None for the rate of the step. fastest selects the fastest rate
+        until restore_slew_rate. Override in subclasses."""
         return False
 
     def stop_motion(self) -> bool:
@@ -1410,6 +1432,12 @@ class MountControlBase:
         """The mount model for the status. Override in subclasses."""
         return ""
 
+    def mount_type(self) -> str:
+        """The INDI TELESCOPE_MOUNT_TYPE element of the mount ("ALTAZ",
+        "EQ_FORK" or "EQ_GEM"), or "" when it is not known. Override in
+        subclasses."""
+        return ""
+
     def mount_status(self, now: Optional[float] = None) -> MountStatus:
         now = time.time() if now is None else now
         distance = None
@@ -1430,10 +1458,15 @@ class MountControlBase:
             model=self.status_model(),
             updated=now,
             error=self._last_error,
+            error_count=self._error_count,
             parked=self.mount_parked(),
             slew_rate=self.held_slew_rate(),
+            tracking_off=self.tracking_off(),
             ra_deg=self.current_ra,
             dec_deg=self.current_dec,
+            target_ra_deg=self.target_ra,
+            target_dec_deg=self.target_dec,
+            mount_type=self.mount_type(),
             rotation_id=self._rotation_id,
             rotation=(
                 ROTATION_TURNING
@@ -1458,26 +1491,34 @@ class MountControlBase:
             status.step_deg,
             status.model,
             status.error,
+            status.error_count,
             status.parked,
             status.slew_rate,
+            status.tracking_off,
+            status.target_ra_deg,
+            status.target_dec_deg,
+            status.mount_type,
             status.rotation_id,
             status.rotation,
             status.altaz,
             status.pier_side,
         )
         age = now - self._status_written
-        # The position and the distance change at each position update.
-        moving = (status.distance_deg, status.ra_deg, status.dec_deg)
-        changed = moving != self._status_moving
+        # The distance changes at each position update.
+        changed = status.distance_deg != self._status_distance
+        position = (status.ra_deg, status.dec_deg)
+        position_changed = position != self._status_position
         if (
             key == self._status_key
             and not (changed and age >= STATUS_DISTANCE_PERIOD_S)
+            and not (position_changed and age >= STATUS_POSITION_PERIOD_S)
             and age < STATUS_HEARTBEAT_S
         ):
             return
         self.shared_state.set_mount_status(status)
         self._status_key = key
-        self._status_moving = moving
+        self._status_distance = status.distance_deg
+        self._status_position = position
         self._status_written = now
 
     def mount_info(self) -> MountInfo:
@@ -1509,6 +1550,7 @@ class MountControlBase:
     def warn(self, text: str) -> None:
         """Show a fault on the screen and keep it for the status."""
         self._last_error = text
+        self._error_count += 1
         self.console_queue.put(["WARNING", text])
 
     def notify(self, text: str) -> None:
@@ -1942,18 +1984,17 @@ class MountControlBase:
             self._stop_motion()
             if self._refused_while_parked():
                 return
+            rate = command.get("rate")
             if not self.continuous_motion():
                 # One step in the sky direction instead (see
-                # continuous_motion).
-                if self._step_below_limit(
-                    command["north"], command["east"], self.step_size
-                ):
+                # continuous_motion). The slew rate of a client sets the
+                # step.
+                step = self.step_size if rate is None else rate_step_deg(rate)
+                if self._step_below_limit(command["north"], command["east"], step):
                     return
-                if not self._move_mount_offset(
-                    command["north"], command["east"], self.step_size
-                ):
+                if not self._move_mount_offset(command["north"], command["east"], step):
                     self.warn(_("Mount did not move!"))
-            elif self.start_motion(command["north"], command["east"]):
+            elif self.start_motion(command["north"], command["east"], rate):
                 self._motion_started = time.monotonic()
                 self._motion_alt = None
                 self._manual_move_done()

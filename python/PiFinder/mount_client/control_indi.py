@@ -22,15 +22,23 @@ from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Tuple
 
-from PiFinder import config, indi_drivers, mount_service
-from PiFinder.indi_client import TELESCOPE_INTERFACE, IndiClient, IndiProperty
-from PiFinder.mount_settings import (
+from PiFinder import config
+
+from PiFinder.mount_client import indi_drivers
+
+from PiFinder.mount_client import service as mount_service
+from PiFinder.mount_client.indi_client import (
+    TELESCOPE_INTERFACE,
+    IndiClient,
+    IndiProperty,
+)
+from PiFinder.mount_client.settings import (
     AUTO_PORT,
     MIN_ALT_OFF,
     MountSettings,
     resolve_usb_port,
 )
-from PiFinder.mountcontrol_interface import (
+from PiFinder.mount_client.control import (
     MountControlBase,
     angular_distance,
     MountControlPhases,
@@ -1161,22 +1169,33 @@ class MountControlIndi(MountControlBase):
             return ""
         return self.slew_rate_labels.get(element, element)
 
-    def start_motion(self, north: float, east: float, fastest: bool = False) -> bool:
+    def start_motion(
+        self,
+        north: float,
+        east: float,
+        rate: Optional[float] = None,
+        fastest: bool = False,
+    ) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. The slew rate follows the step (held_rate_element),
-        or is the fastest rate. The fastest rate keeps the rate from before
-        for restore_slew_rate."""
+        moves both axes. rate (0 to 1) selects from the driver's slew rates,
+        slowest to fastest; None selects the rate of the step
+        (held_rate_element). fastest selects the fastest rate and keeps the
+        rate from before for restore_slew_rate."""
         if self.device is None:
             return False
         self._reset_tracking_rate()
-        if fastest and self.available_slew_rates:
+        names = self.available_slew_rates
+        element: Optional[str] = None
+        if fastest and names:
             if self._slew_rate_before is None:
                 self._slew_rate_before, _label = self._switch_label(
                     "TELESCOPE_SLEW_RATE"
                 )
-            element: Optional[str] = self.available_slew_rates[-1]
-        else:
+            element = names[-1]
+        elif rate is None:
             element = self.held_rate_element()
+        elif names:
+            element = names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
         if element is not None:
             self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
@@ -1208,6 +1227,18 @@ class MountControlIndi(MountControlBase):
         ):
             return True
         return bool(ALTAZ_LABEL.search(self.model_label))
+
+    def mount_type(self) -> str:
+        """ALTAZ for an alt-az mount (_is_altaz), EQ_FORK when the driver
+        reports a fork, else EQ_GEM, the INDI default. Empty without a
+        driver device."""
+        if self.device is None:
+            return ""
+        if self._is_altaz():
+            return "ALTAZ"
+        if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
+            return "EQ_FORK"
+        return "EQ_GEM"
 
     def stop_motion(self) -> bool:
         if self.device is None:
@@ -1354,7 +1385,12 @@ def run(
     if log_queue is not None:
         MultiprocLogging.configurer(log_queue)
     mount_control = MountControlIndi(
-        mount_queue, console_queue, shared_state, log_queue, settings_from_config()
+        mount_queue,
+        console_queue,
+        shared_state,
+        log_queue,
+        settings_from_config(),
+        indi_port=indi_drivers.server_port(),
     )
     mount_control.apply_service()
     try:

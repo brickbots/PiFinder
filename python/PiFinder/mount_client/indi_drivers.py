@@ -13,6 +13,9 @@ logger = logging.getLogger("MountControl.Drivers")
 
 DEFAULT_DATA_DIR = "/run/current-system/sw/share/indi"
 DEFAULT_FIFO = "/run/indi/fifo"
+# The indiserver that runs the mount driver. On the PiFinder image this server
+# is local only, and a second, public indiserver has the PiFinder device.
+DEFAULT_PORT = 7624
 # indiserver keeps no list of the drivers that PiFinder started, so PiFinder
 # records the running driver here and stops it before it starts another.
 RUNNING_DRIVER_FILE = "running-driver"
@@ -39,6 +42,10 @@ def data_dir() -> Path:
 
 def fifo_path() -> Path:
     return Path(os.environ.get("INDI_FIFO", DEFAULT_FIFO))
+
+
+def server_port() -> int:
+    return int(os.environ.get("INDI_PORT", DEFAULT_PORT))
 
 
 def mount_models(directory: Optional[Path] = None) -> list[MountModel]:

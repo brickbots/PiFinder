@@ -22,7 +22,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Optional
 
-from PiFinder.mount_settings import AUTO_PORT, auto_port_candidates
+from PiFinder.mount_client.settings import AUTO_PORT, auto_port_candidates
 
 logger = logging.getLogger("MountControl.Service")
 

@@ -16,6 +16,7 @@ import pytz
 
 from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import utils, calc_utils
+from PiFinder.mount_client import network as mount_network
 from PiFinder import timez
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
@@ -207,6 +208,13 @@ def mount_settings_changed(ui_module: UIModule) -> None:
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None:
         mount_queue.put({"type": "reload_config"})
+
+
+def mount_network_changed(ui_module: UIModule) -> None:
+    """Advanced > Mount Network: the firewall follows the marker file."""
+    mount_network.set_mount_network(
+        bool(ui_module.config_object.get_option("mount_network"))
+    )
 
 
 def mount_reconnect(ui_module: UIModule) -> None:
@@ -510,7 +518,7 @@ def create_custom_object_from_coords(
     # Generate description with coordinates in all supported formats
     description = generate_coordinate_description(ra_deg, dec_deg)
 
-    # Create the CompositeObject following the pattern from pos_server.py
+    # Create the CompositeObject following the pattern from telescope_server/lx200.py
     custom_object = CompositeObject.from_dict(
         {
             "id": -1,

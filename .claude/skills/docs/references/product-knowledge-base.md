@@ -463,7 +463,7 @@ The PiFinder supports multiple connection methods:
 - **SSH**: Shell access for advanced users (user: `pifinder`)
 - **SMB (Samba)**: File sharing for images, logs, observing lists (//pifinder.local/shared)
 - **LX200 protocol**: Planetarium app integration (port 4030) — works with SkySafari, Stellarium, Guide 9, Cartes du Ciel (via ASCOM/INDI LX200 drivers), and any software supporting standard telescope control protocols
-- **INDI**: the PiFinder controls a GoTo mount through INDI (see GoTo Mount Support below). LX200 is the only supported protocol for planetarium apps.
+- **INDI**: the PiFinder controls a GoTo mount through INDI (see GoTo Mount Support below). SkySafari 7 and later, KStars and other INDI clients can also connect to the PiFinder over INDI (port 7624, device **PiFinder**), and a GoTo in SkySafari then moves the mount. See `docs/source/skysafari.rst`.
 
 ### GoTo Mount Support
 - **Mount control is in the NixOS image as an experimental feature.** The user guide is `docs/source/mount_control.rst`: connection, setup, keys, the status band, tracking, park and troubleshooting. Take mount behavior from that page, not from this file.
