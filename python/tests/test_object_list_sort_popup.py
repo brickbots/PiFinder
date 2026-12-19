@@ -20,6 +20,8 @@ pytestmark = pytest.mark.unit
 def _object_list():
     module = object.__new__(UIObjectList)
     module.current_sort = SortOrder.CATALOG_SEQUENCE
+    # A list of more than one catalog: no catalog sort order.
+    module.item_definition = {}
     module._menu_items = ObjectSequence.from_objects(
         [
             CompositeObject(object_id=1, sequence=1, ra=30.0),
@@ -30,6 +32,10 @@ def _object_list():
     module.messages = []
     module.message = lambda text, timeout=2: module.messages.append(text)
     module.update = lambda *args, **kwargs: None
+    module.config_object = SimpleNamespace(
+        get_option=lambda option, default=None: default,
+        set_option=lambda option, value: None,
+    )
     return module
 
 

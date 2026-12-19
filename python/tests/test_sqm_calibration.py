@@ -3,7 +3,12 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from PiFinder.ui.sqm_calibration import UISQMCalibration
+from PiFinder.ui import sqm_calibration
+from PiFinder.ui.sqm_calibration import (
+    CalibrationState,
+    CameraSilentError,
+    UISQMCalibration,
+)
 
 
 class _CameraSim:
@@ -105,3 +110,61 @@ class TestCaptureAndWait:
         ui = _bare_wizard(sim)
         ui._discard_clamp_settle_frames(1)
         assert sim.captures == UISQMCalibration.CLAMP_SETTLE_DISCARD_FRAMES
+
+
+class _FastClock:
+    """A clock where a sleep takes no time and moves the time forward."""
+
+    def __init__(self):
+        self.now = 0.0
+
+    def time(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+@pytest.mark.unit
+class TestSilentCamera:
+    @pytest.fixture(autouse=True)
+    def _fast_clock(self, monkeypatch):
+        monkeypatch.setattr(sqm_calibration, "time", _FastClock())
+
+    def test_no_frame_at_all_is_a_silent_camera(self):
+        ui = _bare_wizard(_CameraSim([]))
+        with pytest.raises(CameraSilentError):
+            ui._capture_and_wait(1)
+
+    def test_frames_at_the_wrong_exposure_are_a_plain_timeout(self):
+        sim = _CameraSim(
+            [{"exposure_end": 1.0, "actual_exposure_us": 999999, "exposure_time": 1}]
+        )
+        ui = _bare_wizard(sim)
+        with pytest.raises(TimeoutError) as raised:
+            ui._capture_and_wait(1)
+        assert not isinstance(raised.value, CameraSilentError)
+
+    @pytest.mark.parametrize(
+        "capture, state",
+        [
+            ("_capture_bias_frame", CalibrationState.CAPTURING_BIAS),
+            ("_capture_dark_frame", CalibrationState.CAPTURING_DARK),
+            ("_capture_sky_frame", CalibrationState.CAPTURING_SKY),
+        ],
+    )
+    def test_silent_camera_ends_the_calibration_after_one_wait(self, capture, state):
+        sim = _CameraSim([])
+        ui = _bare_wizard(sim)
+        ui.state = state
+        ui.current_frame = 0
+        ui.num_frames = 10
+        ui.exposure_time_us = 400000
+        ui.save_frames_enabled = False
+        ui.sky_capture_start_time = None
+        ui.sky_capture_timeout = 30
+        ui._pending_sky_frame = None
+        getattr(ui, capture)()
+        assert ui.state == CalibrationState.ERROR
+        assert ui.error_message == "Camera gives no frames"
+        assert sim.captures == 1
