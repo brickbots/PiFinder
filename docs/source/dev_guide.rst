@@ -124,8 +124,12 @@ directory:
 
 .. code-block::
 
+    UV_PYTHON_DOWNLOADS=automatic \
     uv run --no-project --with-requirements source/requirements.txt --python 3.11 \
         sphinx-build -b html source build/html
+
+The dev shell stops ``uv`` from downloading a Python. ``UV_PYTHON_DOWNLOADS``
+lets it download Python 3.11 for this one command.
 
 Then serve the result and open it in your browser:
 
@@ -408,22 +412,28 @@ The dev shell puts these on your ``PATH``:
 Step 4: Start PiFinder
 ......................
 
-Start the star detection process in one terminal:
+From the repository root, run:
 
 .. code-block:: bash
 
-    cedar-detect-server -p 50551
+    ./run-dev.sh
 
-In a second terminal, start PiFinder from the ``python`` folder:
+On Windows, you can also run ``.\run-dev.ps1`` in PowerShell. It starts
+``run-dev.sh`` in WSL2.
 
-.. code-block:: bash
-
-    cd python
-    python -m PiFinder.main -fh --camera debug --keyboard local -x
+The script enters the dev shell if you are not in it, starts the star detection
+process (``cedar-detect-server -p 50551``), then starts PiFinder with
+``-fh --camera debug --keyboard local -x``. Options that you add go to
+PiFinder and replace these, for example ``./run-dev.sh --lang de``. Run
+``./run-dev.sh --help`` to see all of this.
 
 A window opens and shows the emulated screen. Operate it with your keyboard, as
 described in :ref:`dev_guide:-k keyboard, --keyboard keyboard`. Press "Ctrl + C"
-in the terminal to stop PiFinder.
+in the terminal, or close the window, to stop PiFinder. The script then stops
+every process that it started.
+
+The script does not start when ports 50551, 80, 8080 or 4030 are in use. Then
+another PiFinder probably runs. Stop it first.
 
 Hipparcos catalog
 .................
@@ -440,13 +450,12 @@ Code Quality Automation
 -----------------------
 
 PiFinder uses Ruff for linting and formatting, MyPy for type checking, and
-PyTest for the test suite. They all come with the dev shell, with the versions
-pinned in ``python/uv.lock``. Inside ``nix develop`` you can run them directly
-from the ``python`` directory.
+PyTest for the test suite. The dev shell supplies all three, with the versions
+pinned in ``python/uv.lock``. Run them from the ``python`` directory.
 
 ``python/scripts/check.sh`` runs all the checks. It enters the dev shell by
 itself when needed. CI and the pre-commit hooks run this same script, so run it
-before you open a PR. From ``python/``:
+before you open a pull request. From ``python/``:
 
 .. code-block::
 

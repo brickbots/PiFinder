@@ -29,6 +29,168 @@ def sys_utils(monkeypatch):
     return importlib.import_module("PiFinder.sys_utils")
 
 
+class _Bytes:
+    def __init__(self, data):
+        self._data = data
+
+    def get_data(self):
+        return self._data
+
+
+class _Wireless:
+    def __init__(self, ssid):
+        self._ssid = None if ssid is None else _Bytes(ssid)
+
+    def get_ssid(self):
+        return self._ssid
+
+
+class _Connection:
+    def __init__(self, conn_id, uuid, ssid=b"", wifi=True):
+        self._id = conn_id
+        self._uuid = uuid
+        self._wireless = _Wireless(ssid) if wifi else None
+
+    def get_id(self):
+        return self._id
+
+    def get_uuid(self):
+        return self._uuid
+
+    def get_setting_wireless(self):
+        return self._wireless
+
+
+class _MainContext:
+    """A GLib main context with no pending event."""
+
+    def iteration(self, may_block):
+        return False
+
+
+class _Client:
+    def __init__(self, connections):
+        self._connections = connections
+
+    def get_main_context(self):
+        return _MainContext()
+
+    def get_connections(self):
+        return self._connections
+
+
+def _network(sys_utils, connections=()):
+    """A Network with a fake NetworkManager client and no D-Bus connection."""
+    net = sys_utils.Network.__new__(sys_utils.Network)
+    net._client = _Client(list(connections))
+    net._wifi_networks = []
+    return net
+
+
+def test_wifi_networks_lists_saved_wifi_connections(sys_utils):
+    net = _network(
+        sys_utils,
+        [
+            _Connection("Home", "uuid-home", b"My Home Network"),
+            _Connection(sys_utils.AP_CONNECTION_NAME, "uuid-ap", b"PiFinderAP"),
+            _Connection("Wired", "uuid-eth", wifi=False),
+            _Connection("Work", "uuid-work", b"Work Network"),
+        ],
+    )
+    net.populate_wifi_networks()
+    assert net._wifi_networks == [
+        {
+            "id": 0,
+            "uuid": "uuid-home",
+            "ssid": "My Home Network",
+            "psk": None,
+            "key_mgmt": "WPA-PSK",
+        },
+        {
+            "id": 1,
+            "uuid": "uuid-work",
+            "ssid": "Work Network",
+            "psk": None,
+            "key_mgmt": "WPA-PSK",
+        },
+    ]
+
+
+def test_wifi_networks_bad_or_missing_ssid(sys_utils):
+    net = _network(
+        sys_utils,
+        [
+            _Connection("Broken", "uuid-bad", b"caf\xe9"),
+            _Connection("Hidden", "uuid-none", None),
+        ],
+    )
+    net.populate_wifi_networks()
+    assert [n["ssid"] for n in net._wifi_networks] == ["caf�", ""]
+    assert [n["uuid"] for n in net._wifi_networks] == ["uuid-bad", "uuid-none"]
+
+
+@pytest.fixture
+def host_name_calls(sys_utils, monkeypatch, tmp_path):
+    """Record the commands set_host_name runs and keep its file in tmp_path."""
+    calls = []
+    results = {}
+
+    def fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, results.get(cmd[1], 0))
+
+    monkeypatch.setattr(sys_utils.subprocess, "run", fake_run)
+    monkeypatch.setenv("PIFINDER_DATA", str(tmp_path))
+    return calls, results, tmp_path
+
+
+@pytest.mark.parametrize("name", ["", "bad_name", "-leading", "trailing-", "a" * 64])
+def test_set_host_name_rejects_invalid_names(
+    sys_utils, host_name_calls, monkeypatch, name
+):
+    calls, _results, data_dir = host_name_calls
+    net = _network(sys_utils)
+    monkeypatch.setattr(net, "get_host_name", lambda: "pifinder")
+    net.set_host_name(name)
+    assert calls == []
+    assert not (data_dir / "hostname").exists()
+
+
+def test_set_host_name_same_name_does_nothing(sys_utils, host_name_calls, monkeypatch):
+    calls, _results, data_dir = host_name_calls
+    net = _network(sys_utils)
+    monkeypatch.setattr(net, "get_host_name", lambda: "pifinder")
+    net.set_host_name(" pifinder ")
+    assert calls == []
+    assert not (data_dir / "hostname").exists()
+
+
+def test_set_host_name_sets_kernel_and_avahi_and_persists(
+    sys_utils, host_name_calls, monkeypatch
+):
+    calls, _results, data_dir = host_name_calls
+    net = _network(sys_utils)
+    monkeypatch.setattr(net, "get_host_name", lambda: "pifinder")
+    net.set_host_name(" pf-rich ")
+    assert calls == [
+        ["sudo", "hostname", "pf-rich"],
+        ["sudo", "avahi-set-host-name", "pf-rich"],
+    ]
+    assert (data_dir / "hostname").read_text() == "pf-rich"
+
+
+def test_set_host_name_restarts_avahi_when_rename_fails(
+    sys_utils, host_name_calls, monkeypatch
+):
+    calls, results, data_dir = host_name_calls
+    results["avahi-set-host-name"] = 1
+    net = _network(sys_utils)
+    monkeypatch.setattr(net, "get_host_name", lambda: "pifinder")
+    net.set_host_name("pf-rich")
+    assert calls[-1] == ["sudo", "systemctl", "restart", "avahi-daemon.service"]
+    assert (data_dir / "hostname").read_text() == "pf-rich"
+
+
 def test_upgrade_progress_missing_status_failed_service(
     sys_utils, tmp_path, monkeypatch
 ):

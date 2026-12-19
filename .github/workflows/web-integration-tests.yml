@@ -1,10 +1,23 @@
 name: Web Integration Tests
+# Runs the Selenium web tests against a PiFinder with fake hardware, each
+# night and on request. A failure on the first run and on the --lf rerun
+# fails the job. If the repository has issues enabled, it also opens an
+# issue.
+#
+# A scheduled workflow runs only from the default branch of the repository.
 
 on:
+  schedule:
+    - cron: "17 3 * * *"
   workflow_dispatch:
 
 permissions:
+  contents: read
   issues: write
+
+concurrency:
+  group: web-integration-tests-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   web-integration-tests:
@@ -14,9 +27,13 @@ jobs:
     # Adafruit Blinka does not know the arm runner, which is not a Pi, and
     # "import board" fails. The fake-hardware PiFinder runs as a generic PC,
     # as python/conftest.py does for the tests.
+    # The aarch64 environment has dbus-python, so the real sys_utils imports.
+    # It runs sudo, systemctl and NetworkManager calls. The fake sys_utils
+    # keeps the PiFinder away from the runner's operating system.
     env:
       BLINKA_FORCECHIP: GENERIC_X86
       BLINKA_FORCEBOARD: GENERIC_LINUX_PC
+      PIFINDER_USE_FAKE_SYS_UTILS: "1"
 
     steps:
       - name: Checkout repository
@@ -90,13 +107,17 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          if [ "$(gh api "repos/${{ github.repository }}" --jq .has_issues)" != "true" ]; then
+            echo "Issues are off in this repository: no issue."
+            exit 0
+          fi
           gh issue create \
             --title "Web Integration Tests failed — $(date -u '+%Y-%m-%d %H:%M UTC')" \
             --body "Web integration tests failed on both the initial run and the --lf rerun.
 
           **Workflow run:** ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           **Triggered by:** ${{ github.actor }}
-          **Branch:** ${{ inputs.branch }}" \
+          **Branch:** ${{ github.ref_name }}" \
             --label "bug"
 
       - name: Fail job after persistent test failure
