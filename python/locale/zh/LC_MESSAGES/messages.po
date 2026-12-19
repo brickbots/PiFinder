@@ -1422,17 +1422,27 @@ msgid "Sync age"
 msgstr "同步已过"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:165
+#: PiFinder/mount_client/report.py:167
+msgid "Offset RA"
+msgstr "RA偏移"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:168
+msgid "Offset Dec"
+msgstr "Dec偏移"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:169
 msgid "Position"
 msgstr "位置"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:171
+#: PiFinder/mount_client/report.py:175
 msgid "Min alt"
 msgstr "最低高度"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:172
+#: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "支架限位"
 
@@ -1443,7 +1453,13 @@ msgid "Keep centred"
 msgstr "保持居中"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:176
+#: PiFinder/mount_client/report.py:178 PiFinder/ui/menu_structure.py:126
+#: views/mount.html:154
+msgid "Mount sync"
+msgstr "支架同步"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:181
 msgid "Arrow rate"
 msgstr "方向键速度"
 
@@ -1459,7 +1475,7 @@ msgid "Time"
 msgstr "时间"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:186
+#: PiFinder/mount_client/report.py:191
 msgid "Faults"
 msgstr "故障"
 
@@ -2055,7 +2071,7 @@ msgid "Precise"
 msgstr "精准"
 
 #: PiFinder/ui/gpsstatus.py:46 views/dev_skysim.html:134 views/gps.html:84
-#: views/mount.html:163 views/network.html:74
+#: views/mount.html:172 views/network.html:74
 msgid "Save"
 msgstr "保存"
 
@@ -3286,7 +3302,7 @@ msgid "{percent} of field"
 msgstr "视场的 {percent}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:302 views/mount.html:187
+#: PiFinder/ui/mount_page.py:302 views/mount.html:196
 msgid "driver default"
 msgstr "驱动默认"
 
@@ -3763,7 +3779,7 @@ msgid "Refreshing..."
 msgstr "刷新中..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/obs_list.py:45
+#: PiFinder/ui/obs_list.py:46
 #, python-brace-format
 msgid ""
 "Error loading\n"
@@ -3773,7 +3789,7 @@ msgstr ""
 "已解析 {parsed}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/obs_list.py:51
+#: PiFinder/ui/obs_list.py:52
 #, python-brace-format
 msgid ""
 "{name}\n"
@@ -6894,12 +6910,23 @@ msgid ""
 msgstr "关闭：支架不跟踪，连接、解除归位或 GoTo 之后也不跟踪。漂移补偿和保持居中不运行。没有跟踪开关的支架保持其自身的跟踪。"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:153
+#: views/mount.html:156
+msgid ""
+"Off: PiFinder never syncs the mount. It keeps the difference between the "
+"mount position and the plate solve, and adds it to each goto. Use Off "
+"with a pointing model in the mount, for example TPoint, or with a driver "
+"whose sync does not work."
+msgstr ""
+"关：PiFinder 从不同步支架。它保存支架位置与解析位置之间的差值，并在每次 GoTo 时加上该差值。支架中有指向模型（例如 "
+"TPoint）时，或驱动程序的同步功能无效时，请选择关。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:162
 msgid "Devices on the PiFinder WiFi"
 msgstr "PiFinder WiFi 上的设备"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:162
+#: views/mount.html:171
 msgid ""
 "For a mount access point, join its WiFi network from Network Setup in "
 "client mode. A mount in station mode can join the PiFinder access point; "
@@ -6909,34 +6936,34 @@ msgstr ""
 "的接入点，之后会显示在上方列表中。"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:169
+#: views/mount.html:178
 msgid "Preset name"
 msgstr "预设名称"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:172
+#: views/mount.html:181
 msgid "Save as preset"
 msgstr "另存为预设"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:180
+#: views/mount.html:189
 msgid "Presets"
 msgstr "预设"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:181
+#: views/mount.html:190
 msgid ""
 "A preset sets the mount, the connection and the address. A preset of "
 "yours with the name of a built-in preset overrides it."
 msgstr "预设包含支架、连接方式和地址。若您的预设与内置预设同名，则会覆盖内置预设。"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:185
+#: views/mount.html:194
 msgid "built-in"
 msgstr "内置"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:191
+#: views/mount.html:200
 msgid "Apply"
 msgstr "应用"
 
@@ -7665,6 +7692,113 @@ msgstr "这将使用所提供的文件恢复你的用户数据,并覆盖现有�
 msgid "Do It"
 msgstr "执行"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1207
+msgid "Session Log"
+msgstr "观测日志"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:2585
+msgid "Offset set"
+msgstr "已设偏移"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:18 views/base.html:44
+msgid "Observe"
+msgstr "观测"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:19 views/base.html:48
+msgid "Setup"
+msgstr "设置"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:20 views/base.html:53
+msgid "System"
+msgstr "系统"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:176
+msgid ""
+"IMU fault\n"
+"Check Status"
+msgstr ""
+"IMU 故障\n"
+"检查状态"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:177
+msgid ""
+"Battery fault\n"
+"Check Status"
+msgstr ""
+"电池故障\n"
+"检查状态"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:314
+msgid "Not Logged"
+msgstr "未记录"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:50
+msgid "Enter a valid date and time."
+msgstr "请输入有效的日期和时间。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65
+msgid "Logged without a time from the GPS. Correct the time."
+msgstr "记录时没有 GPS 时间。请更正时间。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:318
+msgid ""
+"Logged!\n"
+"Time uncertain"
+msgstr ""
+"已记录！\n"
+"时间不确定"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:24
+msgid "No observation has an uncertain time."
+msgstr "没有时间不确定的观测记录。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "The time was corrected by hand."
+msgstr "时间已手动更正。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:20
+msgid ""
+"These objects were logged before the PiFinder had a time from the GPS or "
+"from you. They have the time of the PiFinder clock, which can be wrong. "
+"Enter the correct date and time of each one."
+msgstr ""
+"这些天体是在 PiFinder 从 GPS 或你那里获得时间之前记录的。它们使用 PiFinder "
+"时钟的时间，可能不正确。请为每一个输入正确的日期和时间。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1181 views/obs_uncertain.html:12
+msgid "Uncertain times"
+msgstr "不确定的时间"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "time corrected"
+msgstr "时间已更正"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65 views/obs_uncertain.html:35
+msgid "time uncertain"
+msgstr "时间不确定"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:27 views/obs_nights.html:62
+msgid "uncertain times"
+msgstr "个时间不确定"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -7778,10 +7912,6 @@ msgstr "执行"
 #~ msgstr ""
 
 # AI-TRANSLATED (claude): needs human review
-#~ msgid "Exposure"
-#~ msgstr "曝光"
-
-# AI-TRANSLATED (claude): needs human review
 #~ msgid "No release found"
 #~ msgstr "未找到版本"
 
@@ -7883,10 +8013,6 @@ msgstr "执行"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "CONNECT"
 #~ msgstr "连接"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Session Log"
-#~ msgstr "观测日志"
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Nearest"

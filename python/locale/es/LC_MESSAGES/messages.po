@@ -1395,17 +1395,27 @@ msgid "Sync age"
 msgstr "Hace sinc"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:165
+#: PiFinder/mount_client/report.py:167
+msgid "Offset RA"
+msgstr "Desfase RA"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:168
+msgid "Offset Dec"
+msgstr "Desfase Dec"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:169
 msgid "Position"
 msgstr "Posición"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:171
+#: PiFinder/mount_client/report.py:175
 msgid "Min alt"
 msgstr "Alt. mín."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:172
+#: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "Límite mont."
 
@@ -1416,7 +1426,13 @@ msgid "Keep centred"
 msgstr "Mantener centrado"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:176
+#: PiFinder/mount_client/report.py:178 PiFinder/ui/menu_structure.py:126
+#: views/mount.html:154
+msgid "Mount sync"
+msgstr "Sincronizar montura"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:181
 msgid "Arrow rate"
 msgstr "Vel. flecha"
 
@@ -1432,7 +1448,7 @@ msgid "Time"
 msgstr "Hora"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:186
+#: PiFinder/mount_client/report.py:191
 msgid "Faults"
 msgstr "Fallos"
 
@@ -2027,7 +2043,7 @@ msgid "Precise"
 msgstr "Exacto"
 
 #: PiFinder/ui/gpsstatus.py:46 views/dev_skysim.html:134 views/gps.html:84
-#: views/mount.html:163 views/network.html:74
+#: views/mount.html:172 views/network.html:74
 msgid "Save"
 msgstr "Guardar"
 
@@ -3234,7 +3250,7 @@ msgid "{percent} of field"
 msgstr "{percent} del campo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:302 views/mount.html:187
+#: PiFinder/ui/mount_page.py:302 views/mount.html:196
 msgid "driver default"
 msgstr "predeterminado"
 
@@ -3689,7 +3705,7 @@ msgid "Refreshing..."
 msgstr "Actualizando..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/obs_list.py:45
+#: PiFinder/ui/obs_list.py:46
 #, python-brace-format
 msgid ""
 "Error loading\n"
@@ -3699,7 +3715,7 @@ msgstr ""
 "{parsed} procesados"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/obs_list.py:51
+#: PiFinder/ui/obs_list.py:52
 #, python-brace-format
 msgid ""
 "{name}\n"
@@ -6847,12 +6863,25 @@ msgstr ""
 "seguimiento."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:153
+#: views/mount.html:156
+msgid ""
+"Off: PiFinder never syncs the mount. It keeps the difference between the "
+"mount position and the plate solve, and adds it to each goto. Use Off "
+"with a pointing model in the mount, for example TPoint, or with a driver "
+"whose sync does not work."
+msgstr ""
+"Desactivado: PiFinder nunca sincroniza la montura. Guarda la diferencia "
+"entre la posición de la montura y la resolución de la imagen, y la suma a"
+" cada GoTo. Use Desactivado con un modelo de apuntado en la montura, por "
+"ejemplo TPoint, o con un driver cuya sincronización no funciona."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:162
 msgid "Devices on the PiFinder WiFi"
 msgstr "Dispositivos en la WiFi del PiFinder"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:162
+#: views/mount.html:171
 msgid ""
 "For a mount access point, join its WiFi network from Network Setup in "
 "client mode. A mount in station mode can join the PiFinder access point; "
@@ -6864,22 +6893,22 @@ msgstr ""
 "arriba."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:169
+#: views/mount.html:178
 msgid "Preset name"
 msgstr "Nombre del preajuste"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:172
+#: views/mount.html:181
 msgid "Save as preset"
 msgstr "Guardar como preajuste"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:180
+#: views/mount.html:189
 msgid "Presets"
 msgstr "Preajustes"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:181
+#: views/mount.html:190
 msgid ""
 "A preset sets the mount, the connection and the address. A preset of "
 "yours with the name of a built-in preset overrides it."
@@ -6888,12 +6917,12 @@ msgstr ""
 "suyo con el nombre de un preajuste integrado lo reemplaza."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:185
+#: views/mount.html:194
 msgid "built-in"
 msgstr "integrado"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/mount.html:191
+#: views/mount.html:200
 msgid "Apply"
 msgstr "Aplicar"
 
@@ -7654,6 +7683,113 @@ msgstr ""
 msgid "Do It"
 msgstr "Hacerlo"
 
+#: PiFinder/server.py:1207
+msgid "Session Log"
+msgstr "Registro de Sesión"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:2585
+msgid "Offset set"
+msgstr "Desfase fijado"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:18 views/base.html:44
+msgid "Observe"
+msgstr "Observar"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:19 views/base.html:48
+msgid "Setup"
+msgstr "Configuración"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:20 views/base.html:53
+msgid "System"
+msgstr "Sistema"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:176
+msgid ""
+"IMU fault\n"
+"Check Status"
+msgstr ""
+"Fallo IMU\n"
+"Ver Estado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:177
+msgid ""
+"Battery fault\n"
+"Check Status"
+msgstr ""
+"Fallo batería\n"
+"Ver Estado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:314
+msgid "Not Logged"
+msgstr "No Registrado"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:50
+msgid "Enter a valid date and time."
+msgstr "Introduzca una fecha y una hora válidas."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65
+msgid "Logged without a time from the GPS. Correct the time."
+msgstr "Registrado sin hora del GPS. Corrija la hora."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:318
+msgid ""
+"Logged!\n"
+"Time uncertain"
+msgstr ""
+"¡Registrado!\n"
+"Hora incierta"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:24
+msgid "No observation has an uncertain time."
+msgstr "Ninguna observación tiene una hora incierta."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "The time was corrected by hand."
+msgstr "La hora se corrigió a mano."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:20
+msgid ""
+"These objects were logged before the PiFinder had a time from the GPS or "
+"from you. They have the time of the PiFinder clock, which can be wrong. "
+"Enter the correct date and time of each one."
+msgstr ""
+"Estos objetos se registraron antes de que el PiFinder tuviera una hora "
+"del GPS o de usted. Tienen la hora del reloj del PiFinder, que puede ser "
+"incorrecta. Introduzca la fecha y la hora correctas de cada uno."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1181 views/obs_uncertain.html:12
+msgid "Uncertain times"
+msgstr "Horas inciertas"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "time corrected"
+msgstr "hora corregida"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65 views/obs_uncertain.html:35
+msgid "time uncertain"
+msgstr "hora incierta"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:27 views/obs_nights.html:62
+msgid "uncertain times"
+msgstr "horas inciertas"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -7767,9 +7903,6 @@ msgstr "Hacerlo"
 #~ msgid "Download: {}MB"
 #~ msgstr ""
 
-#~ msgid "Exposure"
-#~ msgstr "Exposición"
-
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "No release found"
 #~ msgstr "Sin versión disponible"
@@ -7873,9 +8006,6 @@ msgstr "Hacerlo"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "CONNECT"
 #~ msgstr "CONECTAR"
-
-#~ msgid "Session Log"
-#~ msgstr "Registro de Sesión"
 
 #~ msgid "Nearest"
 #~ msgstr "Más Cercano"
