@@ -1,8 +1,8 @@
 """
 Unit tests for the shared-memory state snapshot (PiFinder/state_snapshot.py):
 slot writes and reads, the version check, the size limit, the derived values,
-the heartbeat, no half-written read between processes, and the wiring with a
-real manager as main.py does it.
+the check of the manager process, no half-written read between processes,
+and the wiring with a real manager as main.py does it.
 """
 
 import datetime
@@ -146,15 +146,20 @@ def test_altaz_ready_needs_a_lock_and_a_time():
 
 def test_a_snapshot_rejects_unknown_values():
     with pytest.raises(KeyError):
-        StateSnapshot({"solutoin": None})
+        StateSnapshot({"no_such_slot": None})
 
 
-def test_an_old_heartbeat_means_the_manager_is_gone(writer, reader):
-    writer.publish("heartbeat", time.monotonic())
+def test_a_running_manager_is_not_a_loss(block):
+    reader = StateReader(block.spec, manager_alive=lambda: True)
     reader.read()
-    writer.publish("heartbeat", time.monotonic() - state_snapshot.HEARTBEAT_TIMEOUT - 1)
+    reader.close()
+
+
+def test_an_ended_manager_is_a_loss(block):
+    reader = StateReader(block.spec, manager_alive=lambda: False)
     with pytest.raises(SharedStateLost):
         reader.read()
+    reader.close()
 
 
 def _write_pairs(spec, stop_at):

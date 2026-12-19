@@ -149,11 +149,12 @@ class UITextMenu(UIModule):
 
     def menu_scroll(self, direction: int):
         self._current_item_index += direction
-        if self._current_item_index < 0:
-            self._current_item_index = 0
-
         if self._current_item_index >= self.get_nr_of_menu_items():
             self._current_item_index = self.get_nr_of_menu_items() - 1
+
+        # Last, so the index of an empty menu is 0 and not -1.
+        if self._current_item_index < 0:
+            self._current_item_index = 0
 
     def get_item(self, item_name: str) -> Union[dict, None]:
         """

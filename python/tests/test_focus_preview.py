@@ -716,7 +716,7 @@ def test_entering_focus_without_a_known_exposure_falls_back_to_the_default():
 
 @pytest.mark.unit
 def test_leaving_focus_hands_auto_exposure_back_exactly_once():
-    """MenuManager calls inactive() twice on a LEFT back-out."""
+    """A screen can get inactive() more than once."""
     preview = _hold_preview(camera_exp="auto")
     preview._begin_exposure_hold()
     preview.camera_commands.clear()

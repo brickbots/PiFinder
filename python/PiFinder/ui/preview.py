@@ -169,9 +169,9 @@ class UIPreview(UIModule):
     def inactive(self):
         """Hand the exposure regime back to whatever was in effect on entry.
 
-        MenuManager calls this twice when the screen is left with LEFT (once
-        directly, once again from remove_from_stack), so releasing the hold
-        has to be idempotent.
+        A screen can get this call more than once (when another screen covers
+        it, and again when it leaves the stack), so releasing the hold has to
+        be idempotent.
         """
         if not self._exposure_hold_active:
             return
