@@ -38,6 +38,7 @@ A `.pifinder` file is a JSON object:
 | `name` | string | yes | Display name of the list. |
 | `epoch` | string | no (default `"J2000"`) | File-level default coordinate epoch, e.g. `"J2000"`, `"J2016.0"`. Coordinate entries inherit it unless they override it. |
 | `objects` | array | yes | The entries (see below). |
+| `sky_sim` | object | no | PiFinder extension: the settings of the PiFinder sky simulator (see "Simulating the sky" in the developer guide). Other readers ignore it. |
 
 Each element of `objects` is **one of two kinds**, distinguished by whether it
 carries `catalog_code`.
@@ -207,12 +208,13 @@ The reference reader and writer are deliberately **not symmetric**:
 
 - **Reader** — lenient and epoch-agnostic: accepts any `epoch` (precessing to
   J2000), tolerates a missing file-level `epoch` (defaults J2000), and ignores
-  unknown properties.
+  unknown properties, also `sky_sim`.
 - **Writer** — emits catalog keys, J2000 coordinates, structured magnitudes,
   size/extent geometry, and notes, so a round trip is lossless. It always stamps
   the file-level `epoch` (self-describing) and writes a per-entry `epoch` only
   when it overrides the file default. Within PiFinder everything is J2000, so the
-  writer emits J2000; the format itself permits any epoch.
+  writer emits J2000; the format itself permits any epoch. The writer does not
+  write `sky_sim`.
 
 ## Validation
 

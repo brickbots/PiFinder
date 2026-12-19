@@ -50,6 +50,7 @@ import copy
 import datetime
 import importlib
 import io
+import math
 import pkgutil
 import queue
 import shutil
@@ -57,6 +58,7 @@ import threading
 import time
 from typing import Iterator
 from unittest import mock
+from unittest.mock import Mock
 
 
 import pytest
@@ -80,11 +82,13 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SolveSource,
 )
+from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.object_images import poss_provider
 from PiFinder.object_images.image_base import ImageType
-from PiFinder.ui import callbacks, menu_structure, object_details
+from PiFinder.ui import callbacks, menu_structure, mount_page, object_details
 from PiFinder.ui.base import UIModule
-from PiFinder.ui.menu_manager import MenuManager
+from PiFinder.ui.menu_manager import MenuManager, find_menu_by_label
+from PiFinder.ui.mount_status import UIMountStatus
 
 # Dynamic-only module classes (pushed at runtime, never as static tree nodes).
 from PiFinder.ui.object_details import UIObjectDetails
@@ -92,7 +96,21 @@ from PiFinder.ui.object_list import SortOrder, UIObjectList
 from PiFinder.nearby import NEAREST_LIST_CAP
 from PiFinder.object_sequence import ObjectSequence
 from PiFinder.state_snapshot import StateSnapshot
+from PiFinder.mount_client.control import local_sidereal_deg
+from PiFinder.types.mount import (
+    PIER_EAST,
+    PIER_WEST,
+    ROTATION_DONE,
+    ROTATION_REFUSED,
+    ROTATION_STALE,
+    ROTATION_STOPPED,
+    ROTATION_TURNING,
+    MountInfo,
+    MountStatus,
+)
+from PiFinder.ui import polar_align
 from PiFinder.ui.log import UILog
+from PiFinder.ui.polar_align import PAState, UIPolarAlign, wrap180
 from PiFinder.ui.dateentry import UIDateEntry
 from PiFinder.ui.sqm_calibration import UISQMCalibration
 from PiFinder.ui.sqm_sweep import UISQMSweep
@@ -110,6 +128,7 @@ _COMMAND_QUEUE_KEYS = (
     "align_command",
     "align_response",
     "gps",
+    "mountcontrol",
 )
 
 # Modules that need the Hipparcos catalogue to construct (build plot.Starfield)
@@ -608,7 +627,7 @@ def _exercise_one(module: UIModule) -> None:
         method = getattr(module, name)
         if not callable(method):
             continue
-        if name == "key_number":
+        if name in ("key_number", "key_long_number"):
             for digit in range(10):
                 method(digit)
                 module.update()
@@ -854,6 +873,719 @@ def test_object_details_no_image_screen(
 
 
 @pytest.mark.integration
+def test_object_details_mount_keys(
+    display, camera_image, catalogs, sample_object, monkeypatch
+):
+    """With mount control on, the number keys send mount commands, and the
+    square key reaches the mount key page."""
+    # The test sets the class snapshot: restore it after the test.
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    # English labels, whatever language an earlier test installed.
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+
+    cfg = Config()
+    shared_state = _make_shared_state("warm")
+    command_queues = _make_command_queues()
+    item_definition = _build_dynamic_item_definition("UIObjectDetails", sample_object)
+    module = UIObjectDetails(
+        display,
+        camera_image,
+        shared_state,
+        command_queues,
+        cfg,
+        catalogs,
+        item_definition=item_definition,
+    )
+    mount_queue = command_queues["mountcontrol"]
+    # The menu sweep of other tests can turn mount control on in the
+    # sandbox config; the module then sends the step size at construction.
+    while not mount_queue.empty():
+        mount_queue.get_nowait()
+
+    # Off: no commands.
+    cfg.set_option("mount_control", False)
+    module.key_number(5)
+    assert mount_queue.empty()
+
+    cfg.set_option("mount_control", True)
+    # The menu sweep of other tests can change the track rate setting too.
+    cfg.set_option("mount_control_track_rate", "auto")
+    # 5 (GOTO) last: it opens the mount page.
+    for number in (0, 1, 2, 3, 4, 6, 7, 8, 9, 5):
+        module.key_number(number)
+    commands = []
+    while not mount_queue.empty():
+        commands.append(mount_queue.get_nowait())
+    by_type = {c["type"]: c for c in commands}
+    assert by_type["goto_target"] == {
+        "type": "goto_target",
+        "ra": sample_object.ra,
+        "dec": sample_object.dec,
+        "epoch": "J2000",
+        "track_rate": "sidereal",
+    }
+    # No connected mount: 1 connects, and 7 (park) sends nothing.
+    assert "sync" not in by_type and "park" not in by_type
+    assert {"init", "stop_movement", "reduce_step_size", "increase_step_size"} <= set(
+        by_type
+    )
+    moves = [c["label"] for c in commands if c["type"] == "manual_movement"]
+    assert sorted(moves) == ["E", "N", "S", "W"]
+
+    # GOTO (5) opens the mount page to watch the slew.
+    module.object_display_mode = object_details.DM_LOCATE
+    module.key_number(5)
+    assert module.object_display_mode == object_details.DM_MOUNT
+    module.cycle_display_mode()
+    assert module.object_display_mode == object_details.DM_LOCATE
+    assert module.marking_menu is module._default_marking_menu
+
+    # The square key reaches the mount key page, and it renders.
+    for _step in range(6):
+        module.cycle_display_mode()
+        if module.object_display_mode == object_details.DM_MOUNT:
+            break
+    assert module.object_display_mode == object_details.DM_MOUNT
+    module.update()
+    assert module.serialize_ui_state()["display_mode"] == "mount"
+
+    # The key page draws with a live status and with none.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TARGET_ACQUISITION_MOVE",
+                "Slewing",
+                3.2,
+                0.25,
+                "SAL-33",
+                time.time(),
+            )
+        }
+    )
+    module.update()
+    UIModule.snapshot = StateSnapshot()
+    module.update()
+
+    # Without a connected mount the page is the connection screen, a menu
+    # with Connect and Settings. The number keys do nothing, except 0: it
+    # still stops (a goto can run while the status is not "connected").
+    module.jump_to_label = Mock()
+    mount_queue.queue.clear()
+    for number in (1, 2, 5):
+        module.key_number(number)
+    assert mount_queue.empty()
+    module.jump_to_label.assert_not_called()
+    module.key_number(0)
+    assert mount_queue.get_nowait() == {"type": "stop_movement"}
+    # Connect is selected: RIGHT connects, and the screen stays.
+    assert module._mount_page_state.connect_item == mount_page.CONNECT_ITEM
+    module.key_right()
+    assert mount_queue.get_nowait() == {"type": "init"}
+    assert module.object_display_mode == object_details.DM_MOUNT
+    # UP and DOWN move the selection and stop at the ends, as in a text
+    # menu. They do not move the mount or step through the objects.
+    shown = module.object
+    module.key_up()
+    assert module._mount_page_state.connect_item == mount_page.CONNECT_ITEM
+    module.key_down()
+    module.key_down()
+    assert module._mount_page_state.connect_item == mount_page.SETTINGS_ITEM
+    assert module.object is shown
+    assert mount_queue.empty()
+    module.update()
+    # RIGHT on Settings opens the mount settings.
+    module.key_right()
+    module.jump_to_label.assert_called_once_with("mount_settings")
+    assert mount_queue.empty()
+    # The selection is back on Connect when the page opens again.
+    module._open_mount_page()
+    assert module._mount_page_state.connect_item == mount_page.CONNECT_ITEM
+    # LEFT goes back, as in a text menu.
+    assert module.key_left() is True
+    # After a connect the screen shows that it connects.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_INIT_TELESCOPE", "Connecting", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+    module.update()
+    UIModule.snapshot = StateSnapshot()
+
+    # On the mount page a key flashes in the key map, with no message box.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+    module.message = Mock()
+    module.key_number(8)
+    assert module._mount_page_state.pressed_key == 8
+    module.message.assert_not_called()
+    assert module.shows_mount_status
+
+    # With a connected mount, 1 is Next: it sends no command before the
+    # square key confirms (test_object_details_next_and_prev).
+    mount_queue.queue.clear()
+    module.key_number(1)
+    assert mount_queue.empty()
+    module._mount_page_state.cancel()
+
+    # 7 asks for the square key, which then parks the mount.
+    module.key_number(7)
+    assert mount_queue.empty()
+    assert module._mount_page_state.confirming() == "park"
+    module.update()
+    module.cycle_display_mode()
+    assert mount_queue.get_nowait() == {"type": "park"}
+    assert module.object_display_mode == object_details.DM_MOUNT
+    assert module._mount_page_state.confirming() is None
+    # Any other key cancels: no park, and the key does nothing else.
+    module.key_number(7)
+    module.key_number(5)
+    assert module._mount_page_state.confirming() is None
+    assert mount_queue.empty()
+    # An arrow cancels too.
+    module.key_number(7)
+    module.key_up()
+    assert module._mount_page_state.confirming() is None
+    assert mount_queue.empty()
+    # STOP cancels and still stops.
+    module.key_number(7)
+    module.key_number(0)
+    assert mount_queue.get_nowait() == {"type": "stop_movement"}
+    assert module._mount_page_state.confirming() is None
+    # Leaving the screen cancels.
+    module.key_number(7)
+    module.inactive()
+    assert module._mount_page_state.confirming() is None
+    # From another page, 7 opens the mount page for the confirmation.
+    module.object_display_mode = object_details.DM_LOCATE
+    module.key_number(7)
+    assert module.object_display_mode == object_details.DM_MOUNT
+    assert module._mount_page_state.confirming() == "park"
+    module._mount_page_state.cancel()
+    # A parked mount: 7 asks to unpark.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_STOPPED",
+                "Parked",
+                None,
+                0.25,
+                "SAL-33",
+                time.time(),
+                parked=True,
+            )
+        }
+    )
+    module.key_number(7)
+    assert module._mount_page_state.confirming() == "unpark"
+    module.update()
+    module.cycle_display_mode()
+    assert mount_queue.get_nowait() == {"type": "unpark"}
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+
+    # On the mount page the arrows move the mount; LEFT does not go back.
+    mount_queue.queue.clear()
+    module.key_up()
+    module.key_right()
+    assert module.key_left() is False
+    module.key_down()
+    sent = [c for c in mount_queue.queue if c["type"] == "manual_movement"]
+    assert len(sent) == 4
+    # A held arrow starts a continuous move; repeats and the release key
+    # during the hold are not steps; the release stops it.
+    mount_queue.queue.clear()
+    assert module.holds_arrows
+    module.arrow_hold("up")
+    module.key_up()
+    module.key_up()
+    assert module.key_left() is False
+    module.arrow_hold_end()
+    sent = [c["type"] for c in mount_queue.queue]
+    assert sent == ["motion_start", "motion_stop"]
+    # The menu manager leaves long LEFT/RIGHT to the mount page.
+    fake_manager = Mock(stack=[module], help_images=None, marking_menu_stack=[])
+    MenuManager.key_long_left(fake_manager)
+    MenuManager.key_long_right(fake_manager)
+    fake_manager.remove_from_stack.assert_not_called()
+
+    # The mount page has its own marking menu. Up syncs the mount to the
+    # last solve, right opens the mount settings, down the mount status and
+    # left the help of the mount page.
+    menu = module.marking_menu
+    assert [o.label for o in (menu.up, menu.right, menu.down, menu.left)] == [
+        "SYNC",
+        "SETUP",
+        "STATUS",
+        "HELP",
+    ]
+    assert menu.right.menu_jump == "mount_settings"
+    assert menu.down.menu_jump == "mount_status"
+    assert menu.left.is_help
+    up = menu.up
+    mount_queue.queue.clear()
+    up.callback(menu, up)
+    assert mount_queue.get_nowait() == {"type": "sync"}
+    module.message.assert_called_with("Sync mount", 0.5)
+    # The help of the mount page.
+    assert module.help_name() == "mount"
+    assert module.help()
+
+    # Mount control turned off while the page is open: back to LOCATE.
+    cfg.set_option("mount_control", False)
+    module.update()
+    assert module.object_display_mode == object_details.DM_LOCATE
+
+
+def _next_prev_module(display, camera_image, catalogs, monkeypatch):
+    """Object details on M 31 of [M 31, M 32, M 33], mount control on, a
+    connected mount, and the mount page open."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    objects = [catalogs.get_object("M", n) for n in (31, 32, 33)]
+    if any(o is None for o in objects):
+        pytest.skip("M 31, M 32 or M 33 missing from the catalog DB")
+    cfg = Config()
+    cfg.set_option("mount_control", True)
+    command_queues = _make_command_queues()
+    module = UIObjectDetails(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        command_queues,
+        cfg,
+        catalogs,
+        item_definition={
+            "name": objects[0].display_name,
+            "class": UIObjectDetails,
+            "object": objects[0],
+            "object_list": objects,
+            "label": "object_details",
+        },
+    )
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+            )
+        }
+    )
+    module.message = Mock()
+    mount_queue = command_queues["mountcontrol"]
+    mount_queue.queue.clear()
+    assert module.object_display_mode != object_details.DM_MOUNT
+    return module, objects, mount_queue
+
+
+def _gotos(mount_queue) -> list:
+    return [
+        (c["ra"], c["dec"])
+        for c in list(mount_queue.queue)
+        if c["type"] == "goto_target"
+    ]
+
+
+@pytest.mark.integration
+def test_object_details_next_and_prev(display, camera_image, catalogs, monkeypatch):
+    """Key 1 shows the next object and asks for the square key, which runs
+    one GOTO to the object on the screen, as key 5 does."""
+
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    module.key_number(1)
+    assert module.object is objects[1]
+    # The mount page asks; nothing moves yet.
+    assert module.object_display_mode == object_details.DM_MOUNT
+    assert state.confirming() == "goto"
+    assert state.confirm_name == objects[1].display_name
+    assert _gotos(mount_queue) == []
+    module.update()
+    # Square: one GOTO to the object on the screen.
+    module.cycle_display_mode()
+    assert _gotos(mount_queue) == [(objects[1].ra, objects[1].dec)]
+    assert state.confirming() is None
+    assert module.object_display_mode == object_details.DM_MOUNT
+
+    # Skip two objects with key 1 and the long press, then confirm.
+    mount_queue.queue.clear()
+    module.key_long_number(1)
+    assert module.object is objects[0]
+    assert state.confirm_back
+    module.key_number(1)
+    module.key_number(1)
+    assert module.object is objects[2]
+    assert state.confirming() == "goto"
+    module.cycle_display_mode()
+    assert _gotos(mount_queue) == [(objects[2].ra, objects[2].dec)]
+
+    # The end of the list: a message and no confirmation.
+    module.key_number(1)
+    assert module.object is objects[2]
+    assert state.confirming() is None
+    module.message.assert_called_with("End of list", 1)
+    module.key_long_number(1)
+    module.key_long_number(1)
+    module.key_long_number(1)
+    assert module.object is objects[0]
+    module.message.assert_called_with("Start of list", 1)
+    assert state.confirming() is None
+
+
+@pytest.mark.integration
+def test_object_details_next_follows_a_moving_object(
+    display, camera_image, catalogs, monkeypatch
+):
+    """Confirmed Next on a moving object (a comet) starts the follow, as
+    key 5 does."""
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    follow = {"type": "follow_target", "kind": "samples", "name": "C/2026 A1"}
+    monkeypatch.setattr(
+        object_details,
+        "follow_command",
+        lambda obj, _dt: follow if obj is objects[1] else None,
+    )
+    module.key_number(1)
+    assert list(mount_queue.queue) == []
+    # The popup says Follow and shows no altitude: the object moves.
+    state = module._mount_page_state
+    assert state.confirm_follow is True
+    assert state.confirm_altitude is None
+    module.cycle_display_mode()
+    assert list(mount_queue.queue) == [follow]
+    # Key 5 on the same object does the same.
+    mount_queue.queue.clear()
+    module.key_number(5)
+    assert list(mount_queue.queue) == [follow]
+
+
+@pytest.mark.integration
+def test_object_details_next_confirmation_cancels(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    # Another number key cancels, and does nothing else.
+    module.key_number(1)
+    module.key_number(5)
+    assert state.confirming() is None
+    assert _gotos(mount_queue) == []
+    # STOP cancels and still stops.
+    module.key_number(1)
+    mount_queue.queue.clear()
+    module.key_number(0)
+    assert list(mount_queue.queue) == [{"type": "stop_movement"}]
+    assert state.confirming() is None
+    # The plus and minus keys cancel.
+    module.key_number(1)
+    module.key_plus()
+    assert state.confirming() is None
+    # Leaving the screen cancels.
+    module.key_long_number(1)
+    module.inactive()
+    assert state.confirming() is None
+    # The timeout cancels.
+    module.key_number(1)
+    later = time.time() + mount_page.PARK_CONFIRM_S + 1
+    assert state.confirming(later) is None
+    assert _gotos(mount_queue) == []
+    # Without a connected mount a long press does nothing. On the
+    # connection screen 1 does nothing (the screen is a menu), on the
+    # other pages 1 connects.
+    UIModule.snapshot = StateSnapshot()
+    mount_queue.queue.clear()
+    at = module.object
+    module.key_long_number(1)
+    assert module.object is at
+    assert module.object_display_mode == object_details.DM_MOUNT
+    module.key_number(1)
+    assert mount_queue.empty()
+    module.object_display_mode = object_details.DM_LOCATE
+    module.key_number(1)
+    assert list(mount_queue.queue) == [{"type": "init"}]
+    assert module.object is at
+
+
+@pytest.mark.integration
+def test_object_details_arrows_step_during_the_goto_confirmation(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    module.key_number(1)
+    assert module.object is objects[1]
+    # Down is the next object, up the previous one; each restarts the time.
+    state.confirm_until = 0.0 + time.time() + 1.0
+    module.key_down()
+    assert module.object is objects[2]
+    assert state.confirm_until > time.time() + 5
+    module.key_up()
+    module.key_up()
+    assert module.object is objects[0]
+    assert state.confirming() == "goto"
+    assert state.confirm_back
+    # Left and right do nothing: no move, no cancel, LEFT stays here.
+    assert module.key_left() is False
+    module.key_right()
+    assert state.confirming() == "goto"
+    assert module.object is objects[0]
+    # A held arrow makes one step and no continuous move; its repeats and
+    # its release key make none.
+    module.arrow_hold("down")
+    module.key_down()
+    module.key_down()
+    module.arrow_hold_end()
+    assert module.object is objects[1]
+    module.arrow_hold("left")
+    module.arrow_hold_end()
+    assert [c["type"] for c in mount_queue.queue] == []
+    # Square: the GOTO goes to the object on the screen.
+    module.cycle_display_mode()
+    assert _gotos(mount_queue) == [(objects[1].ra, objects[1].dec)]
+    # Without a confirmation the arrows move the mount again.
+    mount_queue.queue.clear()
+    module.key_up()
+    assert [c["type"] for c in mount_queue.queue] == ["manual_movement"]
+
+
+@pytest.mark.integration
+def test_object_details_long_press_one_runs_only_prev(
+    display, camera_image, catalogs, monkeypatch
+):
+    """The keypad sends HOLD_1 at the long press and HOLD_END at the
+    release, and no key 1: only Prev runs. The cell shows "Prev" until the
+    release."""
+    module, objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.key_number(1)
+    module.key_number(1)
+    assert module.object is objects[2]
+    manager = MenuManager.__new__(MenuManager)
+    manager.stack = [module]
+    manager.help_images = None
+    manager.marking_menu_stack = []
+    # The main loop: HOLD_1 -> key_long_number(1, held=True).
+    assert KeyboardInterface.HOLD_1 != KeyboardInterface.LNG_1
+    manager.key_long_number(1, held=True)
+    assert module.object is objects[1]
+    state = module._mount_page_state
+    assert state.showing_long(1, time.time() + 30)
+    manager.arrow_hold_end()
+    assert not state.showing_long(1, time.time() + 30)
+    assert module.object is objects[1]
+    assert state.confirming() == "goto"
+    assert _gotos(mount_queue) == []
+
+
+def _tracking(module) -> bool:
+    return module.config_object.get_option("mount_control_tracking", True)
+
+
+@pytest.mark.integration
+def test_object_details_long_press_seven_switches_tracking(
+    display, camera_image, catalogs, monkeypatch
+):
+    """A long press of 7 turns the tracking setting on or off at once, as
+    the menu item does, and never parks. A short press still asks to
+    park."""
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control_tracking", True)
+    state = module._mount_page_state
+    # From another page of the object.
+    module.key_long_number(7)
+    assert _tracking(module) is False
+    assert list(mount_queue.queue) == [{"type": "reload_config"}]
+    module.message.assert_called_with("Tracking off", 1.5)
+    assert state.confirming() is None
+    # The keypad hold: the cell shows "Track" until the release.
+    module._open_mount_page()
+    mount_queue.queue.clear()
+    manager = MenuManager.__new__(MenuManager)
+    manager.stack = [module]
+    manager.help_images = None
+    manager.marking_menu_stack = []
+    manager.key_long_number(7, held=True)
+    assert _tracking(module) is True
+    module.message.assert_called_with("Tracking on", 1.5)
+    assert state.showing_long(7, time.time() + 30)
+    manager.arrow_hold_end()
+    assert not state.showing_long(7, time.time() + 30)
+    assert [c["type"] for c in mount_queue.queue] == ["reload_config"]
+    # A short press still asks for the square key before a park.
+    mount_queue.queue.clear()
+    module.key_number(7)
+    assert state.confirming() == "park"
+    assert mount_queue.empty()
+    # During the park question a long press only cancels it.
+    module.key_long_number(7)
+    assert state.confirming() is None
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+    # During a GOTO question too.
+    module.key_number(1)
+    assert state.confirming() == "goto"
+    module.key_long_number(7)
+    assert state.confirming() is None
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_object_details_long_press_seven_on_a_parked_mount(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control_tracking", True)
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_STOPPED",
+                "Parked",
+                None,
+                0.25,
+                "SAL-33",
+                time.time(),
+                parked=True,
+            )
+        }
+    )
+    module.key_long_number(7)
+    assert _tracking(module) is False
+    assert list(mount_queue.queue) == [{"type": "reload_config"}]
+    module.message.assert_called_with("Tracking off\nAfter unpark", 1.5)
+
+
+@pytest.mark.integration
+def test_object_details_long_press_seven_without_a_mount(
+    display, camera_image, catalogs, monkeypatch
+):
+    """Without a connected mount the long press changes nothing, as a
+    short press of 7 does."""
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control_tracking", True)
+    UIModule.snapshot = StateSnapshot()
+    module.key_long_number(7)
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+    module.message.assert_called_with("Mount not connected", 0.5)
+    # Mount control off: the setting stays, and the key says why.
+    module.message.reset_mock()
+    module.config_object.set_option("mount_control", False)
+    module.key_long_number(7)
+    assert _tracking(module) is True
+    assert mount_queue.empty()
+    module.message.assert_called_once_with("Mount control off", 1)
+
+
+@pytest.mark.integration
+def test_reset_step_in_the_mount_settings(monkeypatch):
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    items = menu_structure._mount_control_menu["items"]
+    names = [item["name"] for item in items]
+    assert names[0] == "Mount status"
+    assert "Arrows" in names
+    reset = items[names.index("Reset step")]
+    assert reset["callback"] is callbacks.mount_reset_step
+    mount_queue: queue.Queue = queue.Queue()
+    module = Mock(command_queues={"mountcontrol": mount_queue})
+    module.config_object.equipment.calc_tfov.return_value = 1.0
+    callbacks.mount_reset_step(module)
+    assert mount_queue.get_nowait() == {
+        "type": "set_step_size",
+        "step_size": 0.2,
+        "tfov": 1.0,
+    }
+    module.message.assert_called_once_with("Step reset\n20% of field", 1.5)
+
+
+@pytest.mark.integration
+def test_the_mount_status_page(display, camera_image, catalogs, monkeypatch):
+    """The quick menu STATUS and the Mount status item open the page. It
+    draws a full report, scrolls, and says when mount control is off."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    item = find_menu_by_label("mount_status")
+    assert item["class"] is UIMountStatus
+    cfg = Config()
+    cfg.set_option("mount_control", True)
+    module = UIMountStatus(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        _make_command_queues(),
+        cfg,
+        catalogs,
+        item_definition=item,
+    )
+    now = time.time()
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING",
+                "Tracking",
+                0.5,
+                0.25,
+                "LX200 OnStep",
+                now,
+                ra_deg=83.8,
+                dec_deg=-5.4,
+            ),
+            "mount_info": MountInfo(
+                connected_at=now - 60,
+                connection="serial",
+                port="/dev/ttyACM0",
+                baud="9600",
+                driver="indi_lx200_OnStep",
+                driver_version="1.24",
+                tracking=True,
+                track_mode="TRACK_SIDEREAL",
+                synced_at=now - 30,
+            ),
+        }
+    )
+    module.update()
+    layout = module.text_layout
+    first = list(layout.object_text)
+    assert any("Connected" in line for line in first)
+    assert layout.nr_lines > layout.available_lines
+    module.key_down()
+    module.update()
+    assert layout.object_text != first
+    module.key_up()
+    module.update()
+    assert layout.object_text == first
+    # Mount control off: one line.
+    cfg.set_option("mount_control", False)
+    module.update()
+    assert layout.object_text == ["Mount control off"]
+
+
+@pytest.mark.integration
 def test_nearby_sort_navigation_bounded_by_ranked_window(
     display, camera_image, catalogs
 ):
@@ -996,3 +1728,1004 @@ def test_all_ui_modules_covered():
         f"{sorted(uncovered)}. Wire them into the menu tree, add a fixture"
         " to _DYNAMIC_IDS, or document an exception in _COVERAGE_SKIP."
     )
+
+
+class _CameraSolve:
+    """The part of a solution that the polar alignment wizard reads."""
+
+    def __init__(self, ra: float, dec: float, roll: float, solve_time: float):
+        pointing = Mock()
+        pointing.RA, pointing.Dec, pointing.Roll = ra, dec, roll
+        self.pointing = Mock()
+        self.pointing.camera.solve = pointing
+        self.last_solve_success = solve_time
+
+    def has_pointing(self) -> bool:
+        return True
+
+
+POLAR_DT = datetime.datetime(2026, 11, 12, 22, 0, tzinfo=datetime.timezone.utc)
+# Sidereal rate in degrees per second.
+SIDEREAL_DEG_S = 360.0 / 86164.0905
+
+
+class _PolarRig:
+    """The wizard with a mount status and a camera solve that the test
+    sets. The clock of the wizard is POLAR_DT plus `later` seconds."""
+
+    def __init__(self, display, camera_image, catalogs, mount_control=True):
+        self.cfg = Config()
+        self.cfg.set_option("mount_control", mount_control)
+        shared_state = _make_shared_state("warm")
+        self.location = shared_state.location()
+        command_queues = _make_command_queues()
+        self.mount_queue = command_queues["mountcontrol"]
+        while not self.mount_queue.empty():
+            self.mount_queue.get_nowait()
+        self.module = UIPolarAlign(
+            display,
+            camera_image,
+            shared_state,
+            command_queues,
+            self.cfg,
+            catalogs,
+            item_definition={"name": "Polar Align", "class": UIPolarAlign},
+        )
+        self.lst_deg = local_sidereal_deg(POLAR_DT, self.location.lon)
+
+    def show(
+        self,
+        ra,
+        dec=30.0,
+        rotation="",
+        rotation_id=0,
+        mount_ra=None,
+        fresh=True,
+        later=0.0,
+        altaz=False,
+        phase="MOUNT_TRACKING",
+        parked=False,
+        pier_side="",
+    ) -> None:
+        """Give the wizard a frame: the camera solve at (ra, dec), and the
+        mount at mount_ra (the default is the camera RA)."""
+        now = time.time()
+        status = MountStatus(
+            phase,
+            "",
+            None,
+            1.0,
+            "Simulator",
+            now,
+            ra_deg=ra if mount_ra is None else mount_ra,
+            dec_deg=dec,
+            rotation_id=rotation_id,
+            rotation=rotation,
+            altaz=altaz,
+            parked=parked,
+            pier_side=pier_side,
+        )
+        solve_time = now + 0.1 if fresh else now - 10
+        UIModule.snapshot = StateSnapshot(
+            {
+                "mount_status": status,
+                "solution": _CameraSolve(ra, dec, 10.0, solve_time),
+                "location": self.location,
+                "datetime": (POLAR_DT + datetime.timedelta(seconds=later), now),
+            }
+        )
+        self.module.update()
+
+    def sent(self) -> dict:
+        return self.mount_queue.get_nowait()
+
+    def close(self) -> None:
+        UIModule.snapshot = StateSnapshot()
+        self.cfg.set_option("mount_control", False)
+
+
+@pytest.fixture
+def polar_rig(display, camera_image, catalogs):
+    rig = _PolarRig(display, camera_image, catalogs)
+    yield rig
+    rig.close()
+
+
+def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
+    """Run the mount mode from hour angle 30° west to the result. Return
+    the RA of the last point."""
+    module = rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (rig.lst_deg - 30.0) % 360.0
+    rig.show(ra, fresh=False)
+    assert module._mount_available()
+    module.key_square()  # intro -> aim
+    assert module._mount_mode()
+    module.key_square()  # capture point 1
+    assert module.state == PAState.WAIT_SOLVE
+    rig.show(ra)
+    assert len(module.solves) == 1
+    assert module.state == PAState.ROTATE
+    first = rig.sent()
+    # Hour angle 30° has no room toward the meridian: the mount turns west
+    # (RA falls), by less than the 30° that it prefers.
+    assert first["type"] == "rotate_ra"
+    # The plan uses the hour angle at the time of the plan. The sky turns
+    # about 0.004° per second while the test runs, so the angles get a
+    # tolerance.
+    assert first["angle_deg"] == pytest.approx(-21.5, abs=0.01)
+
+    # The wizard waits for the result of its own command.
+    rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1, fresh=False)
+    assert module.state == PAState.ROTATE
+    rig.show(ra, rotation=ROTATION_TURNING, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.ROTATE
+    ra += first["angle_deg"]
+    rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    assert len(module.solves) == 1
+
+    rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
+    assert len(module.solves) == 2
+    second = rig.sent()
+    # The second rotation has the direction and the angle of the first.
+    assert second["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
+    assert second["id"] != first["id"]
+    ra += second["angle_deg"]
+    rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"])
+    # The last capture ends the tracking for the rotations.
+    assert rig.sent() == {"type": "end_rotation_tracking"}
+    assert rig.mount_queue.empty()
+    return ra
+
+
+@pytest.mark.integration
+def test_polar_align_mount_mode_computes_from_three_solves(polar_rig, monkeypatch):
+    """With a connected mount, the wizard captures point 1 on SQUARE, turns
+    the RA axis two times in one direction, and computes the result from
+    three different solves."""
+    module = polar_rig.module
+    _capture_three_points(polar_rig, monkeypatch)
+    assert module.state == PAState.ADJUST
+    assert len({solve[0] for solve in module.solves}) == 3
+    assert module.result["n_points"] == 3
+    assert module.result["sweep"] == pytest.approx(43.0, abs=0.5)
+    # The camera turned about the pole of the sky: the error is small.
+    assert abs(module.result["dAlt"]) < 0.5
+    assert abs(module.result["dAz"]) < 0.5
+
+
+@pytest.mark.integration
+def test_polar_align_waits_for_the_settle_time(polar_rig):
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    command = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=command["id"])
+    # A solve from before the end of the settle time is not a capture.
+    assert module.state == PAState.WAIT_SOLVE
+    assert module.capture_request_time > time.time() + 1.0
+    assert len(module.solves) == 1
+
+
+@pytest.mark.integration
+def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
+    """A rotation that the mount refused or stopped gives no capture.
+    SQUARE sends the same rotation again."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+
+    polar_rig.show(ra, rotation=ROTATION_REFUSED, rotation_id=first["id"])
+    assert module.state == PAState.AIM
+    assert len(module.solves) == 1
+
+    module.key_square()
+    assert module.state == PAState.ROTATE
+    again = polar_rig.sent()
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
+    assert len(module.solves) == 1
+
+    # MINUS while the mount turns stops the mount. The rotation stays open.
+    module.key_minus()
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    assert module.state == PAState.AIM
+    module.key_square()
+    assert polar_rig.sent()["type"] == "rotate_ra"
+
+    # A mount that goes away ends the wait, with a stop.
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    assert module.state == PAState.AIM
+    assert polar_rig.sent() == {"type": "stop_movement"}
+
+
+def _drawn_texts(module) -> list:
+    """The texts of the next frames, in a list that the test reads."""
+    texts: list = []
+    draw_text = module.draw.text
+
+    def record(xy, text, *args, **kwargs):
+        texts.append(text)
+        return draw_text(xy, text, *args, **kwargs)
+
+    module.draw.text = record
+    return texts
+
+
+@pytest.mark.integration
+def test_polar_align_keeps_the_platform_mode_after_a_late_connect(polar_rig):
+    """The mode is set when the wizard leaves the intro. A mount that
+    connects later does not turn, and its RA does not move the target."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_square()
+    assert module.state == PAState.AIM
+    assert not module._mount_mode()
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert module._mount_available()
+    assert "PLATFORM" in texts and "Rotate platform" not in texts
+    module.key_square()
+    polar_rig.show(ra)
+    assert len(module.solves) == 1
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._mount_ra() is None
+    assert module._mount_ras == [None]
+    texts.clear()
+    polar_rig.show(ra, fresh=False)
+    assert "Rotate platform" in texts
+
+
+@pytest.mark.integration
+def test_polar_align_shows_a_lost_mount(polar_rig):
+    """A mount that goes away during the mount mode: the wizard says so,
+    keeps the mount mode, and offers a new turn or a cancel."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    # The stop drops the rotation if it still waits for the mount process.
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    assert module._mount_mode() and module._mount_lost()
+    assert "Mount lost." in texts and "MOUNT" in texts
+    assert not any("platform" in text for text in texts)
+    # The hint offers only the cancel: SQUARE needs the mount.
+    assert any("CANCEL" in text for text in texts)
+    assert not any("TURN" in text or "CAPTURE" in text for text in texts)
+
+    # SQUARE does not capture without the mount.
+    module.key_square()
+    module.message.assert_called_with("Connect the mount", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert len(module.solves) == 1
+
+    # The mount is back: SQUARE turns again with the same plan.
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    again = polar_rig.sent()
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
+    assert module.state == PAState.ROTATE
+
+    # The mount goes away again, and MINUS cancels the measurement.
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    module.key_minus()
+    assert module.state == PAState.INTRO
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    assert module._use_mount is None
+
+
+@pytest.mark.integration
+def test_polar_align_lost_mount_after_a_capture(polar_rig, monkeypatch):
+    """The mount goes away during the capture after a turn: the wizard does
+    not send the next turn, and waits in AIM."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    ra += first["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN")
+    assert len(module.solves) == 2
+    module.message.assert_called_with("Mount lost", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._rotation_pending
+
+
+@pytest.mark.integration
+def test_polar_align_stops_an_unanswered_turn(polar_rig):
+    """Without a status for its rotate_ra command the wizard stops the
+    mount after MOUNT_ANSWER_SECS and waits in AIM. SQUARE turns again."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+
+    # The status of an older command is no answer.
+    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS + 1.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
+    assert module.state == PAState.ROTATE
+    assert polar_rig.mount_queue.empty()
+
+    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS - 0.1
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
+    assert module.state == PAState.AIM
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    module.message.assert_called_with("Mount did not answer", 2)
+    assert len(module.solves) == 1
+
+    module.key_square()
+    again = polar_rig.sent()
+    assert again["type"] == "rotate_ra" and again["id"] != first["id"]
+    assert module.state == PAState.ROTATE
+    # An answer in time: no stop.
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=again["id"])
+    module._rotation_sent -= 60.0
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=again["id"])
+    assert module.state == PAState.ROTATE
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_polar_align_keeps_the_points_during_a_turn_and_a_capture(
+    polar_rig, monkeypatch
+):
+    """REDO PT does not drop a point while the mount turns or the wizard
+    waits for the capture after a turn, also from STATS. The roll toggle
+    there changes the fit setting only."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    assert module.state == PAState.ROTATE
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Wait for the turn", 2)
+    assert module.state == PAState.ROTATE and len(module.solves) == 1
+
+    ra += first["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.WAIT_SOLVE
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Wait for the capture", 2)
+    assert module.state == PAState.WAIT_SOLVE and len(module.solves) == 1
+
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
+    second = polar_rig.sent()
+    assert module.state == PAState.ROTATE and len(module.solves) == 2
+    # STATS during the second turn computes a result from two points.
+    module.mm_stats(None, None)
+    assert module.state == PAState.STATS and module.result is not None
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Wait for the turn", 2)
+    assert len(module.solves) == 2
+    module.mm_toggle_roll(None, None)
+    assert module.ignore_roll
+    assert module.state == PAState.STATS
+    assert polar_rig.mount_queue.empty()
+    module.key_square()
+    assert module.state == PAState.ROTATE
+
+    ra += second["angle_deg"]
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"])
+    assert module.state == PAState.ADJUST
+    assert module.result["n_points"] == 3 and module.result["ignore_roll"]
+    # After the captures the toggle computes again, and REDO PT drops.
+    module.mm_toggle_roll(None, None)
+    assert not module.result["ignore_roll"]
+    module.mm_redo_point(None, None)
+    assert module.state == PAState.AIM and len(module.solves) == 2
+
+
+@pytest.mark.integration
+def test_polar_align_ends_the_rotation_tracking_at_a_cancel_and_an_exit(polar_rig):
+    """The tracking for the rotations stays on between the rotations and
+    ends when the wizard is cancelled or left."""
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_REFUSED, rotation_id=first["id"])
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    module.key_minus()
+    assert module.state == PAState.INTRO
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    # Once.
+    module.inactive()
+    assert polar_rig.mount_queue.empty()
+
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    assert polar_rig.sent()["type"] == "rotate_ra"
+    module.inactive()
+    assert polar_rig.sent() == {"type": "end_rotation_tracking"}
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("hour_angle", [100.0, -100.0, 150.0])
+def test_polar_align_refuses_a_start_far_from_the_meridian(polar_rig, hour_angle):
+    module = polar_rig.module
+    module.message = Mock()
+    polar_rig.show((polar_rig.lst_deg - hour_angle) % 360.0)
+    module.key_square()
+    module.key_square()
+    assert module.state == PAState.AIM
+    module.message.assert_called_once_with("No room to turn: press 5", 3)
+    assert module.solves == []
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, dec",
+    [
+        (-1.0, -40.0),  # on the meridian, 16° high: the sky sim test
+        (60.0, -20.0),  # 11° high
+    ],
+)
+def test_polar_align_refuses_a_start_that_is_too_low(polar_rig, hour_angle, dec):
+    """The altitude limit is the only cause: the screen says to aim
+    higher, not to move nearer the meridian."""
+    module = polar_rig.module
+    module.message = Mock()
+    polar_rig.show((polar_rig.lst_deg - hour_angle) % 360.0, dec=dec)
+    module.key_square()
+    module.key_square()
+    assert module.state == PAState.AIM
+    module.message.assert_called_once_with("Too low: aim higher", 3)
+    assert module.solves == []
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, pier_side", [(10.0, PIER_WEST), (-10.0, PIER_EAST)]
+)
+def test_polar_align_refuses_a_start_with_the_counterweight_up(
+    polar_rig, hour_angle, pier_side
+):
+    """Past the meridian without a flip only a turn toward the meridian is
+    safe. 10° from the meridian has no room for it."""
+    module = polar_rig.module
+    module.message = Mock()
+    polar_rig.show((polar_rig.lst_deg - hour_angle) % 360.0, pier_side=pier_side)
+    module.key_square()
+    module.key_square()
+    assert module.state == PAState.AIM
+    module.message.assert_called_once_with("Flip sides: press 5", 3)
+    assert module.solves == []
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "hour_angle, pier_side, angle_deg",
+    [
+        (40.0, PIER_WEST, 12.5),  # counterweight up: toward the meridian
+        (-40.0, PIER_EAST, -12.5),
+        (30.0, PIER_EAST, -21.5),  # counterweight down: as without a side
+        (30.0, "", -21.5),
+    ],
+)
+def test_polar_align_plans_with_the_pier_side(
+    polar_rig, hour_angle, pier_side, angle_deg
+):
+    module = polar_rig.module
+    ra = (polar_rig.lst_deg - hour_angle) % 360.0
+    polar_rig.show(ra, fresh=False, pier_side=pier_side)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra, pier_side=pier_side)
+    # The plan uses the hour angle at the time of the plan. The sky turns
+    # about 0.004° per second while the test runs, so an exact compare
+    # fails on a slow computer.
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(angle_deg, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_does_not_turn_an_altaz_mount(polar_rig):
+    """An alt-az mount gets a message and the capture by hand."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, altaz=True, fresh=False)
+    assert not module._mount_mode()
+    module.key_square()
+    module.message.assert_called_once_with("Alt-az mount: turn by hand", 3)
+    module.key_square()
+    polar_rig.show(ra, altaz=True)
+    assert len(module.solves) == 1
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_polar_align_does_not_turn_a_parked_mount(polar_rig):
+    """A parked mount gets a message and no capture."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, parked=True, fresh=False)
+    module.key_square()
+    module.key_square()
+    module.message.assert_called_once_with("Unpark the mount", 2)
+    assert module.state == PAState.AIM
+    assert module.solves == []
+    assert polar_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_polar_align_plans_inside_the_altitude_limit(polar_rig, monkeypatch):
+    """With a 30° altitude limit the two turns to the west end at hour
+    angle 72.1°, where the altitude is 30°: each turn is 15.1°."""
+    module = polar_rig.module
+    # Only in memory: set_option writes the config file.
+    monkeypatch.setitem(polar_rig.cfg._config_dict, "mount_control_min_alt", 30)
+    ra = (polar_rig.lst_deg - 30.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()
+    module.key_square()
+    polar_rig.show(ra)
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(-15.07, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_target_follows_a_mount_that_tracks(polar_rig, monkeypatch):
+    """During the adjustment the mount tracks: the camera stays on the same
+    sky position, and the offset to the target must stay the same."""
+    module = polar_rig.module
+    ra = _capture_three_points(polar_rig, monkeypatch)
+    start = module._current_offset()
+    polar_rig.show(ra, later=600.0)
+    tracked = module._current_offset()
+    assert tracked[0] == pytest.approx(start[0], abs=0.03)
+    assert tracked[1] == pytest.approx(start[1], abs=0.03)
+
+    # A mount that does not track: the camera stays on the same ground
+    # position, and the mount reports the same change of the RA.
+    drift = 600.0 * SIDEREAL_DEG_S
+    polar_rig.show(ra + drift, later=600.0)
+    stopped = module._current_offset()
+    assert stopped[0] == pytest.approx(start[0], abs=0.03)
+    assert stopped[1] == pytest.approx(start[1], abs=0.03)
+
+    # The user moves the mount 1° in RA: the target moves with it.
+    polar_rig.show(ra + 1.0, later=600.0)
+    moved = module._current_offset()
+    assert moved[0] == pytest.approx(start[0], abs=0.03)
+    assert moved[1] == pytest.approx(start[1], abs=0.03)
+
+    # The adjusters move the camera and not the RA axis: the offset shows.
+    polar_rig.show(ra + 1.0, mount_ra=ra, later=600.0)
+    adjusted = module._current_offset()
+    assert math.hypot(adjusted[0] - start[0], adjusted[1] - start[1]) > 0.5
+
+
+@pytest.mark.integration
+def test_polar_align_target_is_fixed_to_the_ground_without_a_mount(
+    polar_rig, monkeypatch
+):
+    """Without mount control the target stays a fixed ground direction, as
+    for a platform that the user turns by hand."""
+    module = polar_rig.module
+    ra = _capture_three_points(polar_rig, monkeypatch)
+    start = module._current_offset()
+    polar_rig.cfg.set_option("mount_control", False)
+    drift = 600.0 * SIDEREAL_DEG_S
+    polar_rig.show(ra + drift, later=600.0)
+    fixed = module._current_offset()
+    assert fixed[0] == pytest.approx(start[0], abs=0.03)
+    assert fixed[1] == pytest.approx(start[1], abs=0.03)
+
+
+@pytest.fixture
+def platform_rig(display, camera_image, catalogs):
+    rig = _PolarRig(display, camera_image, catalogs, mount_control=False)
+    yield rig
+    rig.close()
+
+
+def _capture_by_hand(rig: "_PolarRig", ra: float) -> None:
+    """Platform mode: turn to ra, press SQUARE and give a fresh solve."""
+    rig.show(ra, fresh=False)
+    rig.module.key_square()
+    rig.show(ra)
+
+
+@pytest.mark.integration
+def test_polar_align_drops_a_point_too_near_the_point_before(platform_rig):
+    """Platform mode: each point must be MIN_STEP_PLATFORM_DEG from the
+    point before it. A nearer capture is dropped with "Rotate more". Three
+    points fit in the 15° travel of a platform."""
+    module = platform_rig.module
+    module.message = Mock()
+    ra = (platform_rig.lst_deg - 30.0) % 360.0
+    platform_rig.show(ra, fresh=False)
+    module.key_square()  # intro -> aim
+    assert not module._mount_mode()
+    _capture_by_hand(platform_rig, ra)
+    assert len(module.solves) == 1
+
+    _capture_by_hand(platform_rig, ra + 3.0)
+    assert len(module.solves) == 1
+    assert module.state == PAState.AIM
+    module.message.assert_called_with("Rotate more", 2)
+
+    _capture_by_hand(platform_rig, ra + 7.5)
+    assert len(module.solves) == 2
+    texts = _drawn_texts(module)
+    platform_rig.show(ra + 7.5, fresh=False)
+    assert "Rotate 5° more" in texts
+
+    # Point 3 at 2.5° from point 2: dropped, although it is 10° from point 1.
+    module.message.reset_mock()
+    _capture_by_hand(platform_rig, ra + 10.0)
+    assert len(module.solves) == 2
+    module.message.assert_called_with("Rotate more", 2)
+
+    _capture_by_hand(platform_rig, ra + 15.0)
+    assert len(module.solves) == 3
+    assert module.state == PAState.ADJUST
+    assert abs(module.result["sweep"]) == pytest.approx(15.0, abs=0.1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "fit, sweep, verdict",
+    [
+        (0.3, 60.0, "ok"),
+        (5.0, 60.0, "mid"),  # 20'
+        (9.2, 60.0, "bad"),  # 37': the Dec bump of the sky sim test
+        (2.0, 60.0, "ok"),  # 8'
+        (2.0, 20.0, "mid"),  # 23': the same fit with a smaller sweep
+        (float("nan"), 60.0, ""),
+    ],
+)
+def test_polar_align_fit_rating_uses_the_sweep(polar_rig, fit, sweep, verdict):
+    assert polar_rig.module._fit_verdict(fit, sweep) == verdict
+
+
+def _start_mount_mode(rig: "_PolarRig", hour_angle: float = -75.0) -> float:
+    """Leave the intro in mount mode and capture point 1 at the hour angle.
+    Return the RA of point 1."""
+    ra = (rig.lst_deg - hour_angle) % 360.0
+    rig.show(ra, fresh=False)
+    rig.module.key_square()  # intro -> aim
+    rig.module.key_square()
+    rig.show(ra)
+    assert len(rig.module.solves) == 1
+    return ra
+
+
+@pytest.mark.integration
+def test_polar_align_turns_only_the_rest_after_a_stop(polar_rig, monkeypatch):
+    """A stop during a turn, then TURN: the mount turns only the rest of the
+    planned turn. The next turn ends at the end of the plan."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    # Hour angle -75° has room for two full steps toward the meridian, to
+    # the west (the RA falls).
+    assert first["angle_deg"] == pytest.approx(-30.0, abs=0.01)
+
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=first["id"], fresh=False)
+    ra -= 25.6
+    polar_rig.show(ra, rotation=ROTATION_TURNING, rotation_id=first["id"], fresh=False)
+    module.key_minus()
+    assert polar_rig.sent() == {"type": "stop_movement"}
+    assert module.state == PAState.AIM and module._rotation_pending
+
+    polar_rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=first["id"], fresh=False)
+    # 25.6° is far enough for a capture here: key 5 turns the rest.
+    module.key_number(5)
+    rest = polar_rig.sent()
+    assert rest["type"] == "rotate_ra"
+    assert rest["angle_deg"] == pytest.approx(-4.4, abs=0.01)
+
+    # The mount turns at least 5°: 0.6° more than the rest.
+    ra -= 5.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=rest["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=rest["id"])
+    assert len(module.solves) == 2
+    # The third turn ends at 60° from point 1.
+    third = polar_rig.sent()
+    assert third["angle_deg"] == pytest.approx(-29.4, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_rest_counts_the_tracking(polar_rig):
+    """Tracking also turns the RA axis: the hour angle grows while the RA
+    stays. Toward the west, that is part of the turn."""
+    module = polar_rig.module
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    polar_rig.show(ra, rotation=ROTATION_REFUSED, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.AIM
+    # 240 s later the mount (tracking) is 1° farther to the west.
+    polar_rig.show(ra, later=240.0, fresh=False)
+    assert module._rest_of_turn() == pytest.approx(
+        30.0 - 240.0 * SIDEREAL_DEG_S, abs=1e-3
+    )
+    module.key_square()
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(-29.0, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_late_stop_does_not_add_to_the_plan(polar_rig, monkeypatch):
+    """A late stop takes the mount past the end of the plan (61° after
+    the first turn). The wizard sends no more turns."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    ra -= 61.0
+    polar_rig.show(ra, rotation=ROTATION_STALE, rotation_id=first["id"], fresh=False)
+    assert module.state == PAState.AIM
+    assert module._rest_of_turn() == pytest.approx(-31.0, abs=0.01)
+    assert polar_rig.mount_queue.empty()
+
+
+def _stop_turn_at(rig: "_PolarRig", ra: float, turned: float) -> float:
+    """The first turn (to the west) stops after `turned` degrees. Return
+    the RA there."""
+    first = rig.sent()
+    assert first["type"] == "rotate_ra"
+    ra -= turned
+    rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=first["id"], fresh=False)
+    assert rig.module.state == PAState.AIM and rig.module._rotation_pending
+    return ra
+
+
+@pytest.mark.integration
+def test_polar_align_captures_here_after_a_stop(polar_rig, monkeypatch):
+    """After a stop at 25.6°, SQUARE captures at that position. The next
+    turn is one step, so the sweep stays inside the plan."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _stop_turn_at(polar_rig, _start_mount_mode(polar_rig), 25.6)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "Turned 26°." in texts
+    assert "Capture here, or" in texts and "5 TURN" in texts
+    assert any("CAPTURE" in text for text in texts)
+
+    module.key_square()
+    assert module.state == PAState.WAIT_SOLVE
+    assert polar_rig.mount_queue.empty()
+    polar_rig.show(ra)
+    assert len(module.solves) == 2
+    assert module.state == PAState.ROTATE
+    second = polar_rig.sent()
+    assert second["angle_deg"] == pytest.approx(-30.0, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_turns_the_rest_after_a_short_turn(polar_rig):
+    """After a stop at 8°, a capture is too near point 1: SQUARE turns the
+    rest."""
+    module = polar_rig.module
+    ra = _stop_turn_at(polar_rig, _start_mount_mode(polar_rig), 8.0)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "The mount did" in texts and "Capture here, or" not in texts
+    module.key_square()
+    assert polar_rig.sent()["angle_deg"] == pytest.approx(-22.0, abs=0.01)
+    assert module.state == PAState.ROTATE
+
+
+@pytest.mark.integration
+def test_polar_align_after_a_late_stop_solves_with_two_points(polar_rig, monkeypatch):
+    """A late stop takes the mount to 61°, past the plan of 60°. SQUARE
+    captures point 2 there. The wizard sends no third turn and offers
+    the result with two points."""
+    module = polar_rig.module
+    module.message = Mock()
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _stop_turn_at(polar_rig, _start_mount_mode(polar_rig), 61.0)
+    module.key_square()
+    polar_rig.show(ra)
+    assert len(module.solves) == 2
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+    assert module._pending_options() == (False, False)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "No room to turn." in texts and "0 SOLVE NOW" in texts
+
+    module.key_square()
+    module.message.assert_called_with("No room: press 0 to solve", 2)
+    module.key_number(5)
+    assert polar_rig.mount_queue.empty()
+    module.key_number(0)
+    assert module.state == PAState.ADJUST
+    assert abs(module.result["sweep"]) == pytest.approx(61.0, abs=0.1)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "mount_control, dec, readout, advice",
+    [
+        (True, 82.0, "Pole 8° OK", "Aim 6-12° from"),
+        (True, 50.0, "Pole 40° far", "Aim nearer the"),
+        (True, 87.0, "Pole 3° near", "Aim farther from"),
+        (False, 87.0, "Pole 3° OK", "Aim 2-12° from"),
+        (False, 89.5, "Pole 0° near", "Aim farther from"),
+    ],
+)
+def test_polar_align_shows_the_pole_distance_of_the_aim(
+    display, camera_image, catalogs, mount_control, dec, readout, advice
+):
+    """Point 1 shows the distance of the live solve from the pole, and
+    what to do when it is not in the band of the mode."""
+    rig = _PolarRig(display, camera_image, catalogs, mount_control=mount_control)
+    try:
+        module = rig.module
+        ra = (rig.lst_deg - 60.0) % 360.0
+        rig.show(ra, dec=dec, fresh=False)
+        module.key_square()  # intro -> aim
+        assert module._mount_mode() == mount_control
+        texts = _drawn_texts(module)
+        rig.show(ra, dec=dec, fresh=False)
+        assert not any(text.startswith("Pole") for text in texts)
+        texts.clear()
+        rig.show(ra, dec=dec)
+        assert readout in texts and advice in texts
+    finally:
+        rig.close()
+
+
+@pytest.mark.integration
+def test_polar_align_pole_distance_in_the_south(polar_rig, monkeypatch):
+    monkeypatch.setattr(polar_rig.location, "lat", -34.0)
+    module = polar_rig.module
+    polar_rig.show(100.0, dec=-82.0, fresh=False)
+    module.key_square()
+    assert module._pole_distance() is None
+    polar_rig.show(100.0, dec=-82.0)
+    assert module._pole_distance() == pytest.approx(8.0)
+
+
+@pytest.mark.integration
+def test_polar_align_goto_start(polar_rig, monkeypatch):
+    """Key 5 on point 1 sends the mount to the start: 8° from the pole,
+    far from the meridian. During the goto the wizard does not capture.
+    From the start, the first turn is a full step toward the meridian."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 20.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()  # intro -> aim
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "5 GOTO START" in texts
+
+    module.key_number(5)
+    goto = polar_rig.sent()
+    assert goto["type"] == "goto_target" and "epoch" not in goto
+    assert goto["dec"] == pytest.approx(82.0)
+    assert wrap180(polar_rig.lst_deg - goto["ra"]) == pytest.approx(75.0, abs=0.01)
+    module.message.assert_called_with("GoTo start", 2)
+
+    texts.clear()
+    polar_rig.show(ra, phase="MOUNT_TARGET_ACQUISITION_MOVE", fresh=False)
+    assert "The mount moves." in texts
+    module.key_square()
+    module.message.assert_called_with("Wait: mount moves", 2)
+    assert module.state == PAState.AIM
+    assert polar_rig.mount_queue.empty()
+
+    ra = goto["ra"]
+    polar_rig.show(ra, dec=goto["dec"], fresh=False)
+    module.key_square()
+    polar_rig.show(ra, dec=goto["dec"])
+    assert len(module.solves) == 1
+    first = polar_rig.sent()
+    assert first["angle_deg"] == pytest.approx(30.0, abs=0.01)
+
+
+@pytest.mark.integration
+def test_polar_align_goto_start_only_in_mount_mode(platform_rig):
+    module = platform_rig.module
+    ra = (platform_rig.lst_deg - 20.0) % 360.0
+    platform_rig.show(ra, fresh=False)
+    module.key_square()
+    texts = _drawn_texts(module)
+    platform_rig.show(ra, fresh=False)
+    assert "5 GOTO START" not in texts
+    module.key_number(5)
+    assert platform_rig.mount_queue.empty()
+
+
+@pytest.mark.integration
+def test_polar_align_refusals_say_what_to_do(polar_rig):
+    """Each refusal names the action, not only the fault."""
+    module = polar_rig.module
+    module.message = Mock()
+    ra = (polar_rig.lst_deg - 75.0) % 360.0
+    polar_rig.show(ra, fresh=False)
+    module.key_square()  # intro -> aim, mount mode
+    module.mm_stats(None, None)
+    module.message.assert_called_with("Capture 2 points first", 2)
+    module.mm_redo_point(None, None)
+    module.message.assert_called_with("Capture a point first", 2)
+    polar_rig.show(ra, phase="MOUNT_UNKNOWN", fresh=False)
+    module.key_square()
+    module.message.assert_called_with("Connect the mount", 2)
+    module.key_number(5)
+    module.message.assert_called_with("Connect the mount", 2)
+    # Without the location the plan waits for GPS.
+    UIModule.snapshot = StateSnapshot(
+        {
+            "mount_status": MountStatus(
+                "MOUNT_TRACKING", "", None, 1.0, "Sim", time.time(), ra_deg=ra
+            ),
+            "solution": _CameraSolve(ra, 30.0, 10.0, time.time() + 0.1),
+        }
+    )
+    module.key_square()
+    module.message.assert_called_with("Wait for GPS lock", 2)
+
+
+@pytest.mark.integration
+def test_polar_align_hint_line_fits_two_keys(polar_rig, monkeypatch):
+    """Point 3 after a stop: key 5 and key 0 share the second hint line,
+    with the short text for key 0."""
+    module = polar_rig.module
+    monkeypatch.setattr(polar_align, "MOUNT_SETTLE_SECS", 0.0)
+    ra = _start_mount_mode(polar_rig)
+    first = polar_rig.sent()
+    ra -= 30.0
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"], fresh=False)
+    polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"])
+    assert len(module.solves) == 2
+    second = polar_rig.sent()
+    ra -= 15.0
+    polar_rig.show(ra, rotation=ROTATION_STOPPED, rotation_id=second["id"], fresh=False)
+    texts = _drawn_texts(module)
+    polar_rig.show(ra, fresh=False)
+    assert "5 TURN  0 SOLVE" in texts

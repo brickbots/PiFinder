@@ -14,7 +14,9 @@ pytestmark = pytest.mark.unit
 def _menu_manager(depth: int) -> MenuManager:
     """A MenuManager with ``depth`` stub screens and no display."""
     menu_manager = MenuManager.__new__(MenuManager)
-    menu_manager.stack = [MagicMock(name=f"screen{i}") for i in range(depth)]
+    menu_manager.stack = [
+        MagicMock(name=f"screen{i}", holds_arrows=False) for i in range(depth)
+    ]
     menu_manager.help_images = None
     menu_manager.marking_menu_stack = []
     menu_manager.config_object = MagicMock()

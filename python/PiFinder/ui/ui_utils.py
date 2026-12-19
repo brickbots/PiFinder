@@ -315,6 +315,24 @@ def wrap_to_width(
     return lines
 
 
+def wrap_words_to_width(
+    text: str, measure: Callable[[str], float], width: float
+) -> List[str]:
+    """wrap_to_width, but a word that is wider than `width` breaks between
+    its characters, as Chinese text without spaces does. Each line is then
+    at most `width` wide."""
+    words = []
+    for word in text.split(" "):
+        while len(word) > 1 and measure(word) > width:
+            cut = len(word) - 1
+            while cut > 1 and measure(word[:cut]) > width:
+                cut -= 1
+            words.append(word[:cut])
+            word = word[cut:]
+        words.append(word)
+    return wrap_to_width(" ".join(words), measure, width)
+
+
 def shadow_outline_text(
     ri_draw, xy, text, align, font, fill, shadow_color, shadow=None, outline=None
 ):

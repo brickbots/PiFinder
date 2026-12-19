@@ -19,6 +19,7 @@ from PiFinder.composite_object import CompositeObject
 from PiFinder.state import UIState
 from PiFinder.ui import object_details
 from PiFinder.ui.menu_manager import MenuManager
+from PiFinder.ui.mount_page import MountPageState
 from PiFinder.ui.object_details import UIObjectDetails
 
 TIMEOUT = UIObjectDetails._UIObjectDetails__ACTIVATION_TIMEOUT
@@ -43,6 +44,18 @@ def clock(monkeypatch):
     return fake
 
 
+class _Equipment:
+    def calc_tfov(self):
+        return None
+
+
+class _Config:
+    equipment = _Equipment()
+
+    def get_option(self, option, default=None):
+        return default
+
+
 def _details(ui_state: UIState, object_list: list, start: int) -> UIObjectDetails:
     """A UIObjectDetails reduced to the state the recent list logic reads."""
     details = UIObjectDetails.__new__(UIObjectDetails)
@@ -53,6 +66,11 @@ def _details(ui_state: UIState, object_list: list, start: int) -> UIObjectDetail
     details.eyepiece_input_display = False
     details.update_object_info = lambda: None
     details.update = lambda: None
+    # Mount control off: the mount keys and the mount page do nothing.
+    details.config_object = _Config()
+    details.command_queues = {}
+    details.object_display_mode = object_details.DM_LOCATE
+    details._mount_page_state = MountPageState()
     details.active()
     return details
 

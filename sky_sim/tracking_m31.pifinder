@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "name": "Tracking M31",
+  "description": "A telescope on M31. With Earth turns on, M31 drifts out of the view.",
+  "epoch": "J2000",
+  "objects": [
+    {
+      "catalog_code": "M",
+      "sequence": 31,
+      "notes": "Andromeda Galaxy"
+    }
+  ]
+}

@@ -71,6 +71,8 @@ dev = [
     # Line coverage of the test sets (.github/workflows/coverage.yml).
     "coverage",
     "mypy",
+    # Same pin as upstream main's noxfile, so shared files keep one style.
+    "ruff==0.4.8",
     "luma-emulator",
     # pyhotkey -> pynput -> evdev (sdist, kernel headers): only buildable where
     # the uv2nix override supplies headers (the device). Dev keyboard input on
@@ -332,4 +334,5 @@ markers = [
     "unit",
     "integration",
     "web",
+    "slow: takes about a minute or more (real-time mount simulator)",
 ]

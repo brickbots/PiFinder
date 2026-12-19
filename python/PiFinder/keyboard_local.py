@@ -16,13 +16,13 @@ class KeyboardLocal(KeyboardInterface):
     (Note that in other locales, the position of the keys may differ, but the meaning is the same)
 
        0   1   2   3   4   5   6   7   8   9     <-- number keys
-        q   w   e   r   .   .   .   i   .   .
+        q   w   e   r   .   .   u   i   .   .
          a   s   d   f   g   .   j   k   l
-          z   .   .   .   .   .   m   .   .   .
+          z   x   .   .   .   .   m   .   .   .
          ^   ^    ^^^^^^^^        ^ ^^^^^^- j=LNG_LEFT, i=LNG_UP, k=LNG_DOWN, l=LNG_RIGHT
-         |   |    |               + m = LNG_SQUARE
+         |   |    |               + m = LNG_SQUARE, u = LNG_7
          |   |    + e = ALT+0; d=ALT+LEFT, r=ALT+UP, f=ALT+DOWN, g=ALT+RIGHT
-         |   + w=ALT+PLUS, s=ALT+MINUS
+         |   + w=ALT+PLUS, s=ALT+MINUS, x=LNG_1
          + q=PLUS, a=MINUS, z=SQUARE
 
     Note: ALT_<key> means that SQUARE+<key> is pressed.
@@ -101,6 +101,10 @@ class KeyboardLocal(KeyboardInterface):
             keyboard.set_magickey_on_release("i", self.callback, self.LNG_UP)
             keyboard.set_magickey_on_release("k", self.callback, self.LNG_DOWN)
             keyboard.set_magickey_on_release("l", self.callback, self.LNG_RIGHT)
+            # The long presses of the number keys: x for 1, u for 7.
+            for number, letter in self.LONG_NUMBER_LETTERS.items():
+                long_code, _hold_code = self.LONG_NUMBER_KEYS[number]
+                keyboard.set_magickey_on_release(letter, self.callback, long_code)
             logger.info("Keyboard bindings set up successfully")
         except Exception as e:
             logger.error("KeyboardLocal.__init__ failed: {}".format(e), exc_info=True)

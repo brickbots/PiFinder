@@ -379,6 +379,10 @@ class SharedStateObj:
         self.__tz_finder_thread.start()
         self.__current_ui_state = None
         self.__test_mode = False
+        self.__mount_status = None
+        self.__mount_info = None
+        # The status of the sky simulator while it runs, else None.
+        self.__sky_sim = None
         self.__publish_all()
 
     def __publish_all(self):
@@ -401,6 +405,9 @@ class SharedStateObj:
         publish("camera_lens", self.__camera_lens)
         publish("optical_train_known", self.__optical_train_known)
         publish("test_mode", self.__test_mode)
+        publish("mount_status", self.__mount_status)
+        publish("mount_info", self.__mount_info)
+        publish("sky_sim", self.__sky_sim)
 
     def __publish_datetime(self):
         # The stored time and when it was stored: a reader adds the time
@@ -863,3 +870,27 @@ class SharedStateObj:
     def set_test_mode(self, v: bool):
         self.__test_mode = v
         state_snapshot.publish("test_mode", v)
+
+    def mount_status(self):
+        """The live MountStatus from the mount process, or None."""
+        return self.__mount_status
+
+    def set_mount_status(self, v):
+        self.__mount_status = v
+        state_snapshot.publish("mount_status", v)
+
+    def mount_info(self):
+        """The MountInfo from the mount process, or None."""
+        return self.__mount_info
+
+    def set_mount_info(self, v):
+        self.__mount_info = v
+        state_snapshot.publish("mount_info", v)
+
+    def sky_sim(self):
+        """The SkySimulator.status() dict while the simulator runs, or None."""
+        return self.__sky_sim
+
+    def set_sky_sim(self, v):
+        self.__sky_sim = v
+        state_snapshot.publish("sky_sim", v)
