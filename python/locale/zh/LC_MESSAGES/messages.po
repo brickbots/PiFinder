@@ -6716,6 +6716,18 @@ msgstr "这将使用所提供的文件恢复你的用户数据,并覆盖现有�
 msgid "Do It"
 msgstr "执行"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "观测"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "设置"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "系统"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

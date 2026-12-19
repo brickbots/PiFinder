@@ -6754,6 +6754,18 @@ msgstr ""
 msgid "Do It"
 msgstr "Valider"
 
+# AI-TRANSLATED (claude): needs human review
+msgid "Observe"
+msgstr "Observer"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Setup"
+msgstr "Configuration"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "System"
+msgstr "Système"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
