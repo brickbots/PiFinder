@@ -22,7 +22,7 @@ _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binar
 _Avoid_: port (for WiFi, say address).
 
 **Mount settings**:
-`mount_client.settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override, keep centred, tracking. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
+`mount_client.settings.MountSettings`: on/off, model, connection, port, baud, address, minimum altitude, limit override, keep centred, tracking, sync. The config holds them as `mount_control*` options. A `reload_config` command makes the mount process apply changed settings at once.
 
 **Preset**:
 A named mount setup (model, connection, port, baud, address) that does not change on/off. Built-in presets cover common defaults. A user preset with the same name (case-insensitive) overrides a built-in one.
@@ -31,7 +31,10 @@ A named mount setup (model, connection, port, baud, address) that does not chang
 `MountControlPhases`: `MOUNT_UNKNOWN` (off or init failed), `MOUNT_INIT_TELESCOPE`, `MOUNT_TRACKING`, `MOUNT_STOPPED`, `MOUNT_TARGET_ACQUISITION_MOVE` (slewing), `MOUNT_TARGET_ACQUISITION_REFINE`, `MOUNT_DRIFT_COMPENSATION`.
 
 **Goto / sync / refine**:
-**Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. PiFinder syncs by itself once after a connect, and before a goto with a fresh solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°.
+**Goto** sends the target and the mount slews and tracks. **Sync** tells the mount where it points, from the last plate solve. PiFinder syncs by itself once after a connect, and before a goto with a fresh solve. **Refine** waits for a plate solve whose exposure ended after the mount settled, syncs to it and goes to the target again, at most 3 rounds, until the solve is within 0.01°. All three syncs go through `align`.
+
+**Sync setting / pointing offset**:
+`sync` (`mount_control_sync`, default on). Off: PiFinder never sends a sync to the mount, so a pointing model in the mount (for example TPoint in TheSkyX) does not change. Each `align` sets the **pointing offset** instead: the mount position minus the plate solve (`_pointing_offset`, RA and Dec degrees, RA wrapped to ±180°). A goto and a refine round send the target plus the offset (`to_mount`). The status position, the distance to the target and the altitude checks use the sky position: the mount position minus the offset (`pointing`, `to_sky`). The SYNC command sets the offset, with the mount message "Offset set"; without a mount position it warns "No mount position". A connect sends no sync and starts with a zero offset. A follow starts with the offset (`_follow_offset` is solve minus mount). A change of the setting applies at once (a live field): the offset goes back to zero, keep centred ends, and the next plate solve syncs or sets the offset, as after a connect (`sync_setting_changed`). `MountInfo.pointing_offset` has the offset with the setting off, and the status page shows it as "Offset RA" and "Offset Dec". The offset is one shift in RA and Dec, so it is correct only near the place of its solve: a goto far away can end off centre, and its refine rounds set a new offset.
 
 **Re-centre / keep centred**:
 With the `recenter` setting (`mount_control_recenter`), a goto target is **armed** at "On target". Two fresh plate solves in a row more than a quarter of the true field of view off the target (`tfov` of the `set_step_size` command, else 0.1°) start one refine round, with the mount message "Re-centring". At most one per 60 s, never while the mount moves or is parked, never below the altitude limit. A manual move, a held arrow, a sync, a stop, a park, a connect or a new goto disarms it.

@@ -121,6 +121,19 @@ _mount_control_menu = {
             ],
         },
         {
+            # Off: PiFinder never syncs the mount. It centres with a goto to
+            # the target plus a pointing offset from the plate solves.
+            "name": _("Mount sync"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_sync",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off"), "value": False},
+                {"name": _("On"), "value": True},
+            ],
+        },
+        {
             # Auto: the lunar rate for the Moon, sidereal for the rest.
             "name": _("Track Rate"),
             "class": UITextMenu,

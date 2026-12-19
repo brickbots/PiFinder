@@ -337,18 +337,19 @@ class MountControlIndi(MountControlBase):
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
         is on. A change of only LIVE_FIELDS (the altitude limit, keep
-        centred, tracking) keeps the connection."""
+        centred, tracking, sync) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
             return
         if new.only_live_fields_differ(self.settings):
             logger.info(
                 "Mount altitude limit: %s, override %s, keep centred %s, "
-                "tracking %s",
+                "tracking %s, sync %s",
                 new.min_alt,
                 new.limit_override,
                 new.recenter,
                 new.tracking,
+                new.sync,
             )
             old, self.settings = self.settings, new
             limit_changed = (new.min_alt, new.limit_override) != (
@@ -359,6 +360,8 @@ class MountControlIndi(MountControlBase):
                 self.write_altitude_limit()
             if new.tracking != old.tracking:
                 self.tracking_setting_changed()
+            if new.sync != old.sync:
+                self.sync_setting_changed()
             return
         old = self.settings
         logger.info("Mount settings changed: %s", new)
@@ -740,6 +743,9 @@ class MountControlIndi(MountControlBase):
 
     def tracking_enabled(self) -> bool:
         return self.settings.tracking
+
+    def sync_enabled(self) -> bool:
+        return self.settings.sync
 
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")

@@ -162,6 +162,10 @@ def _position(
     if info.synced_at is not None:
         rows.append((_("Last sync"), _clock(info.synced_at, tz)))
         rows.append((_("Sync age"), format_duration(now - info.synced_at)))
+    if info.pointing_offset is not None:
+        d_ra, d_dec = info.pointing_offset
+        rows.append((_("Offset RA"), f"{d_ra:+.3f}°"))
+        rows.append((_("Offset Dec"), f"{d_dec:+.3f}°"))
     return _("Position"), rows
 
 
@@ -171,6 +175,7 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
         (_("Min alt"), min_alt),
         (_("Mount limit"), _on_off(settings.limit_override)),
         (_("Keep centred"), _on_off(settings.recenter)),
+        (_("Mount sync"), _on_off(settings.sync)),
     ]
     if status is not None and status.slew_rate:
         rows.append((_("Arrow rate"), status.slew_rate))
