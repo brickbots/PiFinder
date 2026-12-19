@@ -588,6 +588,8 @@ extension and, for ``.txt`` files, by the content itself:
      - ``.hct``
    * - `EQMOD tour <https://eq-mod.sourceforge.net/tour/>`_
      - ``.lst``
+   * - `AstroPlanner plan <https://www.ilangainc.com/astroplanner/>`_
+     - ``.apd``
    * - Plain text, one object name per line
      - ``.txt``
 

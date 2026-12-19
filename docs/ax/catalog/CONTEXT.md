@@ -226,7 +226,7 @@ One target as parsed from a list file — the format-neutral interchange item ev
 _Avoid_: entry (unqualified — too close to "catalog listing"), row, line, custom object.
 
 **List format**:
-One of the supported on-disk representations of an observing list: SkySafari, CSV, plain text, Stellarium, Autostar Tour, Argo Navis, NexTour, EQMOD Tour, and the native format. Detected by file extension first, content sniffing second; unrecognized content degrades to plain text (names only).
+One of the supported on-disk representations of an observing list: SkySafari, CSV, plain text, Stellarium, Autostar Tour, Argo Navis, NexTour, EQMOD Tour, AstroPlanner (read only), and the native format. Detected by file extension first, content sniffing second; unrecognized content degrades to plain text (names only).
 _Avoid_: file type, flavor.
 
 **Native format** (`.pifinder`):
