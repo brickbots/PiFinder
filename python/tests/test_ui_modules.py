@@ -1850,7 +1850,10 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     # Hour angle 30° has no room toward the meridian: the mount turns west
     # (RA falls), by less than the 30° that it prefers.
     assert first["type"] == "rotate_ra"
-    assert first["angle_deg"] == pytest.approx(-21.5)
+    # The plan uses the hour angle at the time of the plan. The sky turns
+    # about 0.004° per second while the test runs, so the angles get a
+    # tolerance.
+    assert first["angle_deg"] == pytest.approx(-21.5, abs=0.01)
 
     # The wizard waits for the result of its own command.
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1, fresh=False)
@@ -1866,7 +1869,7 @@ def _capture_three_points(rig: _PolarRig, monkeypatch) -> float:
     assert len(module.solves) == 2
     second = rig.sent()
     # The second rotation has the direction and the angle of the first.
-    assert second["angle_deg"] == pytest.approx(first["angle_deg"])
+    assert second["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
     assert second["id"] != first["id"]
     ra += second["angle_deg"]
     rig.show(ra, rotation=ROTATION_DONE, rotation_id=second["id"], fresh=False)
@@ -1929,7 +1932,7 @@ def test_polar_align_does_not_capture_after_a_failed_rotation(polar_rig):
     module.key_square()
     assert module.state == PAState.ROTATE
     again = polar_rig.sent()
-    assert again["angle_deg"] == pytest.approx(first["angle_deg"])
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
     assert len(module.solves) == 1
 
     # MINUS while the mount turns stops the mount. The rotation stays open.
@@ -2022,7 +2025,7 @@ def test_polar_align_shows_a_lost_mount(polar_rig):
     polar_rig.show(ra, fresh=False)
     module.key_square()
     again = polar_rig.sent()
-    assert again["angle_deg"] == pytest.approx(first["angle_deg"])
+    assert again["angle_deg"] == pytest.approx(first["angle_deg"], abs=0.01)
     assert module.state == PAState.ROTATE
 
     # The mount goes away again, and MINUS cancels the measurement.
