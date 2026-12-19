@@ -562,6 +562,24 @@ def test_a_goto_with_tracking_off_stores_the_rate_for_tracking_on():
     assert mount.status_text() == "Tracking Lunar"
 
 
+def test_the_status_has_the_rate_that_the_mount_uses():
+    """The rate that the mount reports, else the stored rate. With tracking
+    off the stored rate, which tracking on uses."""
+    mount = _mount(driver=LUNAR_DRIVER)
+    assert mount.mount_status().track_rate == track_rates.SIDEREAL
+    # A hand controller set the lunar mode.
+    mount.client.props["TELESCOPE_TRACK_MODE"].elements = dict(LUNAR_MODE)
+    assert mount.mount_status().track_rate == track_rates.LUNAR
+    mount = _mount(tracking=False, driver=LUNAR_DRIVER)
+    mount.track_rate = track_rates.SOLAR
+    assert mount.mount_status().track_rate == track_rates.SOLAR
+    mount = _mount(
+        driver={k: v for k, v in DRIVER.items() if k != "TELESCOPE_TRACK_MODE"}
+    )
+    mount.track_rate = track_rates.LUNAR
+    assert mount.mount_status().track_rate == track_rates.LUNAR
+
+
 def test_custom_rates_wait_for_tracking_on(monkeypatch):
     """A driver without TRACK_LUNAR gets the custom rates of the Moon at
     tracking on, computed at that moment."""
