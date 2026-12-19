@@ -553,6 +553,61 @@ def test_a_corrected_follow_stores_its_elements(tmp_path):
     assert any(note.startswith("Saved") for note in notes), notes
 
 
+def test_a_new_follow_ends_the_running_one_and_stores_its_elements(tmp_path):
+    """Key 5 on a second satellite during a follow: the first follow ends
+    as with a stop, so its corrected elements are stored."""
+    mount = start_follow(iss_pass().culmination.timestamp() - 60.0)
+    first = mount._follow
+    first.nudge(0.5, 0.5, mount.now)
+    assert first.corrected_elements() is not None
+    mount.command(follow_command())
+    assert mount._follow is not None and mount._follow is not first
+    assert len(satellites.load_corrected_elements(tmp_path)) == 1
+
+
+@pytest.mark.parametrize(
+    "phase",
+    [MountControlPhases.MOUNT_INIT_TELESCOPE, MountControlPhases.MOUNT_STOPPED],
+)
+def test_a_follow_that_loses_its_phase_ends_with_the_tracking_setting(tmp_path, phase):
+    """A lost connection or a reconnect (INIT), and a "Goto interrupted" or
+    an alert of the driver (STOPPED, from mount_stopped) change the phase.
+    The main loop then ends the follow: the tracking setting comes back and
+    the corrected elements are stored."""
+    now = iss_pass().culmination.timestamp() - 60.0
+    mount = untracked(FakeMount(rates_ok=True))
+    mount.now = now
+    mount.command(follow_command())
+    follow = mount._follow
+    assert follow is not None
+    mount.set_tracking.assert_called_once_with(True)
+    follow.nudge(0.5, 0.5, mount.now)
+    if phase == MountControlPhases.MOUNT_STOPPED:
+        mount.mount_stopped()
+    else:
+        mount.state = phase
+    # The phase change alone does not end the follow: the main loop does.
+    assert mount._follow is follow
+    mount.check_follow_phase()
+    assert mount._follow is None
+    assert mount.state == phase
+    assert mount.set_tracking.call_args_list[-1].args == (False,)
+    assert len(satellites.load_corrected_elements(tmp_path)) == 1
+    # An arrow key now moves the mount, not the path of a follow.
+    mount.move_mount_offset = Mock(return_value=True)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.command({"type": "manual_movement", "offset": (1.0, 0.0), "step_size": 0.5})
+    mount.move_mount_offset.assert_called_once()
+
+
+def test_a_follow_in_its_phase_goes_on():
+    mount = start_follow(iss_pass().culmination.timestamp() - 60.0)
+    follow = mount._follow
+    assert mount.state == MountControlPhases.MOUNT_TARGET_FOLLOW
+    mount.check_follow_phase()
+    assert mount._follow is follow
+
+
 def test_plate_solve_before_the_pass_gives_a_pointing_offset(monkeypatch):
     mount = start_follow(iss_pass().culmination.timestamp() - 90.0)
     follow = mount._follow

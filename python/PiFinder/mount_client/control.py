@@ -347,7 +347,6 @@ def _follow_correction(offset_deg: float) -> float:
 
 # Commands that do not end a follow.
 FOLLOW_KEEPING_COMMANDS = (
-    "follow_target",
     "reload_config",
     "set_step_size",
     "reduce_step_size",
@@ -1452,7 +1451,6 @@ class MountControlBase:
         This will be used to transition to the MOUNT_STOPPED phase in the control loop, regardless of the previous phase.
         """
         logger.debug("Phase: -> MOUNT_STOPPED")
-        self._follow = None
         self.state = MountControlPhases.MOUNT_STOPPED
 
     def mount_site_changed(self, shift_deg: float) -> None:
@@ -2023,6 +2021,18 @@ class MountControlBase:
             )
         else:
             self.warn(_("Goto failed!"))
+            self._end_follow()
+
+    def check_follow_phase(self) -> None:
+        """End a follow whose phase is gone. A lost connection, a reconnect
+        after a settings change, a "Goto interrupted" and an alert of the
+        driver change the phase without the end of the follow. The main
+        loop calls this, so the end runs in the thread of the mount loop."""
+        if (
+            self._follow is not None
+            and self.state != MountControlPhases.MOUNT_TARGET_FOLLOW
+        ):
+            logger.info("Follow ends: phase %s", self.state.name)
             self._end_follow()
 
     def _end_follow(self) -> None:
@@ -3455,6 +3465,7 @@ class MountControlBase:
             urgent_running = False
             while True:
                 self.check_connection()
+                self.check_follow_phase()
                 self.periodic_mount_task()
                 self.refresh_track_rate()
                 self.check_motion_timeout()
