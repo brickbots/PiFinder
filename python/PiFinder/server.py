@@ -19,6 +19,7 @@ from PiFinder.mount_report import report_sections
 from PiFinder.types.mount import is_connected, status_lines
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
+from PiFinder.dev_web import register_dev_routes
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -287,6 +288,12 @@ class MockSharedState:
 
     def solution(self):
         return self._solution
+
+    def sky_sim(self):
+        return None
+
+    def datetime(self):
+        return None
 
 
 def server_locale():
@@ -1906,6 +1913,8 @@ class Server:
             return app.jinja_env.get_template("restart_pifinder.html").render(
                 title=_("Restart PiFinder")
             )
+
+        register_dev_routes(app, self.shared_state, self.ui_queue, auth_required)
 
         @app.route("/key_callback", methods=["POST"])
         @auth_required

@@ -34,9 +34,11 @@ from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
+from PiFinder import goto_target
 from PiFinder import utils
 from PiFinder import timez
 from PiFinder import keyboard_interface
+from PiFinder import mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
 from PiFinder.types.mount import keeps_awake
@@ -50,6 +52,7 @@ from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.satellite_catalog import SatelliteCatalog
 from PiFinder.calc_utils import sf_utils
+from PiFinder.sky_sim import SKY_SIM_COMMANDS, angular_distance
 from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
@@ -57,6 +60,8 @@ from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui import sat_groups
+from PiFinder.ui.obs_list import open_observing_list
+from PiFinder.ui.object_details import UIObjectDetails
 
 from PiFinder.state import SharedStateObj, UIState
 
@@ -83,6 +88,8 @@ run_web_server = lazy_import.lazy_function("PiFinder.server", "run_server")
 run_solver = lazy_import.lazy_function("PiFinder.solver", "solver")
 run_pos_server = lazy_import.lazy_function("PiFinder.pos_server", "run_server")
 run_mount_control = lazy_import.lazy_function("PiFinder.mountcontrol_indi", "run")
+run_indi_device = lazy_import.lazy_function("PiFinder.indi_device", "run")
+align_on_radec = lazy_import.lazy_function("PiFinder.ui.align", "align_on_radec")
 
 # The UI uses these modules only after it shows the first screen.
 UI_PRELOAD_MODULES = [
@@ -535,12 +542,65 @@ LONG_NUMBER_CODES = {
     for code, held in ((long_code, False), (hold_code, True))
 }
 
+# A tour object selects the observing list object within this distance.
+TOUR_SELECT_DEG = 0.5
 # Seconds on screen of a [kind, text] console message, by kind.
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5, "CONFIRM": 2.0}
 # Seconds on screen of a console message of three lines or more.
 LONG_MESSAGE_SECONDS = 6.0
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
+
+
+def forward_dev_command(command, integrator_queue, mount_queue) -> None:
+    """Send a (name, argument) command of the sky simulator page on: the
+    start and stop of the simulator to the integrator, a GoTo (J2000) and a
+    stop to the mount process."""
+    name, argument = command
+    if name in SKY_SIM_COMMANDS:
+        integrator_queue.put(command)
+    elif name == "mount_goto":
+        mount_queue.put(
+            {
+                "type": "goto_target",
+                "ra": argument["ra"],
+                "dec": argument["dec"],
+                "epoch": "J2000",
+            }
+        )
+    elif name == "mount_stop":
+        mount_queue.put({"type": "stop_movement"})
+
+
+def select_tour_object(target: dict, ui_state, menu_manager) -> bool:
+    """Open the object of the observing list nearest to a sky simulator
+    tour target ({"name", "ra", "dec"}, J2000), within TOUR_SELECT_DEG. The
+    object screen gets the observing list, so Next and Prev of the mount
+    page walk the tour. It replaces an object screen on top of the stack.
+    False if no object is near."""
+    position = (target["ra"], target["dec"])
+    objects = list(ui_state.observing_list() or [])
+    best, best_distance = None, TOUR_SELECT_DEG
+    for index, obj in enumerate(objects):
+        distance = angular_distance((obj.ra, obj.dec), position)
+        if distance <= best_distance:
+            best, best_distance = index, distance
+    if best is None:
+        logger.info("Sky simulator: %s is not in the observing list", target["name"])
+        return False
+    if menu_manager.stack[-1].item_definition.get("label") == "object_details":
+        menu_manager.remove_from_stack()
+    menu_manager.add_to_stack(
+        {
+            "name": objects[best].display_name,
+            "class": UIObjectDetails,
+            "object": objects[best],
+            "object_list": objects,
+            "object_index": best,
+            "label": "object_details",
+        }
+    )
+    return True
 
 
 def show_status_message(menu_manager, console, message) -> None:
@@ -600,6 +660,7 @@ def main(
     battery_logqueue: Queue = log_helper.get_queue()
     sound_logqueue: Queue = log_helper.get_queue()
     mountcontrol_logqueue: Queue = log_helper.get_queue()
+    indidevice_logqueue: Queue = log_helper.get_queue()
 
     # Refuse to start if another instance is already running. A second copy
     # would otherwise boot and let its subsystems (web/pos-server ports, cedar
@@ -635,6 +696,9 @@ def main(
         "mountcontrol": mountcontrol_queue,
     }
     cfg = config.Config()
+
+    # Advanced > Mount Network: the firewall follows the marker file.
+    mount_network.set_mount_network(cfg.get_option("mount_network"))
 
     # init screen
     screen_brightness = cfg.get_option("display_brightness")
@@ -898,6 +962,17 @@ def main(
         )
         mountcontrol_process.start()
 
+        # The PiFinder INDI device for INDI clients such as SkySafari 7.
+        console.write("  INDI Device")
+        logger.info("  INDI Device")
+        console.update()
+        indidevice_process = Process(
+            name="IndiDevice",
+            target=run_indi_device,
+            args=(shared_state, mountcontrol_queue, ui_queue, indidevice_logqueue),
+        )
+        indidevice_process.start()
+
         # Initialize Catalogs
         console.write("   Catalogs")
         logger.info("   Catalogs")
@@ -940,6 +1015,9 @@ def main(
         # Trigger background loading so catalog is ready when needed
         chart_gen.ensure_catalog_loading()
         logger.info("   Gaia chart background loading started")
+
+        # The number of the last GoTo target with no catalog object.
+        push_sequence = 0
 
         console.write("   Menus")
         console.update()
@@ -998,6 +1076,8 @@ def main(
         # never on this estimate.
         low_battery_warner = LowBatteryWarner()
         last_battery_watch = 0.0
+        # The sky simulator tour object that the UI selected last.
+        last_tour_target = None
 
         log_time = True
         # GPS messages waiting to go to the shared state (see the GPS block in
@@ -1045,6 +1125,23 @@ def main(
                 # One read of the shared state for this frame. Screens read
                 # it from UIModule.snapshot.
                 UIModule.snapshot = state_reader.read()
+
+                # A sky simulator tour of an observing list: select the
+                # object that the telescope is at or moves to.
+                sim_status = UIModule.snapshot.sky_sim()
+                if sim_status and sim_status.get("moving"):
+                    # The simulated telescope moves: on a real PiFinder the
+                    # IMU sees that and keeps it awake.
+                    power_manager.register_activity()
+                tour_target = None
+                if sim_status and sim_status.get("select"):
+                    tour_target = sim_status.get("target")
+                if tour_target != last_tour_target:
+                    last_tour_target = tour_target
+                    if tour_target and "ra" in tour_target:
+                        if select_tour_object(tour_target, ui_state, menu_manager):
+                            # A new object on the screen, as after a key.
+                            power_manager.register_activity()
 
                 # GPS. The GPS process sends many messages a second, and each
                 # one applied is a round trip to the shared state: on a CM4
@@ -1142,10 +1239,57 @@ def main(
                     ui_command = ui_queue.get(block=False)
                 except queue.Empty:
                     ui_command = None
-                if ui_command == "set_brightness":
+                if isinstance(ui_command, tuple):
+                    # The commands of the sky simulator page. A tuple holds
+                    # a dict: test it before the "in" tests below, which
+                    # hash the command.
+                    if ui_command[0] == "load_obslist":
+                        # A tour from an observing list: the PiFinder shows
+                        # its objects, as the Obs Lists menu does.
+                        open_observing_list(
+                            ui_command[1],
+                            catalogs,
+                            ui_state,
+                            menu_manager.message,
+                            menu_manager.add_to_stack,
+                        )
+                    else:
+                        forward_dev_command(
+                            ui_command, integrator_command_queue, mountcontrol_queue
+                        )
+                elif ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
+                    # Another process put an object on the recent list (the
+                    # satellite page of the web interface): show it.
                     menu_manager.jump_to_label("recent")
+                elif isinstance(ui_command, tuple) and ui_command[0] == "push_target":
+                    # A GoTo from a planetarium app (pos_server, indi_device):
+                    # show the catalog object at the J2000 position.
+                    _command, push_ra, push_dec = ui_command
+                    push_sequence += 1
+                    pushed = goto_target.target_object(
+                        catalogs,
+                        push_ra,
+                        push_dec,
+                        push_sequence,
+                        lookup=cfg.get_option("goto_name_lookup"),
+                    )
+                    logger.info("GoTo target: %s", pushed.display_name)
+                    shared_state.ui_state().add_recent(pushed)
+                    shared_state.ui_state().set_new_pushto(True)
+                    menu_manager.jump_to_label("recent")
+                elif (
+                    isinstance(ui_command, tuple) and ui_command[0] == "align_on_radec"
+                ):
+                    # An Align from an INDI client such as SkySafari (indi_device).
+                    _command, align_ra, align_dec = ui_command
+                    if align_on_radec(
+                        align_ra, align_dec, command_queues, cfg, shared_state
+                    ):
+                        menu_manager.message(_("Aligned!"), 1)
+                    else:
+                        menu_manager.message(_("Alignment failed"), 2)
                 elif ui_command in MOUNT_UI_COMMANDS:
                     # Park and unpark from the web page.
                     mountcontrol_queue.put({"type": MOUNT_UI_COMMANDS[ui_command]})
@@ -1471,6 +1615,9 @@ def main(
                 mountcontrol_process.terminate()
                 mountcontrol_process.join()
 
+            logger.info("\tINDI Device...")
+            indidevice_process.terminate()
+
             logger.info("\tGPS...")
             gps_process.terminate()
 
@@ -1614,9 +1761,10 @@ if __name__ == "__main__":
     parser.add_argument("-l", "--log", help="Log to file", action="store_true")
     parser.add_argument(
         "--sky-sim",
-        help="Take plate solves from the sky simulator: a settings file (JSON), "
-        "a scenario name from sky_sim/ in the repository, or 'default' (follows "
-        "the INDI mount). See docs/source/dev_guide.rst",
+        help="Take plate solves from the sky simulator: a tour or scenario "
+        "(.pifinder) file, the name of one in sky_sim/ of the repository or "
+        "~/PiFinder_data/sky_sim/, a JSON file of settings, or 'default' "
+        "(follows the INDI mount). See docs/source/dev_guide.rst",
         default=None,
     )
     parser.add_argument(

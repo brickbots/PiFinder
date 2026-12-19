@@ -73,6 +73,22 @@ closing the window stops every process it started. Do not start PiFinder with
 `uv run` or with a cedar-detect binary from another folder: `bin/` holds only
 the license.
 
+**Testing without a sky (sky simulator):** to test mount control (INDI GoTo,
+sync, refine), push-to screens or anything that needs a position, use the sky
+simulator. It replaces the plate solves with solves from a model, and can
+follow the INDI telescope simulator as the mount:
+
+```bash
+python/scripts/sky_sim.sh --mount --sky-sim clouds   # PiFinder + indiserver, web on :8080
+```
+
+Drive and check it over HTTP (login once, password `solveit`): start tours and
+scenarios, send a GoTo, read the mount phase and the pointing from
+`/dev/skysim/api/state`, press keys with `/api/key`, take the screen with
+`/api/screen`. Reference: `docs/source/api.rst` ("Sky simulator"). Guide:
+`docs/source/dev_guide.rst` ("Simulating the sky"). Built-in tours and
+scenarios are `.pifinder` files in `sky_sim/`.
+
 ## Reference Documentation
 
 Before working in an area of the codebase, check whether it has reference docs:

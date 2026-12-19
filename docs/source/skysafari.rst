@@ -7,6 +7,9 @@ you where the telescope points.  Both can send an object to the PiFinder's obser
 The setup below covers SkySafari in full.  The :ref:`skysafari:stellarium` section covers what
 differs for Stellarium.
 
+SkySafari 7 and later can also connect over INDI.  With a GoTo mount, use INDI: a GoTo in
+SkySafari then moves the mount.  See :ref:`skysafari:skysafari with a goto mount (indi)`.
+
 
 Network Setup
 -------------
@@ -79,17 +82,84 @@ After you connect, SkySafari and the PiFinder work together in two main ways:
 
 A few things are worth knowing about the connection:
 
-* SkySafari does **not** command the PiFinder to slew or auto-center a GoTo mount.  The
-  connection reads out position and sends objects.  GoTo control is in development.
-* Only **one** app can connect to the PiFinder at a time.  To connect from a different
+* SkySafari sends only the position of the object, not its name.  The PiFinder looks in
+  its own catalogs for an object at that position and shows that object, for example
+  **M 52**.  When no catalog object is within 0.1 degrees, the PiFinder shows a **PUSH**
+  object with only the position.  To turn the name lookup off, select Settings, then
+  Advanced, then GoTo Names, and select Off.
+* The LX200 connection does **not** move a GoTo mount.  It reads out position and sends
+  objects.  To move the mount from SkySafari, use the INDI connection below.
+* Only **one** app can connect to the LX200 server at a time.  To connect from a different
   phone, tablet or computer, disconnect the first.
-* The PiFinder cannot connect to SkySafari and a GoTo mount at the same time.  Use one or the
-  other.
 
 .. note::
    If the PiFinder enters power-save mode, it stops sending position updates.  SkySafari then
    appears to freeze.  When you rely on SkySafari, lengthen the sleep timer or turn it off.
    See :ref:`quick_start:adjusting brightness`.
+
+SkySafari with a GoTo mount (INDI)
+----------------------------------
+
+SkySafari 7 and later (Plus or Pro) have an INDI connection.  The PiFinder shows itself as
+an INDI telescope with the name **PiFinder**.  Its position is the plate solve, so SkySafari
+shows where the telescope really points.  While the mount slews, the PiFinder cannot plate
+solve.  SkySafari then shows the mount position, corrected by the last plate solve.
+
+Set up the preset:
+
+1. In the telescope presets, add a preset and select **INDI** as the connection.
+2. Use ``pifinder.local`` for the address.  If that does not work, use the numeric IP
+   address from the Status screen.  Set the port to **7624**.
+3. Let SkySafari look for devices, then select **PiFinder**.
+4. Save the preset and connect.
+
+KStars and other INDI clients connect the same way: the PiFinder address, port **7624**
+and the device **PiFinder**.
+
+What you can do from SkySafari:
+
+* **GoTo.**  Select an object and press GoTo.  With a connected mount (see
+  :ref:`mount_control:connect the mount`), the PiFinder moves the mount to the object,
+  plate solves and corrects the mount until the object is centered.  Without a connected
+  mount, you use Push-To guidance to find the object.  In both cases the PiFinder puts the
+  object on its Recent list and shows it, by name when it is in the PiFinder catalogs.  A
+  parked mount does not move: SkySafari shows **Mount parked**.  A GoTo below the **Min
+  altitude** of mount control does not start: the PiFinder shows **Target too low** (see
+  :ref:`altitude limit <mount-altitude-limit>`).
+* **Stop.**  The Stop button stops the mount.
+* **Direction buttons.**  The buttons move the mount while you hold them.  The Slew Rate
+  that you select in SkySafari sets the speed: **Guide** is the slowest rate of the mount
+  and **Max** the fastest.  On an alt-az mount one press moves one step: from 1
+  arcminute (Guide) to 5 degrees (Max).  The altitude limit applies to these moves too.
+  A held arrow on the PiFinder keeps the rate of its step (see
+  :ref:`mount_control:use the mount`).
+* **Tracking.**  The Tracking switch sets the **Tracking** setting of mount control (see
+  :ref:`tracking <mount-tracking>`).  The mount starts or stops tracking at once.  A
+  parked mount gets the setting when you unpark it.
+* **Park.**  Park and Unpark do the same as the park and unpark of mount control (see
+  :ref:`park the mount <mount-park>`), but the PiFinder asks no confirmation.  The app shows the park state as busy until the
+  mount reports it.  Without a mount, or when the mount cannot park, the app shows an
+  alert with the reason.
+* Without a connected mount, the direction buttons, the Tracking switch, Park and Unpark
+  show the alert **No mount**.  On a parked mount the direction buttons show **Mount
+  parked**.
+* **Align.**  Center an object in the eyepiece, select it in SkySafari and press Align.  The
+  PiFinder does its alignment on that object, the same as the Align screen on the PiFinder.
+  The PiFinder shows "Aligned!" or "Alignment failed".  The PiFinder needs a plate solve,
+  and the object must be less than 5 degrees from the center of the PiFinder camera.
+  Otherwise SkySafari shows an alert with the reason, and the PiFinder does not align.  The
+  Align does not sync the mount, because the mount takes its position from the plate solve.
+* **Lock.**  Lock keeps the chart centered on the telescope position.  It is a SkySafari
+  function and needs no setup.
+
+The PiFinder device also shows the track mode (sidereal), the GoTo target of date (Slew
+Target) and the mount type of the connected mount (alt-az, fork or German equatorial).
+KStars and other INDI clients show these values.  SkySafari uses only some of them.
+
+The INDI connection shows only the PiFinder.  The mount itself is not on the network, so a
+GoTo always goes through the PiFinder.  To put the mount on the network as well, see
+:ref:`mount_control:skysafari and other indi clients`.  More than one app can connect
+over INDI at the same time.
 
 Stellarium
 ----------
@@ -136,3 +206,9 @@ likely in power-save mode.  See the note above.
 **The connection is intermittent at a star party.**
 Two nearby PiFinders using the same network name (SSID) can interfere with each other.  Give
 each one a distinct network name to avoid this.
+
+**SkySafari connects over INDI, but the mount does not move.**
+Look at the **Mount** page of the web interface.  If the mount is not connected, the
+PiFinder has no mount to move.  Close other apps that connect to the mount.  Then press
+**1** on an object's detail screen to connect again.  See
+:ref:`mount_control:troubleshooting` for the mount messages.

@@ -180,6 +180,7 @@ def test_a_solve_before_the_mount_settled_does_not_count():
         {"type": "park"},
         {"type": "follow_target", "kind": "satellite"},
         {"type": "set_track_rate", "rate": track_rates.SIDEREAL},
+        {"type": "rotate_ra", "angle_deg": 10.0},
     ],
 )
 def test_a_manual_move_or_a_sync_ends_it_until_the_next_goto(command):

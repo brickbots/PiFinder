@@ -437,6 +437,14 @@ def test_the_status_shows_that_tracking_is_off(state, text):
         assert mount.status_text() != text
 
 
+def test_the_mount_status_tells_that_tracking_is_off():
+    # The INDI device shows the tracking of the mount to its clients.
+    assert _mount(tracking=False).mount_status().tracking_off
+    assert not _mount(tracking=True).mount_status().tracking_off
+    mount = _mount(tracking=False, driver=NO_TRACK_STATE)
+    assert not mount.mount_status().tracking_off
+
+
 def test_the_main_loop_stops_tracking_after_a_slew():
     mount = _base()
     mount.slew_active = Mock(return_value=True)

@@ -470,6 +470,21 @@ def test_continuous_move_uses_the_motion_switches():
     ]
 
 
+@pytest.mark.parametrize(
+    "rate, element",
+    [(None, "3x"), (0.0, "1x"), (1 / 3, "2x"), (2 / 3, "3x"), (1.0, "4x")],
+)
+def test_continuous_move_uses_the_client_slew_rate(rate, element):
+    """A client rate selects over the driver rates. Without one (the
+    PiFinder keys), the rate of the step: 1° selects 3x."""
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    mount.available_slew_rates = list(MOTION_DRIVER["TELESCOPE_SLEW_RATE"])
+    mount.step_size = 1.0
+    assert mount.start_motion(1.0, 0.0, rate)
+    assert ("switch", "TELESCOPE_SLEW_RATE", element) in client.sent
+
+
 def _run(mount, command):
     for _step in mount._process_command(command, 1, 0.0):
         pass
@@ -500,7 +515,7 @@ def test_mount_uses_the_rate_signs_of_its_pier_side():
     mount = _mount(FakeClient({}), "usb")
     mount.rate_signs = RateSigns(store)
     mount.rate_signs.load("SAL-33")
-    assert mount.pier_side() is None
+    assert mount.pier_side() == ""
     mount._check_pier_side()
     assert (mount.rate_signs.ra.sign, mount.rate_signs.dec.sign) == (-1.0, 1.0)
     mount.client = FakeClient(
@@ -532,6 +547,13 @@ def test_a_held_arrow_makes_one_step_on_an_alt_az_mount():
     mount.start_motion.assert_not_called()
     mount.move_mount_offset.assert_called_once_with(1.0, 0.0, mount.step_size)
     assert mount._motion_started is None
+    # The slew rate of a client sets the step: 1 arcminute to 5 degrees.
+    mount.move_mount_offset.reset_mock()
+    _run(mount, {"type": "motion_start", "north": 0.0, "east": 1.0, "rate": 0.0})
+    mount.move_mount_offset.assert_called_once_with(0.0, 1.0, pytest.approx(1 / 60))
+    mount.move_mount_offset.reset_mock()
+    _run(mount, {"type": "motion_start", "north": 0.0, "east": 1.0, "rate": 1.0})
+    mount.move_mount_offset.assert_called_once_with(0.0, 1.0, pytest.approx(5.0))
 
 
 def test_the_driver_mount_type_marks_an_alt_az_mount():
@@ -542,6 +564,29 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
     assert not mount.continuous_motion()
     client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
     assert mount.continuous_motion()
+
+
+@pytest.mark.parametrize(
+    "elements, label, kind",
+    [
+        ({"ALTAZ": True, "EQ_FORK": False, "EQ_GEM": False}, "SAL-33", "ALTAZ"),
+        ({"ALTAZ": False, "EQ_FORK": True, "EQ_GEM": False}, "SAL-33", "EQ_FORK"),
+        ({"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True}, "SAL-33", "EQ_GEM"),
+        (None, "SAL-33", "EQ_GEM"),
+        (None, "AZ-GTi Alt-Az WiFi", "ALTAZ"),
+    ],
+)
+def test_mount_type_for_the_status(elements, label, kind):
+    """The driver TELESCOPE_MOUNT_TYPE, else alt-az from the model label,
+    else EQ_GEM, the INDI default."""
+    props = dict(MOTION_DRIVER)
+    if elements is not None:
+        props["TELESCOPE_MOUNT_TYPE"] = elements
+    mount = _mount(MotionClient(props), "usb")
+    mount.settings = MountSettings(True, label, "usb")
+    assert mount.mount_type() == kind
+    mount.device = None
+    assert mount.mount_type() == ""
 
 
 TRACK_DRIVER = {

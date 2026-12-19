@@ -17,6 +17,7 @@ import pytz
 from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import track_rates
 from PiFinder import utils, calc_utils
+from PiFinder import mount_network
 from PiFinder import timez
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
@@ -226,6 +227,13 @@ def mount_track_rate_changed(ui_module: UIModule) -> None:
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None and rate in track_rates.TRACK_RATES:
         mount_queue.put({"type": "set_track_rate", "rate": rate})
+
+
+def mount_network_changed(ui_module: UIModule) -> None:
+    """Advanced > Mount Network: the firewall follows the marker file."""
+    mount_network.set_mount_network(
+        bool(ui_module.config_object.get_option("mount_network"))
+    )
 
 
 def mount_reconnect(ui_module: UIModule) -> None:

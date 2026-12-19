@@ -7,7 +7,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: PROJECT VERSION\n"
 "Report-Msgid-Bugs-To: EMAIL@ADDRESS\n"
-"POT-Creation-Date: 2026-12-18 08:03+0100\n"
+"POT-Creation-Date: 2026-12-19 02:34+0100\n"
 "PO-Revision-Date: 2025-01-12 18:13+0100\n"
 "Last-Translator: Jens Scheidtmann\n"
 "Language: de_DE\n"
@@ -144,12 +144,38 @@ msgid "Asteroids"
 msgstr "Asteroiden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/catalog_names.py:69 PiFinder/server.py:1272 views/base.html:22
-#: views/base.html:36 views/satellites.html:42
+#: PiFinder/catalog_names.py:69 PiFinder/server.py:1279 views/base.html:22
+#: views/base.html:40 views/satellites.html:42
 msgid "Satellites"
 msgstr "Satelliten"
 
-#: PiFinder/main.py:1032
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/dev_web.py:242 views/base.html:30 views/base.html:47
+#: views/dev_skysim.html:5
+msgid "Sky simulator"
+msgstr "Himmelssimulator"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/dev_web.py:322
+msgid "No mount connected"
+msgstr "Keine Montierung verbunden"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/integrator.py:607
+msgid "Sky sim off"
+msgstr "Himmelssim. aus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/integrator.py:619
+msgid "Sky sim error"
+msgstr "Himmelssim. Fehler"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/integrator.py:625
+msgid "Sky sim on"
+msgstr "Himmelssim. an"
+
+#: PiFinder/main.py:1116
 msgid ""
 "Degraded\n"
 "Check Status"
@@ -157,8 +183,17 @@ msgstr ""
 "Eingeschränkt\n"
 "Status checken"
 
+#: PiFinder/main.py:1290 PiFinder/ui/align.py:431
+#: PiFinder/ui/align_daytime.py:312 PiFinder/ui/object_details.py:1663
+msgid "Aligned!"
+msgstr "Justiert!"
+
+#: PiFinder/main.py:1292 PiFinder/ui/align.py:433
+msgid "Alignment failed"
+msgstr "Justage abgebrochen"
+
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/main.py:1163
+#: PiFinder/main.py:1311
 msgid ""
 "Test Mode ON\n"
 "fake cam+GPS"
@@ -167,7 +202,7 @@ msgstr ""
 "Fake Kam.+GPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/main.py:1165
+#: PiFinder/main.py:1313
 msgid ""
 "Test Mode\n"
 "OFF"
@@ -176,7 +211,7 @@ msgstr ""
 "AUS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/main.py:1195
+#: PiFinder/main.py:1343
 msgid ""
 "Low battery\n"
 "Shutting down"
@@ -185,7 +220,7 @@ msgstr ""
 "Ausschalten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/main.py:1231
+#: PiFinder/main.py:1379
 #, python-brace-format
 msgid ""
 "Low battery\n"
@@ -198,13 +233,14 @@ msgstr ""
 #: PiFinder/ui/menu_structure.py:133 PiFinder/ui/menu_structure.py:244
 #: PiFinder/ui/menu_structure.py:257 PiFinder/ui/menu_structure.py:878
 #: PiFinder/ui/menu_structure.py:897 PiFinder/ui/menu_structure.py:913
-#: PiFinder/ui/menu_structure.py:975 PiFinder/ui/menu_structure.py:1410
-#: PiFinder/ui/menu_structure.py:1421
+#: PiFinder/ui/menu_structure.py:975 PiFinder/ui/menu_structure.py:1303
+#: PiFinder/ui/menu_structure.py:1316 PiFinder/ui/menu_structure.py:1434
+#: PiFinder/ui/menu_structure.py:1445
 msgid "On"
 msgstr "An"
 
 #: PiFinder/mount_report.py:72 PiFinder/mount_report.py:169
-#: PiFinder/mountcontrol_indi.py:300 PiFinder/ui/menu_structure.py:96
+#: PiFinder/mountcontrol_indi.py:309 PiFinder/ui/menu_structure.py:96
 #: PiFinder/ui/menu_structure.py:132 PiFinder/ui/menu_structure.py:231
 #: PiFinder/ui/menu_structure.py:243 PiFinder/ui/menu_structure.py:256
 #: PiFinder/ui/menu_structure.py:590 PiFinder/ui/menu_structure.py:605
@@ -213,24 +249,25 @@ msgstr "An"
 #: PiFinder/ui/menu_structure.py:828 PiFinder/ui/menu_structure.py:852
 #: PiFinder/ui/menu_structure.py:874 PiFinder/ui/menu_structure.py:901
 #: PiFinder/ui/menu_structure.py:917 PiFinder/ui/menu_structure.py:971
-#: PiFinder/ui/menu_structure.py:1304 PiFinder/ui/menu_structure.py:1409
-#: PiFinder/ui/menu_structure.py:1420 PiFinder/ui/menu_structure.py:1430
+#: PiFinder/ui/menu_structure.py:1302 PiFinder/ui/menu_structure.py:1315
+#: PiFinder/ui/menu_structure.py:1329 PiFinder/ui/menu_structure.py:1433
+#: PiFinder/ui/menu_structure.py:1444 PiFinder/ui/menu_structure.py:1454
 #: views/mount.html:115
 msgid "Off"
 msgstr "Aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:77 PiFinder/mountcontrol_interface.py:1249
+#: PiFinder/mount_report.py:77 PiFinder/mountcontrol_interface.py:1554
 msgid "Connecting"
 msgstr "Verbinde"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:79 PiFinder/mountcontrol_interface.py:1248
+#: PiFinder/mount_report.py:79 PiFinder/mountcontrol_interface.py:1553
 msgid "Not connected"
 msgstr "Nicht verbunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:81 PiFinder/mountcontrol_interface.py:1262
+#: PiFinder/mount_report.py:81 PiFinder/mountcontrol_interface.py:1568
 msgid "Parked"
 msgstr "Geparkt"
 
@@ -250,9 +287,9 @@ msgid "Uptime"
 msgstr "Laufzeit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:91 PiFinder/server.py:1493
+#: PiFinder/mount_report.py:91 PiFinder/server.py:1500
 #: PiFinder/ui/menu_structure.py:101 PiFinder/ui/mount_page.py:873
-#: views/base.html:25 views/base.html:39
+#: views/base.html:25 views/base.html:43
 msgid "Mount"
 msgstr "Montierung"
 
@@ -312,13 +349,13 @@ msgid "Sidereal"
 msgstr "Siderisch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:123 PiFinder/mountcontrol_interface.py:248
+#: PiFinder/mount_report.py:123 PiFinder/mountcontrol_interface.py:301
 #: PiFinder/ui/menu_structure.py:146
 msgid "Lunar"
 msgstr "Mond"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:124 PiFinder/mountcontrol_interface.py:248
+#: PiFinder/mount_report.py:124 PiFinder/mountcontrol_interface.py:301
 #: PiFinder/ui/menu_structure.py:147
 msgid "Solar"
 msgstr "Sonne"
@@ -335,12 +372,12 @@ msgid "Mode"
 msgstr "Modus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:136 PiFinder/mountcontrol_interface.py:1443
+#: PiFinder/mount_report.py:136 PiFinder/mountcontrol_interface.py:1786
 msgid "East"
 msgstr "Osten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:136 PiFinder/mountcontrol_interface.py:1444
+#: PiFinder/mount_report.py:136 PiFinder/mountcontrol_interface.py:1787
 msgid "West"
 msgstr "Westen"
 
@@ -350,13 +387,13 @@ msgid "Pier side"
 msgstr "Pierseite"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:139 PiFinder/mountcontrol_interface.py:1250
+#: PiFinder/mount_report.py:139 PiFinder/mountcontrol_interface.py:1555
 #: PiFinder/ui/menu_structure.py:126 views/mount.html:145
 msgid "Tracking"
 msgstr "Nachführung"
 
-#: PiFinder/mount_report.py:152 PiFinder/ui/object_list.py:146
-#: PiFinder/ui/object_list.py:343
+#: PiFinder/mount_report.py:152 PiFinder/ui/object_list.py:169
+#: PiFinder/ui/object_list.py:454
 msgid "RA"
 msgstr "RA"
 
@@ -365,11 +402,11 @@ msgstr "RA"
 msgid "Dec"
 msgstr "Dec"
 
-#: PiFinder/mount_report.py:157 PiFinder/ui/polar_align.py:486
+#: PiFinder/mount_report.py:157 PiFinder/ui/polar_align.py:1036
 msgid "Alt"
 msgstr "Alt"
 
-#: PiFinder/mount_report.py:159 PiFinder/ui/polar_align.py:487
+#: PiFinder/mount_report.py:159 PiFinder/ui/polar_align.py:1037
 msgid "Az"
 msgstr "Az"
 
@@ -416,6 +453,7 @@ msgstr "Pfeiltempo"
 
 #: PiFinder/mount_report.py:177 PiFinder/ui/chart.py:209
 #: PiFinder/ui/menu_structure.py:533 PiFinder/ui/mount_page.py:900
+#: views/dev_skysim.html:81
 msgid "Settings"
 msgstr "Einstellungen"
 
@@ -430,13 +468,13 @@ msgid "Faults"
 msgstr "Fehler"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:205 PiFinder/mountcontrol_indi.py:383
-#: PiFinder/ui/object_details.py:1918 PiFinder/ui/object_details.py:1980
+#: PiFinder/mount_report.py:205 PiFinder/mountcontrol_indi.py:392
+#: PiFinder/ui/object_details.py:1927 PiFinder/ui/object_details.py:1989
 msgid "Mount control off"
 msgstr "Teleskopsteuerung aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_report.py:208 PiFinder/types/mount.py:156
+#: PiFinder/mount_report.py:208 PiFinder/types/mount.py:193
 msgid "No mount status"
 msgstr "Kein Montierungsstatus"
 
@@ -481,411 +519,485 @@ msgid "Unknown altitude limit"
 msgstr "Unbekannte Höhengrenze"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:320
+#: PiFinder/mountcontrol_indi.py:329
 msgid "Replug USB device"
 msgstr "USB-Gerät neu einstecken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:379
+#: PiFinder/mountcontrol_indi.py:388
 msgid "Mount settings applied"
 msgstr "Montierung eingestellt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:435
+#: PiFinder/mountcontrol_indi.py:444
 msgid "Goto interrupted"
 msgstr "Goto unterbrochen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:440 PiFinder/mountcontrol_interface.py:1677
-#: PiFinder/mountcontrol_interface.py:2330
+#: PiFinder/mountcontrol_indi.py:449 PiFinder/mountcontrol_interface.py:2020
+#: PiFinder/mountcontrol_interface.py:2874
 msgid "Goto failed!"
 msgstr "Goto fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:532
+#: PiFinder/mountcontrol_indi.py:541
 msgid "Mount not found"
 msgstr "Montierung nicht gefunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:578
+#: PiFinder/mountcontrol_indi.py:587
 msgid "Select USB port"
 msgstr "USB-Port wählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:594
+#: PiFinder/mountcontrol_indi.py:603
 msgid "No WiFi in driver"
 msgstr "Treiber ohne WLAN"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:644 views/mount.html:65
+#: PiFinder/mountcontrol_indi.py:653 views/mount.html:65
 msgid "Select a mount"
 msgstr "Montierung wählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:647 PiFinder/mountcontrol_indi.py:655
+#: PiFinder/mountcontrol_indi.py:656 PiFinder/mountcontrol_indi.py:664
 msgid "No INDI server"
 msgstr "Kein INDI-Server"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:676
+#: PiFinder/mountcontrol_indi.py:685
 msgid "Driver failed"
 msgstr "Treiberfehler"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:687
+#: PiFinder/mountcontrol_indi.py:696
 msgid "Mount not ready"
 msgstr "Montierung nicht bereit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:883
+#: PiFinder/mountcontrol_indi.py:892
 msgid "Mount connection lost"
 msgstr "Montierung getrennt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_indi.py:1270 PiFinder/mountcontrol_indi.py:1305
+#: PiFinder/mountcontrol_indi.py:1288 PiFinder/mountcontrol_indi.py:1323
 msgid "No position"
 msgstr "Keine Position"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:256
-#: PiFinder/mountcontrol_interface.py:1575
+#: PiFinder/mountcontrol_interface.py:309
+#: PiFinder/mountcontrol_interface.py:1918
 msgid "Meet"
 msgstr "Treff"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:268
+#: PiFinder/mountcontrol_interface.py:321
 msgid "No pass in 24 h"
 msgstr "Kein Überflug in 24 h"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:276 PiFinder/ui/object_list.py:149
+#: PiFinder/mountcontrol_interface.py:329 PiFinder/ui/object_list.py:172
 msgid "Next pass"
 msgstr "Nächster Überflug"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:277
+#: PiFinder/mountcontrol_interface.py:330
 msgid "in"
 msgstr "in"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:278
+#: PiFinder/mountcontrol_interface.py:331
 msgid "max"
 msgstr "max"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:784 PiFinder/ui/object_details.py:2013
+#: PiFinder/mountcontrol_interface.py:1072
+#: PiFinder/mountcontrol_interface.py:2480 PiFinder/ui/object_details.py:2022
 msgid "Tracking on"
 msgstr "Nachführung an"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:784 PiFinder/ui/object_details.py:2013
+#: PiFinder/mountcontrol_interface.py:1072 PiFinder/ui/object_details.py:2022
 msgid "Tracking off"
 msgstr "Nachführung aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:855
+#: PiFinder/mountcontrol_interface.py:1152
 msgid "Mount parked"
 msgstr "Montierung geparkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:881
-#: PiFinder/mountcontrol_interface.py:1014
-#: PiFinder/mountcontrol_interface.py:1575
-#: PiFinder/mountcontrol_interface.py:1922
+#: PiFinder/mountcontrol_interface.py:1178
+#: PiFinder/mountcontrol_interface.py:1311
+#: PiFinder/mountcontrol_interface.py:1918
+#: PiFinder/mountcontrol_interface.py:2265
 msgid "Altitude limit"
 msgstr "Höhengrenze"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:972
-#: PiFinder/mountcontrol_interface.py:1620
-#: PiFinder/mountcontrol_interface.py:1635
-#: PiFinder/mountcontrol_interface.py:1660
-#: PiFinder/mountcontrol_interface.py:2310
+#: PiFinder/mountcontrol_interface.py:1269
+#: PiFinder/mountcontrol_interface.py:1963
+#: PiFinder/mountcontrol_interface.py:1978
+#: PiFinder/mountcontrol_interface.py:2003
+#: PiFinder/mountcontrol_interface.py:2854
 msgid "Target too low"
 msgstr "Ziel zu tief"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:994
+#: PiFinder/mountcontrol_interface.py:1291
 msgid "Re-centring"
 msgstr "Nachzentrieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1034
+#: PiFinder/mountcontrol_interface.py:1334
+#: PiFinder/mountcontrol_interface.py:2504
+#: PiFinder/mountcontrol_interface.py:2556
 msgid "Move not stopped!"
 msgstr "Bewegung nicht gestoppt!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1047
+#: PiFinder/mountcontrol_interface.py:1351
 msgid "Move stopped"
 msgstr "Bewegung gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1251
+#: PiFinder/mountcontrol_interface.py:1556
 msgid "Stopped"
 msgstr "Gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1252
-#: PiFinder/mountcontrol_interface.py:1474
+#: PiFinder/mountcontrol_interface.py:1557
+#: PiFinder/mountcontrol_interface.py:1817
 msgid "Slewing"
 msgstr "Schwenken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1253
+#: PiFinder/mountcontrol_interface.py:1558
 msgid "Refining"
 msgstr "Verfeinern"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1254
-#: PiFinder/mountcontrol_interface.py:2655
+#: PiFinder/mountcontrol_interface.py:1559
+#: PiFinder/mountcontrol_interface.py:3207
 msgid "On target"
 msgstr "Am Ziel"
 
-#: PiFinder/mountcontrol_interface.py:1255 PiFinder/ui/object_details.py:1221
+#: PiFinder/mountcontrol_interface.py:1560 PiFinder/ui/object_details.py:1230
 msgid "Searching"
 msgstr "Suche"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1258
+#: PiFinder/mountcontrol_interface.py:1561
+msgid "Turning RA"
+msgstr "Drehe RA"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:1564
 msgid "Moving"
 msgstr "Bewegung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1268
+#: PiFinder/mountcontrol_interface.py:1579
 msgid "No tracking"
 msgstr "Nachf. aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1395
+#: PiFinder/mountcontrol_interface.py:1738 PiFinder/ui/polar_align.py:1162
 msgid "Mount stopped"
 msgstr "Montierung gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1441
+#: PiFinder/mountcontrol_interface.py:1784
 msgid "North"
 msgstr "Norden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1442
+#: PiFinder/mountcontrol_interface.py:1785
 msgid "South"
 msgstr "Süden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1445
+#: PiFinder/mountcontrol_interface.py:1788
 msgid "Up"
 msgstr "Auf"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1446
+#: PiFinder/mountcontrol_interface.py:1789
 msgid "Down"
 msgstr "Ab"
 
-#: PiFinder/mountcontrol_interface.py:1447 PiFinder/ui/menu_structure.py:1160
+#: PiFinder/mountcontrol_interface.py:1790 PiFinder/ui/menu_structure.py:1160
 msgid "Left"
 msgstr "Links"
 
-#: PiFinder/mountcontrol_interface.py:1448 PiFinder/ui/menu_structure.py:1164
+#: PiFinder/mountcontrol_interface.py:1791 PiFinder/ui/menu_structure.py:1164
 msgid "Right"
 msgstr "Rechts"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1495
+#: PiFinder/mountcontrol_interface.py:1838
 msgid "Track rate"
 msgstr "Nachführrate"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1498
+#: PiFinder/mountcontrol_interface.py:1841
 msgid "No such track rate"
 msgstr "Unbekannte Nachführrate"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1532
+#: PiFinder/mountcontrol_interface.py:1875
 msgid "No location"
 msgstr "Kein Standort"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1537
-#: PiFinder/mountcontrol_interface.py:1809
-#: PiFinder/mountcontrol_interface.py:2296
+#: PiFinder/mountcontrol_interface.py:1880
+#: PiFinder/mountcontrol_interface.py:2152
+#: PiFinder/mountcontrol_interface.py:2840
 msgid "No time"
 msgstr "Keine Uhrzeit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1544
+#: PiFinder/mountcontrol_interface.py:1887
 msgid "Bad target data"
 msgstr "Ungültige Zieldaten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1566
-#: PiFinder/mountcontrol_interface.py:2037 PiFinder/ui/object_details.py:2066
+#: PiFinder/mountcontrol_interface.py:1909
+#: PiFinder/mountcontrol_interface.py:2380 PiFinder/ui/object_details.py:2075
+#: views/dev_skysim.html:34
 msgid "Follow"
 msgstr "Folgen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1725
+#: PiFinder/mountcontrol_interface.py:2068
 msgid "Saved"
 msgstr "Gespeichert"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1920 views/satellites.html:6
+#: PiFinder/mountcontrol_interface.py:2263 views/satellites.html:6
 msgid "set"
 msgstr "Datensatz"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:1947
+#: PiFinder/mountcontrol_interface.py:2290
 msgid "Too early"
 msgstr "Zu früh"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: The user saw the satellite; the time correction follows
-#: PiFinder/mountcontrol_interface.py:1951
+#: PiFinder/mountcontrol_interface.py:2294
 msgid "Seen"
 msgstr "Gesehen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2026
+#: PiFinder/mountcontrol_interface.py:2369
 msgid "Follow slew"
 msgstr "Folgen: schwenkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2035
+#: PiFinder/mountcontrol_interface.py:2378
 msgid "Follow in"
 msgstr "Folgen in"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2037
+#: PiFinder/mountcontrol_interface.py:2380
 msgid "Following"
 msgstr "Folgt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2038
+#: PiFinder/mountcontrol_interface.py:2381
 msgid "Follow pass"
 msgstr "Überflug folgen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2131
-#: PiFinder/mountcontrol_interface.py:2276
-msgid "Mount synced"
-msgstr "Synchronisiert"
+#: PiFinder/mountcontrol_interface.py:2402
+msgid "Mount parked: unpark first"
+msgstr "Montierung geparkt: erst entparken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2134
-#: PiFinder/mountcontrol_interface.py:2267
-#: PiFinder/mountcontrol_interface.py:2700
-msgid "Cannot sync mount!"
-msgstr "Sync fehlgeschlagen!"
+#: PiFinder/mountcontrol_interface.py:2404 PiFinder/ui/polar_align.py:313
+msgid "Alt-az mount: turn by hand"
+msgstr "Azimutal: von Hand drehen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2199
-#: PiFinder/mountcontrol_interface.py:2205
-#: PiFinder/mountcontrol_interface.py:2356
-#: PiFinder/mountcontrol_interface.py:2370
+#: PiFinder/mountcontrol_interface.py:2409
+msgid "Mount not ready: wait"
+msgstr "Montierung nicht bereit: warten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2414
+msgid "Mount slewing: wait"
+msgstr "Montierung schwenkt: warten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2416
+msgid "No mount position: wait"
+msgstr "Keine Montierungsposition: warten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2419 PiFinder/ui/polar_align.py:444
+#: PiFinder/ui/polar_align.py:496 PiFinder/ui/polar_align.py:636
+#: PiFinder/ui/polar_align.py:1091 PiFinder/ui/polar_align.py:1129
+#: PiFinder/ui/polar_align.py:1205
+msgid "Wait for GPS lock"
+msgstr "Auf GPS-Fix warten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2437 PiFinder/ui/polar_align.py:467
+msgid "Flip sides: press 5"
+msgstr "Seite wechseln: 5 drücken"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2438
+msgid "No room to turn: aim higher"
+msgstr "Kein Platz zum Drehen: höher zielen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2458
+#: PiFinder/mountcontrol_interface.py:2735
+#: PiFinder/mountcontrol_interface.py:2741
+#: PiFinder/mountcontrol_interface.py:2900
+#: PiFinder/mountcontrol_interface.py:2914
 msgid "Mount did not move!"
 msgstr "Montierung bewegt sich nicht!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2223
-#: PiFinder/mountcontrol_interface.py:2431
-#: PiFinder/mountcontrol_interface.py:2447 PiFinder/ui/object_details.py:2004
-#: PiFinder/ui/object_details.py:2092 PiFinder/ui/object_details.py:2114
+#: PiFinder/mountcontrol_interface.py:2529
+#: PiFinder/mountcontrol_interface.py:2565
+msgid "No mount position"
+msgstr "Keine Montierungsposition"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2542
+msgid "Mount not still"
+msgstr "Montierung nicht ruhig"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2561
+msgid "Wrong RA direction"
+msgstr "Falsche RA-Richtung"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2569
+msgid "Rotation too slow"
+msgstr "Drehung zu langsam"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2667
+#: PiFinder/mountcontrol_interface.py:2814
+msgid "Mount synced"
+msgstr "Synchronisiert"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2670
+#: PiFinder/mountcontrol_interface.py:2805
+#: PiFinder/mountcontrol_interface.py:3252
+msgid "Cannot sync mount!"
+msgstr "Sync fehlgeschlagen!"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mountcontrol_interface.py:2759
+#: PiFinder/mountcontrol_interface.py:2975
+#: PiFinder/mountcontrol_interface.py:2993 PiFinder/ui/object_details.py:2013
+#: PiFinder/ui/object_details.py:2101 PiFinder/ui/object_details.py:2123
 msgid "Mount not connected"
 msgstr "Montierung nicht verbunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2235
+#: PiFinder/mountcontrol_interface.py:2771
 msgid "Cannot stop mount!"
 msgstr "Montierung stoppt nicht!"
 
-#: PiFinder/mountcontrol_interface.py:2255 PiFinder/ui/object_details.py:1201
-#: PiFinder/ui/polar_align.py:445
+#: PiFinder/mountcontrol_interface.py:2793 PiFinder/ui/object_details.py:1210
+#: PiFinder/ui/polar_align.py:991
 msgid "No solve"
 msgstr "Bisher keine"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2379
+#: PiFinder/mountcontrol_interface.py:2923
 msgid "Step size wrong"
 msgstr "Schrittweite falsch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2393
+#: PiFinder/mountcontrol_interface.py:2937
 msgid "Cannot set step size!"
 msgstr "Schrittweite nicht gesetzt!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2407
-#: PiFinder/mountcontrol_interface.py:2418 PiFinder/types/mount.py:160
+#: PiFinder/mountcontrol_interface.py:2951
+#: PiFinder/mountcontrol_interface.py:2962 PiFinder/types/mount.py:197
 #: PiFinder/ui/mount_page.py:122 PiFinder/ui/mount_page.py:128
 msgid "Step"
 msgstr "Schritt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2433
+#: PiFinder/mountcontrol_interface.py:2977
 msgid "Mount has no park"
 msgstr "Keine Parkposition"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2440 PiFinder/server.py:1561
+#: PiFinder/mountcontrol_interface.py:2986 PiFinder/server.py:1568
 msgid "Parking"
 msgstr "Parken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2442
+#: PiFinder/mountcontrol_interface.py:2988
 msgid "Cannot park"
 msgstr "Parken fehlgeschlagen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2452
+#: PiFinder/mountcontrol_interface.py:2998
 msgid "Unparked"
 msgstr "Entparkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2454
+#: PiFinder/mountcontrol_interface.py:3000
 msgid "Cannot unpark"
 msgstr "Entparken fehlgeschlagen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2530
+#: PiFinder/mountcontrol_interface.py:3078
 msgid "Mount no init!"
 msgstr "Init fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2534
+#: PiFinder/mountcontrol_interface.py:3082
 msgid "Disconnect mount!"
 msgstr "Trennen fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2551
+#: PiFinder/mountcontrol_interface.py:3099
 msgid "Mount connected"
 msgstr "Montierung verbunden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2577
+#: PiFinder/mountcontrol_interface.py:3129
 msgid "Target reached"
 msgstr "Ziel erreicht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2621
+#: PiFinder/mountcontrol_interface.py:3173
 msgid "Solve failed!"
 msgstr "Lösung fehlgeschlagen!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2677
+#: PiFinder/mountcontrol_interface.py:3229
 msgid "Refine stopped"
 msgstr "Verfeinern gestoppt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2719
+#: PiFinder/mountcontrol_interface.py:3271
 msgid "Cannot move to target!"
 msgstr "Ziel nicht anfahrbar!"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2726
+#: PiFinder/mountcontrol_interface.py:3278
 #, python-brace-format
 msgid "Refining {n}/{total}"
 msgstr "Verfeinern {n}/{total}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mountcontrol_interface.py:2861
+#: PiFinder/mountcontrol_interface.py:3413
 msgid "Drift failure!"
 msgstr "Driftkorrektur-Fehler!"
 
@@ -976,36 +1088,36 @@ msgid "Unkn"
 msgstr "Unbkt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/recovery.py:137
+#: PiFinder/recovery.py:130
 msgid "Recovery"
 msgstr "Wiederherst."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:82 PiFinder/server.py:118 PiFinder/server.py:137
+#: PiFinder/server.py:83 PiFinder/server.py:119 PiFinder/server.py:138
 #, python-format
 msgid "%s is required"
 msgstr "%s ist erforderlich"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:86
+#: PiFinder/server.py:87
 #, python-format
 msgid "%s must be a number"
 msgstr "%s muss eine Zahl sein"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:104
+#: PiFinder/server.py:105
 #, python-format
 msgid "%(field)s must be between %(minimum)s and %(maximum)s"
 msgstr "%(field)s muss zwischen %(minimum)s und %(maximum)s liegen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:121
+#: PiFinder/server.py:122
 #, python-format
 msgid "%(field)s must be %(maximum)s characters or fewer"
 msgstr "%(field)s darf höchstens %(maximum)s Zeichen lang sein"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:137 PiFinder/server.py:179 views/data.html:102
+#: PiFinder/server.py:138 PiFinder/server.py:180 views/data.html:102
 #: views/edit_eyepiece.html:33 views/equipment.html:69 views/equipment.html:117
 #: views/locations.html:62 views/network.html:62 views/satellites.html:225
 #: views/satellites.html:253
@@ -1013,139 +1125,139 @@ msgid "Name"
 msgstr "Name"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:178 PiFinder/server.py:219 views/edit_eyepiece.html:26
+#: PiFinder/server.py:179 PiFinder/server.py:220 views/edit_eyepiece.html:26
 #: views/edit_instrument.html:27 views/equipment.html:68
 #: views/equipment.html:116
 msgid "Make"
 msgstr "Hersteller"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:182 PiFinder/server.py:226
+#: PiFinder/server.py:183 PiFinder/server.py:227
 msgid "Focal length"
 msgstr "Brennweite"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:186
+#: PiFinder/server.py:187
 msgid "Apparent field of view"
 msgstr "Scheinbares Gesichtsfeld"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:190
+#: PiFinder/server.py:191
 msgid "Field stop"
 msgstr "Feldblende"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:216
+#: PiFinder/server.py:217
 #, python-format
 msgid "%s is not a valid mount type"
 msgstr "%s ist keine gültige Montierungsart"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:220
+#: PiFinder/server.py:221
 msgid "Instrument name"
 msgstr "Instrumentenname"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:222 views/equipment.html:70
+#: PiFinder/server.py:223 views/equipment.html:70
 msgid "Aperture"
 msgstr "Öffnung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:231
+#: PiFinder/server.py:232
 msgid "Obstruction"
 msgstr "Obstruktion"
 
-#: PiFinder/server.py:436
+#: PiFinder/server.py:443
 msgid "Locked"
 msgstr "Gesperrt"
 
-#: PiFinder/server.py:436
+#: PiFinder/server.py:443
 msgid "Not Locked"
 msgstr "Nicht gesperrt"
 
-#: PiFinder/server.py:458 views/base.html:18 views/base.html:32
+#: PiFinder/server.py:465 views/base.html:18 views/base.html:36
 msgid "Home"
 msgstr "Home"
 
-#: PiFinder/server.py:486 PiFinder/server.py:494 views/login.html:31
+#: PiFinder/server.py:493 PiFinder/server.py:501 views/login.html:31
 msgid "Login"
 msgstr "Einloggen"
 
-#: PiFinder/server.py:488
+#: PiFinder/server.py:495
 msgid "Invalid Password"
 msgstr "Falsches Passwort"
 
-#: PiFinder/server.py:500 views/base.html:19 views/base.html:33
+#: PiFinder/server.py:507 views/base.html:19 views/base.html:37
 msgid "Remote"
 msgstr "Fernsteuerung"
 
-#: PiFinder/server.py:506 PiFinder/ui/menu_structure.py:1147
+#: PiFinder/server.py:513 PiFinder/ui/menu_structure.py:1147
 msgid "Advanced"
 msgstr "Erweitert"
 
-#: PiFinder/server.py:515 PiFinder/server.py:769
+#: PiFinder/server.py:522 PiFinder/server.py:776
 msgid "Network"
 msgstr "Netzwerk"
 
-#: PiFinder/server.py:533 PiFinder/server.py:565
+#: PiFinder/server.py:540 PiFinder/server.py:572
 msgid "GPS"
 msgstr "GPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:550 PiFinder/server.py:599 PiFinder/server.py:659
+#: PiFinder/server.py:557 PiFinder/server.py:606 PiFinder/server.py:666
 #: views/locations.html:63
 msgid "Latitude"
 msgstr "Breite"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:551 PiFinder/server.py:600 PiFinder/server.py:660
+#: PiFinder/server.py:558 PiFinder/server.py:607 PiFinder/server.py:667
 #: views/locations.html:64
 msgid "Longitude"
 msgstr "Länge"
 
-#: PiFinder/server.py:552 PiFinder/server.py:601 PiFinder/server.py:661
+#: PiFinder/server.py:559 PiFinder/server.py:608 PiFinder/server.py:668
 #: PiFinder/ui/menu_structure.py:421 views/locations.html:65
 #: views/satellites.html:91
 msgid "Altitude"
 msgstr "Höhe"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:560
+#: PiFinder/server.py:567
 msgid "Date and time must be YYYY-MM-DD h:m:s"
 msgstr "Datum und Uhrzeit müssen im Format YYYY-MM-DD h:m:s vorliegen"
 
-#: PiFinder/server.py:589 PiFinder/server.py:642 PiFinder/server.py:695
-#: views/base.html:23 views/base.html:37
+#: PiFinder/server.py:596 PiFinder/server.py:649 PiFinder/server.py:702
+#: views/base.html:23 views/base.html:41
 msgid "Locations"
 msgstr "Orte"
 
-#: PiFinder/server.py:603 PiFinder/server.py:663 PiFinder/ui/object_list.py:256
+#: PiFinder/server.py:610 PiFinder/server.py:670 PiFinder/ui/object_list.py:279
 #: views/data.html:173 views/locations.html:66
 msgid "Error"
 msgstr "Fehler"
 
-#: PiFinder/server.py:609 PiFinder/server.py:669
+#: PiFinder/server.py:616 PiFinder/server.py:676
 msgid "Location name is required"
 msgstr "Ortname ist erforderlich"
 
-#: PiFinder/server.py:611 PiFinder/server.py:671
+#: PiFinder/server.py:618 PiFinder/server.py:678
 msgid "Latitude must be between -90 and 90"
 msgstr "Höhe muss zwischen -90 und 90 sein"
 
-#: PiFinder/server.py:613 PiFinder/server.py:673
+#: PiFinder/server.py:620 PiFinder/server.py:680
 msgid "Longitude must be between -180 and 180"
 msgstr "Breite muss zwischen -180 und 180 sein"
 
-#: PiFinder/server.py:616 PiFinder/server.py:676
+#: PiFinder/server.py:623 PiFinder/server.py:683
 msgid "Altitude must be between -1000 and 10000 meters"
 msgstr "Höhe muss zwischen -1000 und 10000 Metern sein"
 
-#: PiFinder/server.py:619 PiFinder/server.py:679
+#: PiFinder/server.py:626 PiFinder/server.py:686
 msgid "Error must be between 0 and 10000 meters"
 msgstr "Unsicherheit muss zwichen 0 und 10000 Metern liegen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:773
+#: PiFinder/server.py:780
 #, python-brace-format
 msgid ""
 "Network settings updated — no restart needed. This device is now "
@@ -1157,218 +1269,218 @@ msgstr ""
 "geändert haben, funktioniert die vorherige Adresse nicht mehr – verbinden"
 " Sie sich dort neu."
 
-#: PiFinder/server.py:788 PiFinder/server.py:797 PiFinder/server.py:801
-#: PiFinder/server.py:805 PiFinder/server.py:1582
-#: PiFinder/ui/menu_structure.py:1330 views/base.html:27 views/base.html:41
+#: PiFinder/server.py:795 PiFinder/server.py:804 PiFinder/server.py:808
+#: PiFinder/server.py:812 PiFinder/server.py:1589
+#: PiFinder/ui/menu_structure.py:1355 views/base.html:26 views/base.html:44
 #: views/tools.html:6
 msgid "Tools"
 msgstr "Werkzeuge"
 
-#: PiFinder/server.py:789
+#: PiFinder/server.py:796
 msgid "You must fill in all password fields"
 msgstr "All Passwortfelder müssen gefüllt werden"
 
-#: PiFinder/server.py:797
+#: PiFinder/server.py:804
 msgid "Password Changed"
 msgstr "Passwort geändert"
 
-#: PiFinder/server.py:801
+#: PiFinder/server.py:808
 msgid "Incorrect current password"
 msgstr "Falsches aktuelles Passwort"
 
-#: PiFinder/server.py:805
+#: PiFinder/server.py:812
 msgid "New passwords do not match"
 msgstr "Neue Passwörter sind unterschiedlich"
 
-#: PiFinder/server.py:830 PiFinder/server.py:840 PiFinder/server.py:855
-#: PiFinder/server.py:874 PiFinder/server.py:981 PiFinder/server.py:1039
-#: PiFinder/server.py:1045 PiFinder/server.py:1060 PiFinder/server.py:1122
-#: PiFinder/server.py:1128 PiFinder/server.py:1143 PiFinder/ui/equipment.py:15
-#: PiFinder/ui/menu_structure.py:1335 views/base.html:24 views/base.html:38
+#: PiFinder/server.py:837 PiFinder/server.py:847 PiFinder/server.py:862
+#: PiFinder/server.py:881 PiFinder/server.py:988 PiFinder/server.py:1046
+#: PiFinder/server.py:1052 PiFinder/server.py:1067 PiFinder/server.py:1129
+#: PiFinder/server.py:1135 PiFinder/server.py:1150 PiFinder/ui/equipment.py:15
+#: PiFinder/ui/menu_structure.py:1360 views/base.html:24 views/base.html:42
 #: views/equipment.html:6
 msgid "Equipment"
 msgstr "Ausrüstung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:850 PiFinder/server.py:1073 PiFinder/server.py:1138
+#: PiFinder/server.py:857 PiFinder/server.py:1080 PiFinder/server.py:1145
 msgid "No such instrument"
 msgstr "Instrument nicht gefunden"
 
-#: PiFinder/server.py:861
+#: PiFinder/server.py:868
 msgid "set as active instrument."
 msgstr "als aktives Instrument gesetzt."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:869 PiFinder/server.py:992 PiFinder/server.py:1055
+#: PiFinder/server.py:876 PiFinder/server.py:999 PiFinder/server.py:1062
 msgid "No such eyepiece"
 msgstr "Okular nicht gefunden"
 
-#: PiFinder/server.py:880
+#: PiFinder/server.py:887
 msgid "set as active eyepiece."
 msgstr "Als aktives Okular gesetzt."
 
-#: PiFinder/server.py:974
+#: PiFinder/server.py:981
 msgid "Equipment Imported, restart your PiFinder to use this new data"
 msgstr "Ausrüstung importiert, bitte PiFinder neustarten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:978
+#: PiFinder/server.py:985
 #, python-format
 msgid "%s entries were skipped because DeepskyLog had no usable values for them."
 msgstr ""
 "%s Einträge wurden übersprungen, weil DeepskyLog keine verwendbaren Werte"
 " dafür hatte."
 
-#: PiFinder/server.py:1000 PiFinder/server.py:1017
+#: PiFinder/server.py:1007 PiFinder/server.py:1024
 msgid "Edit Eyepiece"
 msgstr "Okular editieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1041
+#: PiFinder/server.py:1048
 #, python-format
 msgid "Could not save eyepiece: %s"
 msgstr "Okular konnte nicht gespeichert werden: %s"
 
-#: PiFinder/server.py:1047
+#: PiFinder/server.py:1054
 msgid "Eyepiece added, restart your PiFinder to use"
 msgstr "Okular hinzugefügt, bitte PiFinder neustarten"
 
-#: PiFinder/server.py:1063
+#: PiFinder/server.py:1070
 msgid "Eyepiece Deleted, restart your PiFinder to remove from menu"
 msgstr "Okular gelöscht, bitte PiFinder neustarten"
 
-#: PiFinder/server.py:1081 PiFinder/server.py:1100
+#: PiFinder/server.py:1088 PiFinder/server.py:1107
 msgid "Edit Instrument"
 msgstr "Instrument editieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1124
+#: PiFinder/server.py:1131
 #, python-format
 msgid "Could not save instrument: %s"
 msgstr "Instrument konnte nicht gespeichert werden: %s"
 
-#: PiFinder/server.py:1130
+#: PiFinder/server.py:1137
 msgid "Instrument Added, restart your PiFinder to use"
 msgstr "Instrument hinzugefügt, bitte PiFinder neustarten"
 
-#: PiFinder/server.py:1146
+#: PiFinder/server.py:1153
 msgid "Instrument Deleted, restart your PiFinder to remove from menu"
 msgstr "Instrument gelöscht, bitte PiFinder neustarten"
 
-#: PiFinder/server.py:1170 views/base.html:21 views/base.html:35
+#: PiFinder/server.py:1177 views/base.html:21 views/base.html:39
 #: views/obs_object.html:15
 msgid "Observations"
 msgstr "Beobachtungen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1196
+#: PiFinder/server.py:1203
 msgid "Observing Night"
 msgstr "Beobachtungsnacht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1254
+#: PiFinder/server.py:1261
 #, python-brace-format
 msgid "Not found: {norad}"
 msgstr "Nicht gefunden: {norad}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1291
+#: PiFinder/server.py:1298
 msgid "The file is too large. The limit is 1 MB."
 msgstr "Die Datei ist zu groß. Die Grenze ist 1 MB."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1311
+#: PiFinder/server.py:1318
 #, python-brace-format
 msgid "Saved {count}: {names}"
 msgstr "{count} gespeichert: {names}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1315
+#: PiFinder/server.py:1322
 msgid "Paste element sets or give a NORAD number"
 msgstr "Bahnelemente einfügen oder eine NORAD-Nummer angeben"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1331
+#: PiFinder/server.py:1338
 #, python-brace-format
 msgid "Deleted {norad}"
 msgstr "{norad} gelöscht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1345
+#: PiFinder/server.py:1352
 #, python-brace-format
 msgid "Select {name} first"
 msgstr "Zuerst {name} auswählen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1370
+#: PiFinder/server.py:1377
 #, python-brace-format
 msgid "Disabled {name}"
 msgstr "{name} deaktiviert"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1371
+#: PiFinder/server.py:1378
 #, python-brace-format
 msgid "Enabled {name}"
 msgstr "{name} aktiviert"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1532
+#: PiFinder/server.py:1539
 #, python-brace-format
 msgid "Preset {name} saved, settings applied"
 msgstr "Voreinstellung {name} gespeichert, Einstellungen übernommen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1536
+#: PiFinder/server.py:1543
 msgid "Settings applied"
 msgstr "Einstellungen übernommen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1548
+#: PiFinder/server.py:1555
 msgid "Unknown preset"
 msgstr "Unbekannte Voreinstellung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1553
+#: PiFinder/server.py:1560
 #, python-brace-format
 msgid "Preset {name} applied"
 msgstr "Voreinstellung {name} übernommen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1567
+#: PiFinder/server.py:1574
 msgid "Unparking"
 msgstr "Entparken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1576
+#: PiFinder/server.py:1583
 #, python-brace-format
 msgid "Preset {name} deleted"
 msgstr "Voreinstellung {name} gelöscht"
 
-#: PiFinder/server.py:1587 PiFinder/server.py:1690 views/base.html:28
-#: views/base.html:42
+#: PiFinder/server.py:1594 PiFinder/server.py:1697 views/base.html:31
+#: views/base.html:48
 msgid "Logs"
 msgstr "Logs"
 
-#: PiFinder/server.py:1690
+#: PiFinder/server.py:1697
 msgid "Error creating log archive"
 msgstr "Fehler beim zippen der Logs"
 
-#: PiFinder/server.py:1726 views/restart_pifinder.html:6
+#: PiFinder/server.py:1733 views/restart_pifinder.html:6
 msgid "Restarting PiFinder"
 msgstr "PiFinder Neustart..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1767 views/base.html:26 views/base.html:40
+#: PiFinder/server.py:1774 views/base.html:32 views/base.html:49
 #: views/data.html:69
 msgid "Data"
 msgstr "Daten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1811
+#: PiFinder/server.py:1818
 msgid "No file provided"
 msgstr "Keine Datei angegeben"
 
-#: PiFinder/server.py:1907
+#: PiFinder/server.py:1914
 msgid "Restart PiFinder"
 msgstr "PiFinder Neustart..."
 
@@ -1412,27 +1524,18 @@ msgstr "{icon} STERN WÄHLEN"
 msgid "{icon} SAVE / 0 CANCEL"
 msgstr "{icon} SPEICHERN / 0 ABBR"
 
-#: PiFinder/ui/align.py:300 PiFinder/ui/chart.py:1036
+#: PiFinder/ui/align.py:303 PiFinder/ui/chart.py:1036
 msgid "Can't plot"
 msgstr "keine Anz."
 
-#: PiFinder/ui/align.py:309 PiFinder/ui/chart.py:1045 PiFinder/ui/log.py:167
-#: PiFinder/ui/object_list.py:688 PiFinder/ui/object_list.py:723
+#: PiFinder/ui/align.py:312 PiFinder/ui/chart.py:1045 PiFinder/ui/log.py:167
+#: PiFinder/ui/object_list.py:746 PiFinder/ui/object_list.py:772
 msgid "No Solve Yet"
 msgstr "kein Platesolve"
 
-#: PiFinder/ui/align.py:420 PiFinder/ui/object_details.py:1646
+#: PiFinder/ui/align.py:423 PiFinder/ui/object_details.py:1655
 msgid "Aligning..."
 msgstr "Justage..."
-
-#: PiFinder/ui/align.py:428 PiFinder/ui/align_daytime.py:312
-#: PiFinder/ui/object_details.py:1654
-msgid "Aligned!"
-msgstr "Justiert!"
-
-#: PiFinder/ui/align.py:430
-msgid "Alignment failed"
-msgstr "Justage abgebrochen"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/align_daytime.py:98
@@ -1460,8 +1563,8 @@ msgstr "{icon} SPEICHERN  0 ABBR"
 msgid "AUTO"
 msgstr "AUTO"
 
-#: PiFinder/ui/base.py:301 PiFinder/ui/dateentry.py:166
-#: PiFinder/ui/locationentry.py:222 PiFinder/ui/timeentry.py:178
+#: PiFinder/ui/base.py:301 PiFinder/ui/dateentry.py:167
+#: PiFinder/ui/locationentry.py:222 PiFinder/ui/timeentry.py:176
 msgid " Cancel"
 msgstr " Abbruch"
 
@@ -1494,20 +1597,20 @@ msgid "Shutting Down"
 msgstr "Ausschalten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:238
+#: PiFinder/ui/callbacks.py:245
 msgid "Reconnecting"
 msgstr "Verbinde neu"
 
-#: PiFinder/ui/callbacks.py:256 PiFinder/ui/callbacks.py:264
+#: PiFinder/ui/callbacks.py:263 PiFinder/ui/callbacks.py:271
 msgid "Restarting..."
 msgstr "Neustart..."
 
-#: PiFinder/ui/callbacks.py:273
+#: PiFinder/ui/callbacks.py:280
 msgid "Switching cam"
 msgstr "andere Kamera"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:275
+#: PiFinder/ui/callbacks.py:282
 msgid ""
 "Cam switch\n"
 "failed"
@@ -1515,15 +1618,15 @@ msgstr ""
 "Kamerawechsel\n"
 "fehlgeschlagen"
 
-#: PiFinder/ui/callbacks.py:376
+#: PiFinder/ui/callbacks.py:383
 msgid "WiFi to AP"
 msgstr "WLAN AP"
 
-#: PiFinder/ui/callbacks.py:382
+#: PiFinder/ui/callbacks.py:389
 msgid "WiFi to Client"
 msgstr "WLAN Client"
 
-#: PiFinder/ui/callbacks.py:409
+#: PiFinder/ui/callbacks.py:416
 #, python-brace-format
 msgid ""
 "{lat:.2f}, {lon:.2f}\n"
@@ -1533,20 +1636,20 @@ msgstr ""
 "{alt}m hoch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:416
+#: PiFinder/ui/callbacks.py:423
 msgid "Location Reset"
 msgstr "Ort zurücksetzen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:421
+#: PiFinder/ui/callbacks.py:428
 msgid "Time/Date Reset"
 msgstr "Zeit/Datum zurücks."
 
-#: PiFinder/ui/callbacks.py:428
+#: PiFinder/ui/callbacks.py:435
 msgid "No location lock"
 msgstr "Ort nicht gesetzt"
 
-#: PiFinder/ui/callbacks.py:442
+#: PiFinder/ui/callbacks.py:449
 #, python-brace-format
 msgid ""
 "Saved\n"
@@ -1555,23 +1658,18 @@ msgstr ""
 "{name}\n"
 "gespeichert"
 
-#: PiFinder/ui/callbacks.py:446 PiFinder/ui/gpsstatus.py:79
+#: PiFinder/ui/callbacks.py:453 PiFinder/ui/gpsstatus.py:79
 #: PiFinder/ui/location_list.py:136 views/location_form.html:6
 #: views/locations.html:117
 msgid "Location Name"
 msgstr "Ort setzen"
 
-#: PiFinder/ui/callbacks.py:449 PiFinder/ui/gpsstatus.py:82
+#: PiFinder/ui/callbacks.py:456 PiFinder/ui/gpsstatus.py:82
 #, python-brace-format
 msgid "Loc {number}"
 msgstr "Ort {number}"
 
-#: PiFinder/ui/callbacks.py:483
-#, python-brace-format
-msgid "Time: {time}"
-msgstr "Zeit: {time}"
-
-#: PiFinder/ui/callbacks.py:502
+#: PiFinder/ui/callbacks.py:480
 #, python-brace-format
 msgid ""
 "{date}\n"
@@ -1581,7 +1679,7 @@ msgstr ""
 "{time}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/callbacks.py:522
+#: PiFinder/ui/callbacks.py:500
 #, python-brace-format
 msgid ""
 "User object created\n"
@@ -1590,7 +1688,7 @@ msgstr ""
 "Objekt erstellt\n"
 "{name}"
 
-#: PiFinder/ui/callbacks.py:668
+#: PiFinder/ui/callbacks.py:646
 msgid ""
 "Checking GPS\n"
 "config..."
@@ -1598,7 +1696,7 @@ msgstr ""
 "Überprüfen GPS\n"
 "Konfiguration..."
 
-#: PiFinder/ui/callbacks.py:673
+#: PiFinder/ui/callbacks.py:651
 msgid ""
 "GPS config\n"
 "updated"
@@ -1606,7 +1704,7 @@ msgstr ""
 "GPS Konfiguration\n"
 "aktualisiert"
 
-#: PiFinder/ui/callbacks.py:675
+#: PiFinder/ui/callbacks.py:653
 msgid ""
 "GPS config\n"
 "OK"
@@ -1614,7 +1712,7 @@ msgstr ""
 "GPS Konfiguration\n"
 "Ok"
 
-#: PiFinder/ui/callbacks.py:678
+#: PiFinder/ui/callbacks.py:656
 msgid ""
 "GPS config\n"
 "failed"
@@ -1660,11 +1758,11 @@ msgid "Update"
 msgstr "Aktualisieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/data_packs.py:87 PiFinder/ui/help/content.py:339
+#: PiFinder/ui/data_packs.py:87 PiFinder/ui/help/content.py:356
 #: PiFinder/ui/location_list.py:31 views/data.html:118 views/data.html:123
-#: views/data.html:166 views/locations.html:95 views/locations.html:201
-#: views/mount.html:196 views/network_item.html:14 views/network_item.html:18
-#: views/satellites.html:28
+#: views/data.html:166 views/dev_skysim.html:233 views/locations.html:95
+#: views/locations.html:201 views/mount.html:196 views/network_item.html:14
+#: views/network_item.html:18 views/satellites.html:28
 msgid "Delete"
 msgstr "Löschen"
 
@@ -1675,11 +1773,11 @@ msgstr "Wiederholen"
 
 #: PiFinder/ui/data_packs.py:89 PiFinder/ui/help/content.py:62
 #: PiFinder/ui/help/content.py:314 PiFinder/ui/menu_structure.py:387
-#: PiFinder/ui/menu_structure.py:1503 PiFinder/ui/menu_structure.py:1516
+#: PiFinder/ui/menu_structure.py:1527 PiFinder/ui/menu_structure.py:1540
 #: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325
-#: views/data.html:124 views/data.html:151 views/edit_eyepiece.html:67
-#: views/edit_instrument.html:113 views/equipment.html:58
-#: views/location_form.html:77 views/locations.html:187
+#: views/data.html:124 views/data.html:151 views/dev_skysim.html:50
+#: views/edit_eyepiece.html:67 views/edit_instrument.html:113
+#: views/equipment.html:58 views/location_form.html:77 views/locations.html:187
 #: views/locations.html:200 views/network.html:76 views/network_item.html:19
 #: views/tools.html:97
 msgid "Cancel"
@@ -1748,7 +1846,7 @@ msgid "Hold {square} then {right}:"
 msgstr "{square} halten, dann {right}:"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/data_packs.py:169 PiFinder/ui/menu_structure.py:1381
+#: PiFinder/ui/data_packs.py:169 PiFinder/ui/menu_structure.py:1405
 msgid "Data packs"
 msgstr "Datenpakete"
 
@@ -1829,39 +1927,39 @@ msgstr "Größe: {size}"
 msgid "Free: {size}"
 msgstr "Frei: {size}"
 
-#: PiFinder/ui/dateentry.py:26
+#: PiFinder/ui/dateentry.py:27
 msgid "yyyy"
 msgstr "jjjj"
 
-#: PiFinder/ui/dateentry.py:27 PiFinder/ui/timeentry.py:28
+#: PiFinder/ui/dateentry.py:28 PiFinder/ui/timeentry.py:26
 msgid "mm"
 msgstr "mm"
 
-#: PiFinder/ui/dateentry.py:28 PiFinder/ui/locationentry.py:34
+#: PiFinder/ui/dateentry.py:29 PiFinder/ui/locationentry.py:34
 #: PiFinder/ui/locationentry.py:41
 msgid "dd"
 msgstr "tt"
 
-#: PiFinder/ui/dateentry.py:141
+#: PiFinder/ui/dateentry.py:142
 msgid "Enter Local Date"
 msgstr "lok. Datum eingeben"
 
-#: PiFinder/ui/dateentry.py:159 PiFinder/ui/timeentry.py:171
+#: PiFinder/ui/dateentry.py:160 PiFinder/ui/timeentry.py:169
 msgid " Done"
 msgstr " Fertig"
 
-#: PiFinder/ui/dateentry.py:173 PiFinder/ui/locationentry.py:232
-#: PiFinder/ui/timeentry.py:185
+#: PiFinder/ui/dateentry.py:174 PiFinder/ui/locationentry.py:232
+#: PiFinder/ui/timeentry.py:183
 msgid "󰍴 Delete/Previous"
 msgstr "󰍴 Löschen/Zurück"
 
-#: PiFinder/ui/dateentry.py:236 PiFinder/ui/locationentry.py:346
-#: PiFinder/ui/polar_align.py:526 PiFinder/ui/timeentry.py:259
+#: PiFinder/ui/dateentry.py:253 PiFinder/ui/locationentry.py:346
+#: PiFinder/ui/polar_align.py:1173 PiFinder/ui/timeentry.py:255
 msgid "Cancelled"
 msgstr "Abgebrochen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/dateentry.py:250 PiFinder/ui/timeentry.py:277
+#: PiFinder/ui/dateentry.py:267 PiFinder/ui/timeentry.py:263
 msgid ""
 "Set location\n"
 "first"
@@ -1917,8 +2015,8 @@ msgstr "akkurat"
 msgid "Precise"
 msgstr "präzise"
 
-#: PiFinder/ui/gpsstatus.py:46 views/gps.html:84 views/mount.html:163
-#: views/network.html:74
+#: PiFinder/ui/gpsstatus.py:46 views/dev_skysim.html:134 views/gps.html:84
+#: views/mount.html:163 views/network.html:74
 msgid "Save"
 msgstr "Speichern"
 
@@ -2035,13 +2133,14 @@ msgstr "Datum:  {date}"
 msgid "From:  {location_source}"
 msgstr "Quelle: {location_source}"
 
-#: PiFinder/ui/location_list.py:18 PiFinder/ui/menu_structure.py:1355
+#: PiFinder/ui/location_list.py:18 PiFinder/ui/menu_structure.py:1380
 #: views/locations.html:86
 msgid "Load Location"
 msgstr "Ort laden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/location_list.py:29 PiFinder/ui/menu_structure.py:1481
+#: PiFinder/ui/location_list.py:29 PiFinder/ui/menu_structure.py:1505
+#: views/dev_skysim.html:125 views/dev_skysim.html:230
 msgid "Load"
 msgstr "Laden"
 
@@ -2113,11 +2212,11 @@ msgid "󰍴 Delete  󰐕 E/W"
 msgstr "󰍴 Löschen  󰐕 O/W"
 
 #: PiFinder/ui/locationentry.py:312 PiFinder/ui/locationentry.py:324
-#: PiFinder/ui/menu_structure.py:1351
+#: PiFinder/ui/menu_structure.py:1376
 msgid "Enter Coords"
 msgstr "Koord eingeben"
 
-#: PiFinder/ui/log.py:24 PiFinder/ui/object_details.py:1814
+#: PiFinder/ui/log.py:24 PiFinder/ui/object_details.py:1823
 msgid "LOG"
 msgstr "Loggen"
 
@@ -2369,7 +2468,7 @@ msgstr "Justieren"
 msgid "Align (Day)"
 msgstr "Justieren (Tag)"
 
-#: PiFinder/ui/menu_structure.py:319 PiFinder/ui/menu_structure.py:1342
+#: PiFinder/ui/menu_structure.py:319 PiFinder/ui/menu_structure.py:1367
 msgid "GPS Status"
 msgstr "GPS Status"
 
@@ -2395,8 +2494,8 @@ msgid "Recent"
 msgstr "Letzte..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:360 PiFinder/ui/obs_list.py:31
-#: PiFinder/ui/obs_list.py:56
+#: PiFinder/ui/menu_structure.py:360 PiFinder/ui/obs_list.py:72
+#: PiFinder/ui/obs_list.py:97
 msgid "Obs Lists"
 msgstr "Beob.-Listen"
 
@@ -2417,8 +2516,8 @@ msgstr "Filter setzen"
 msgid "Reset All"
 msgstr "Zurücksetzen"
 
-#: PiFinder/ui/menu_structure.py:384 PiFinder/ui/menu_structure.py:1502
-#: PiFinder/ui/menu_structure.py:1513
+#: PiFinder/ui/menu_structure.py:384 PiFinder/ui/menu_structure.py:1526
+#: PiFinder/ui/menu_structure.py:1537
 msgid "Confirm"
 msgstr "Bestätigen"
 
@@ -2469,7 +2568,7 @@ msgstr "Schnell"
 
 #: PiFinder/ui/menu_structure.py:645 PiFinder/ui/menu_structure.py:669
 #: PiFinder/ui/menu_structure.py:788 PiFinder/ui/menu_structure.py:812
-#: PiFinder/ui/menu_structure.py:836 PiFinder/ui/menu_structure.py:1318
+#: PiFinder/ui/menu_structure.py:836 PiFinder/ui/menu_structure.py:1343
 msgid "Medium"
 msgstr "Mittel"
 
@@ -2566,12 +2665,12 @@ msgid "Reticle"
 msgstr "Fadenkreuz"
 
 #: PiFinder/ui/menu_structure.py:784 PiFinder/ui/menu_structure.py:808
-#: PiFinder/ui/menu_structure.py:832 PiFinder/ui/menu_structure.py:1314
+#: PiFinder/ui/menu_structure.py:832 PiFinder/ui/menu_structure.py:1339
 msgid "Low"
 msgstr "Niedrig"
 
 #: PiFinder/ui/menu_structure.py:792 PiFinder/ui/menu_structure.py:816
-#: PiFinder/ui/menu_structure.py:840 PiFinder/ui/menu_structure.py:1322
+#: PiFinder/ui/menu_structure.py:840 PiFinder/ui/menu_structure.py:1347
 msgid "High"
 msgstr "Hoch"
 
@@ -2845,161 +2944,171 @@ msgstr "9600 (Standard)"
 msgid "115200 (UBlox-10)"
 msgstr "115200 (Ublox-10)"
 
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:1297
+msgid "GoTo Names"
+msgstr "GoTo-Namen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1309
+msgid "Mount Network"
+msgstr "Montierung im Netz"
+
+#: PiFinder/ui/menu_structure.py:1322
 msgid "IMU Sensit."
 msgstr "IMU Sensit."
 
-#: PiFinder/ui/menu_structure.py:1309
+#: PiFinder/ui/menu_structure.py:1334
 msgid "Very Low"
 msgstr "Sehr klein"
 
-#: PiFinder/ui/menu_structure.py:1334 views/satellites.html:280
+#: PiFinder/ui/menu_structure.py:1359 views/satellites.html:280
 msgid "Status"
 msgstr "Status"
 
-#: PiFinder/ui/menu_structure.py:1337
+#: PiFinder/ui/menu_structure.py:1362
 msgid "Place & Time"
 msgstr "Ort & Zeit"
 
-#: PiFinder/ui/menu_structure.py:1346
+#: PiFinder/ui/menu_structure.py:1371
 msgid "Set Location"
 msgstr "Ort setzen"
 
-#: PiFinder/ui/menu_structure.py:1359 views/location_form.html:76
+#: PiFinder/ui/menu_structure.py:1384 views/location_form.html:76
 msgid "Save Location"
 msgstr "Ort speichern"
 
-#: PiFinder/ui/menu_structure.py:1365
+#: PiFinder/ui/menu_structure.py:1390
 msgid "Set Time/Date"
 msgstr "Zeit/Datum setzen"
 
-#: PiFinder/ui/menu_structure.py:1372
+#: PiFinder/ui/menu_structure.py:1396
 msgid "Reset Location"
 msgstr "Ort resetten"
 
-#: PiFinder/ui/menu_structure.py:1374
+#: PiFinder/ui/menu_structure.py:1398
 msgid "Reset Time/Date"
 msgstr "Rest Zeit/Datum"
 
-#: PiFinder/ui/menu_structure.py:1379
+#: PiFinder/ui/menu_structure.py:1403
 msgid "Console"
 msgstr "Konsole"
 
-#: PiFinder/ui/menu_structure.py:1380
+#: PiFinder/ui/menu_structure.py:1404
 msgid "Software Upd"
 msgstr "Update Softw"
 
-#: PiFinder/ui/menu_structure.py:1383
+#: PiFinder/ui/menu_structure.py:1407
 msgid "Test Mode"
 msgstr "Test Modus"
 
-#: PiFinder/ui/menu_structure.py:1388
+#: PiFinder/ui/menu_structure.py:1412
 msgid "Experimental"
 msgstr "Experimentell"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1394
+#: PiFinder/ui/menu_structure.py:1418
 msgid "Polar Align"
 msgstr "Polausricht."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1399
+#: PiFinder/ui/menu_structure.py:1423
 msgid "Dev Tools"
 msgstr "Entw.-Tools"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1404
+#: PiFinder/ui/menu_structure.py:1428
 msgid "Dev Mode"
 msgstr "Entw.-Modus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1414
+#: PiFinder/ui/menu_structure.py:1438
 msgid "Show FPS"
 msgstr "FPS zeigen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1425
+#: PiFinder/ui/menu_structure.py:1449
 msgid "Screen Off"
 msgstr "Display aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1438 PiFinder/ui/telemetry_list.py:28
+#: PiFinder/ui/menu_structure.py:1462 PiFinder/ui/telemetry_list.py:28
 msgid "Telemetry"
 msgstr "Telemetrie"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1443
+#: PiFinder/ui/menu_structure.py:1467
 msgid "Record"
 msgstr "Aufnahme"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1448
+#: PiFinder/ui/menu_structure.py:1472
 msgid "Sections"
 msgstr "Bereiche"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1454
+#: PiFinder/ui/menu_structure.py:1478
 msgid "IMU"
 msgstr "IMU"
 
-#: PiFinder/ui/menu_structure.py:1455 PiFinder/ui/sqm.py:25
+#: PiFinder/ui/menu_structure.py:1479 PiFinder/ui/sqm.py:29
 msgid "SQM"
 msgstr "SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1456
+#: PiFinder/ui/menu_structure.py:1480
 msgid "Solves"
 msgstr "Lösungen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1458
+#: PiFinder/ui/menu_structure.py:1482
 msgid "Targets"
 msgstr "Ziele"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1462
+#: PiFinder/ui/menu_structure.py:1486
 msgid "Images"
 msgstr "Bilder"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1468
+#: PiFinder/ui/menu_structure.py:1492
 msgid "Max Size"
 msgstr "Max. Größe"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1473
+#: PiFinder/ui/menu_structure.py:1497
 msgid "250 MB"
 msgstr "250 MB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1474
+#: PiFinder/ui/menu_structure.py:1498
 msgid "500 MB"
 msgstr "500 MB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1475
+#: PiFinder/ui/menu_structure.py:1499
 msgid "1 GB"
 msgstr "1 GB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1476
+#: PiFinder/ui/menu_structure.py:1500
 msgid "2 GB"
 msgstr "2 GB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1477
+#: PiFinder/ui/menu_structure.py:1501
 msgid "Unlimited"
 msgstr "Unbegrenzt"
 
-#: PiFinder/ui/menu_structure.py:1491
+#: PiFinder/ui/menu_structure.py:1515
 msgid "Power"
 msgstr "Ein/Aus"
 
-#: PiFinder/ui/menu_structure.py:1497
+#: PiFinder/ui/menu_structure.py:1521
 msgid "Shutdown"
 msgstr "Ausschalten"
 
-#: PiFinder/ui/menu_structure.py:1507
+#: PiFinder/ui/menu_structure.py:1531
 msgid "Restart"
 msgstr "Neu starten"
 
@@ -3039,7 +3148,7 @@ msgid "GOTO"
 msgstr "GOTO"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:313 PiFinder/ui/help/content.py:382
+#: PiFinder/ui/help/content.py:313 PiFinder/ui/help/content.py:399
 #: PiFinder/ui/mount_page.py:126
 msgid "Next"
 msgstr "Weiter"
@@ -3245,255 +3354,255 @@ msgstr "Gr:{obj_mag}"
 msgid "Sz:{size}"
 msgstr "D:{size}"
 
-#: PiFinder/ui/object_details.py:581
+#: PiFinder/ui/object_details.py:587
 msgid "  Not Logged"
 msgstr "  Nicht geloggt"
 
-#: PiFinder/ui/object_details.py:583
+#: PiFinder/ui/object_details.py:589
 #, python-brace-format
 msgid "  {logs} Logs"
 msgstr "  {logs} Logs"
 
-#: PiFinder/ui/object_details.py:1207
+#: PiFinder/ui/object_details.py:1216
 #, python-brace-format
 msgid "yet{elipsis}"
 msgstr "Lösung{elipsis}"
 
-#: PiFinder/ui/object_details.py:1227
+#: PiFinder/ui/object_details.py:1236
 #, python-brace-format
 msgid "for GPS{elipsis}"
 msgstr "nach GPS{elipsis}"
 
-#: PiFinder/ui/object_details.py:1241 PiFinder/ui/object_details.py:1269
+#: PiFinder/ui/object_details.py:1250 PiFinder/ui/object_details.py:1278
 msgid "Calculating"
 msgstr "berechne..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1247
+#: PiFinder/ui/object_details.py:1256
 msgid "positions"
 msgstr "Positionen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1275
+#: PiFinder/ui/object_details.py:1284
 msgid "position"
 msgstr "Position"
 
-#: PiFinder/ui/object_details.py:1471
+#: PiFinder/ui/object_details.py:1480
 msgid "Contrast Reserve"
 msgstr "Kontrast Reserve"
 
-#: PiFinder/ui/object_details.py:1497
+#: PiFinder/ui/object_details.py:1506
 msgid "No contrast data"
 msgstr "Keine Kontrast Daten"
 
-#: PiFinder/ui/object_details.py:1506
+#: PiFinder/ui/object_details.py:1515
 msgid "CR measures object"
 msgstr "KR misst die Objekt"
 
 #. TRANSLATORS: Contrast reserve explanation line 1
-#: PiFinder/ui/object_details.py:1509
+#: PiFinder/ui/object_details.py:1518
 msgid "visibility based on"
 msgstr "Sichtbarkeit basierend auf"
 
 #. TRANSLATORS: Contrast reserve explanation line 2
-#: PiFinder/ui/object_details.py:1512
+#: PiFinder/ui/object_details.py:1521
 msgid "sky brightness,"
 msgstr "der Himmelshelligkeit"
 
 #. TRANSLATORS: Contrast reserve explanation line 3
-#: PiFinder/ui/object_details.py:1515
+#: PiFinder/ui/object_details.py:1524
 msgid "telescope, and EP."
 msgstr "Teleskop, und Okular"
 
-#: PiFinder/ui/object_details.py:1656
+#: PiFinder/ui/object_details.py:1665
 msgid "Too Far"
 msgstr "zu weit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1932
+#: PiFinder/ui/object_details.py:1941
 msgid "Stop mount"
 msgstr "Montierung stoppen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:1947
+#: PiFinder/ui/object_details.py:1956
 msgid "Init mount"
 msgstr "Montierung init."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:2015
+#: PiFinder/ui/object_details.py:2024
 msgid "After unpark"
 msgstr "Ab Entparken"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:2026
+#: PiFinder/ui/object_details.py:2035
 msgid "End of list"
 msgstr "Listenende"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:2026
+#: PiFinder/ui/object_details.py:2035
 msgid "Start of list"
 msgstr "Listenanfang"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:2083
+#: PiFinder/ui/object_details.py:2092
 msgid "Goto"
 msgstr "Goto"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_details.py:2118
+#: PiFinder/ui/object_details.py:2127
 msgid "Sync mount"
 msgstr "Montierung synchr."
 
-#: PiFinder/ui/object_list.py:143
+#: PiFinder/ui/object_list.py:166
 msgid "Catalog"
 msgstr "Katalog"
 
-#: PiFinder/ui/object_list.py:144
+#: PiFinder/ui/object_list.py:167
 msgid "Nearby"
 msgstr "Nächster"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:145
+#: PiFinder/ui/object_list.py:168
 msgid "Brightest"
 msgstr "Hellste"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:147
+#: PiFinder/ui/object_list.py:170
 msgid "Distance"
 msgstr "Entfernung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:148
+#: PiFinder/ui/object_list.py:171
 msgid "Opposition"
 msgstr "Opposition"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:243 PiFinder/ui/sat_groups.py:240
+#: PiFinder/ui/object_list.py:266 PiFinder/ui/sat_groups.py:240
 msgid "No groups"
 msgstr "Keine Gruppen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:243 PiFinder/ui/sat_groups.py:240
+#: PiFinder/ui/object_list.py:266 PiFinder/ui/sat_groups.py:240
 msgid "selected"
 msgstr "ausgewählt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:250
+#: PiFinder/ui/object_list.py:273
 #, python-brace-format
 msgid "and {count} more"
 msgstr "und {count} weitere"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:251 PiFinder/ui/sat_groups.py:76
+#: PiFinder/ui/object_list.py:274 PiFinder/ui/sat_groups.py:76
 #: PiFinder/ui/sat_groups.py:105 views/satellites.html:8
 msgid "Download failed"
 msgstr "Download fehlgeschlagen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:253
+#: PiFinder/ui/object_list.py:276
 msgid "No data yet"
 msgstr "Noch keine Daten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:255
+#: PiFinder/ui/object_list.py:278
 msgid "Sets too old"
 msgstr "Daten zu alt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:265
+#: PiFinder/ui/object_list.py:288
 msgid "OBJECTS"
 msgstr "OBJEKTE"
 
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:339
-msgid "OPP"
-msgstr "OPP"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:341
-msgid "PASS"
-msgstr "ÜBERFL"
-
-#: PiFinder/ui/object_list.py:347
+#: PiFinder/ui/object_list.py:362
 msgid "Sort"
 msgstr "Sortieren"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:350
+#: PiFinder/ui/object_list.py:365
 msgid "MAG"
 msgstr "MAG"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:355
+#: PiFinder/ui/object_list.py:370
 msgid "NEAR"
 msgstr "NAH"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:365
+#: PiFinder/ui/object_list.py:380
 msgid "STD"
 msgstr "STD"
 
-#: PiFinder/ui/object_list.py:372
+#: PiFinder/ui/object_list.py:387
 msgid "Filter"
 msgstr "Filter"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:459
+#: PiFinder/ui/object_list.py:451
+msgid "OPP"
+msgstr "OPP"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:453
+msgid "PASS"
+msgstr "ÜBERFL"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:507
 msgid "ID"
 msgstr "ID"
 
-#: PiFinder/ui/object_list.py:467
+#: PiFinder/ui/object_list.py:515
 msgid "Refresh"
 msgstr "Aktualis."
 
-#: PiFinder/ui/object_list.py:638 PiFinder/ui/software.py:1351
+#: PiFinder/ui/object_list.py:686 PiFinder/ui/software.py:1351
 msgid "Downloading..."
 msgstr "Herunterladen..."
 
-#: PiFinder/ui/object_list.py:640
+#: PiFinder/ui/object_list.py:688
 msgid "No GPS lock"
 msgstr "Kein GPS"
 
-#: PiFinder/ui/object_list.py:642
+#: PiFinder/ui/object_list.py:690
 msgid "Calculating..."
 msgstr "Berechne..."
 
-#: PiFinder/ui/object_list.py:645 PiFinder/ui/software.py:1494
+#: PiFinder/ui/object_list.py:693 PiFinder/ui/software.py:1494
 msgid "Loading..."
 msgstr "Laden..."
 
-#: PiFinder/ui/object_list.py:653
+#: PiFinder/ui/object_list.py:701
 msgid "No objects"
 msgstr "Keine Objekte"
 
 #. TRANSLATORS: no objects in object list (1/2)
-#: PiFinder/ui/object_list.py:654
+#: PiFinder/ui/object_list.py:702
 msgid "match filter"
 msgstr "gefiltert"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:657
+#: PiFinder/ui/object_list.py:705
 #, python-brace-format
 msgid "{count} satellites"
 msgstr "{count} Satelliten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:659
+#: PiFinder/ui/object_list.py:707
 #, python-brace-format
 msgid "{count} objects"
 msgstr "{count} Objekte"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:660
+#: PiFinder/ui/object_list.py:708
 msgid "none match"
 msgstr "keiner passt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/object_list.py:660
+#: PiFinder/ui/object_list.py:708
 msgid "the filter"
 msgstr "zum Filter"
 
-#: PiFinder/ui/object_list.py:680
+#: PiFinder/ui/object_list.py:728
 #, python-brace-format
 msgid ""
 "Sorting by\n"
@@ -3502,27 +3611,27 @@ msgstr ""
 "Sortieren nach\n"
 "{sort_order}"
 
-#: PiFinder/ui/object_list.py:1039
+#: PiFinder/ui/object_list.py:1092
 #, python-brace-format
 msgid "{catalog_info_1} obj"
 msgstr "{catalog_info_1} Obj"
 
-#: PiFinder/ui/object_list.py:1045
+#: PiFinder/ui/object_list.py:1098
 #, python-brace-format
 msgid ", {catalog_info_2}d old"
 msgstr ", {catalog_info_2}d alt"
 
-#: PiFinder/ui/object_list.py:1058
+#: PiFinder/ui/object_list.py:1111
 #, python-brace-format
 msgid "Sort: {sort_order}"
 msgstr "Sort.: {sort_order}"
 
-#: PiFinder/ui/object_list.py:1462
+#: PiFinder/ui/object_list.py:1525
 msgid "Refreshing..."
 msgstr "Erneuern..."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/obs_list.py:118
+#: PiFinder/ui/obs_list.py:45
 #, python-brace-format
 msgid ""
 "Error loading\n"
@@ -3532,7 +3641,7 @@ msgstr ""
 "{parsed} verarbeitet"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/obs_list.py:124
+#: PiFinder/ui/obs_list.py:51
 #, python-brace-format
 msgid ""
 "{name}\n"
@@ -3542,248 +3651,537 @@ msgstr ""
 "{matched}/{parsed} Objekte"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:72
+#: PiFinder/ui/polar_align.py:133
 msgid "POLAR ALIGN"
 msgstr "POLAUSRICHT."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:92
+#: PiFinder/ui/polar_align.py:176
 msgid "REDO PT"
 msgstr "PKT NEU"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:94
+#: PiFinder/ui/polar_align.py:178
 msgid "STATS"
 msgstr "WERTE"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:229 PiFinder/ui/polar_align.py:550
-msgid "Need GPS lock"
-msgstr "GPS-Fix nötig"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:235 PiFinder/ui/polar_align.py:552
+#: PiFinder/ui/polar_align.py:262 PiFinder/ui/polar_align.py:642
+#: PiFinder/ui/polar_align.py:1207
 msgid "Rotate more"
 msgstr "Mehr drehen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:314
+#: PiFinder/ui/polar_align.py:408
+msgid "The mount moves."
+msgstr "Montierung fährt."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:408
+msgid "Wait for it."
+msgstr "Bitte warten."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: {low} and {high} are pole distances in degrees
+#: PiFinder/ui/polar_align.py:412
+#, python-brace-format
+msgid "Aim {low}-{high}° from"
+msgstr "{low}-{high}° vom Pol"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:413 PiFinder/ui/polar_align.py:422
+msgid "the pole."
+msgstr "weg zielen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:418
+msgid "Aim nearer the"
+msgstr "Näher zum Pol"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:418
+msgid "pole."
+msgstr "zielen."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: {angle} is the distance from the pole in degrees
+#: PiFinder/ui/polar_align.py:420
+#, python-brace-format
+msgid "Pole {angle}° far"
+msgstr "Pol {angle}° weit"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:422
+msgid "Aim farther from"
+msgstr "Weiter vom Pol"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: {angle} is the distance from the pole in degrees
+#: PiFinder/ui/polar_align.py:424
+#, python-brace-format
+msgid "Pole {angle}° near"
+msgstr "Pol {angle}° nah"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: {angle} is the distance from the pole in degrees
+#: PiFinder/ui/polar_align.py:427
+#, python-brace-format
+msgid "Pole {angle}° OK"
+msgstr "Pol {angle}° OK"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:470
+msgid "Too low: aim higher"
+msgstr "Zu tief: höher zielen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:472
+msgid "No room to turn: press 5"
+msgstr "Kein Platz zum Drehen: 5 drücken"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:487 PiFinder/ui/polar_align.py:531
+msgid "Mount lost"
+msgstr "Montierung weg"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:537
+msgid "Mount did not answer"
+msgstr "Montierung antwortet nicht"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:755
+msgid "MOUNT PA"
+msgstr "MONT. PA"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:755
 msgid "PLATFORM PA"
 msgstr "PLATTFORM PA"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:322
-msgid "Solve 2-3 points,"
-msgstr "2-3 Punkte lösen,"
+#: PiFinder/ui/polar_align.py:762
+msgid "Solve 3 points."
+msgstr "3 Punkte lösen."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:323
-msgid "rotating platform"
-msgstr "Plattform dabei"
+#: PiFinder/ui/polar_align.py:763
+msgid "The mount turns"
+msgstr "Die Montierung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:324
+#: PiFinder/ui/polar_align.py:764
+msgid "its RA axis"
+msgstr "dreht ihre RA-Achse"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:765 PiFinder/ui/polar_align.py:772
 msgid "between them."
 msgstr "drehen."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:325
+#: PiFinder/ui/polar_align.py:766
+msgid "Equatorial only."
+msgstr "Nur äquatorial."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:770
+msgid "Solve 2-3 points,"
+msgstr "2-3 Punkte lösen,"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:771
+msgid "rotating platform"
+msgstr "Plattform dabei"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:773
 msgid "Do not move scope"
 msgstr "Teleskop nicht"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:326
+#: PiFinder/ui/polar_align.py:774
 msgid "on the mount."
 msgstr "bewegen."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:330
+#: PiFinder/ui/polar_align.py:778
 msgid "GPS: waiting..."
 msgstr "GPS: warten..."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
-#: PiFinder/ui/polar_align.py:332
+#: PiFinder/ui/polar_align.py:780
 #, python-brace-format
 msgid "{icon} START"
 msgstr "{icon} START"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:339
+#: PiFinder/ui/polar_align.py:787
 msgid "POINT"
 msgstr "PUNKT"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:347
-msgid "Aim away from"
-msgstr "Weg vom Pol"
+#: PiFinder/ui/polar_align.py:793
+msgid "MOUNT"
+msgstr "MONT."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:348
-msgid "the pole, wait"
-msgstr "zielen, auf"
+#: PiFinder/ui/polar_align.py:793
+msgid "PLATFORM"
+msgstr "PLATTF."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:349
-msgid "for a solve."
-msgstr "Lösung warten."
+#: PiFinder/ui/polar_align.py:812
+msgid "Mount lost."
+msgstr "Montierung weg."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:353
+#: PiFinder/ui/polar_align.py:813
+msgid "Connect it, then"
+msgstr "Verbinden, dann"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:814
+msgid "try again."
+msgstr "neu versuchen."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: {angle} is the turn in degrees since the last
+#. point.
+#: PiFinder/ui/polar_align.py:821
+#, python-brace-format
+msgid "Turned {angle}°."
+msgstr "{angle}° gedreht."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:824
+msgid "Capture here, or"
+msgstr "Hier aufnehmen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:824
+msgid "turn the rest."
+msgstr "oder Rest drehen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:825
+msgid "5 TURN"
+msgstr "5 DREHEN"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:827
+msgid "Capture here."
+msgstr "Hier aufnehmen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:830
+msgid "The mount did"
+msgstr "Die Montierung hat"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:831
+msgid "not finish the"
+msgstr "die RA-Drehung"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:832
+msgid "RA turn."
+msgstr "nicht beendet."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:835
+msgid "No room to turn."
+msgstr "Kein Drehraum."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:837
+msgid "Solve with the"
+msgstr "Mit den Punkten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:837
+msgid "points so far."
+msgstr "bisher lösen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:839
+msgid "Cancel and"
+msgstr "Abbrechen und"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:839
+msgid "start again."
+msgstr "neu beginnen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:846
+msgid "Capture at this"
+msgstr "An dieser Stelle"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:847
+msgid "position."
+msgstr "aufnehmen."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:851
 msgid "Rotate platform"
 msgstr "Plattform drehen,"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:354
-msgid "10° or more."
-msgstr "10° oder mehr."
+#. TRANSLATORS: {step} is the minimum rotation in degrees
+#: PiFinder/ui/polar_align.py:853
+#, python-brace-format
+msgid "{step}° or more."
+msgstr "{step}° oder mehr."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:358
-msgid "Rotate further"
-msgstr "Weiter drehen"
+#. TRANSLATORS: {step} is the minimum rotation in degrees
+#: PiFinder/ui/polar_align.py:858
+#, python-brace-format
+msgid "Rotate {step}° more"
+msgstr "Noch {step}° drehen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:359
+#: PiFinder/ui/polar_align.py:859
 msgid "or solve now."
 msgstr "oder jetzt lösen."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:365
+#: PiFinder/ui/polar_align.py:865
 msgid "Solve"
 msgstr "Lösung"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:368
+#: PiFinder/ui/polar_align.py:868
 msgid "No recent solve"
 msgstr "Keine akt. Lösung"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {square} is the SQUARE button glyph, {minus}
 #. is the MINUS button glyph.
-#: PiFinder/ui/polar_align.py:374
+#: PiFinder/ui/polar_align.py:874
 #, python-brace-format
 msgid "{square} CAPTURE  {minus} CANCEL"
 msgstr "{square} AUFN.  {minus} ABBR"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:378
+#. TRANSLATORS: hint bar; {minus} is the MINUS button glyph
+#: PiFinder/ui/polar_align.py:881 PiFinder/ui/polar_align.py:891
+#, python-brace-format
+msgid "{minus} CANCEL"
+msgstr "{minus} ABBRECHEN"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: hint bar; {square} is the SQUARE button glyph,
+#. {minus} is the MINUS button glyph.
+#: PiFinder/ui/polar_align.py:885
+#, python-brace-format
+msgid "{square} TURN  {minus} CANCEL"
+msgstr "{square} DREHEN  {minus} ABBR"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:893
+msgid "5 GOTO START"
+msgstr "5 GOTO-START"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:896
+msgid "0 SOLVE"
+msgstr "0 LÖSEN"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:896
 msgid "0 SOLVE NOW"
 msgstr "0 JETZT LÖSEN"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:385
+#: PiFinder/ui/polar_align.py:904
+msgid "TURNING RA"
+msgstr "DREHE RA"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:912 views/dev_skysim.html:79
+#: views/dev_skysim.html:106
+msgid "Point"
+msgstr "Punkt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:913
+msgid "Keep clear of"
+msgstr "Abstand halten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:914
+msgid "the telescope."
+msgstr "vom Teleskop."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: hint bar; {icon} is the MINUS button glyph
+#: PiFinder/ui/polar_align.py:918
+#, python-brace-format
+msgid "{icon} STOP"
+msgstr "{icon} STOPP"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:925
 msgid "CAPTURING"
 msgstr "AUFNAHME"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:393
+#: PiFinder/ui/polar_align.py:933
 msgid "Hold still,"
 msgstr "Still halten,"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:394
+#: PiFinder/ui/polar_align.py:934
 msgid "waiting for"
 msgstr "warte auf"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:395
+#: PiFinder/ui/polar_align.py:935
 msgid "camera solve."
 msgstr "Kamera-Lösung."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {icon} is the MINUS button glyph
 #. TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
-#: PiFinder/ui/polar_align.py:399 PiFinder/ui/polar_align.py:471
-#: PiFinder/ui/polar_align.py:501
+#: PiFinder/ui/polar_align.py:939 PiFinder/ui/polar_align.py:1017
+#: PiFinder/ui/polar_align.py:1051
 #, python-brace-format
 msgid "{icon} BACK"
 msgstr "{icon} ZURÜCK"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:407
+#: PiFinder/ui/polar_align.py:951
 msgid "ok"
 msgstr "ok"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:409
+#: PiFinder/ui/polar_align.py:953
 msgid "mid"
 msgstr "mittel"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:410
+#: PiFinder/ui/polar_align.py:954
 msgid "bad"
 msgstr "schl."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:415 PiFinder/ui/polar_align.py:482
+#: PiFinder/ui/polar_align.py:959 PiFinder/ui/polar_align.py:1032
 msgid "pt"
 msgstr "Pkt"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: hint bar; {square} is the SQUARE button glyph, {minus}
 #. is the MINUS button glyph.
-#: PiFinder/ui/polar_align.py:429
+#: PiFinder/ui/polar_align.py:975
 #, python-brace-format
 msgid "{square} REDO  {minus} CANCEL"
 msgstr "{square} NEU  {minus} ABBR"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:469
+#: PiFinder/ui/polar_align.py:1015
 msgid "No result yet"
 msgstr "Noch kein Erg."
 
-#: PiFinder/ui/polar_align.py:478
+#: PiFinder/ui/polar_align.py:1024
 msgid "RA/Dec"
 msgstr "RA/Dec"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:478
+#: PiFinder/ui/polar_align.py:1024
 msgid "3-axis"
 msgstr "3 Achsen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:485
+#: PiFinder/ui/polar_align.py:1035
 msgid "Fit"
 msgstr "Güte"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:488
+#: PiFinder/ui/polar_align.py:1038
 msgid "Axis"
 msgstr "Achse"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:498
+#: PiFinder/ui/polar_align.py:1048
 msgid "time"
 msgstr "Zeit"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:498
+#: PiFinder/ui/polar_align.py:1048
 msgid "sec"
 msgstr "Sek"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:548
-msgid "Need 2 points"
-msgstr "2 Punkte nötig"
+#: PiFinder/ui/polar_align.py:1071
+msgid "Connect the mount"
+msgstr "Montierung verbinden"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:562 PiFinder/ui/polar_align.py:569
+#: PiFinder/ui/polar_align.py:1074
+msgid "Unpark the mount"
+msgstr "Montierung entparken"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1077
+msgid "Wait: mount moves"
+msgstr "Warten: Montierung fährt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1104
+msgid "No start found: aim by hand"
+msgstr "Kein Start gefunden: von Hand zielen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1115
+msgid "GoTo start"
+msgstr "GoTo zum Start"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1136
+msgid "No room: press 0 to solve"
+msgstr "Kein Platz: 0 zum Lösen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1138
+msgid "No room: press - to cancel"
+msgstr "Kein Platz: - zum Abbrechen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1203
+msgid "Capture 2 points first"
+msgstr "Erst 2 Punkte aufnehmen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1222 PiFinder/ui/polar_align.py:1231
 msgid "Roll Off"
 msgstr "Roll Aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:562 PiFinder/ui/polar_align.py:569
+#: PiFinder/ui/polar_align.py:1222 PiFinder/ui/polar_align.py:1231
 msgid "Roll On"
 msgstr "Roll Ein"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:577
-msgid "No points"
-msgstr "Keine Pkte"
+#: PiFinder/ui/polar_align.py:1246
+msgid "Wait for the turn"
+msgstr "Auf die Drehung warten"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/polar_align.py:583
+#: PiFinder/ui/polar_align.py:1249
+msgid "Wait for the capture"
+msgstr "Auf die Aufnahme warten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1252
+msgid "Capture a point first"
+msgstr "Erst einen Punkt aufnehmen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:1259
 msgid "Dropped point"
 msgstr "Pkt verworfen"
 
@@ -4201,68 +4599,68 @@ msgid "No release notes"
 msgstr "Keine Notizen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/sqm.py:42
+#: PiFinder/ui/sqm.py:46
 msgid "CALIB"
 msgstr "KALIB"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/sqm.py:48
+#: PiFinder/ui/sqm.py:52
 msgid "SWEEP"
 msgstr "SCAN"
 
-#: PiFinder/ui/sqm.py:100
+#: PiFinder/ui/sqm.py:106
 msgid "NO SQM DATA"
 msgstr "KEINE SQM DATEN"
 
-#: PiFinder/ui/sqm.py:128 PiFinder/ui/sqm.py:215 views/obs_macros.html:35
+#: PiFinder/ui/sqm.py:134 PiFinder/ui/sqm.py:221 views/obs_macros.html:35
 #: views/obs_night_log.html:40
 msgid "mag/arcsec²"
 msgstr "mag/arcsek²"
 
-#: PiFinder/ui/sqm.py:147 PiFinder/ui/sqm.py:250
+#: PiFinder/ui/sqm.py:153 PiFinder/ui/sqm.py:256
 #, python-brace-format
 msgid "Bortle {bc}"
 msgstr "Bortle {bc}"
 
-#: PiFinder/ui/sqm.py:156
+#: PiFinder/ui/sqm.py:162
 msgid "BACK"
 msgstr "ZURÜCK"
 
-#: PiFinder/ui/sqm.py:157
+#: PiFinder/ui/sqm.py:163
 msgid "SCROLL"
 msgstr "ROLLEN"
 
-#: PiFinder/ui/sqm.py:170
+#: PiFinder/ui/sqm.py:176
 #, python-brace-format
 msgid "{s}s ago"
 msgstr "vor {s}s"
 
-#: PiFinder/ui/sqm.py:172
+#: PiFinder/ui/sqm.py:178
 #, python-brace-format
 msgid "{m}m ago"
 msgstr "vor {m}m"
 
-#: PiFinder/ui/sqm.py:256
+#: PiFinder/ui/sqm.py:262
 msgid "DETAILS"
 msgstr "DETAILS"
 
-#: PiFinder/ui/sqm.py:311
+#: PiFinder/ui/sqm.py:317
 msgid "SQM Calibration"
 msgstr "SQM Kalibration"
 
-#: PiFinder/ui/sqm.py:323
+#: PiFinder/ui/sqm.py:329
 msgid "SQM Sweep"
 msgstr "SQM Sweep"
 
-#: PiFinder/ui/sqm.py:345
+#: PiFinder/ui/sqm.py:351
 msgid "Excellent Dark-Sky Site"
 msgstr "Exzellenter Dunkelhimmel"
 
-#: PiFinder/ui/sqm.py:350
+#: PiFinder/ui/sqm.py:356
 msgid "The zodiacal light is visible and colorful. Gegenschein readily visible."
 msgstr "Das Zodiakallicht ist sichtbar und farbenfroh. Gegenschein gut sichtbar."
 
-#: PiFinder/ui/sqm.py:353
+#: PiFinder/ui/sqm.py:359
 msgid ""
 "The Scorpius and Sagittarius regions of the Milky Way cast obvious "
 "shadows."
@@ -4270,19 +4668,19 @@ msgstr ""
 "Die Skorpion- und Schütze-Regionen der Milchstraße werfen deutliche "
 "Schatten."
 
-#: PiFinder/ui/sqm.py:355
+#: PiFinder/ui/sqm.py:361
 msgid "M33 is a direct naked-eye object. Airglow readily visible."
 msgstr "M33 ist direkt mit bloßem Auge sichtbar. Airglow gut sichtbar."
 
-#: PiFinder/ui/sqm.py:356
+#: PiFinder/ui/sqm.py:362
 msgid "Abundant stars make faint constellations hard to distinguish."
 msgstr "Zahlreiche Sterne erschweren das Erkennen schwacher Sternbilder."
 
-#: PiFinder/ui/sqm.py:361
+#: PiFinder/ui/sqm.py:367
 msgid "Typical Truly Dark Site"
 msgstr "Typischer Wirklich Dunkler Himmel"
 
-#: PiFinder/ui/sqm.py:366
+#: PiFinder/ui/sqm.py:372
 msgid ""
 "The zodiacal light is distinctly yellowish and bright enough to cast "
 "shadows at dusk and dawn."
@@ -4290,25 +4688,25 @@ msgstr ""
 "Das Zodiakallicht ist deutlich gelblich und hell genug, um bei Dämmerung "
 "Schatten zu werfen."
 
-#: PiFinder/ui/sqm.py:368
+#: PiFinder/ui/sqm.py:374
 msgid "Clouds appear as dark silhouettes against the sky."
 msgstr "Wolken erscheinen als dunkle Silhouetten gegen den Himmel."
 
-#: PiFinder/ui/sqm.py:369
+#: PiFinder/ui/sqm.py:375
 msgid "The summer Milky Way is highly structured. M33 easily visible."
 msgstr "Die Sommer-Milchstraße ist stark strukturiert. M33 leicht sichtbar."
 
-#: PiFinder/ui/sqm.py:374
+#: PiFinder/ui/sqm.py:380
 msgid "Rural Sky"
 msgstr "Ländlicher Himmel"
 
-#: PiFinder/ui/sqm.py:379
+#: PiFinder/ui/sqm.py:385
 msgid "The zodiacal light is striking in spring and autumn, color still visible."
 msgstr ""
 "Das Zodiakallicht ist im Frühling und Herbst auffällig, Farben noch "
 "sichtbar."
 
-#: PiFinder/ui/sqm.py:382
+#: PiFinder/ui/sqm.py:388
 msgid ""
 "Some light pollution at horizon. Clouds illuminated near horizon, dark "
 "overhead."
@@ -4316,27 +4714,27 @@ msgstr ""
 "Etwas Lichtverschmutzung am Horizont. Wolken am Horizont beleuchtet, "
 "dunkel im Zenit."
 
-#: PiFinder/ui/sqm.py:384
+#: PiFinder/ui/sqm.py:390
 msgid "The summer Milky Way still appears complex."
 msgstr "Die Sommer-Milchstraße erscheint noch komplex."
 
-#: PiFinder/ui/sqm.py:385
+#: PiFinder/ui/sqm.py:391
 msgid "Several Messier objects remain naked-eye visible."
 msgstr "Mehrere Messier-Objekte bleiben mit bloßem Auge sichtbar."
 
-#: PiFinder/ui/sqm.py:390
+#: PiFinder/ui/sqm.py:396
 msgid "Brighter Rural"
 msgstr "Hellerer Ländlicher Himmel"
 
-#: PiFinder/ui/sqm.py:395
+#: PiFinder/ui/sqm.py:401
 msgid "Zodiacal light still visible but doesn't extend halfway to zenith."
 msgstr "Zodiakallicht noch sichtbar, aber reicht nicht bis zur Hälfte zum Zenit."
 
-#: PiFinder/ui/sqm.py:397
+#: PiFinder/ui/sqm.py:403
 msgid "Light pollution domes apparent in multiple directions."
 msgstr "Lichtverschmutzungskuppeln in mehreren Richtungen sichtbar."
 
-#: PiFinder/ui/sqm.py:399
+#: PiFinder/ui/sqm.py:405
 msgid ""
 "The Milky Way well above the horizon is still impressive, but lacks "
 "detail."
@@ -4344,121 +4742,121 @@ msgstr ""
 "Die Milchstraße hoch über dem Horizont ist noch beeindruckend, aber ohne "
 "Details."
 
-#: PiFinder/ui/sqm.py:401
+#: PiFinder/ui/sqm.py:407
 msgid "M33 difficult to see."
 msgstr "M33 schwer zu sehen."
 
-#: PiFinder/ui/sqm.py:406
+#: PiFinder/ui/sqm.py:412
 msgid "Semi-Suburban/Transition Sky"
 msgstr "Halbvorstädtischer/Übergangshimmel"
 
-#: PiFinder/ui/sqm.py:411
+#: PiFinder/ui/sqm.py:417
 msgid "Clouds have a grayish glow at zenith and appear bright toward city domes."
 msgstr ""
 "Wolken haben ein gräuliches Leuchten im Zenit und erscheinen hell zu "
 "Stadtkuppeln hin."
 
-#: PiFinder/ui/sqm.py:413
+#: PiFinder/ui/sqm.py:419
 msgid "Milky Way only vaguely visible 10-15° above horizon."
 msgstr "Milchstraße nur vage sichtbar 10-15° über dem Horizont."
 
-#: PiFinder/ui/sqm.py:414
+#: PiFinder/ui/sqm.py:420
 msgid "Great Rift observable overhead."
 msgstr "Großer Riss im Zenit beobachtbar."
 
-#: PiFinder/ui/sqm.py:419
+#: PiFinder/ui/sqm.py:425
 msgid "Suburban Sky"
 msgstr "Vorstädtischer Himmel"
 
-#: PiFinder/ui/sqm.py:424
+#: PiFinder/ui/sqm.py:430
 msgid "Only hints of zodiacal light seen on best nights in autumn and spring."
 msgstr ""
 "Nur Andeutungen von Zodiakallicht in den besten Nächten in Herbst und "
 "Frühling."
 
-#: PiFinder/ui/sqm.py:426
+#: PiFinder/ui/sqm.py:432
 msgid "Light pollution visible in most, if not all, directions."
 msgstr "Lichtverschmutzung in den meisten, wenn nicht allen Richtungen sichtbar."
 
-#: PiFinder/ui/sqm.py:427
+#: PiFinder/ui/sqm.py:433
 msgid "Clouds noticeably brighter than the sky."
 msgstr "Wolken merklich heller als der Himmel."
 
-#: PiFinder/ui/sqm.py:428
+#: PiFinder/ui/sqm.py:434
 msgid "Milky Way invisible near horizon, looks washed out overhead."
 msgstr "Milchstraße am Horizont unsichtbar, im Zenit ausgewaschen."
 
-#: PiFinder/ui/sqm.py:433
+#: PiFinder/ui/sqm.py:439
 msgid "Bright Suburban Sky"
 msgstr "Heller Vorstädtischer Himmel"
 
-#: PiFinder/ui/sqm.py:437
+#: PiFinder/ui/sqm.py:443
 msgid "The zodiacal light is invisible."
 msgstr "Das Zodiakallicht ist unsichtbar."
 
-#: PiFinder/ui/sqm.py:439
+#: PiFinder/ui/sqm.py:445
 msgid "Light pollution makes sky within 35° of horizon glow grayish white."
 msgstr ""
 "Lichtverschmutzung lässt Himmel innerhalb 35° vom Horizont grauweiß "
 "leuchten."
 
-#: PiFinder/ui/sqm.py:442
+#: PiFinder/ui/sqm.py:448
 msgid "The Milky Way is only visible near the zenith. M33 undetectable."
 msgstr "Die Milchstraße ist nur nahe dem Zenit sichtbar. M33 nicht erkennbar."
 
-#: PiFinder/ui/sqm.py:444
+#: PiFinder/ui/sqm.py:450
 msgid "M31 modestly apparent. Surroundings easily visible."
 msgstr "M31 bescheiden erkennbar. Umgebung leicht sichtbar."
 
-#: PiFinder/ui/sqm.py:449
+#: PiFinder/ui/sqm.py:455
 msgid "Suburban/Urban Transition"
 msgstr "Vorstädtisch/Städtischer Übergang"
 
-#: PiFinder/ui/sqm.py:453
+#: PiFinder/ui/sqm.py:459
 msgid "Light pollution makes the entire sky light gray."
 msgstr "Lichtverschmutzung macht den gesamten Himmel hellgrau."
 
-#: PiFinder/ui/sqm.py:454
+#: PiFinder/ui/sqm.py:460
 msgid "Strong light sources evident in all directions."
 msgstr "Starke Lichtquellen in allen Richtungen erkennbar."
 
-#: PiFinder/ui/sqm.py:455
+#: PiFinder/ui/sqm.py:461
 msgid "The Milky Way is nearly or totally invisible."
 msgstr "Die Milchstraße ist fast oder völlig unsichtbar."
 
-#: PiFinder/ui/sqm.py:456
+#: PiFinder/ui/sqm.py:462
 msgid "M31 and M44 may be glimpsed, but with no detail."
 msgstr "M31 und M44 können erahnt werden, aber ohne Details."
 
-#: PiFinder/ui/sqm.py:461
+#: PiFinder/ui/sqm.py:467
 msgid "City Sky"
 msgstr "Stadthimmel"
 
-#: PiFinder/ui/sqm.py:465
+#: PiFinder/ui/sqm.py:471
 msgid "The sky is light gray or orange—one can easily read."
 msgstr "Der Himmel ist hellgrau oder orange—man kann leicht lesen."
 
-#: PiFinder/ui/sqm.py:466
+#: PiFinder/ui/sqm.py:472
 msgid "Stars forming recognizable patterns may vanish entirely."
 msgstr "Sterne die erkennbare Muster bilden können völlig verschwinden."
 
-#: PiFinder/ui/sqm.py:467
+#: PiFinder/ui/sqm.py:473
 msgid "Only bright Messier objects can be detected with telescopes."
 msgstr "Nur helle Messier-Objekte können mit Teleskopen erkannt werden."
 
-#: PiFinder/ui/sqm.py:472
+#: PiFinder/ui/sqm.py:478
 msgid "Inner-City Sky"
 msgstr "Innerstädtischer Himmel"
 
-#: PiFinder/ui/sqm.py:476
+#: PiFinder/ui/sqm.py:482
 msgid "The sky is brilliantly lit."
 msgstr "Der Himmel ist hell erleuchtet."
 
-#: PiFinder/ui/sqm.py:477
+#: PiFinder/ui/sqm.py:483
 msgid "Many stars forming constellations invisible."
 msgstr "Viele Sterne die Sternbilder bilden sind unsichtbar."
 
-#: PiFinder/ui/sqm.py:479
+#: PiFinder/ui/sqm.py:485
 msgid ""
 "Only the Moon, planets, bright satellites, and a few of the brightest "
 "star clusters observable."
@@ -4467,7 +4865,7 @@ msgstr ""
 "Sternhaufen sind beobachtbar."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/sqm_calibration.py:64 PiFinder/ui/sqm_calibration.py:215
+#: PiFinder/ui/sqm_calibration.py:68 PiFinder/ui/sqm_calibration.py:223
 msgid "SQM CAL"
 msgstr "SQM KAL"
 
@@ -4512,7 +4910,7 @@ msgstr ""
 msgid "Select None"
 msgstr "Alle abwähl."
 
-#: PiFinder/ui/text_menu.py:287
+#: PiFinder/ui/text_menu.py:288
 msgid "Select All"
 msgstr "Alle anwähl."
 
@@ -4521,7 +4919,7 @@ msgstr "Alle anwähl."
 msgid "Input"
 msgstr "Eingabe"
 
-#: PiFinder/ui/help/content.py:341 PiFinder/ui/textentry.py:224
+#: PiFinder/ui/help/content.py:358 PiFinder/ui/textentry.py:224
 msgid "Results"
 msgstr "Ergebnisse"
 
@@ -4533,15 +4931,15 @@ msgstr "Ort eingeben:"
 msgid "Search"
 msgstr "Suche"
 
-#: PiFinder/ui/timeentry.py:27
+#: PiFinder/ui/timeentry.py:25
 msgid "hh"
 msgstr "hh"
 
-#: PiFinder/ui/timeentry.py:29
+#: PiFinder/ui/timeentry.py:27
 msgid "ss"
 msgstr "ss"
 
-#: PiFinder/ui/timeentry.py:133
+#: PiFinder/ui/timeentry.py:131
 msgid "Enter Local Time"
 msgstr "lok Zeit eingeben"
 
@@ -4761,7 +5159,7 @@ msgid "MENU HELP"
 msgstr "HILFE MENÜ"
 
 #: PiFinder/ui/help/content.py:203 PiFinder/ui/help/content.py:285
-#: PiFinder/ui/help/content.py:360
+#: PiFinder/ui/help/content.py:377
 msgid "Scroll"
 msgstr "Scrollen"
 
@@ -4784,7 +5182,7 @@ msgid "MOUNT HELP"
 msgstr "HILFE MONTIERUNG"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:221
+#: PiFinder/ui/help/content.py:221 views/dev_skysim.html:232
 msgid "Stop"
 msgstr "Stopp"
 
@@ -4794,7 +5192,7 @@ msgid "Next/Prev"
 msgstr "Weiter/Zurück"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:223
+#: PiFinder/ui/help/content.py:223 views/dev_skysim.html:49
 msgid "GoTo"
 msgstr "GoTo"
 
@@ -4936,54 +5334,95 @@ msgid "Solve Now"
 msgstr "Jetzt lösen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:321
-msgid ""
-"Aligns an equatorial platform. Rotate the platform and take two or three "
-"solves."
-msgstr ""
-"Richtet eine äquatoriale Plattform aus. Drehen Sie die Plattform und "
-"machen Sie zwei oder drei Lösungen."
+#: PiFinder/ui/help/content.py:316
+msgid "GoTo/Turn"
+msgstr "GoTo/Drehen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:324
+#: PiFinder/ui/help/content.py:322
+msgid ""
+"Aligns the polar axis of an equatorial platform or mount. The first "
+"screen shows the mode."
+msgstr ""
+"Richtet die Polachse einer äquatorialen Plattform oder Montierung aus. "
+"Der erste Bildschirm zeigt den Modus."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:325
+msgid "PLATFORM PA: rotate the platform and take two or three solves."
+msgstr ""
+"PLATTFORM PA: Drehen Sie die Plattform und machen Sie zwei oder drei "
+"Lösungen."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon. MOUNT PA is
+#. the title of the first screen: use its translation.
+#: PiFinder/ui/help/content.py:329
+#, python-brace-format
+msgid ""
+"MOUNT PA needs mount control on and an equatorial mount. 5 sends the "
+"mount to a good start. Press {square} for the first solve. The mount "
+"turns its RA axis and takes two more solves."
+msgstr ""
+"MONT. PA braucht eingeschaltete Montierungssteuerung und eine äquatoriale"
+" Montierung. 5 fährt die Montierung zu einem guten Start. Drücken Sie "
+"{square} für die erste Lösung. Die Montierung dreht ihre RA-Achse und "
+"macht zwei weitere Lösungen."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {minus}. They show key icons.
+#. TURNING RA is a screen title: use its translation.
+#: PiFinder/ui/help/content.py:337
+#, python-brace-format
+msgid ""
+"Keep clear of the telescope while TURNING RA shows. {minus} stops the "
+"turn. {square} turns the rest, or captures there after 11° or more. 5 "
+"turns the rest."
+msgstr ""
+"Halten Sie Abstand zum Teleskop, solange DREHE RA angezeigt wird. {minus}"
+" stoppt die Drehung. {square} dreht den Rest, oder nimmt dort ab 11° auf."
+" 5 dreht den Rest."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:341
 msgid "Then turn the alt and az knobs until the arrows show 0."
 msgstr "Drehen Sie dann die Alt- und Az-Knöpfe, bis die Pfeile 0 zeigen."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
-#: PiFinder/ui/help/content.py:326
+#: PiFinder/ui/help/content.py:343
 #, python-brace-format
 msgid "Hold {square} for REDO PT, STATS and Roll."
 msgstr "Halten Sie {square} für PKT NEU, WERTE und Roll."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:335
+#: PiFinder/ui/help/content.py:352
 msgid "SEARCH HELP"
 msgstr "HILFE SUCHE"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:337
+#: PiFinder/ui/help/content.py:354
 msgid "Letters"
 msgstr "Buchstaben"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:338
+#: PiFinder/ui/help/content.py:355
 msgid "Space"
 msgstr "Leerzeichen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:340
+#: PiFinder/ui/help/content.py:357
 msgid "Symbols"
 msgstr "Symbole"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:346
+#: PiFinder/ui/help/content.py:363
 msgid "Press a number key more than once for its letters."
 msgstr "Drücken Sie eine Zifferntaste mehrmals für ihre Buchstaben."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
-#: PiFinder/ui/help/content.py:348
+#: PiFinder/ui/help/content.py:365
 #, python-brace-format
 msgid "Hold {square} and select Input to change the input method."
 msgstr ""
@@ -4991,23 +5430,23 @@ msgstr ""
 "ändern."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:357
+#: PiFinder/ui/help/content.py:374
 msgid "SQM HELP"
 msgstr "HILFE SQM"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:359
+#: PiFinder/ui/help/content.py:376
 msgid "Bortle"
 msgstr "Bortle"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:365
+#: PiFinder/ui/help/content.py:382
 msgid "Shows the sky brightness in mag/arcsec² and the Bortle class."
 msgstr "Zeigt die Himmelshelligkeit in mag/arcsec² und die Bortle-Klasse."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
-#: PiFinder/ui/help/content.py:368
+#: PiFinder/ui/help/content.py:385
 #, python-brace-format
 msgid ""
 "Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It"
@@ -5017,22 +5456,22 @@ msgstr ""
 "Assistenten. Er setzt Rauschgrund und Belichtung."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:371
+#: PiFinder/ui/help/content.py:388
 msgid "SWEEP takes test exposures at different camera settings."
 msgstr "SCAN macht Testbelichtungen mit verschiedenen Kameraeinstellungen."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:380
+#: PiFinder/ui/help/content.py:397
 msgid "SQM CAL HELP"
 msgstr "HILFE SQM KAL"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:383
+#: PiFinder/ui/help/content.py:400
 msgid "Skip/Cancel"
 msgstr "Übersp./Abbruch"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:389
+#: PiFinder/ui/help/content.py:406
 msgid ""
 "Follow the steps on the screen. Put the lens cap on for the dark frames. "
 "Remove it for the sky frames."
@@ -5043,7 +5482,7 @@ msgstr ""
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {left}. It shows a key icon.
-#: PiFinder/ui/help/content.py:393
+#: PiFinder/ui/help/content.py:410
 #, python-brace-format
 msgid "{left} leaves the wizard at any time."
 msgstr "{left} verlässt den Assistenten jederzeit."
@@ -5063,17 +5502,22 @@ msgid "GPS time lock"
 msgstr "GPS-Zeitfix"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/base.html:20 views/base.html:34
+#: views/base.html:20 views/base.html:38
 msgid "Network Setup"
 msgstr "Netzwerk-Setup"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/base.html:57
+#: views/base.html:27 views/base.html:46
+msgid "Dev"
+msgstr "Dev"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/base.html:64
 msgid "PiFinder User Guide"
 msgstr "PiFinder Handbuch"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/base.html:58
+#: views/base.html:65
 msgid "PiFinder Support Page"
 msgstr "PiFinder Support-Seite"
 
@@ -5233,6 +5677,522 @@ msgstr "Zeigt die ersten %s dieser Datei. Lade sie herunter, um alles zu sehen."
 #: views/data.html:176
 msgid "View"
 msgstr "Ansehen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:13 views/dev_skysim.html:227
+msgid "Off: solves come from the camera"
+msgstr "Aus: Lösungen kommen von der Kamera"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:19
+msgid "Set time and place"
+msgstr "Zeit und Ort setzen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:30
+msgid "Zoom in"
+msgstr "Vergrößern"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:31
+msgid "Zoom out"
+msgstr "Verkleinern"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:32
+msgid "Scope"
+msgstr "Teleskop"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:33
+msgid "Zenith"
+msgstr "Zenit"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:39
+msgid "Click on the map:"
+msgstr "Klick auf die Karte:"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:40
+msgid "Nothing"
+msgstr "Nichts"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:41
+msgid "Point the simulator"
+msgstr "Simulator ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:42
+msgid "Add a waypoint"
+msgstr "Wegpunkt hinzufügen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:43
+msgid "GoTo with the mount"
+msgstr "GoTo mit der Montierung"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:47
+msgid "Confirm each GoTo"
+msgstr "Jedes GoTo bestätigen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:51
+msgid "Stop the mount"
+msgstr "Montierung stoppen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:60
+msgid "Slew speed (°/s)"
+msgstr "Schwenkgeschwindigkeit (°/s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:64
+msgid "Stop time (s)"
+msgstr "Haltezeit (s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:68
+msgid "At the end:"
+msgstr "Am Ende:"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:69
+msgid "Stay on the last object"
+msgstr "Auf dem letzten Objekt bleiben"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:70
+msgid "Back to the first object, again"
+msgstr "Zurück zum ersten Objekt, neu"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:71
+msgid "Back through all objects, again"
+msgstr "Durch alle Objekte zurück, neu"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:72
+msgid "Stop the simulator"
+msgstr "Simulator stoppen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:74
+msgid "Earth turns: the telescope does not track"
+msgstr "Erde dreht sich: das Teleskop führt nicht nach"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:75
+msgid "Select each tour object on the PiFinder"
+msgstr "Jedes Tour-Objekt auf dem PiFinder auswählen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:78
+msgid "Tours"
+msgstr "Touren"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:80
+msgid "Trajectory"
+msgstr "Bahn"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:91
+msgid ""
+"A click on the map, or the RA and Dec below, points the simulated "
+"telescope. It then tracks."
+msgstr ""
+"Ein Klick auf die Karte oder RA und Dec unten richten das simulierte "
+"Teleskop aus. Dann führt es nach."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:93
+msgid "Jump"
+msgstr "Springen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:94
+msgid "Slew at the slew speed"
+msgstr "Mit Schwenkgeschwindigkeit schwenken"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:99
+msgid "RA (J2000)"
+msgstr "RA (J2000)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:103
+msgid "Dec (J2000)"
+msgstr "Dec (J2000)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:110
+msgid "Click the map for the start point, the waypoints and the end point."
+msgstr "Klicke auf die Karte für Startpunkt, Wegpunkte und Endpunkt."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:117
+msgid "Total duration (s)"
+msgstr "Gesamtdauer (s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:121
+msgid "Stop at each point (s)"
+msgstr "Halt an jedem Punkt (s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:126
+msgid "Undo"
+msgstr "Rückgängig"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:127
+msgid "Clear"
+msgstr "Löschen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:131
+msgid "Tour name"
+msgstr "Tourname"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:140
+msgid ""
+"Point, Trajectory and the tours use these values. The sky_sim settings of"
+" a tour or scenario win over them."
+msgstr ""
+"Zeigen, Bahn und die Touren nutzen diese Werte. Die sky_sim-Einstellungen"
+" einer Tour oder eines Szenarios haben Vorrang."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:144
+msgid "Noise (arcsec)"
+msgstr "Rauschen (Bogensek.)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:148
+msgid "Failure rate (0-1)"
+msgstr "Fehlerrate (0-1)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:152
+msgid "Pointing error RA (°)"
+msgstr "Ausrichtfehler RA (°)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:156
+msgid "Pointing error Dec (°)"
+msgstr "Ausrichtfehler Dec (°)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:160
+msgid "Solves per second"
+msgstr "Lösungen pro Sekunde"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:164
+msgid "Blur above (°/s)"
+msgstr "Unschärfe über (°/s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:228
+msgid "Run"
+msgstr "Start"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:229
+#, python-brace-format
+msgid "Run {name}"
+msgstr "{name} starten"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:231
+msgid "Load a tour, a scenario or a trajectory first."
+msgstr "Lade zuerst eine Tour, ein Szenario oder eine Bahn."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:235
+msgid "saved"
+msgstr "gespeichert"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:236
+msgid "observing list"
+msgstr "Beobachtungsliste"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:238
+msgid "Tours: observing lists (.pifinder)"
+msgstr "Touren: Beobachtungslisten (.pifinder)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:239
+msgid "Scenarios: sky conditions, no objects"
+msgstr "Szenarien: Himmelsbedingungen, ohne Objekte"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:240
+#, python-brace-format
+msgid "Its sky_sim settings win over the page: {values}."
+msgstr "Seine sky_sim-Einstellungen haben Vorrang vor der Seite: {values}."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:241
+msgid "No pointing"
+msgstr "Keine Ausrichtung"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:242
+msgid "No location: no horizon, no alt/az tours"
+msgstr "Kein Standort: kein Horizont, keine Alt/Az-Touren"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:243
+msgid "A click does nothing."
+msgstr "Ein Klick bewirkt nichts."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:244
+msgid ""
+"A click starts the simulator with a tracking telescope at that point. It "
+"jumps there at once."
+msgstr ""
+"Ein Klick startet den Simulator mit einem nachführenden Teleskop auf "
+"diesem Punkt. Es springt sofort dorthin."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:245
+#, python-brace-format
+msgid ""
+"A click moves the simulated telescope from its pointing to that point at "
+"{speed} °/s. Then it tracks."
+msgstr ""
+"Ein Klick bewegt das simulierte Teleskop von seiner Ausrichtung mit "
+"{speed} °/s zu diesem Punkt. Dann führt es nach."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:246
+msgid "Solves fail during the move: the slew speed is above the blur limit."
+msgstr ""
+"Lösungen schlagen während der Bewegung fehl: die Schwenkgeschwindigkeit "
+"liegt über der Unschärfegrenze."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:247
+msgid "There is no pointing now, so the telescope jumps."
+msgstr "Es gibt jetzt keine Ausrichtung, also springt das Teleskop."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:248
+#, python-brace-format
+msgid "It replaces the run of {name}."
+msgstr "Es ersetzt den Lauf von {name}."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:249
+#, python-brace-format
+msgid "A click adds waypoint {n} to the trajectory. Run it in the Trajectory tab."
+msgstr "Ein Klick fügt Wegpunkt {n} zur Bahn hinzu. Starte sie im Tab Bahn."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:250
+msgid ""
+"A click sends a GoTo to the mount. The mount syncs on the current solve, "
+"then slews. It refuses a target below the altitude limit."
+msgstr ""
+"Ein Klick sendet ein GoTo an die Montierung. Sie synchronisiert auf die "
+"aktuelle Lösung und schwenkt dann. Ziele unter der Höhengrenze lehnt sie "
+"ab."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:251
+msgid "You confirm each GoTo before the mount moves."
+msgstr "Du bestätigst jedes GoTo, bevor die Montierung sich bewegt."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:252
+msgid "The mount moves at once. This can be a real telescope."
+msgstr "Die Montierung bewegt sich sofort. Das kann ein echtes Teleskop sein."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:253
+msgid "No mount is connected. Connect one on the Mount page."
+msgstr "Keine Montierung verbunden. Verbinde eine auf der Seite Montierung."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:254
+msgid "The mount is parked. Unpark it on the Mount page."
+msgstr "Die Montierung ist geparkt. Entparke sie auf der Seite Montierung."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:255
+msgid ""
+"The simulator does not follow the mount now. Run a tour with the mount "
+"source, for example clouds."
+msgstr ""
+"Der Simulator folgt der Montierung jetzt nicht. Starte eine Tour mit der "
+"Quelle mount, zum Beispiel clouds."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:256
+msgid "The solves come from the camera."
+msgstr "Die Lösungen kommen von der Kamera."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:257
+msgid "Drag: move the map. Wheel or pinch: zoom."
+msgstr "Ziehen: Karte bewegen. Rad oder Zwei-Finger: Zoom."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:258
+msgid "click: point here"
+msgstr "Klick: hierhin ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:259
+msgid "click: add a waypoint"
+msgstr "Klick: Wegpunkt hinzufügen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:260
+msgid "click: GoTo here"
+msgstr "Klick: GoTo hierhin"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:261
+#, python-brace-format
+msgid "GoTo {position}?"
+msgstr "GoTo {position}?"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:262
+msgid "mount"
+msgstr "Montierung"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:263
+msgid "telescope"
+msgstr "Teleskop"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:264
+#, python-brace-format
+msgid "Starting {name}"
+msgstr "{name} startet"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:265
+#, python-brace-format
+msgid "Running {name}"
+msgstr "{name} läuft"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:266
+#, python-brace-format
+msgid "Done: {name} stays on {object}."
+msgstr "Fertig: {name} bleibt auf {object}."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:267
+msgid "It tracks it. Stop gives the solves back to the camera."
+msgstr "Es führt nach. Stopp gibt die Lösungen an die Kamera zurück."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:268
+msgid ""
+"It does not track: the sky drifts. Stop gives the solves back to the "
+"camera."
+msgstr ""
+"Es führt nicht nach: der Himmel wandert. Stopp gibt die Lösungen an die "
+"Kamera zurück."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:270
+msgid "At the end it stays on the last object."
+msgstr "Am Ende bleibt es auf dem letzten Objekt."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:271
+msgid "At the end it slews back to the first object and starts again."
+msgstr "Am Ende schwenkt es zurück zum ersten Objekt und beginnt neu."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:272
+msgid ""
+"At the end it goes back through all objects to the first one and starts "
+"again."
+msgstr "Am Ende geht es durch alle Objekte zurück zum ersten und beginnt neu."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:273
+msgid "At the end the simulator stops."
+msgstr "Am Ende stoppt der Simulator."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:275
+msgid ""
+"The earth turns: the telescope does not track, and the sky drifts through"
+" the view."
+msgstr ""
+"Die Erde dreht sich: das Teleskop führt nicht nach, und der Himmel "
+"wandert durch das Bild."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:276
+#, python-brace-format
+msgid "at {name}"
+msgstr "bei {name}"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:277
+#, python-brace-format
+msgid "to {name}"
+msgstr "zu {name}"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:278
+#, python-brace-format
+msgid "Observing list, {n} objects. Run loads it on the PiFinder."
+msgstr "Beobachtungsliste, {n} Objekte. Start lädt sie auf den PiFinder."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:279
+msgid "Observing list, 1 object. Run loads it on the PiFinder."
+msgstr "Beobachtungsliste, 1 Objekt. Start lädt sie auf den PiFinder."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:280
+msgid "Faster than the blur limit: solves fail while the telescope moves."
+msgstr ""
+"Schneller als die Unschärfegrenze: Lösungen schlagen fehl, solange das "
+"Teleskop sich bewegt."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:281
+msgid "The total duration must be longer than the stops."
+msgstr "Die Gesamtdauer muss länger als die Halte sein."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:282
+msgid "A trajectory needs 2 points or more."
+msgstr "Eine Bahn braucht 2 Punkte oder mehr."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:283
+msgid "Tour saved"
+msgstr "Tour gespeichert"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:284
+msgid "Bad RA or Dec"
+msgstr "RA oder Dec ungültig"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/dev_skysim.html:285
+msgid "Delete the tour?"
+msgstr "Tour löschen?"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/edit_eyepiece.html:7
@@ -6886,4 +7846,49 @@ msgstr "Ausführen"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "PARK MOUNT?"
 #~ msgstr "PARKEN?"
+
+#~ msgid "Time: {time}"
+#~ msgstr "Zeit: {time}"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Need GPS lock"
+#~ msgstr "GPS-Fix nötig"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Aim away from"
+#~ msgstr "Weg vom Pol"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "the pole, wait"
+#~ msgstr "zielen, auf"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "for a solve."
+#~ msgstr "Lösung warten."
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "10° or more."
+#~ msgstr "10° oder mehr."
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Rotate further"
+#~ msgstr "Weiter drehen"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "Need 2 points"
+#~ msgstr "2 Punkte nötig"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid "No points"
+#~ msgstr "Keine Pkte"
+
+# AI-TRANSLATED (claude): needs human review
+#~ msgid ""
+#~ "Aligns an equatorial platform. Rotate "
+#~ "the platform and take two or three"
+#~ " solves."
+#~ msgstr ""
+#~ "Richtet eine äquatoriale Plattform aus. "
+#~ "Drehen Sie die Plattform und machen "
+#~ "Sie zwei oder drei Lösungen."
 

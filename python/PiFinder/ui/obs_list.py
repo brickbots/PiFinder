@@ -8,7 +8,7 @@ SkySafari, CSV, Stellarium, Autostar, Argo Navis, NexTour, EQMOD, plain text.
 
 import os
 import logging
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
 
 if TYPE_CHECKING:
 
@@ -23,6 +23,47 @@ from PiFinder.ui.ui_utils import TextLayouterScroll
 from PiFinder import obslist
 
 logger = logging.getLogger("UI.ObsList")
+
+
+def open_observing_list(
+    list_name: str,
+    catalogs,
+    ui_state,
+    message: Callable[[str, float], None],
+    add_to_stack: Callable[[dict], None],
+) -> bool:
+    """Load an observing list, make it the observing list of the UI state
+    and open its object list. ``list_name`` is relative to the obslists
+    folder, or an absolute path. False if the list does not load."""
+    result = obslist.read_list(catalogs, list_name)
+    catalog_objects = result.get("catalog_objects", [])
+
+    parsed = result.get("objects_parsed", 0)
+    matched = len(catalog_objects)
+
+    if result["result"] != "success":
+        message(_("Error loading\n{parsed} parsed").format(parsed=parsed), 2)
+        return False
+
+    ui_state.set_observing_list(catalog_objects)
+    display_name = os.path.splitext(os.path.basename(list_name))[0]
+    message(
+        _("{name}\n{matched}/{parsed} objects").format(
+            name=display_name, matched=matched, parsed=parsed
+        ),
+        2,
+    )
+
+    object_list_def = {
+        "name": display_name,
+        "class": UIObjectList,
+        "objects": "custom",
+        "object_list": catalog_objects,
+        "filtered": True,
+        "label": "obs_list",
+    }
+    add_to_stack(object_list_def)
+    return True
 
 
 class UIObsList(UITextMenu):
@@ -107,35 +148,9 @@ class UIObsList(UITextMenu):
             return False
 
         list_name = item_def["value"]
-
-        result = obslist.read_list(self.catalogs, list_name)
-        catalog_objects = result.get("catalog_objects", [])
-
-        parsed = result.get("objects_parsed", 0)
-        matched = len(catalog_objects)
-
-        if result["result"] != "success":
-            self.message(_("Error loading\n{parsed} parsed").format(parsed=parsed), 2)
-            return False
-
-        self.ui_state.set_observing_list(catalog_objects)
-        display_name = os.path.splitext(os.path.basename(list_name))[0]
-        self.message(
-            _("{name}\n{matched}/{parsed} objects").format(
-                name=display_name, matched=matched, parsed=parsed
-            ),
-            2,
+        open_observing_list(
+            list_name, self.catalogs, self.ui_state, self.message, self.add_to_stack
         )
-
-        object_list_def = {
-            "name": display_name,
-            "class": UIObjectList,
-            "objects": "custom",
-            "object_list": catalog_objects,
-            "filtered": True,
-            "label": "obs_list",
-        }
-        self.add_to_stack(object_list_def)
         return False
 
     def key_left(self):
