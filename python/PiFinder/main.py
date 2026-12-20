@@ -17,16 +17,12 @@ import os
 # skyfield performance fix, see: https://rhodesmill.org/skyfield/accuracy-efficiency.html
 os.environ["OPENBLAS_NUM_THREADS"] = "1"
 os.environ["MKL_NUM_THREADS"] = "1"
-import time
 import queue
-import json
 import sys
 import logging
 import traceback
 import argparse
 from pathlib import Path
-from PIL import Image
-from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
@@ -50,116 +46,21 @@ from PiFinder.app.hardware import (
 from PiFinder.app.power import PowerManager
 from PiFinder.app.processes import Lazy, Supervisor, build_process_specs
 from PiFinder.app.queues import Queues
+from PiFinder.app.startup import (
+    UI_PRELOAD_MODULES,
+    UI_SWITCH_INTERVAL,
+    StateManager,
+    setup_dirs,
+    show_rollback_notice,
+)
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 
-from PiFinder.state import SharedStateObj, UIState
-
-
 from PiFinder.displays import get_display
-
-import PiFinder.manager_patch as patch
-
-from typing import Any, TYPE_CHECKING
-
-# Mypy i8n fix
-if TYPE_CHECKING:
-
-    def _(a) -> Any:
-        return a
 
 
 logger = logging.getLogger("main")
-
-# The UI uses these modules only after it shows the first screen.
-UI_PRELOAD_MODULES = [
-    "quaternion",
-    "pandas",
-    "sklearn.neighbors",
-    "pydeepskylog",
-    "scipy.ndimage",
-    "scipy.optimize",
-    "PiFinder.plot",
-    "PiFinder.nearby",
-]
-
-
-def rollback_cause(notice: Path) -> str:
-    """The "by" field of the watchdog's rollback notice, or "" when the
-    notice has none or cannot be read."""
-    try:
-        by = json.loads(notice.read_text()).get("by", "")
-    except (OSError, ValueError, AttributeError):
-        return ""
-    return by if isinstance(by, str) else ""
-
-
-def setup_dirs():
-    utils.create_path(Path(utils.data_dir))
-    utils.create_path(Path(utils.data_dir, "captures"))
-    utils.create_path(Path(utils.data_dir, "obslists"))
-    utils.create_path(Path(utils.data_dir, "screenshots"))
-    utils.create_path(Path(utils.data_dir, "solver_debug_dumps"))
-    utils.create_path(Path(utils.data_dir, "logs"))
-    utils.create_path(Path(utils.data_dir, "telemetry"))
-    os.chmod(Path(utils.data_dir), 0o777)
-
-
-patch.apply()
-
-# GIL switch interval for the UI process, in seconds (Python default 0.005).
-UI_SWITCH_INTERVAL = 0.001
-
-
-class StateManager(BaseManager):
-    pass
-
-
-StateManager.register("SharedState", SharedStateObj)
-StateManager.register("UIState", UIState)
-StateManager.register("NewImage", Image.new)
-
-
-def start_profiling():
-    """Start profiling for performance analysis"""
-    import cProfile
-
-    profiler = cProfile.Profile()
-    profiler.enable()
-    startup_profile_start = time.time()
-    return profiler, startup_profile_start
-
-
-def stop_profiling(profiler, startup_profile_start):
-    """Stop profiling and save results"""
-    import pstats
-
-    profiler.disable()
-    startup_profile_time = time.time() - startup_profile_start
-    profile_path = utils.data_dir / "startup_profile.prof"
-    profiler.dump_stats(str(profile_path))
-
-    logger = logging.getLogger("Main.Profiling")
-    logger.info(f"=== Startup Profiling Complete ({startup_profile_time:.2f}s) ===")
-    logger.info(f"Profile saved to: {profile_path}")
-    logger.info("To analyze, run:")
-    logger.info(
-        f"  python -c \"import pstats; p = pstats.Stats('{profile_path}'); p.sort_stats('cumulative').print_stats(30)\""
-    )
-
-    summary_path = utils.data_dir / "startup_profile.txt"
-    with open(summary_path, "w") as f:
-        ps = pstats.Stats(profiler, stream=f)
-        f.write(f"=== STARTUP PROFILING ({startup_profile_time:.2f}s) ===\n\n")
-        f.write("Top 30 functions by cumulative time:\n")
-        f.write("=" * 80 + "\n")
-        ps.sort_stats("cumulative").print_stats(30)
-        f.write("\n" + "=" * 80 + "\n")
-        f.write("Top 30 functions by internal time:\n")
-        f.write("=" * 80 + "\n")
-        ps.sort_stats("time").print_stats(30)
-    logger.info(f"Text summary saved to: {summary_path}")
 
 
 def main(
@@ -263,19 +164,7 @@ def main(
 
         # One-shot notice from the boot watchdog: a failed upgrade, or a
         # failed recovery mode, was rolled back to this generation.
-        upgrade_failed_notice = utils.data_dir / "upgrade_failed.json"
-        if upgrade_failed_notice.exists():
-            if rollback_cause(upgrade_failed_notice) == "recovery":
-                console.write("!! Recovery failed")
-            else:
-                console.write("!! Update failed")
-            console.write("!! Rolled back")
-            console.update()
-            logger.warning("Previous boot failed; watchdog rolled back")
-            try:
-                upgrade_failed_notice.unlink()
-            except OSError:
-                pass
+        show_rollback_notice(console, utils.data_dir / "upgrade_failed.json")
 
         # Start the child processes. The shared camera image is made just
         # before the camera process starts.
@@ -304,7 +193,8 @@ def main(
         logger.info("   Catalogs")
         console.update()
 
-        # Start profiling (uncomment to enable performance analysis)
+        # Start profiling (uncomment to enable performance analysis; the
+        # functions are in PiFinder.app.startup)
         # profiler, startup_profile_start = start_profiling()
 
         # The UI thread waits for a shared-state answer many times per frame.
