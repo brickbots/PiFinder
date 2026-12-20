@@ -56,6 +56,11 @@ from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.app.backlight import Backlight
+from PiFinder.app.hardware import (
+    HardwareProfile,
+    HardwareSelectionError,
+    select_hardware,
+)
 from PiFinder.app.power import PowerManager
 from PiFinder.app.queues import Queues
 from PiFinder.ui.console import UIConsole
@@ -109,9 +114,6 @@ UI_PRELOAD_MODULES = [
     "PiFinder.plot",
     "PiFinder.nearby",
 ]
-
-hardware_platform = "Pi"
-display_hardware = "SSD1351"
 
 
 def apply_test_mode_gps(shared_state, location, console):
@@ -422,6 +424,7 @@ def show_status_message(menu_manager, console, message) -> None:
 
 def main(
     log_helper: MultiprocLogging,
+    profile: HardwareProfile,
     script_name=None,
     show_fps=False,
     verbose=False,
@@ -466,8 +469,8 @@ def main(
     log_helper.start()
 
     backlight = Backlight(
-        get_display(display_hardware),
-        HardwarePWM if hardware_platform == "Pi" else None,
+        get_display(profile.display_hardware),
+        profile.keypad_pwm_class,
     )
     display_device = backlight.display_device
     setup_dirs()
@@ -530,7 +533,7 @@ def main(
         ui_state.set_hint_timeout(cfg.get_option("hint_timeout"))
         shared_state.set_ui_state(ui_state)
         shared_state.set_arch(arch)  # Normal
-        shared_state.set_hardware(capabilities)
+        shared_state.set_hardware(profile.capabilities)
         # Initialize test_mode from config so camera process can read it at startup
         shared_state.set_test_mode(cfg.get_option("test_mode", False))
         logger.debug("Ui state in main is" + str(shared_state.ui_state()))
@@ -565,7 +568,7 @@ def main(
         logger.info("   GPS")
         gps_process = Process(
             name="GPS",
-            target=gps_monitor.gps_monitor,
+            target=profile.gps_monitor.gps_monitor,
             args=(
                 gps_queue,
                 console_queue,
@@ -581,7 +584,7 @@ def main(
         console.update()
         keyboard_process = Process(
             name="Keyboard",
-            target=keyboard.run_keyboard,
+            target=profile.keyboard.run_keyboard,  # type: ignore[union-attr]
             args=(keyboard_queue, shared_state, keyboard_logqueue),
         )
         keyboard_process.start()
@@ -620,7 +623,7 @@ def main(
         camera_image = manager.NewImage("RGB", (512, 512))  # type: ignore[attr-defined]
         image_process = Process(
             name="Camera",
-            target=camera.get_images,
+            target=profile.camera.get_images,  # type: ignore[union-attr]
             args=(
                 shared_state,
                 camera_image,
@@ -638,25 +641,25 @@ def main(
         console.update()
         # A bad or absent IMU can hold the I2C bus, so the IMU process
         # does not read it. The warning below names the part.
-        imu_kwargs = {} if capabilities.imu_usable else {"use_sensor": False}
+        imu_kwargs = {} if profile.capabilities.imu_usable else {"use_sensor": False}
         imu_process = Process(
             name="IMU",
-            target=imu.imu_monitor,
+            target=profile.imu.imu_monitor,
             args=(shared_state, console_queue, imu_logqueue),
             kwargs=imu_kwargs,
         )
         imu_process.start()
-        for part in capabilities.degraded_parts():
+        for part in profile.capabilities.degraded_parts():
             console_queue.put(f"DEGRADED_OPS {part}")
 
         # Battery monitor (rev4 BQ25895 only; read-only telemetry)
-        if capabilities.has_bq25895:
+        if profile.capabilities.has_bq25895:
             console.write("   Battery")
             logger.info("   Battery")
             console.update()
             battery_process = Process(
                 name="Battery",
-                target=battery.battery_monitor,
+                target=profile.battery.battery_monitor,  # type: ignore[union-attr]
                 args=(shared_state, console_queue, ui_queue, battery_logqueue),
             )
             battery_process.start()
@@ -666,7 +669,7 @@ def main(
         # request() no-ops on the None queue (see PiFinder.sound).
         sound_queue = queues.sound
         sound_process = None
-        if capabilities.has_buzzer and hardware_platform == "Pi":
+        if profile.capabilities.has_buzzer and profile.platform == "Pi":
             console.write("   Sound")
             logger.info("   Sound")
             console.update()
@@ -710,7 +713,7 @@ def main(
         console.update()
         integrator_process = Process(
             name="Integrator",
-            target=integrator.integrator,
+            target=profile.integrator.integrator,
             args=(
                 shared_state,
                 solver_queue,
@@ -833,7 +836,7 @@ def main(
         # keyboard under Wayland. So when a pygame display is active we capture
         # keys here in the main loop; the spawned keyboard process is the no-op
         # keyboard_none. See docs/adr/0004-pygame-keyboard-in-main-loop.md.
-        pygame_events_enabled = display_hardware.startswith("pg_")
+        pygame_events_enabled = profile.display_hardware.startswith("pg_")
         if pygame_events_enabled:
             import pygame
 
@@ -1112,7 +1115,7 @@ def main(
                     logger.warning("Low battery: shutting down (ADC blind floor)")
                     console.write("Low battery: shutting down")
                     menu_manager.message(_("Low battery\nShutting down"), 10)
-                    if hardware_platform == "Pi":
+                    if profile.platform == "Pi":
                         ui_queue.put("play_shutdown_sound")
                     else:
                         # -fh: the request came from battery_fake's scripted
@@ -1398,8 +1401,6 @@ def main(
 
 
 if __name__ == "__main__":
-    import sys
-
     debug_no_file_logs = "--debug-no-file-logs" in sys.argv
     if debug_no_file_logs:
         os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
@@ -1554,103 +1555,10 @@ if __name__ == "__main__":
     if args.verbose:
         rlogger.setLevel(logging.DEBUG)
 
-    import importlib
-
-    if args.fakehardware:
-        hardware_platform = "Fake"
-        display_hardware = "pg_128"
-        imu = importlib.import_module("PiFinder.imu_fake")
-        integrator = importlib.import_module("PiFinder.integrator")
-        gps_monitor = importlib.import_module("PiFinder.gps_fake")
-        # -fh alone emulates rev3 hardware (no battery indicator, keeps
-        # docs screenshots consistent); add -fb to emulate the rev4 BQ25895
-        # and run the fake battery monitor. has_buzzer is set for
-        # consistency, but the sound process is gated on real hardware
-        # (hardware_platform == "Pi") and so stays unspawned here — dev has
-        # no PWM/buzzer (handoff watch-out #4).
-        from PiFinder.types.hardware import HardwareCapabilities
-
-        capabilities = HardwareCapabilities(
-            has_bq25895=args.fakebattery, has_buzzer=True, is_rev4=args.fakebattery
-        )
-        if args.fakebattery:
-            battery = importlib.import_module("PiFinder.battery_fake")
-    else:
-        hardware_platform = "Pi"
-        # Probe the real board; the battery monitor only spawns if a
-        from PiFinder import hardware_detect
-
-        capabilities = hardware_detect.detect_capabilities()
-
-        if capabilities.has_bq25895:
-            # BQ25895 is actually present (rev4 hardware with a battery).
-            battery = importlib.import_module("PiFinder.battery_bq25895")
-        display_hardware = "ssd1333" if capabilities.is_rev4 else "ssd1351"
-        from rpi_hardware_pwm import HardwarePWM
-
-        cfg = config.Config()
-        imu = importlib.import_module("PiFinder.imu_pi")
-        integrator = importlib.import_module("PiFinder.integrator")
-
-        # verify and sync GPSD baud rate
-        try:
-            from PiFinder import sys_utils
-
-            baud_rate = cfg.get_option(
-                "gps_baud_rate", 9600
-            )  # Default to 9600 if not set
-            if sys_utils.check_and_sync_gpsd_config(baud_rate):
-                logger.info(f"GPSD configuration updated to {baud_rate} baud")
-        except Exception as e:
-            logger.warning(f"Could not check/sync GPSD configuration: {e}")
-
-        gps_type = cfg.get_option("gps_type")
-        if args.gps == "fake":
-            gps_monitor = importlib.import_module("PiFinder.gps_fake")
-        elif gps_type == "ublox":
-            gps_monitor = importlib.import_module("PiFinder.gps_ubx")
-        else:
-            gps_monitor = importlib.import_module("PiFinder.gps_gpsd")
-
-    if args.display is not None:
-        display_hardware = args.display.lower()
-
-    if args.record and not display_hardware.startswith("pg_demo"):
-        parser.error("--record needs --display pg_demo or pg_demo_176")
-
-    camera_type = args.camera.lower() if args.camera is not None else None
-    if camera_type is None:
-        camera_type = "debug" if args.fakehardware else "pi"
-
-    if camera_type == "pi":
-        rlogger.info("using pi camera")
-        from PiFinder import camera_pi as camera
-    elif camera_type == "debug":
-        rlogger.info("using debug camera")
-        from PiFinder import camera_debug as camera  # type: ignore[no-redef]
-    elif camera_type == "asi":
-        rlogger.info("using asi camera")
-    else:
-        rlogger.warn("not using camera")
-        from PiFinder import camera_none as camera  # type: ignore[no-redef]
-
-    if args.keyboard.lower() == "pi":
-        from PiFinder import keyboard_pi as keyboard
-
-        rlogger.info("using pi keyboard hat")
-    elif args.keyboard.lower() == "local":
-        if display_hardware.startswith("pg_"):
-            from PiFinder import keyboard_none as keyboard  # type: ignore[no-redef]
-
-            rlogger.info("using pygame keyboard (main loop captures keys)")
-        else:
-            from PiFinder import keyboard_local as keyboard  # type: ignore[no-redef]
-
-            rlogger.info("using local keyboard")
-    elif args.keyboard.lower() == "none":
-        from PiFinder import keyboard_none as keyboard  # type: ignore[no-redef]
-
-        rlogger.warning("using no keyboard")
+    try:
+        profile = select_hardware(args)
+    except HardwareSelectionError as e:
+        parser.error(str(e))
 
     if args.lang:
         if args.lang.lower() not in ["en", "de", "fr", "es", "zh"]:
@@ -1661,6 +1569,7 @@ if __name__ == "__main__":
     try:
         main(
             log_helper,
+            profile,
             args.script,
             args.fps,
             args.verbose,

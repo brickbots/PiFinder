@@ -151,8 +151,9 @@ PWM_CHANNEL_PINS: Dict[int, FrozenSet[int]] = {
     1: frozenset({13, 19, 41, 45, 53}),
 }
 
-BACKLIGHT_PWM_HZ = 120  # matches main.init_keypad_pwm
-# main.set_keypad_brightness documents 0-100 with an effective range of ~0-12.
+BACKLIGHT_PWM_HZ = 120  # matches app.backlight.KEYPAD_PWM_HZ
+# Backlight.set_keypad_brightness documents 0-100 with an effective range of
+# ~0-12.
 # That comment predates rev4 -- retune with --backlight-max if the rev4 LEDs
 # behave differently.
 BACKLIGHT_MAX_DUTY = 12.0
@@ -1069,10 +1070,8 @@ class BacklightPWM:
     """Thin wrapper over ``rpi_hardware_pwm`` channel 1, driving the keypad
     backlight LEDs. Mirrors ``sound.BuzzerPWM`` on channel 0.
 
-    ``main.init_keypad_pwm`` / ``set_keypad_brightness`` do the same job, but
-    depend on a ``HardwarePWM`` global imported inside main's ``__main__``
-    block, so they cannot be imported here. This seam is a candidate answer to
-    the standing TODO at ``main.py:78``; adopting it there is out of scope.
+    ``PiFinder.app.backlight.Backlight`` does the same job in the main app.
+    It gets the ``HardwarePWM`` class from the hardware selection.
     """
 
     def __init__(self, hz: int = BACKLIGHT_PWM_HZ):
