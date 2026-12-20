@@ -184,6 +184,8 @@ def get_version() -> str:
 
 debug_dump_dir = data_dir / "solver_debug_dumps"
 comet_file = data_dir / "comets.txt"
+asteroid_data_dir = data_dir / "asteroids"
+satellite_data_dir = data_dir / "satellites"
 
 # Logging-config presets ship read-only in the source tree. Presets that the
 # user uploads go to a writable directory in the data dir. The active selection

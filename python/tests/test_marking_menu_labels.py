@@ -51,11 +51,36 @@ def _labels_of(path: Path) -> tuple[list[tuple[str, bool]], list[str]]:
     expressions that this test cannot read."""
     tree = ast.parse(path.read_text())
     assigned: dict[str, list[ast.expr]] = {}
+    returned: dict[str, list[ast.expr]] = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Assign):
             for target in node.targets:
                 if isinstance(target, ast.Name):
                     assigned.setdefault(target.id, []).append(node.value)
+        elif isinstance(node, ast.FunctionDef):
+            returned[node.name] = [
+                item.value
+                for item in ast.walk(node)
+                if isinstance(item, ast.Return) and item.value is not None
+            ]
+
+    def strings_of(expr: ast.expr, depth: int = 0) -> list[tuple[str, bool]]:
+        """The strings of an expression. An expression without a string
+        gets the strings of the variables that it reads and of the
+        functions of this file that it calls."""
+        found = _strings(expr)
+        if found or depth > 3:
+            return found
+        for node in ast.walk(expr):
+            values: list[ast.expr] = []
+            if isinstance(node, ast.Name):
+                values = assigned.get(node.id, [])
+            elif isinstance(node, ast.Call):
+                name = getattr(node.func, "id", getattr(node.func, "attr", ""))
+                values = returned.get(name, [])
+            for value in values:
+                found += strings_of(value, depth + 1)
+        return found
 
     expressions = []
     for node in ast.walk(tree):
@@ -63,6 +88,10 @@ def _labels_of(path: Path) -> tuple[list[tuple[str, bool]], list[str]]:
             name = getattr(node.func, "id", getattr(node.func, "attr", ""))
             if name == "MarkingMenuOption":
                 expressions += [k.value for k in node.keywords if k.arg == "label"]
+            elif name == "ObjectLabel":
+                # The menu name of a list label: the ID submenu shows it.
+                expressions += node.args[1:2]
+                expressions += [k.value for k in node.keywords if k.arg == "menu_name"]
         elif isinstance(node, ast.Assign):
             # A label that changes with a state: menu.down.label = ...
             for target in node.targets:
@@ -75,8 +104,11 @@ def _labels_of(path: Path) -> tuple[list[tuple[str, bool]], list[str]]:
 
     labels, unknown = [], []
     for expr in expressions:
-        values = assigned.get(expr.id, []) if isinstance(expr, ast.Name) else [expr]
-        found = [text for value in values for text in _strings(value)]
+        if any(getattr(node, "attr", "") == "menu_name" for node in ast.walk(expr)):
+            # The menu name of an ObjectLabel, which this scan reads where
+            # the ObjectLabel is made.
+            continue
+        found = strings_of(expr)
         if found:
             labels += found
         else:
@@ -97,8 +129,9 @@ def test_label_scan_reads_every_label():
     labels, unknown = _all_labels()
     assert unknown == []
     texts = {text for text, _is_message in labels}
-    # A plain label, a label from a variable and a label set after init.
-    assert {"HELP", "Shutdown", "Dbg ON", "Roll Off"} <= texts
+    # A plain label, a label from a variable, a label set after init, a
+    # label from a method and the menu name of a list label.
+    assert {"HELP", "Shutdown", "Dbg ON", "Roll Off", "OPP", "NORAD"} <= texts
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)

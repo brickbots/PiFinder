@@ -77,6 +77,7 @@ def _picker(display_name, n_items, index):
         "items": [{"name": n, "value": f"/obslists/{n}.txt"} for n in names],
     }
     ui._menu_items = names
+    ui._menu_type = "single"
     ui._selected_values = []
     ui._current_item_index = index
     ui._scroll_text = None

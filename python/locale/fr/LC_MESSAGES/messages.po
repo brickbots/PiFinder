@@ -330,6 +330,8 @@ msgid "%(field)s must be %(maximum)s characters or fewer"
 msgstr "%(field)s ne doit pas dépasser %(maximum)s caractères"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/server.py:136 PiFinder/server.py:178 views/data.html:102
 #: views/edit_eyepiece.html:33 views/equipment.html:69 views/equipment.html:117
 #: views/locations.html:62 views/network.html:62
@@ -1271,6 +1273,8 @@ msgstr "Mode"
 msgid "Pier side"
 msgstr "Côté pilier"
 
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/mount_client/report.py:152 PiFinder/ui/object_list.py:124
 #: PiFinder/ui/object_list.py:1068
 msgid "RA"
@@ -7193,6 +7197,712 @@ msgid "logged as"
 msgstr "enregistré comme"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:35
+msgid "Small bodies..."
+msgstr "Petits corps..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:36
+msgid "Satellites..."
+msgstr "Satellites..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:68
+msgid "Asteroids"
+msgstr "Astéroïdes"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:69 PiFinder/server.py:1250 views/base.html:22
+#: views/base.html:35 views/satellites.html:42
+msgid "Satellites"
+msgstr "Satellites"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Object type
+#: PiFinder/obj_types.py:24
+msgid "Asteroid"
+msgstr "Astéroïde"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Object type
+#: PiFinder/obj_types.py:25 views/satellites.html:90 views/satellites.html:155
+msgid "Satellite"
+msgstr "Satellite"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1232
+#, python-brace-format
+msgid "Not found: {norad}"
+msgstr "Introuvable : {norad}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1269
+msgid "The file is too large. The limit is 1 MB."
+msgstr "Le fichier est trop grand. La limite est de 1 Mo."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1289
+#, python-brace-format
+msgid "Saved {count}: {names}"
+msgstr "{count} enregistrés : {names}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1293
+msgid "Paste element sets or give a NORAD number"
+msgstr "Collez des jeux d'éléments ou indiquez un numéro NORAD"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1309
+#, python-brace-format
+msgid "Deleted {norad}"
+msgstr "{norad} supprimé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1323
+#, python-brace-format
+msgid "Select {name} first"
+msgstr "Sélectionnez d'abord {name}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1348
+#, python-brace-format
+msgid "Disabled {name}"
+msgstr "{name} désactivé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1349
+#, python-brace-format
+msgid "Enabled {name}"
+msgstr "{name} activé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:57
+msgid "Sat groups"
+msgstr "Groupes sat"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:66
+msgid "Update now"
+msgstr "Mettre à jour"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:145
+msgid "Brightest"
+msgstr "Plus brillant"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:147
+msgid "Distance"
+msgstr "Distance"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:148
+msgid "Opposition"
+msgstr "Opposition"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:149
+msgid "Next pass"
+msgstr "Prochain passage"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:243 PiFinder/ui/sat_groups.py:240
+msgid "No groups"
+msgstr "Aucun groupe"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:243 PiFinder/ui/sat_groups.py:240
+msgid "selected"
+msgstr "sélectionné"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:250
+#, python-brace-format
+msgid "and {count} more"
+msgstr "et {count} autres"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:251 PiFinder/ui/sat_groups.py:76
+#: PiFinder/ui/sat_groups.py:105 views/satellites.html:8
+msgid "Download failed"
+msgstr "Échec du téléchargement"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:253
+msgid "No data yet"
+msgstr "Pas encore de données"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:255
+msgid "Sets too old"
+msgstr "Données trop vieilles"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_list.py:339
+msgid "OPP"
+msgstr "OPP"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_list.py:341
+msgid "PASS"
+msgstr "PASSAGE"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_list.py:350
+msgid "MAG"
+msgstr "MAG"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_list.py:355
+msgid "NEAR"
+msgstr "PROCHE"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_list.py:365
+msgid "STD"
+msgstr "STD"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_list.py:459
+msgid "ID"
+msgstr "ID"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:657
+#, python-brace-format
+msgid "{count} satellites"
+msgstr "{count} satellites"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:659
+#, python-brace-format
+msgid "{count} objects"
+msgstr "{count} objets"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:660
+msgid "none match"
+msgstr "aucun ne passe"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_list.py:660
+msgid "the filter"
+msgstr "le filtre"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:70
+msgid "Group empty now"
+msgstr "Groupe vide"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:71
+msgid "No network"
+msgstr "Pas de réseau"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:72
+msgid "Server timeout"
+msgstr "Délai serveur"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:73
+msgid "No valid data"
+msgstr "Données invalides"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:74
+msgid "Refused (403)"
+msgstr "Refusé (403)"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: A catalog download was done a short time ago
+#: PiFinder/ui/sat_groups.py:87
+#, python-brace-format
+msgid "Wait {minutes} min"
+msgstr "Attendre {minutes} min"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: A wait of hours and minutes, for example "Wait 1h45"
+#: PiFinder/ui/sat_groups.py:89
+#, python-brace-format
+msgid "Wait {hours}h{minutes:02d}"
+msgstr "Attendre {hours}h{minutes:02d}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:98
+msgid "Downloaded"
+msgstr "Téléchargé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:100
+msgid "Up to date"
+msgstr "À jour"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:104
+msgid "Download busy"
+msgstr "Téléchargement..."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: A download of the satellite groups starts
+#: PiFinder/ui/sat_groups.py:249
+msgid "Updating..."
+msgstr "Mise à jour..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:272
+msgid ""
+"Large group:\n"
+"slow passes"
+msgstr ""
+"Grand groupe :\n"
+"passages lents"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:7
+msgid "All satellites"
+msgstr "Tous les satellites"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:12
+#, python-brace-format
+msgid ""
+"The PiFinder has no GPS time. This page uses the system clock ({time} "
+"UTC), which can be wrong."
+msgstr ""
+"Le PiFinder n'a pas l'heure GPS. Cette page utilise l'horloge système "
+"({time} UTC), qui peut être fausse."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:19
+msgid "Web entry"
+msgstr "Saisie web"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:20 views/satellites.html:225 views/satellites.html:253
+msgid "Epoch"
+msgstr "Époque"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:21
+msgid "Standard magnitude"
+msgstr "Magnitude standard"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:23 views/satellite.html:30
+msgid "Now"
+msgstr "Maintenant"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:24
+msgid "az"
+msgstr "az"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:26
+msgid "below the horizon"
+msgstr "sous l'horizon"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:26
+msgid "mag"
+msgstr "mag"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:26
+msgid "in Earth shadow"
+msgstr "dans l'ombre de la Terre"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:30 views/satellites.html:85
+msgid "The PiFinder has no location yet."
+msgstr "Le PiFinder n'a pas encore de position."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:37
+msgid "Show on PiFinder"
+msgstr "Afficher sur le PiFinder"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:40
+msgid "This satellite is disabled. The PiFinder does not list it."
+msgstr "Ce satellite est désactivé. Le PiFinder ne l'affiche pas."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:47
+msgid "Passes in the next 3 days"
+msgstr "Passages dans les 3 prochains jours"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:51
+#, python-brace-format
+msgid ""
+"Always up: alt {alt}° az {az}° {dir}. A geostationary satellite stays at "
+"one place in the sky."
+msgstr ""
+"Toujours levé : haut. {alt}° az {az}° {dir}. Un satellite géostationnaire"
+" reste à un endroit du ciel."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:53
+msgid "Never rises here. A geostationary satellite stays at one place in the sky."
+msgstr ""
+"Ne se lève jamais ici. Un satellite géostationnaire reste à un endroit du"
+" ciel."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:55
+msgid "A geostationary satellite stays at one place in the sky."
+msgstr "Un satellite géostationnaire reste à un endroit du ciel."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:62 views/satellites.html:156
+msgid "Rise"
+msgstr "Lever"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:62 views/satellites.html:157
+msgid "Highest"
+msgstr "Culmination"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:62 views/satellites.html:158
+msgid "Set"
+msgstr "Coucher"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:63 views/satellites.html:159
+msgid "Visible"
+msgstr "Visible"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:63 views/satellites.html:93 views/satellites.html:160
+msgid "Mag"
+msgstr "Mag"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:79
+msgid "No passes above 10° in the next 3 days."
+msgstr "Aucun passage au-dessus de 10° dans les 3 prochains jours."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:5
+msgid "OK"
+msgstr "OK"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:6 views/satellites.html:292
+msgid "old"
+msgstr "d'âge"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:6
+msgid "set"
+msgstr "jeu"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:6 views/satellites.html:292
+msgid "sets"
+msgstr "jeux"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:9
+#, python-brace-format
+msgid "Next try in {wait}"
+msgstr "Prochain essai dans {wait}"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:9
+#, python-brace-format
+msgid "Old file: {age}, {count} sets"
+msgstr "Ancien fichier : {age}, {count} jeux"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:13
+msgid "Not downloaded"
+msgstr "Non téléchargé"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:59
+msgid "Satellite catalog"
+msgstr "Catalogue de satellites"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:64
+#, python-brace-format
+msgid ""
+"Time: system clock ({time} UTC). The PiFinder has no GPS time, so the "
+"times can be wrong."
+msgstr ""
+"Heure : horloge système ({time} UTC). Le PiFinder n'a pas l'heure GPS, "
+"les heures peuvent donc être fausses."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:83
+msgid "In the sky now"
+msgstr "Dans le ciel maintenant"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:92
+msgid "Azimuth"
+msgstr "Azimut"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:94
+msgid "Light"
+msgstr "Lumière"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:95
+msgid "Sets in"
+msgstr "Se couche dans"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:105
+msgid "Sunlit"
+msgstr "Éclairé"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:105
+msgid "In shadow"
+msgstr "Dans l'ombre"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:106
+msgid "Does not set"
+msgstr "Ne se couche pas"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:112
+msgid "No satellite is above the horizon."
+msgstr "Aucun satellite n'est au-dessus de l'horizon."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:120
+msgid "All passes"
+msgstr "Tous les passages"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:120
+msgid "Visible passes"
+msgstr "Passages visibles"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:123
+msgid "Calculating passes. The page loads again when they are ready."
+msgstr "Calcul des passages. La page se recharge quand ils sont prêts."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:137
+msgid "The pass calculation failed. See the log."
+msgstr "Le calcul des passages a échoué. Voir le journal."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:140
+msgid "Computed"
+msgstr "Calculé"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:141
+msgid "times in"
+msgstr "heures en"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:142
+msgid "above"
+msgstr "au-dessus de"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:143
+msgid "Brighter than magnitude"
+msgstr "Plus brillant que la magnitude"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:145
+msgid "Show bright visible passes"
+msgstr "Afficher les passages visibles brillants"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:147
+msgid "Show all visible passes"
+msgstr "Afficher tous les passages visibles"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:148
+msgid "Show all passes"
+msgstr "Afficher tous les passages"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:177
+msgid "No passes in the next 24 hours."
+msgstr "Aucun passage dans les prochaines 24 heures."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:180
+msgid "No predictions. The PiFinder needs a location."
+msgstr "Aucune prévision. Le PiFinder a besoin d'une position."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:187
+msgid "Add satellites"
+msgstr "Ajouter des satellites"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:188
+msgid ""
+"Paste element sets in any of these formats: TLE with or without a name "
+"line, or OMM as JSON, CSV, XML or KVN (CelesTrak, Space-Track). You can "
+"also upload a file, or give a NORAD number to get the current elements "
+"from CelesTrak."
+msgstr ""
+"Collez des jeux d'éléments dans l'un de ces formats : TLE avec ou sans "
+"ligne de nom, ou OMM en JSON, CSV, XML ou KVN (CelesTrak, Space-Track). "
+"Vous pouvez aussi envoyer un fichier, ou indiquer un numéro NORAD pour "
+"obtenir les éléments actuels de CelesTrak."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:193
+msgid "Element sets"
+msgstr "Jeux d'éléments"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:197
+msgid "Name (optional, for one element set)"
+msgstr "Nom (facultatif, pour un seul jeu)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:201
+msgid "NORAD number (optional)"
+msgstr "Numéro NORAD (facultatif)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:205
+msgid "Standard magnitude (optional)"
+msgstr "Magnitude standard (facultatif)"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:208
+msgid "File"
+msgstr "Fichier"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:213
+msgid "Add"
+msgstr "Ajouter"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:221
+msgid "Custom element sets"
+msgstr "Jeux d'éléments personnels"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:225 views/satellites.html:253
+#: views/satellites.html:280
+msgid "Use"
+msgstr "Utiliser"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:225 views/satellites.html:253
+msgid "Age"
+msgstr "Âge"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:240
+msgid "Element sets older than 30 days are not used."
+msgstr "Les jeux d'éléments de plus de 30 jours ne sont pas utilisés."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:240
+msgid ""
+"A satellite without a check mark stays stored, but the PiFinder does not "
+"list it."
+msgstr ""
+"Un satellite sans coche reste enregistré, mais le PiFinder ne l'affiche "
+"pas."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:242
+msgid "None yet."
+msgstr "Aucun pour l'instant."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:250
+msgid "Corrected by a mount follow"
+msgstr "Corrigé par un suivi de la monture"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:259
+msgid "not in use"
+msgstr "non utilisé"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:268
+msgid ""
+"A mount follow that you correct with the arrow keys stores a set here. It"
+" replaces the set it corrects until a newer set is downloaded."
+msgstr ""
+"Un suivi de la monture que vous corrigez avec les flèches enregistre ici "
+"un jeu. Il remplace le jeu qu'il corrige jusqu'au téléchargement d'un jeu"
+" plus récent."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:275
+msgid "Downloaded element sets"
+msgstr "Jeux d'éléments téléchargés"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:276
+msgid ""
+"Select the CelesTrak groups that the PiFinder uses. The PiFinder "
+"downloads a selected group at once and updates it every 12 hours when it "
+"has internet."
+msgstr ""
+"Sélectionnez les groupes CelesTrak que le PiFinder utilise. Le PiFinder "
+"télécharge aussitôt un groupe sélectionné et le met à jour toutes les 12 "
+"heures quand il a internet."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:277
+msgid ""
+"A group without a check mark is not downloaded and not used. Its file "
+"stays stored."
+msgstr ""
+"Un groupe sans coche n'est ni téléchargé ni utilisé. Son fichier reste "
+"enregistré."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:280
+msgid "Group"
+msgstr "Groupe"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:288
+msgid "Large group: the pass prediction takes long on a Pi"
+msgstr "Grand groupe : la prévision des passages est longue sur un Pi"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:293
+msgid "not downloaded"
+msgstr "non téléchargé"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellites.html:309
+msgid "Update selected"
+msgstr "Mettre à jour la sélection"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/main.py:176
 msgid ""
 "IMU fault\n"
@@ -7305,10 +8015,6 @@ msgstr "heures incertaines"
 #~ msgstr "Mise à jour maintenant"
 
 # AI-TRANSLATED (claude): needs human review
-#~ msgid "Age"
-#~ msgstr "Âge"
-
-# AI-TRANSLATED (claude): needs human review
 #~ msgid "chk"
 #~ msgstr "vérif"
 
@@ -7404,10 +8110,6 @@ msgstr "heures incertaines"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "System Upgrade"
 #~ msgstr "MàJ système"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Updating..."
-#~ msgstr "Mise à jour..."
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Ok! Restarting"
@@ -7545,12 +8247,4 @@ msgstr "heures incertaines"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "PARK MOUNT?"
 #~ msgstr "PARQUER ?"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "set"
-#~ msgstr "jeu"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Network Setup"
-#~ msgstr "Config. réseau"
 

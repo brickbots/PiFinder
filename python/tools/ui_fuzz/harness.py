@@ -3,8 +3,8 @@
 The UI is real: a MenuManager with the real menu tree, real catalogs from the
 bundled database, a real Config and a SharedStateObj. Only the boundaries to
 hardware, the network and the OS are replaced, as in tests/test_ui_modules.py:
-system actions are inert, sleeps return at once, no comet download and no
-GitHub version check.
+system actions are inert, sleeps return at once, no comet or asteroid
+download, no satellite catalog threads and no GitHub version check.
 
 Each run starts from the same state: a fresh Config from the defaults, a
 fresh shared state, a fresh MenuManager, and a menu tree with no module
@@ -45,11 +45,14 @@ from PIL import Image
 # Installs the ``_()`` builtin that the UI modules and menu_structure use.
 # MUST come before any PiFinder.ui import.
 import PiFinder.i18n  # noqa: F401
+import PiFinder.asteroids as asteroids
 import PiFinder.comets as comets
 import PiFinder.config as config_module
+import PiFinder.satellites as satellites
 from PiFinder import sys_utils_fake, utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.comet_catalog import CometCatalog
+from PiFinder.satellite_catalog import SatelliteCatalog
 from PiFinder.config import Config
 from PiFinder.displays import get_display
 from PiFinder.state import Location, SharedStateObj, UIState
@@ -578,6 +581,26 @@ class UIHarness:
                 CometCatalog, "_start_background_retry", lambda self: None
             )
         )
+        enter(
+            mock.patch.object(
+                asteroids,
+                "check_asteroid_download_needed",
+                return_value=(False, "blocked by the UI fuzzer"),
+            )
+        )
+        enter(mock.patch.object(asteroids, "download_asteroid_year"))
+        enter(
+            mock.patch.object(
+                satellites,
+                "refresh_groups",
+                return_value=satellites.GroupRefresh("failed"),
+            )
+        )
+        # The satellite catalog threads wait with time.sleep, which returns at
+        # once here: they would spin and starve the runs. Without them the
+        # catalog stays empty, as it is with no downloaded elements.
+        enter(mock.patch.object(SatelliteCatalog, "_update_loop", lambda self: None))
+        enter(mock.patch.object(SatelliteCatalog, "_download_loop", lambda self: None))
 
         inert = mock.MagicMock(name="sys_utils")
         # The upgrade screen reads numbers from the progress: a mock gives none.

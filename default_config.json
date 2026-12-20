@@ -51,6 +51,8 @@
         "Str",
         "PL",
         "CM",
+        "MP",
+        "SA",
         "RDS"
     ],
     "filter.object_types": [
@@ -68,7 +70,9 @@
         "*",
         "?",
         "Pla",
-        "CM"
+        "CM",
+        "AS",
+        "Sat"
     ],
     "filter.constellations": [
         "And",

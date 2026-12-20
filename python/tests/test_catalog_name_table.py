@@ -18,7 +18,7 @@ from PiFinder.ui import menu_structure, object_details
 from PiFinder.ui.object_details import UIObjectDetails
 
 # Catalogs that the UI builds at run time. They have no rows in objects.db.
-RUN_TIME_CATALOGS = {"PL", "CM"}
+RUN_TIME_CATALOGS = {"PL", "CM", "MP", "SA"}
 
 
 def _find_item(items, predicate):
@@ -40,6 +40,9 @@ def _catalog_entries(menu, group=()):
     """
     entries = []
     for item in menu["items"]:
+        # Sat groups selects satellite groups, not catalogs.
+        if item.get("label") == "sat_groups":
+            continue
         if "items" in item:
             entries.extend(_catalog_entries(item, group + (item["name"],)))
         elif "value" in item:

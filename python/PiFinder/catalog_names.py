@@ -32,12 +32,13 @@ class NamedCatalog:
 
 DSO = _("DSO...")
 STARS = _("Stars...")
+SMALL_BODIES = _("Small bodies...")
+SATELLITES = _("Satellites...")
 
 # One row per catalog. In a group the rows are in menu order, and the groups
 # are in the order of their first row.
 CATALOG_NAMES: Tuple[NamedCatalog, ...] = (
     NamedCatalog("PL", _("Planets")),
-    NamedCatalog("CM", _("Comets")),
     NamedCatalog("Abl", _("Abell Pn"), DSO, "Abell"),
     NamedCatalog("Arp", _("Arp Galaxies"), DSO),
     NamedCatalog("B", _("Barnard"), DSO, "Barnard"),
@@ -63,13 +64,16 @@ CATALOG_NAMES: Tuple[NamedCatalog, ...] = (
     NamedCatalog("RDS", _("RASC Doubles"), STARS),
     NamedCatalog("WDS", _("WDS Doubles"), STARS),
     NamedCatalog("TLK", _("TLK 90 Variables"), STARS),
+    NamedCatalog("CM", _("Comets"), SMALL_BODIES),
+    NamedCatalog("MP", _("Asteroids"), SMALL_BODIES),
+    NamedCatalog("SA", _("Satellites"), SATELLITES),
 )
 
 # Remove local definition and reactivate the global gettext function (that translates)
 del _
 
 # The catalogs at the top level of the catalog menus, before the groups.
-TOP_LEVEL: Tuple[str, ...] = ("PL", "CM", "NGC", "M")
+TOP_LEVEL: Tuple[str, ...] = ("M", "NGC", "PL")
 
 CATALOGS_BY_CODE: Dict[str, NamedCatalog] = {c.code: c for c in CATALOG_NAMES}
 
