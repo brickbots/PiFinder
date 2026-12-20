@@ -1,6 +1,7 @@
 """
-Unit tests for the log screen when the time is not known: it must not say
-"Logged!" for an observation that it did not save (found by the UI fuzzer).
+Unit tests for the log screen: it logs also without a known time and says
+that the time is uncertain, and it never says "Logged!" for an observation
+that the database did not save.
 """
 
 import datetime
@@ -64,17 +65,18 @@ def make_log(monkeypatch, snapshot):
     return screen
 
 
-def test_no_time_logs_nothing_and_says_so(monkeypatch):
+def test_no_time_logs_and_says_the_time_is_uncertain(monkeypatch):
     session = MagicMock()
+    session.return_value.log_object.return_value = ("uuid", 1)
     monkeypatch.setattr(obslog, "Observation_session", session)
     screen = make_log(monkeypatch, Snapshot(local_datetime=None))
 
     screen.key_right()
 
-    session.assert_not_called()
-    screen.catalogs.mark_logged.assert_not_called()
-    screen.remove_from_stack.assert_not_called()
-    assert screen.messages == ["No Time Yet"]
+    session.return_value.log_object.assert_called_once()
+    screen.catalogs.mark_logged.assert_called_once_with(screen.object)
+    screen.remove_from_stack.assert_called_once()
+    assert screen.messages == ["Logged!\nTime uncertain"]
 
 
 def test_failed_log_is_not_marked_as_logged(monkeypatch):

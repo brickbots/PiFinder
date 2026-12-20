@@ -760,6 +760,20 @@ When you're done, use the **UP/DOWN** arrows to select **SAVE LOG** and record y
 observation.  You can also save straight away, with no context, just to note that you
 observed an object.
 
+Logging without a time
+^^^^^^^^^^^^^^^^^^^^^^
+
+The PiFinder gets the time from the GPS, or from you in Place & Time.  If you log an object
+before it has a time, it still saves the observation.  It shows **Logged! Time uncertain**
+and uses the time of its own clock.  The PiFinder keeps no time while it is off, so that
+time can be wrong.
+
+To correct the time, open Observations in the web interface.  An observation with the
+uncertain time has an orange **time uncertain** mark.  Select the **uncertain times** mark at
+the top of the page to see only these observations.  Enter the correct date and time of
+each one, in the timezone that the page shows, and select **Save**.  The observation then
+moves to the correct night and has the mark **time corrected**.
+
 
 Observing Projects
 --------------------

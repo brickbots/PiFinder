@@ -22,6 +22,11 @@
       <span class="obs-stat__value">{{ metadata["total_hours"] | round(1) }}</span>
       <span class="obs-stat__label">{{ _('Hours') }}</span>
     </div>
+    {% if metadata["uncertain_count"] %}
+    <a class="obs-badge obs-badge--warn obs-filter" href="/observations/uncertain">
+      {{ metadata["uncertain_count"] }} {{ _('uncertain times') }}
+    </a>
+    {% endif %}
     <div class="obs-actions">
       <a href="/observations?download=1" title="{{ _('Download all observations') }}">
         <i class="material-icons">download</i>
@@ -52,6 +57,11 @@
         <span>{{ night["start"].strftime('%H:%M') }} → {{ night["end"].strftime('%H:%M') }}</span>
         <span>{{ night["span_hours"] | round(1) }} {{ _('h') }}</span>
         {{ obs.sky_badge(night["sqm"]) }}
+        {% if night["uncertain"] %}
+        <span class="obs-badge obs-badge--warn">
+          {{ night["uncertain"] }} {{ _('uncertain times') }}
+        </span>
+        {% endif %}
         {% if night["sessions"] > 1 %}
         <span class="obs-badge" title="{{ _('The PiFinder was restarted during this night') }}">
           {{ night["sessions"] }} {{ _('runs') }}

@@ -162,16 +162,9 @@ class UILog(UIModule):
         )
 
         if not self.snapshot.solve_state():
-            notice = _("No Solve Yet")
-        elif not self._can_log():
-            # A log entry needs the time and the location of the session.
-            notice = _("No Time Yet")
-        else:
-            notice = None
-        if notice:
             self.draw.text(
                 (0, self.display_class.titlebar_height + 3),
-                notice,
+                _("No Solve Yet"),
                 font=self.fonts.large.font,
                 fill=self.colors.get(255),
             )
@@ -251,13 +244,6 @@ class UILog(UIModule):
             fill=self.colors.get(255),
         )
 
-    def _can_log(self) -> bool:
-        """An observing session needs the local time and the location."""
-        return (
-            self.snapshot.local_datetime() is not None
-            and self.snapshot.location() is not None
-        )
-
     def record_object(self) -> bool:
         """
         Creates a session if needed
@@ -265,11 +251,10 @@ class UILog(UIModule):
 
         _object should be a target like CompositeObject
 
-        These will be jsonified when logging. Returns False, and logs
-        nothing, while the time or the location is not known.
+        These will be jsonified when logging. Without a known time the
+        entry gets the system clock and an uncertain-time mark (obslog).
+        Returns False when the database refuses the entry.
         """
-        if not self._can_log():
-            return False
         # build notes
         log_eyepiece = self.config_object.equipment.active_eyepiece
         if log_eyepiece is None:
@@ -326,11 +311,13 @@ class UILog(UIModule):
         """
         if self.menu_index == 0:
             if not self.record_object():
-                self.message(
-                    _("No Time Yet") if not self._can_log() else _("Not Logged")
-                )
+                self.message(_("Not Logged"))
                 return
-            self.message(_("Logged!"))
+            if self.snapshot.local_datetime() is None:
+                # The user corrects the time on the web page (Observations).
+                self.message(_("Logged!\nTime uncertain"))
+            else:
+                self.message(_("Logged!"))
             self.remove_from_stack()
             return
 
