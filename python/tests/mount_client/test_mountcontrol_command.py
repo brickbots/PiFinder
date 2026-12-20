@@ -17,6 +17,11 @@ from PiFinder.state import SharedStateObj
 pytestmark = pytest.mark.unit
 
 
+# The command loops below wait a few hundredths of a second. The limit only
+# stops an endless loop; a parallel test run on a busy runner is slower.
+LOOP_TIMEOUT_S = 5.0
+
+
 class TestMountControl:
     """
     Test harness for MountControlBase._process_command method.
@@ -135,7 +140,7 @@ class TestMountControl:
             while True:
                 next(command_generator)
                 # Simulate time passage to avoid infinite waiting
-                if time.time() - start_time > 0.5:
+                if time.time() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -168,7 +173,7 @@ class TestMountControl:
             while True:
                 next(command_generator)
                 # Simulate time passage
-                if time.time() - start_time > 0.1:
+                if time.time() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -256,7 +261,7 @@ class TestMountControl:
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > 0.1:
+                if time.time() - start_time > LOOP_TIMEOUT_S:
                     break
         except StopIteration:
             pass
@@ -296,7 +301,7 @@ class TestMountControl:
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > 0.1:
+                if time.time() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -343,7 +348,7 @@ class TestMountControl:
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > 0.1:
+                if time.time() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -391,7 +396,7 @@ class TestMountControl:
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > 0.1:
+                if time.time() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass

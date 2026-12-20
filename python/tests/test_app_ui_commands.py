@@ -108,7 +108,11 @@ def test_the_string_commands_are_in_the_table(rig):
             *MOUNT_UI_COMMANDS,
         ]
     )
-    assert list(rig.handler.tuple_commands) == ["load_obslist"]
+    assert sorted(rig.handler.tuple_commands) == [
+        "align_on_radec",
+        "load_obslist",
+        "push_target",
+    ]
 
 
 def test_one_command_each_pass(rig):
@@ -130,12 +134,6 @@ def test_an_unknown_command_does_nothing(rig, command):
     assert rig.menu_manager.mock_calls == []
     assert rig.shared_state.mock_calls == []
     assert rig.mount_queue.empty()
-
-
-@pytest.mark.parametrize("command", [["set_brightness"], {"type": "x"}])
-def test_an_unhashable_command_raises(rig, command):
-    with pytest.raises(TypeError):
-        send(rig, command)
 
 
 def test_set_brightness_applies_the_user_level(rig):
@@ -244,22 +242,37 @@ def test_a_tuple_goes_to_the_dev_commands(rig):
     assert queued(rig.mount_queue) == [{"type": "stop_movement"}]
 
 
-def test_push_target_and_align_tuples_go_to_the_dev_commands(rig, monkeypatch):
-    forwarded: list = []
+def test_a_goto_tuple_shows_the_target(rig, monkeypatch):
+    # The shape that the LX200 server and the INDI device put.
     monkeypatch.setattr(
-        ui_module,
-        "forward_dev_command",
-        lambda command, integrator, mount: forwarded.append(command),
+        ui_module.goto_target,
+        "target_object",
+        lambda *args, lookup: SimpleNamespace(display_name="M 42"),
     )
-    send(rig, ("push_target", 10.0, 20.0))
-    send(rig, ("align_on_radec", 10.0, 20.0))
-    assert forwarded == [("push_target", 10.0, 20.0), ("align_on_radec", 10.0, 20.0)]
-    assert rig.menu_manager.mock_calls == []
+    send(rig, ("push_target", 83.8, -5.4))
+    recent = rig.shared_state.ui_state.return_value
+    assert recent.add_recent.call_args.args[0].display_name == "M 42"
+    rig.menu_manager.jump_to_label.assert_called_once_with("recent")
+    assert rig.integrator_queue.empty() and rig.mount_queue.empty()
 
 
-def test_an_empty_tuple_raises(rig):
-    with pytest.raises(IndexError):
-        send(rig, ())
+def test_an_align_tuple_aligns(rig, monkeypatch):
+    # The shape that the INDI device puts.
+    sent: list = []
+    monkeypatch.setattr(ui_module, "align_on_radec", lambda *args: sent.append(args))
+    send(rig, ("align_on_radec", 83.8, -5.4))
+    assert sent == [(83.8, -5.4, rig.command_queues, rig.cfg, rig.shared_state)]
+    assert rig.integrator_queue.empty() and rig.mount_queue.empty()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["set_brightness"], {"type": "x"}, (), ("unknown", 1, 2), ({"a": 1}, 1, 2)],
+)
+def test_a_bad_command_is_logged_and_skipped(rig, caplog, command):
+    send(rig, command)
+    assert "Skipped a ui command" in caplog.text
+    assert rig.integrator_queue.empty() and rig.mount_queue.empty()
 
 
 def test_push_target_shows_the_object_at_the_position(rig, monkeypatch):

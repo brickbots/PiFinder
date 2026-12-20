@@ -69,8 +69,6 @@ class UiCommands:
     `commands` maps a string command to its method. `tuple_commands` maps
     the name of a tuple command to its method; a tuple with another name
     goes to forward_dev_command. A string with no entry does nothing.
-    The push_target and align methods are in neither table, so
-    their tuples go to forward_dev_command, which drops them.
     """
 
     def __init__(
@@ -121,6 +119,8 @@ class UiCommands:
             self.commands[name] = functools.partial(self.mount_command, mount_type)
         self.tuple_commands: Dict[str, Callable[[tuple], None]] = {
             "load_obslist": self.load_obslist,
+            "push_target": self.push_target,
+            "align_on_radec": self.align,
         }
 
     def tick(self) -> None:
@@ -128,15 +128,23 @@ class UiCommands:
             ui_command = self.ui_queue.get(block=False)
         except queue.Empty:
             ui_command = None
+        if ui_command is None:
+            return
         if isinstance(ui_command, tuple):
-            # The commands of the sky simulator page. A tuple holds
-            # a dict: test it before the table lookup below, which
-            # hashes the command.
-            name = ui_command[0]
+            # The commands of the sky simulator page, the GoTo and the
+            # Align. A tuple can hold a dict: test it before the table
+            # lookup below, which hashes the command.
+            name = ui_command[0] if ui_command else None
             run = self.tuple_commands.get(name) if isinstance(name, str) else None
-            if run is None:
+            if run is None and len(ui_command) == 2:
                 run = self.forward_dev_command
+            if run is None:
+                logger.warning("Skipped a ui command: %r", ui_command)
+                return
             run(ui_command)
+            return
+        if not isinstance(ui_command, str):
+            logger.warning("Skipped a ui command: %r", ui_command)
             return
         action = self.commands.get(ui_command)
         if action is not None:
