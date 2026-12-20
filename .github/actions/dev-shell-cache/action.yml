@@ -1,0 +1,33 @@
+name: Dev shell
+description: >
+  Builds the dev shell, with its Nix store from the GitHub Actions cache.
+  A job then downloads the dev shell only after a dependency change. Use it
+  after setup-nix. The key is a hash of the files that define the dev
+  shell. A job with a new key restores the newest cache of the same system,
+  downloads only the paths that changed, and saves a new cache at once,
+  before the tests run. A job with a cache for its key saves nothing.
+  GitHub removes the caches that no job used for 7 days.
+inputs:
+  system:
+    description: The Nix system of the runner, for example aarch64-linux.
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: restore
+      uses: nix-community/cache-nix-action/restore@v7
+      with:
+        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        restore-prefixes-first-match: dev-shell-${{ inputs.system }}-
+
+    - name: Build dev shell
+      shell: bash
+      run: .github/scripts/build_dev_shell.sh "${{ inputs.system }}"
+
+    - if: steps.restore.outputs.hit-primary-key != 'true'
+      uses: nix-community/cache-nix-action/save@v7
+      with:
+        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        # Remove what the dev shell does not need. build_dev_shell.sh makes
+        # the GC roots that keep the dev shell and the flake inputs.
+        gc-max-store-size-linux: 3G

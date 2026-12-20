@@ -68,6 +68,8 @@ dependencies = [
 [dependency-groups]
 dev = [
     "pytest",
+    # Runs the tests in parallel worker processes (scripts/check.sh).
+    "pytest-xdist",
     # Line coverage of the test sets (.github/workflows/coverage.yml).
     "coverage",
     "mypy",
