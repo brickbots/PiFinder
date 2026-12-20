@@ -324,6 +324,8 @@ msgid "%(field)s must be %(maximum)s characters or fewer"
 msgstr "%(field)s no puede tener más de %(maximum)s caracteres"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/server.py:136 PiFinder/server.py:178 views/data.html:102
 #: views/edit_eyepiece.html:33 views/equipment.html:69 views/equipment.html:117
 #: views/locations.html:62 views/network.html:62
@@ -1240,6 +1242,8 @@ msgstr "Modo"
 msgid "Pier side"
 msgstr "Lado pilar"
 
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/mount_client/report.py:152 PiFinder/ui/object_list.py:124
 #: PiFinder/ui/object_list.py:1068
 msgid "RA"
@@ -7217,31 +7221,43 @@ msgid "Sets too old"
 msgstr "Datos muy antiguos"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:339
 msgid "OPP"
 msgstr "OPO"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:341
 msgid "PASS"
 msgstr "PASO"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:350
 msgid "MAG"
 msgstr "MAG"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:355
 msgid "NEAR"
 msgstr "CERCA"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:365
 msgid "STD"
 msgstr "EST"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:459
 msgid "ID"
 msgstr "ID"

@@ -363,6 +363,7 @@ class UIObjectList(UITextMenu):
                 label=_("Sort"),
                 callback=MarkingMenu(
                     up=MarkingMenuOption(
+                        # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                         label=_("MAG"),
                         callback=self.mm_change_sort,
                         value=SortOrder.BRIGHTEST,
@@ -452,9 +453,12 @@ class UIObjectList(UITextMenu):
         opposition for asteroids, next pass for satellites, else RA."""
         catalog_code = self.item_definition.get("value")
         if catalog_code == "MP":
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             return _("OPP"), SortOrder.OPPOSITION
         if catalog_code == "SA":
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             return _("PASS"), SortOrder.NEXT_PASS
+        # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
         return _("RA"), SortOrder.RA
 
     def _open_sort(self) -> SortOrder:
@@ -508,6 +512,7 @@ class UIObjectList(UITextMenu):
         """
         if len(self.label_options) > 1:
             return MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("ID"),
                 callback=self._label_marking_menu(),
             )
