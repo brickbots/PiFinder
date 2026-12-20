@@ -80,3 +80,18 @@ def test_a_missing_log_configuration_stops_with_a_clear_message(
     with pytest.raises(SystemExit) as stop:
         main_module.make_log_helper(console_only)
     assert str(missing) in str(stop.value.code)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("option", ["--notmp", "-n", "--log", "-l"])
+def test_the_options_without_an_effect_are_gone(option, capsys):
+    with pytest.raises(SystemExit):
+        main_module.build_parser().parse_args([option])
+    assert "unrecognized arguments" in capsys.readouterr().err
+
+
+@pytest.mark.unit
+def test_the_startup_profile_option():
+    parse = main_module.build_parser().parse_args
+    assert parse([]).profile_startup is False
+    assert parse(["--profile-startup"]).profile_startup is True

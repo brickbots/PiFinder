@@ -54,6 +54,8 @@ from PiFinder.app.startup import (
     StateManager,
     setup_dirs,
     show_rollback_notice,
+    start_profiling,
+    stop_profiling,
 )
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
@@ -200,9 +202,8 @@ def main(
             logger.info("   Catalogs")
             console.update()
 
-            # Start profiling (uncomment to enable performance analysis; the
-            # functions are in PiFinder.app.startup)
-            # profiler, startup_profile_start = start_profiling()
+            # --profile-startup: profile the catalog and menu loading.
+            profiling = start_profiling() if profile_startup else None
 
             # The UI thread waits for a shared-state answer many times per frame.
             # After each wait it needs the GIL back, and a busy thread in this
@@ -253,8 +254,8 @@ def main(
             # before READY slows the catalog load, because both need the GIL.
             lazy_import.preload(UI_PRELOAD_MODULES)
 
-            # Stop profiling (uncomment to analyze startup performance)
-            # stop_profiling(profiler, startup_profile_start)
+            if profiling is not None:
+                stop_profiling(*profiling)
 
             # A pygame window gives its keys to the main loop, see
             # docs/adr/0004-pygame-keyboard-in-main-loop.md.
@@ -395,18 +396,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
-        "-n",
-        "--notmp",
-        help="Don't use the /dev/shm temporary directory.\
-                (usefull if not on pi)",
-        default=False,
-        action="store_true",
-        required=False,
-    )
-    parser.add_argument(
         "-x", "--verbose", help="Set logging to debug mode", action="store_true"
     )
-    parser.add_argument("-l", "--log", help="Log to file", action="store_true")
     parser.add_argument(
         "--sky-sim",
         help="Take plate solves from the sky simulator: a tour or scenario "
@@ -427,7 +418,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--profile-startup",
-        help="Profile startup performance (catalog/menu loading)",
+        help="Profile the catalog and menu loading of the startup. The "
+        "results go to PiFinder_data/startup_profile.prof and .txt",
         default=False,
         action="store_true",
         required=False,
