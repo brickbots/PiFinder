@@ -105,6 +105,11 @@ class TestReadKeyfile:
         body = b"[connection]\nuuid=u\ntype=wifi\n[wifi]\nssid=\\sa\\\\b\\\\;c\n"
         assert read_keyfile(body).ssid == b" a\\b;c"
 
+    def test_name_as_text_with_trailing_space(self):
+        # NetworkManager writes a trailing space as it is, without an escape.
+        body = b"[connection]\nuuid=u\ntype=wifi\n[wifi]\nssid=\\sHome \r\n"
+        assert read_keyfile(body) == Keyfile("u", True, False, b" Home ")
+
     def test_name_that_networkmanager_cannot_read(self):
         # GLib refuses a backslash and a ';' in a text value.
         body = b"[connection]\nuuid=u\ntype=wifi\n[wifi]\nssid=a\\;b\n"

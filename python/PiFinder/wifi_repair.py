@@ -122,11 +122,14 @@ def _keyfile_ssid(value: str) -> Optional[bytes]:
 def read_keyfile(data: bytes) -> Keyfile:
     values: Dict[Tuple[str, str], str] = {}
     section = ""
-    for line in data.decode("utf-8", "surrogateescape").split("\n"):
-        line = line.strip()
-        if line.startswith("[") and line.endswith("]"):
-            section = line[1:-1]
-        elif "=" in line and not line.startswith("#"):
+    for raw_line in data.decode("utf-8", "surrogateescape").split("\n"):
+        line = raw_line.rstrip("\r").lstrip()
+        if not line or line.startswith("#"):
+            continue
+        header = line.rstrip()
+        if header.startswith("[") and header.endswith("]"):
+            section = header[1:-1]
+        elif "=" in line:
             key, value = line.split("=", 1)
             values.setdefault((section, key.rstrip()), value.lstrip())
 
@@ -134,9 +137,10 @@ def read_keyfile(data: bytes) -> Keyfile:
         return values.get(("wifi", key), values.get(("802-11-wireless", key), ""))
 
     return Keyfile(
-        uuid=values.get(("connection", "uuid"), ""),
-        is_wifi=values.get(("connection", "type")) in ("wifi", "802-11-wireless"),
-        is_ap=wifi("mode") == "ap",
+        uuid=values.get(("connection", "uuid"), "").rstrip(),
+        is_wifi=values.get(("connection", "type"), "").rstrip()
+        in ("wifi", "802-11-wireless"),
+        is_ap=wifi("mode").rstrip() == "ap",
         ssid=_keyfile_ssid(wifi("ssid")),
     )
 
