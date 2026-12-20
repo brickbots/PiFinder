@@ -10,6 +10,7 @@ import functools
 import logging
 import queue
 import time
+from collections.abc import Hashable
 from typing import TYPE_CHECKING, Any, Callable, Dict, Protocol
 
 import PiFinder.i18n  # noqa: F401
@@ -74,7 +75,8 @@ class UiCommands:
 
     `commands` maps a string command to its method. `tuple_commands` maps
     the name of a tuple command to its method; a tuple with another name
-    goes to forward_dev_command. A string with no entry does nothing.
+    and two items goes to forward_dev_command. A string with no entry does
+    nothing.
     """
 
     def __init__(
@@ -140,16 +142,23 @@ class UiCommands:
             self.run(ui_command)
 
     def run(self, ui_command: Any) -> None:
-        """Run one command."""
+        """Run one command. A command of a bad shape goes to the log only:
+        a fault in another process must not stop the UI."""
         if isinstance(ui_command, tuple):
             # The commands of the sky simulator page, the GoTo and the
             # Align. A tuple can hold a dict: test it before the table
             # lookup below, which hashes the command.
-            name = ui_command[0]
+            name = ui_command[0] if ui_command else None
             handler = self.tuple_commands.get(name) if isinstance(name, str) else None
-            if handler is None:
+            if handler is None and len(ui_command) == 2:
                 handler = self.forward_dev_command
+            if handler is None:
+                logger.warning("Skipped a ui command: %r", ui_command)
+                return
             handler(ui_command)
+            return
+        if not isinstance(ui_command, Hashable):
+            logger.warning("Skipped a ui command: %r", ui_command)
             return
         action = self.commands.get(ui_command)
         if action is not None:

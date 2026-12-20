@@ -154,10 +154,17 @@ def test_an_unknown_command_does_nothing(rig, command):
     assert rig.mount_queue.empty()
 
 
-@pytest.mark.parametrize("command", [["set_brightness"], {"type": "x"}])
-def test_an_unhashable_command_raises(rig, command):
-    with pytest.raises(TypeError):
-        send(rig, command)
+@pytest.mark.parametrize(
+    "command",
+    [["set_brightness"], {"type": "x"}, (), ("unknown", 1, 2), ({"a": 1}, 1, 2)],
+)
+def test_a_bad_command_is_logged_and_skipped(rig, caplog, command):
+    rig.ui_queue.put(command)
+    rig.ui_queue.put("push_object")
+    rig.handler.tick()
+    assert "Skipped a ui command" in caplog.text
+    rig.menu_manager.jump_to_label.assert_called_once_with("recent")
+    assert rig.integrator_queue.empty() and rig.mount_queue.empty()
 
 
 def test_set_brightness_applies_the_user_level(rig):
@@ -287,11 +294,6 @@ def test_an_align_tuple_aligns(rig, monkeypatch):
     send(rig, ("align_on_radec", 83.8, -5.4))
     assert sent == [(83.8, -5.4, rig.command_queues, rig.cfg, rig.shared_state)]
     assert rig.integrator_queue.empty() and rig.mount_queue.empty()
-
-
-def test_an_empty_tuple_raises(rig):
-    with pytest.raises(IndexError):
-        send(rig, ())
 
 
 def test_push_target_shows_the_object_at_the_position(rig, monkeypatch):
