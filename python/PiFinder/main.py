@@ -189,119 +189,122 @@ def main(
                 sky_sim=sky_sim,
             )
         )
-        supervisor.start_all(console)
-        camera_image = shared_image()
+        # A fault from here on stops the started child processes, so they
+        # do not run on after the main process ends.
+        with supervisor.terminate_on_error():
+            supervisor.start_all(console)
+            camera_image = shared_image()
 
-        # Initialize Catalogs
-        console.write("   Catalogs")
-        logger.info("   Catalogs")
-        console.update()
+            # Initialize Catalogs
+            console.write("   Catalogs")
+            logger.info("   Catalogs")
+            console.update()
 
-        # Start profiling (uncomment to enable performance analysis; the
-        # functions are in PiFinder.app.startup)
-        # profiler, startup_profile_start = start_profiling()
+            # Start profiling (uncomment to enable performance analysis; the
+            # functions are in PiFinder.app.startup)
+            # profiler, startup_profile_start = start_profiling()
 
-        # The UI thread waits for a shared-state answer many times per frame.
-        # After each wait it needs the GIL back, and a busy thread in this
-        # process (the catalog loader) keeps it for up to the switch
-        # interval. The 5 ms default cut the frame rate to a few FPS while
-        # catalogs loaded. All worker processes are already started, so this
-        # applies to the UI process only.
-        sys.setswitchinterval(UI_SWITCH_INTERVAL)
+            # The UI thread waits for a shared-state answer many times per frame.
+            # After each wait it needs the GIL back, and a busy thread in this
+            # process (the catalog loader) keeps it for up to the switch
+            # interval. The 5 ms default cut the frame rate to a few FPS while
+            # catalogs loaded. All worker processes are already started, so this
+            # applies to the UI process only.
+            sys.setswitchinterval(UI_SWITCH_INTERVAL)
 
-        # Open the catalogs (numpy columns, see catalog_arrays)
-        catalogs: Catalogs = CatalogBuilder().build(shared_state)
+            # Open the catalogs (numpy columns, see catalog_arrays)
+            catalogs: Catalogs = CatalogBuilder().build(shared_state)
 
-        # Establish the common catalog filter object
-        _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
-        _new_filter.load_from_config(cfg)
-        catalogs.set_catalog_filter(_new_filter)
-        console.write("   Menus")
-        console.update()
+            # Establish the common catalog filter object
+            _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
+            _new_filter.load_from_config(cfg)
+            catalogs.set_catalog_filter(_new_filter)
+            console.write("   Menus")
+            console.update()
 
-        # Initialize menu manager
-        menu_manager = MenuManager(
-            display_device,
-            camera_image,
-            shared_state,
-            command_queues,
-            cfg,
-            catalogs,
-        )
+            # Initialize menu manager
+            menu_manager = MenuManager(
+                display_device,
+                camera_image,
+                shared_state,
+                command_queues,
+                cfg,
+                catalogs,
+            )
 
-        # Initialize power manager
-        power_manager = PowerManager(
-            cfg, shared_state, backlight, lambda: UIModule.snapshot.imu()
-        )
+            # Initialize power manager
+            power_manager = PowerManager(
+                cfg, shared_state, backlight, lambda: UIModule.snapshot.imu()
+            )
 
-        # Start main event loop
-        console.write("   Event Loop")
-        logger.info("   Event Loop")
-        console.update()
+            # Start main event loop
+            console.write("   Event Loop")
+            logger.info("   Event Loop")
+            console.update()
 
-        # Everything is constructed and the display is live: declare readiness
-        # to systemd. This is the health signal the boot watchdog keys off —
-        # a build that dies before this line never reports READY and fails its
-        # trial. No-op outside systemd (development runs).
-        utils.sd_notify("READY=1")
+            # Everything is constructed and the display is live: declare readiness
+            # to systemd. This is the health signal the boot watchdog keys off —
+            # a build that dies before this line never reports READY and fails its
+            # trial. No-op outside systemd (development runs).
+            utils.sd_notify("READY=1")
 
-        # Load the UI modules in the background. All child processes are
-        # forked now, so a background import cannot deadlock a child. A start
-        # before READY slows the catalog load, because both need the GIL.
-        lazy_import.preload(UI_PRELOAD_MODULES)
+            # Load the UI modules in the background. All child processes are
+            # forked now, so a background import cannot deadlock a child. A start
+            # before READY slows the catalog load, because both need the GIL.
+            lazy_import.preload(UI_PRELOAD_MODULES)
 
-        # Stop profiling (uncomment to analyze startup performance)
-        # stop_profiling(profiler, startup_profile_start)
+            # Stop profiling (uncomment to analyze startup performance)
+            # stop_profiling(profiler, startup_profile_start)
 
-        # A pygame window gives its keys to the main loop, see
-        # docs/adr/0004-pygame-keyboard-in-main-loop.md.
-        pygame_input = PygameInput.for_display(
-            profile.display_hardware, queues.keyboard, display_device
-        )
+            # A pygame window gives its keys to the main loop, see
+            # docs/adr/0004-pygame-keyboard-in-main-loop.md.
+            pygame_input = PygameInput.for_display(
+                profile.display_hardware, queues.keyboard, display_device
+            )
 
-        # Start the recording only now: a child process forked after this
-        # keeps the ffmpeg pipe open, and the video file does not end.
-        if record_path:
-            display_device.start_recording(Path(record_path), record_audio)
+            # Start the recording only now: a child process forked after this
+            # keeps the ffmpeg pipe open, and the video file does not end.
+            if record_path:
+                display_device.start_recording(Path(record_path), record_audio)
 
-        app = App(
-            platform=profile.platform,
-            queues=queues,
-            shared_state=shared_state,
-            ui_state=ui_state,
-            state_reader=state_reader,
-            console=console,
-            cfg=cfg,
-            catalogs=catalogs,
-            menu_manager=menu_manager,
-            power_manager=power_manager,
-            backlight=backlight,
-            camera_image=camera_image,
-            location=location,
-            pygame_input=pygame_input,
-        )
+            app = App(
+                platform=profile.platform,
+                queues=queues,
+                shared_state=shared_state,
+                ui_state=ui_state,
+                state_reader=state_reader,
+                console=console,
+                cfg=cfg,
+                catalogs=catalogs,
+                menu_manager=menu_manager,
+                power_manager=power_manager,
+                backlight=backlight,
+                camera_image=camera_image,
+                location=location,
+                pygame_input=pygame_input,
+            )
 
-        # Start of main except handler / loop
-        try:
-            app.run()
-
-        except KeyboardInterrupt:
-            logger.info("KeyboardInterrupt received: shutting down.")
-            logger.info("SHUTDOWN")
-            display_device.stop_recording()
+            # Start of main except handler / loop
             try:
-                logger.debug("\tClearing console queue...")
-                while True:
-                    queues.console.get(block=False)
-            except queue.Empty:
-                pass
+                app.run()
 
-            supervisor.stop_all()
+            except KeyboardInterrupt:
+                logger.info("KeyboardInterrupt received: shutting down.")
+                logger.info("SHUTDOWN")
+                display_device.stop_recording()
+                try:
+                    logger.debug("\tClearing console queue...")
+                    while True:
+                        queues.console.get(block=False)
+                except queue.Empty:
+                    pass
 
-            state_reader.close()
-            snapshot_block.close()
-            log_helper.join()
-            exit()
+                supervisor.stop_all()
+
+                state_reader.close()
+                snapshot_block.close()
+                log_helper.join()
+                exit()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -502,5 +505,8 @@ if __name__ == "__main__":
         # and flush every handler so the cause is never lost on a hard abort.
         traceback.print_exc()
         sys.stderr.flush()
+        # main() stopped the child processes that it started. The log sink
+        # writes the queued records, the traceback too, and ends.
+        log_helper.stop()
         logging.shutdown()
         os._exit(1)

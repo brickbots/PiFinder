@@ -5,6 +5,7 @@ stops. The `Supervisor` starts the processes in the order of the table,
 and stops them in the order of STOP_ORDER.
 """
 
+import contextlib
 import enum
 import logging
 import queue
@@ -16,6 +17,7 @@ from typing import (
     Callable,
     Dict,
     Generic,
+    Iterator,
     List,
     Optional,
     Sequence,
@@ -174,6 +176,35 @@ class Supervisor:
                 continue
             logger.info(spec.stop_label)
             stop_process(process, spec)
+
+    def terminate_all(self, timeout: float = 5.0) -> None:
+        """Stop each started process that still runs: send SIGTERM to all
+        of them, wait at most `timeout` seconds in all, then send SIGKILL
+        to the processes that still run."""
+        running = [p for p in self.processes.values() if p.is_alive()]
+        for process in running:
+            process.terminate()
+        deadline = time.monotonic() + timeout
+        for process in running:
+            process.join(timeout=max(0.0, deadline - time.monotonic()))
+        for process in running:
+            if process.is_alive():
+                process.kill()
+                process.join()
+
+    @contextlib.contextmanager
+    def terminate_on_error(self) -> Iterator[None]:
+        """On an exception in the block, terminate the started processes
+        (terminate_all), then raise the exception again. Without this the
+        child processes run on after the main process ends. A
+        KeyboardInterrupt or a SystemExit does not terminate them: the
+        shutdown of the main process stops them."""
+        try:
+            yield
+        except Exception:
+            logger.error("Fault in the main process: stopping the child processes")
+            self.terminate_all()
+            raise
 
 
 def stop_process(process: Any, spec: ProcessSpec) -> None:
