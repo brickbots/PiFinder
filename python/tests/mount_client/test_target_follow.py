@@ -937,6 +937,22 @@ def test_a_follow_checks_the_rate_signs_at_each_step_of_its_track():
     mount.check_track_rate_signs.assert_called_once()
 
 
+def test_a_follow_far_off_its_satellite_checks_the_rate_signs_before_the_new_aim():
+    """A wrong rate sign moves the mount away from a fast satellite. The
+    new aim ends the custom tracking, so the check comes before it."""
+    mount = start_tracking(iss_pass().culmination.timestamp() - 90.0)
+    calls = Mock()
+    mount.check_track_rate_signs = calls.check
+    calls.attach_mock(mount.move_mount_to_target, "goto")
+    # The next rate update is due, and the mount is 2° off the satellite.
+    mount.now += 1.1
+    point = mount._follow.point(mount.now)
+    mount.current_ra, mount.current_dec = (point.ra + 2.0) % 360, point.dec
+    mount.phase()
+    assert mount._follow.stage == FollowStage.AIM
+    assert [name for name, _args, _kwargs in calls.mock_calls] == ["check", "goto"]
+
+
 def test_no_rate_sign_check_before_the_track():
     mount = start_follow(iss_pass().culmination.timestamp() - 90.0)
     mount.check_track_rate_signs = Mock()
@@ -952,6 +968,16 @@ def test_the_end_of_the_process_ends_a_follow():
     mount.shutdown()
     assert mount._follow is None
     mount.restore_sidereal_tracking.assert_called_once()
+
+
+def test_the_end_of_the_process_stores_the_corrected_elements(tmp_path):
+    mount = start_tracking(iss_pass().culmination.timestamp() - 90.0)
+    mount._follow.nudge(0.5, 0.5, mount.now)
+    assert mount._follow.corrected_elements() is not None
+    mount.shutdown()
+    assert mount._follow is None
+    stored = satellites.load_corrected_elements(tmp_path)
+    assert [elements.norad_id for elements in stored] == [iss_elements().norad_id]
 
 
 def test_the_status_of_a_follow_does_not_say_tracking_off():
