@@ -307,6 +307,23 @@ def main(
                 exit()
 
 
+def make_log_helper(console_only: bool) -> MultiprocLogging:
+    """The log helper, with the active log configuration applied to this
+    process. With `console_only` the log goes to the console, else to
+    PiFinder_data/pifinder.log. Each process reads the log configuration,
+    so without it PiFinder stops here with a message."""
+    logconf = utils.active_logconf_path()
+    try:
+        if console_only:
+            log_helper = MultiprocLogging(logconf, console_only=True)
+        else:
+            log_helper = MultiprocLogging(logconf, utils.data_dir / "pifinder.log")
+        MultiprocLogging.configurer(log_helper.get_queue())
+    except FileNotFoundError as e:
+        raise SystemExit(f"Cannot read the log configuration {logconf}: {e}")
+    return log_helper
+
+
 def build_parser() -> argparse.ArgumentParser:
     """The command-line options of PiFinder.main."""
     parser = argparse.ArgumentParser(description="eFinder")
@@ -441,25 +458,7 @@ if __name__ == "__main__":
     rlogger = logging.getLogger()
     rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
 
-    if debug_no_file_logs:
-        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
-        MultiprocLogging.configurer(log_helper.get_queue())
-    else:
-        log_path = utils.data_dir / "pifinder.log"
-        try:
-            log_helper = MultiprocLogging(
-                utils.active_logconf_path(),
-                log_path,
-            )
-            MultiprocLogging.configurer(log_helper.get_queue())
-        except FileNotFoundError:
-            rlogger.warning(
-                "Cannot find log configuration file, proceeding with basic configuration."
-            )
-            rlogger.warning("Logs will not be stored on disk, unless you use --log")
-            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
-            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
-            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
+    log_helper = make_log_helper(debug_no_file_logs)
 
     rlogger.info("Starting PiFinder ...")
     # The device and the Nix dev shell both run Python from the Nix store.
