@@ -1061,6 +1061,11 @@ Some of the key information shown:
   arrived.  On a healthy link the names change constantly and the age stays under a
   second.  A frozen name with a climbing age, or names starting with ``?``, point to a
   GPS problem.  See :ref:`troubleshooting:the gps never locks`.
+- IMU and BATT, the check of the IMU and of the battery charger at startup.  If the IMU
+  does not answer correctly, IMU shows ``FAULT`` or ``ABSENT``, and the PiFinder shows
+  "IMU fault" after the start.  Plate solving still works, but the position changes only
+  after each solve, not while you move the telescope.  BATT shows ``OK``, ``FAULT``, or
+  ``--`` on a PiFinder without a battery.  After a fault, contact support.
 - The CARD rows at the end of the list.  They show the health of the SD card.
 
   - CARD is ``OK``, ``WARN`` or ``FAULT``.  ``WARN`` means that a read or a write of the
