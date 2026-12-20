@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import pytest
 
 import PiFinder.i18n  # noqa: F401
-from PiFinder import cat_images, data_packs
+from PiFinder import data_packs
 from PiFinder.data_packs import Pack
+from PiFinder.object_images import poss_provider
 from PiFinder.ui import data_packs as ui_packs
-from PiFinder.ui import object_details
 from PiFinder.ui.ui_utils import wrap_to_width
 
 pytestmark = pytest.mark.unit
@@ -65,11 +65,11 @@ def image_dirs(monkeypatch, tmp_path):
     old = tmp_path / "old"
     for root in (pack, old):
         (root / "1").mkdir(parents=True)
-    monkeypatch.setattr(cat_images, "BASE_IMAGE_PATH", str(old))
+    monkeypatch.setattr(poss_provider, "BASE_IMAGE_PATH", str(old))
     monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: pack)
-    cat_images.catalog_pack_root.clear()
+    poss_provider.catalog_pack_root.clear()
     yield pack, old
-    cat_images.catalog_pack_root.clear()
+    poss_provider.catalog_pack_root.clear()
 
 
 def _object(names=()):
@@ -81,31 +81,35 @@ def test_image_from_the_pack_comes_first(image_dirs):
     (pack / "1" / "NGC1_POSS.jpg").write_bytes(b"pack")
     (old / "1" / "NGC1_POSS.jpg").write_bytes(b"old")
     obj = _object()
-    assert cat_images.resolve_image_name(obj, "POSS") == str(pack / "1/NGC1_POSS.jpg")
+    assert poss_provider.resolve_image_name(obj, "POSS") == str(
+        pack / "1/NGC1_POSS.jpg"
+    )
     assert obj.image_name == str(pack / "1/NGC1_POSS.jpg")
 
 
 def test_image_from_the_old_folder_when_the_pack_has_none(image_dirs):
     old = image_dirs[1]
     (old / "1" / "NGC1_POSS.jpg").write_bytes(b"old")
-    assert cat_images.resolve_image_name(_object(), "POSS") == f"{old}/1/NGC1_POSS.jpg"
+    assert (
+        poss_provider.resolve_image_name(_object(), "POSS") == f"{old}/1/NGC1_POSS.jpg"
+    )
 
 
 def test_image_of_another_name_from_the_pack(image_dirs):
     pack = image_dirs[0]
     (pack / "1" / "IC11_POSS.jpg").write_bytes(b"pack")
-    image = cat_images.resolve_image_name(_object(["IC 11"]), "POSS")
+    image = poss_provider.resolve_image_name(_object(["IC 11"]), "POSS")
     assert image == str(pack / "1/IC11_POSS.jpg")
 
 
 def test_no_image(image_dirs):
-    assert cat_images.resolve_image_name(_object(["", "IC 11"]), "POSS") == ""
+    assert poss_provider.resolve_image_name(_object(["", "IC 11"]), "POSS") == ""
 
 
 def test_sdss_images_are_not_in_the_pack(image_dirs):
     pack = image_dirs[0]
     (pack / "1" / "NGC1_SDSS.jpg").write_bytes(b"pack")
-    assert cat_images.resolve_image_name(_object(), "SDSS") == ""
+    assert poss_provider.resolve_image_name(_object(), "SDSS") == ""
 
 
 def test_image_from_an_adopted_shard_before_the_pack(monkeypatch, tmp_path):
@@ -119,26 +123,26 @@ def test_image_from_an_adopted_shard_before_the_pack(monkeypatch, tmp_path):
     (tmp_path / "old" / "1").mkdir(parents=True)
     (tmp_path / "old" / "1" / "NGC1_POSS.jpg").write_bytes(b"old")
     monkeypatch.setattr(data_packs, "ADOPTED_ROOT_DIR", tmp_path / "gcroots")
-    monkeypatch.setattr(cat_images, "BASE_IMAGE_PATH", str(tmp_path / "old"))
+    monkeypatch.setattr(poss_provider, "BASE_IMAGE_PATH", str(tmp_path / "old"))
     monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: None)
-    cat_images.catalog_pack_root.clear()
+    poss_provider.catalog_pack_root.clear()
     try:
-        image = cat_images.resolve_image_name(_object(), "POSS")
+        image = poss_provider.resolve_image_name(_object(), "POSS")
     finally:
-        cat_images.catalog_pack_root.clear()
+        poss_provider.catalog_pack_root.clear()
     assert image == str(adopted / "NGC1_POSS.jpg")
 
 
 def test_old_folder_without_a_pack(monkeypatch, tmp_path):
     (tmp_path / "1").mkdir()
     (tmp_path / "1" / "NGC1_POSS.jpg").write_bytes(b"old")
-    monkeypatch.setattr(cat_images, "BASE_IMAGE_PATH", str(tmp_path))
+    monkeypatch.setattr(poss_provider, "BASE_IMAGE_PATH", str(tmp_path))
     monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: None)
-    cat_images.catalog_pack_root.clear()
+    poss_provider.catalog_pack_root.clear()
     try:
-        image = cat_images.resolve_image_name(_object(), "POSS")
+        image = poss_provider.resolve_image_name(_object(), "POSS")
     finally:
-        cat_images.catalog_pack_root.clear()
+        poss_provider.catalog_pack_root.clear()
     assert image == f"{tmp_path}/1/NGC1_POSS.jpg"
 
 
@@ -225,80 +229,6 @@ def test_no_image_lines_shows_an_update_of_an_installed_pack():
     entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
     lines = ui_packs.no_image_lines(entry, SQUARE, RIGHT, installed=True)
     assert lines == ["Downloading 25%"]
-
-
-# ------------------------------------------------------------ object details
-
-
-def _details(monkeypatch, entry, pack_root):
-    """A UIObjectDetails reduced to the state of the image view."""
-    monkeypatch.setattr(object_details, "catalog_images_status", lambda: entry)
-    monkeypatch.setattr(cat_images, "resolve_image_name", lambda obj, source: "")
-    monkeypatch.setattr(
-        cat_images, "catalog_pack_root", SimpleNamespace(get=lambda: pack_root)
-    )
-    monkeypatch.setattr(cat_images, "get_display_image", lambda *a, **kw: None)
-    equipment = SimpleNamespace(
-        calc_magnification=lambda: 1.0,
-        active_telescope_image_orientation=lambda: (False, False),
-        active_eyepiece="eyepiece",
-        calc_tfov=lambda: 1.0,
-    )
-    details = object_details.UIObjectDetails.__new__(object_details.UIObjectDetails)
-    details.object = SimpleNamespace()
-    details.snapshot = SimpleNamespace(solution=lambda: None)
-    details.config_object = SimpleNamespace(
-        equipment=equipment, get_option=lambda key, default=None: default
-    )
-    details.display_class = None
-    details.object_display_mode = object_details.DM_POSS
-    details._load_image()
-    return details
-
-
-def _poll(monkeypatch, details):
-    """Run one poll a second after the last check. True if it read the status."""
-    reads = []
-    monkeypatch.setattr(
-        object_details, "catalog_images_status", lambda: reads.append(1)
-    )
-    details._image_checked -= 2.0
-    details._refresh_missing_image()
-    return bool(reads)
-
-
-def test_object_details_stops_polling_when_the_pack_has_no_image(monkeypatch, tmp_path):
-    details = _details(monkeypatch, {"state": data_packs.INSTALLED}, tmp_path)
-    assert details._no_image_lines == ["No image"]
-    assert not _poll(monkeypatch, details)
-
-
-def test_object_details_polls_without_the_pack(monkeypatch):
-    details = _details(monkeypatch, None, None)
-    assert details._no_image_lines[0] == "No image"
-    assert len(details._no_image_lines) == 3
-    assert _poll(monkeypatch, details)
-
-
-def test_object_details_polls_during_an_update_of_the_pack(monkeypatch, tmp_path):
-    entry = {"state": data_packs.DOWNLOADING, "done": 1, "total": 4}
-    details = _details(monkeypatch, entry, tmp_path)
-    assert details._no_image_lines == ["Downloading 25%"]
-    assert _poll(monkeypatch, details)
-
-
-def test_status_is_read_at_most_once_per_second(monkeypatch, tmp_path):
-    status_file = tmp_path / "status.json"
-    data_packs.write_json(status_file, {"catalog-images": {"state": "queued"}})
-    monkeypatch.setattr(data_packs, "STATUS_FILE", status_file)
-    now = [10.0]
-    reader = ui_packs.StatusReader(clock=lambda: now[0])
-    assert reader.status()["catalog-images"]["state"] == "queued"
-    data_packs.write_json(status_file, {"catalog-images": {"state": "installed"}})
-    now[0] += 0.5
-    assert reader.status()["catalog-images"]["state"] == "queued"
-    now[0] += 0.5
-    assert reader.status()["catalog-images"]["state"] == "installed"
 
 
 # ------------------------------------------------------------ Data packs screen
@@ -506,7 +436,34 @@ def test_delete_question():
 
 def test_pack_title():
     assert ui_packs.pack_title("catalog-images") == "Catalog images"
+    assert ui_packs.pack_title("gaia-stars") == "Gaia stars"
     assert ui_packs.pack_title("other") == "other"
+
+
+def test_gaia_catalog_dir_prefers_pack_then_local(monkeypatch, tmp_path):
+    from PiFinder import utils
+    from PiFinder.object_images import chart_provider
+
+    pack = tmp_path / "pack"
+    pack.mkdir()
+    (pack / "metadata.json").write_text("{}")
+    local_root = tmp_path / "data"
+    local = local_root / "gaia_stars"
+    local.mkdir(parents=True)
+    (local / "metadata.json").write_text("{}")
+
+    monkeypatch.setattr(utils, "data_dir", str(local_root))
+    monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: pack)
+    chart_provider.gaia_pack_root.clear()
+    try:
+        assert chart_provider.gaia_catalog_dir() == pack
+        monkeypatch.setattr(data_packs, "pack_root", lambda *args, **kwargs: None)
+        chart_provider.gaia_pack_root.clear()
+        assert chart_provider.gaia_catalog_dir() == local
+        (local / "metadata.json").unlink()
+        assert chart_provider.gaia_catalog_dir() is None
+    finally:
+        chart_provider.gaia_pack_root.clear()
 
 
 def test_no_pack_list(monkeypatch, tmp_path):

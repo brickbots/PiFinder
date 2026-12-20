@@ -1249,6 +1249,7 @@ class Server:
                 listings=lookup.other_listings(obj),
                 logs=web_observations.decorate_logs(obs_db.get_object_history(obj)),
                 has_image=web_observations.poss_image_path(obj) is not None,
+                has_chart=web_observations.gaia_catalog_available(),
             )
 
         @app.route("/observations/object/<catalog>/<int:sequence>/image.jpg")
@@ -1259,6 +1260,23 @@ class Server:
             if path is None:
                 return "", 404
             return send_file(path, mimetype="image/jpeg")
+
+        @app.route("/observations/object/<catalog>/<int:sequence>/chart.png")
+        @auth_required
+        def obs_object_chart(catalog, sequence):
+            obj = web_observations.ObjectLookup().composite(catalog, sequence)
+            if obj is None:
+                return "", 404
+
+            fov = request.args.get("fov", type=float) or 1.0
+            chart = web_observations.render_chart(
+                obj, config.Config(), self.shared_state, fov=fov
+            )
+            if chart is None:
+                # The catalog is absent or still loading in the background;
+                # a later request finds it ready.
+                return "", 404
+            return send_file(io.BytesIO(chart), mimetype="image/png")
 
         @app.route("/observations/<session_id>")
         @auth_required

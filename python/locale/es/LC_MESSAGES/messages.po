@@ -1392,6 +1392,8 @@ msgstr "Tiempo Agotado de Alineación"
 msgid "Alignment Set"
 msgstr "Alineación Establecida"
 
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/align.py:74 PiFinder/ui/object_details.py:178
 #: PiFinder/ui/object_details.py:183
 msgid "ALIGN"
@@ -1437,11 +1439,15 @@ msgid "ALIGN DAY"
 msgstr "ALINEAR DÍA"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/align_daytime.py:116
 msgid "Center"
 msgstr "Centrar"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/align_daytime.py:121
 msgid "Exp Auto"
 msgstr "Exp Auto"
@@ -1625,6 +1631,8 @@ msgstr ""
 "fallida"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/chart.py:73
 msgid "CHART"
 msgstr "CARTA"
@@ -1922,6 +1930,16 @@ msgstr "Exacto"
 msgid "Save"
 msgstr "Guardar"
 
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: GPS 3D Fix
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/gpsstatus.py
+msgid "SAVE"
+msgstr "GUARDAR"
+
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/gpsstatus.py:49
 msgid "Lock"
 msgstr "Bloquear"
@@ -2195,7 +2213,8 @@ msgid "Logged!"
 msgstr "¡Registrado!"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: Quick Menu option that shows the help of the screen
+#. TRANSLATORS: Quick Menu label that shows the help of the screen, at most 8
+#. characters (a Chinese character counts as two)
 #: PiFinder/ui/marking_menus.py:44
 msgid "HELP"
 msgstr "AYUDA"
@@ -3116,25 +3135,35 @@ msgid "OBJECT"
 msgstr "OBJETO"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:176
 msgid "Packs"
 msgstr "Paquetes"
 
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:181
 msgid "CANCEL"
 msgstr "CANCELAR"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:191
 msgid "SYNC"
 msgstr "SINC"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:193
 msgid "SETUP"
 msgstr "CONFIG."
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:194 PiFinder/ui/status.py:60
 msgid "STATUS"
 msgstr "ESTADO"
@@ -3273,23 +3302,35 @@ msgid "OBJECTS"
 msgstr "OBJETOS"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:228
 msgid "Refresh"
-msgstr "Actualizar"
+msgstr "Recargar"
 
+#. TRANSLATORS: Marking menu option to refresh comet catalog
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:234
 msgid "Sort"
 msgstr "Ordenar"
 
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:238 PiFinder/ui/object_list.py:1060
 msgid "Nearest"
-msgstr "Más Cercano"
+msgstr "Cercano"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:242 PiFinder/ui/object_list.py:1064
 msgid "Standard"
 msgstr "Estándar"
 
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:247
 msgid "Filter"
 msgstr "Filtro"
@@ -3375,11 +3416,15 @@ msgid "POLAR ALIGN"
 msgstr "ALIN. POLAR"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:176
 msgid "REDO PT"
 msgstr "REHACER"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:178
 msgid "STATS"
 msgstr "DATOS"
@@ -3875,11 +3920,15 @@ msgid "Capture 2 points first"
 msgstr "Captura antes 2 puntos"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:1222 PiFinder/ui/polar_align.py:1231
 msgid "Roll Off"
 msgstr "Sin Roll"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:1222 PiFinder/ui/polar_align.py:1231
 msgid "Roll On"
 msgstr "Con Roll"
@@ -4256,11 +4305,16 @@ msgid "No release notes"
 msgstr "Sin notas"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/sqm.py:46
 msgid "CALIB"
 msgstr "CALIB"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Marking menu option to launch SQM calibration wizard
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/sqm.py:52
 msgid "SWEEP"
 msgstr "BARRIDO"
@@ -4577,6 +4631,8 @@ msgid "Select All"
 msgstr "Seleccionar Todo"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/textentry.py:113
 msgid "Input"
 msgstr "Entrada"
@@ -6733,44 +6789,203 @@ msgid "Do It"
 msgstr "Hacerlo"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:76 views/obs_object.html:94
-msgid "All nights"
-msgstr "Todas las noches"
+#: PiFinder/server.py:1171
+msgid "Observing Night"
+msgstr "Noche de observación"
+
+#: PiFinder/ui/callbacks.py:447
+#, python-brace-format
+msgid "Time: {time}"
+msgstr "Hora: {time}"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:26
-msgid "Download all observations"
-msgstr "Descargar todas las observaciones"
+#: PiFinder/ui/data_packs.py:78
+msgid "Gaia stars"
+msgstr "Estrellas Gaia"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:29
-msgid "Download this night"
-msgstr "Descargar esta noche"
+#: PiFinder/ui/menu_structure.py:46 PiFinder/ui/menu_structure.py:757
+msgid "Simple"
+msgstr "Simple"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_macros.html:35
-msgid "Measured sky brightness"
-msgstr "Brillo del cielo medido"
+#: PiFinder/ui/menu_structure.py:47 PiFinder/ui/menu_structure.py:761
+msgid "Circle"
+msgstr "Círculo"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:24
-msgid "Median sky"
-msgstr "Mediana del cielo"
+#: PiFinder/ui/menu_structure.py:48 PiFinder/ui/menu_structure.py:765
+msgid "Bullseye"
+msgstr "Diana"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:15
-msgid "Nights"
-msgstr "Noches"
+#: PiFinder/ui/menu_structure.py:49 PiFinder/ui/menu_structure.py:769
+msgid "Brackets"
+msgstr "Corchetes"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:33
-msgid "Nothing logged yet."
-msgstr "Todavía no hay registros."
+#: PiFinder/ui/menu_structure.py:50 PiFinder/ui/menu_structure.py:773
+msgid "Dots"
+msgstr "Puntos"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:75
-msgid "Observation history"
-msgstr "Historial de observaciones"
+#: PiFinder/ui/menu_structure.py:51 PiFinder/ui/menu_structure.py:777
+msgid "Cross"
+msgstr "Cruz"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:686
+msgid "Obj Chart..."
+msgstr "Carta obj..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:692
+msgid "Mark"
+msgstr "Marca"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:703
+msgid "Fallback"
+msgstr "Respaldo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:725
+msgid "Anim"
+msgstr "Anim"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:740
+msgid "Pulse"
+msgstr "Pulso"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:744
+msgid "Fade"
+msgstr "Desvanecer"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:750
+msgid "Style"
+msgstr "Estilo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:783
+msgid "Speed"
+msgstr "Velocidad"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:790
+msgid "Fast (1s)"
+msgstr "Rápido (1s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:794
+msgid "Medium (2s)"
+msgstr "Medio (2s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:798
+msgid "Slow (3s)"
+msgstr "Lento (3s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:802
+msgid "Very Slow (4s)"
+msgstr "Muy lento (4s)"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:808
+msgid "Set LM"
+msgstr "Fijar MLim"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:819
+msgid "Fixed"
+msgstr "Fijo"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_details.py:243
+msgid "SETTINGS"
+msgstr "AJUSTES"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_details.py:244
+msgid "ANIM"
+msgstr "ANIM"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_details.py:245
+msgid "MARK"
+msgstr "MARCA"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_details.py:246
+msgid "LM"
+msgstr "MLim"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/object_details.py
+msgid "IMAGE"
+msgstr "FOTO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:229 PiFinder/ui/polar_align.py:550
+msgid "Need GPS lock"
+msgstr "Falta GPS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:347
+msgid "Aim away from"
+msgstr "Apunta lejos"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:348
+msgid "the pole, wait"
+msgstr "del polo y espera"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:349
+msgid "for a solve."
+msgstr "una resolución."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:354
+msgid "10° or more."
+msgstr "10° o más."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:358
+msgid "Rotate further"
+msgstr "Gira más"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:548
+msgid "Need 2 points"
+msgstr "Faltan 2 puntos"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/polar_align.py:577
+msgid "No points"
+msgstr "Sin puntos"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:286
+msgid ""
+"Aligns an equatorial platform. Rotate the platform and take two or three "
+"solves."
+msgstr ""
+"Alinea una plataforma ecuatorial. Gire la plataforma y haga dos o tres "
+"resoluciones."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/obs_macros.html:12
@@ -6778,79 +6993,9 @@ msgid "Observations across the night"
 msgstr "Observaciones a lo largo de la noche"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:1171
-msgid "Observing Night"
-msgstr "Noche de observación"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:12
-msgid "Observing Nights"
-msgstr "Noches de observación"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:55
-msgid "PiFinder restarted"
-msgstr "PiFinder reiniciado"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:25
-msgid "Sky survey"
-msgstr "Sondeo del cielo"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:24
-msgid "Survey image of"
-msgstr "Imagen del sondeo de"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:56
-msgid "The PiFinder was restarted during this night"
-msgstr "El PiFinder se reinició durante esta noche"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:37 views/obs_nights.html:43
-msgid "UTC"
-msgstr "UTC"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:67 views/obs_object.html:86
-msgid "alt"
-msgstr "alt"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:43
-msgid "constellation"
-msgstr "constelación"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:53
-msgid "h"
-msgstr "h"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:85
-msgid "logged as"
-msgstr "registrado como"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:46
-msgid "magnitude"
-msgstr "magnitud"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_nights.html:47
-msgid "objects"
-msgstr "objetos"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_night_log.html:45 views/obs_nights.html:57
-msgid "runs"
-msgstr "sesiones"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/obs_object.html:49
-msgid "size"
-msgstr "tamaño"
+#: views/obs_macros.html:35
+msgid "Measured sky brightness"
+msgstr "Brillo del cielo medido"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/obs_macros.html:53
@@ -6858,9 +7003,124 @@ msgid "sky"
 msgstr "cielo"
 
 # AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:24
+msgid "Median sky"
+msgstr "Mediana del cielo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:29
+msgid "Download this night"
+msgstr "Descargar esta noche"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:37 views/obs_nights.html:43
+msgid "UTC"
+msgstr "UTC"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:45 views/obs_nights.html:57
+msgid "runs"
+msgstr "sesiones"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:55
+msgid "PiFinder restarted"
+msgstr "PiFinder reiniciado"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:67 views/obs_object.html:86
+msgid "alt"
+msgstr "alt"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:76 views/obs_object.html:94
+msgid "All nights"
+msgstr "Todas las noches"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:12
+msgid "Observing Nights"
+msgstr "Noches de observación"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:15
+msgid "Nights"
+msgstr "Noches"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:26
+msgid "Download all observations"
+msgstr "Descargar todas las observaciones"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:33
+msgid "Nothing logged yet."
+msgstr "Todavía no hay registros."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:47
+msgid "objects"
+msgstr "objetos"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:53
+msgid "h"
+msgstr "h"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:56
+msgid "The PiFinder was restarted during this night"
+msgstr "El PiFinder se reinició durante esta noche"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:24
+msgid "Survey image of"
+msgstr "Imagen del sondeo de"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:25
+msgid "Sky survey"
+msgstr "Sondeo del cielo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:31
+msgid "Star chart of"
+msgstr "Carta estelar de"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:32
+msgid "Gaia chart"
+msgstr "Carta Gaia"
+
+# AI-TRANSLATED (claude): needs human review
 #: views/obs_object.html:40
 msgid "type"
 msgstr "tipo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:43
+msgid "constellation"
+msgstr "constelación"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:46
+msgid "magnitude"
+msgstr "magnitud"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:49
+msgid "size"
+msgstr "tamaño"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:75
+msgid "Observation history"
+msgstr "Historial de observaciones"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:85
+msgid "logged as"
+msgstr "registrado como"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/main.py:176
@@ -7208,51 +7468,6 @@ msgstr "horas inciertas"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "PARK MOUNT?"
 #~ msgstr "¿APARCAR?"
-
-#~ msgid "Time: {time}"
-#~ msgstr "Hora: {time}"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Need GPS lock"
-#~ msgstr "Falta GPS"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Aim away from"
-#~ msgstr "Apunta lejos"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "the pole, wait"
-#~ msgstr "del polo y espera"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "for a solve."
-#~ msgstr "una resolución."
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "10° or more."
-#~ msgstr "10° o más."
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Rotate further"
-#~ msgstr "Gira más"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Need 2 points"
-#~ msgstr "Faltan 2 puntos"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "No points"
-#~ msgstr "Sin puntos"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid ""
-#~ "Aligns an equatorial platform. Rotate "
-#~ "the platform and take two or three"
-#~ " solves."
-#~ msgstr ""
-#~ "Alinea una plataforma ecuatorial. Gire "
-#~ "la plataforma y haga dos o tres"
-#~ " resoluciones."
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "set"

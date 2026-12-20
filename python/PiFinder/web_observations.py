@@ -4,22 +4,29 @@
 Everything the observations web pages need that isn't a route.
 
 The device already knows a great deal about an object it has logged — what
-it is, what it's called elsewhere, what the sky survey shows there — and
-none of it used to be reachable from a log entry. This module turns the
-stored rows back into that picture: notes and solutions decoded for
-display, catalog identity assembled across an object's listings, and the
-survey image at full resolution rather than a 128px panel render.
+it is, what it's called elsewhere, what the sky survey shows there, what
+the Gaia charts look like — and none of it used to be reachable from a log
+entry. This module turns the stored rows back into that picture: notes and
+solutions decoded for display, catalog identity assembled across an
+object's listings, and the two object images rendered at a size that suits
+a browser rather than a 128px panel.
 """
 
 import datetime
+import io
 import json
 import logging
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
+from PIL import Image
+
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.db.objects_db import ObjectsDatabase
-from PiFinder.cat_images import resolve_image_name
+from PiFinder.displays import GREY, DisplayBase
+from PiFinder.object_images.chart_provider import ChartImageProvider, gaia_catalog_dir
+from PiFinder.object_images.image_base import ImageType
+from PiFinder.object_images.poss_provider import POSSImageProvider
 from PiFinder.observing_nights import (
     TIME_CORRECTED,
     TIME_UNCERTAIN,
@@ -48,7 +55,29 @@ HANDLED_NOTE_KEYS = set(RATING_NOTE_KEYS) | {
 FORM_DATE_FORMAT = "%Y-%m-%d"
 FORM_TIME_FORMAT = "%H:%M"
 
+# Web renders are square and much larger than the device panel; the fonts
+# scale with them so burnt-in overlays stay legible.
+CHART_RENDER_SIZE = 640
+
 ONE_HOUR = datetime.timedelta(hours=1)
+
+
+class WebDisplay(DisplayBase):
+    """A display the object-image providers can render into.
+
+    The providers are written against the device display: they read its
+    resolution and multiply their output by its colour mask. A grey mask
+    makes that multiply a no-op, so the browser gets the image in its own
+    tones instead of the panel's night-vision red.
+    """
+
+    resolution = (CHART_RENDER_SIZE, CHART_RENDER_SIZE)
+    color_mask = GREY
+    base_font_size = 20
+    bold_font_size = 24
+    small_font_size = 16
+    large_font_size = 30
+    huge_font_size = 70
 
 
 def rating_stars(value: Any) -> Optional[Dict[str, int]]:
@@ -222,8 +251,62 @@ def poss_image_path(obj: CompositeObject) -> Optional[str]:
     The full-resolution source is served to the browser rather than the
     device render: no red mask, no vignette, no downscale to 128px.
     """
-    path = resolve_image_name(obj, source="POSS")
+    path = POSSImageProvider()._resolve_image_name(obj, source="POSS")
     return path if path and os.path.exists(path) else None
+
+
+def gaia_catalog_available() -> bool:
+    """Whether this device carries the Gaia star catalog."""
+    return gaia_catalog_dir() is not None
+
+
+def render_chart(
+    obj: CompositeObject,
+    config_object,
+    shared_state,
+    fov: float = 1.0,
+    display: Optional[DisplayBase] = None,
+) -> Optional[bytes]:
+    """A Gaia star chart for this object as PNG bytes, or None.
+
+    The chart provider yields progressive frames for the device's
+    panel — placeholders first, then the chart as magnitude bands load —
+    so the browser gets the last real frame it produced. When the catalog
+    is still loading (or absent) the generator ends without one, and the
+    page simply shows no chart until a later request finds it ready.
+    """
+    display = display or WebDisplay()
+    provider = ChartImageProvider(config_object, shared_state)
+
+    chart = None
+    try:
+        for frame in provider.get_image(
+            obj,
+            eyepiece_text="",
+            fov=fov,
+            roll=0,
+            display_class=display,
+            burn_in=False,
+            config_object=config_object,
+            shared_state=shared_state,
+        ):
+            if getattr(frame, "image_type", None) == ImageType.GAIA_CHART:
+                chart = frame
+    except Exception:
+        logger.warning(
+            "Gaia chart render failed for %s", obj.display_name, exc_info=True
+        )
+        return None
+
+    if chart is None:
+        return None
+    return _png_bytes(chart)
+
+
+def _png_bytes(image: Image.Image) -> bytes:
+    buffer = io.BytesIO()
+    image.convert("RGB").save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def night_summary(nights: List[Dict[str, Any]]) -> Dict[str, Any]:

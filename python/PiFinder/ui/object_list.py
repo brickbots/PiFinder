@@ -225,25 +225,32 @@ class UIObjectList(UITextMenu):
             and self.item_definition.get("value") == "CM"
         ):
             marking_menu_down = MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Refresh"),
                 callback=self.mm_refresh_comets,  # TRANSLATORS: Marking menu option to refresh comet catalog
             )
 
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Sort"),
                 callback=MarkingMenu(
                     up=MarkingMenuOption(),
                     left=MarkingMenuOption(
-                        label=_("Nearest"), callback=self.mm_change_sort
+                        # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                        label=_("Nearest"),
+                        callback=self.mm_change_sort,
                     ),
                     down=MarkingMenuOption(),
                     right=MarkingMenuOption(
-                        label=_("Standard"), callback=self.mm_change_sort
+                        # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                        label=_("Standard"),
+                        callback=self.mm_change_sort,
                     ),
                 ),
             ),
             down=marking_menu_down,
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("Filter"), menu_jump="filter_options"),
         )
 
