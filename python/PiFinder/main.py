@@ -29,7 +29,7 @@ import argparse
 import pickle
 from pathlib import Path
 from PIL import Image, ImageOps
-from multiprocessing import Process, Queue
+from multiprocessing import Process
 from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
@@ -55,6 +55,7 @@ from PiFinder.sky_sim import SKY_SIM_COMMANDS, angular_distance
 from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
+from PiFinder.app.queues import Queues
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
@@ -69,7 +70,7 @@ from PiFinder.displays import DisplayBase, get_display
 
 import PiFinder.manager_patch as patch
 
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
 
 # Mypy i8n fix
 if TYPE_CHECKING:
@@ -637,29 +638,28 @@ def main(
     """
     global display_device, display_hardware
 
-    # init queues
-    console_queue: Queue = Queue()
-    keyboard_queue: Queue = Queue()
-    gps_queue: Queue = Queue()
-    camera_command_queue: Queue = Queue()
-    solver_queue: Queue = Queue()
-    alignment_command_queue: Queue = Queue()
-    alignment_response_queue: Queue = Queue()
-    ui_queue: Queue = Queue()
-
-    # init queues for logging
-    keyboard_logqueue: Queue = log_helper.get_queue()
-    gps_logqueue: Queue = log_helper.get_queue()
-    camera_logqueue: Queue = log_helper.get_queue()
-    solver_logqueue: Queue = log_helper.get_queue()
-    server_logqueue: Queue = log_helper.get_queue()
-    posserver_logqueue: Queue = log_helper.get_queue()
-    integrator_logqueque: Queue = log_helper.get_queue()
-    imu_logqueue: Queue = log_helper.get_queue()
-    battery_logqueue: Queue = log_helper.get_queue()
-    sound_logqueue: Queue = log_helper.get_queue()
-    mountcontrol_logqueue: Queue = log_helper.get_queue()
-    indidevice_logqueue: Queue = log_helper.get_queue()
+    # The log sink reads only the log queues that exist when it starts.
+    queues = Queues.create(log_helper)
+    console_queue = queues.console
+    keyboard_queue = queues.keyboard
+    gps_queue = queues.gps
+    camera_command_queue = queues.camera_command
+    solver_queue = queues.solver
+    alignment_command_queue = queues.align_command
+    alignment_response_queue = queues.align_response
+    ui_queue = queues.ui
+    keyboard_logqueue = queues.keyboard_log
+    gps_logqueue = queues.gps_log
+    camera_logqueue = queues.camera_log
+    solver_logqueue = queues.solver_log
+    server_logqueue = queues.server_log
+    posserver_logqueue = queues.posserver_log
+    integrator_logqueque = queues.integrator_log
+    imu_logqueue = queues.imu_log
+    battery_logqueue = queues.battery_log
+    sound_logqueue = queues.sound_log
+    mountcontrol_logqueue = queues.mountcontrol_log
+    indidevice_logqueue = queues.indidevice_log
 
     # Refuse to start if another instance is already running. A second copy
     # would otherwise boot and let its subsystems (web/pos-server ports, cedar
@@ -681,19 +681,9 @@ def main(
     logger.info("PiFinder running on %s, %s, %s", os_detail, platform, arch)
 
     # init UI Modes
-    integrator_command_queue: Queue = Queue()
-    mountcontrol_queue: Queue = Queue()
-
-    command_queues = {
-        "camera": camera_command_queue,
-        "console": console_queue,
-        "ui_queue": ui_queue,
-        "align_command": alignment_command_queue,
-        "align_response": alignment_response_queue,
-        "gps": gps_queue,
-        "integrator": integrator_command_queue,
-        "mountcontrol": mountcontrol_queue,
-    }
+    integrator_command_queue = queues.integrator_command
+    mountcontrol_queue = queues.mountcontrol
+    command_queues = queues.command_queues()
     cfg = config.Config()
 
     # Advanced > Mount Network: the firewall follows the marker file.
@@ -876,13 +866,13 @@ def main(
         # Sound / earcons (rev4 buzzer only; real hardware only — there is no
         # PWM to drive under -fh, so dev stays silent and sound_queue is None).
         # request() no-ops on the None queue (see PiFinder.sound).
-        sound_queue: Optional[Queue] = None
+        sound_queue = queues.sound
         sound_process = None
         if capabilities.has_buzzer and hardware_platform == "Pi":
             console.write("   Sound")
             logger.info("   Sound")
             console.update()
-            sound_queue = Queue()
+            sound_queue = queues.open_sound()
             sound_process = Process(
                 name="Sound",
                 target=sound.sound_monitor,
