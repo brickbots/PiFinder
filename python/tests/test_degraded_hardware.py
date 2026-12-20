@@ -101,3 +101,56 @@ def test_imu_monitor_does_not_touch_a_bad_sensor(monkeypatch):
     with pytest.raises(_StopLoop):
         imu_pi.imu_monitor(None, console, None, use_sensor=False)
     assert console.items == []
+
+
+def test_imu_monitor_runtime_init_failure_updates_hardware_fault(monkeypatch):
+    """If the startup I2C probe passed (CHECK_OK) but Imu() fails at runtime,
+    imu_monitor updates hardware.imu_check to CHECK_FAULT so Status shows
+    FAULT instead of '--'."""
+
+    def broken_imu():
+        raise RuntimeError("BNO055 mode switch failed")
+
+    class FakeSharedState:
+        def __init__(self, hw):
+            self._hw = hw
+
+        def hardware(self):
+            return self._hw
+
+        def set_hardware(self, hw):
+            self._hw = hw
+
+    class Queue:
+        def __init__(self):
+            self.items = []
+
+        def put(self, item):
+            self.items.append(item)
+
+    def stop(*args, **kwargs):
+        raise _StopLoop
+
+    initial = HardwareCapabilities(
+        has_bq25895=True,
+        has_buzzer=True,
+        is_rev4=True,
+        imu_check=CHECK_OK,
+        charger_check=CHECK_OK,
+    )
+    shared_state = FakeSharedState(initial)
+    console = Queue()
+    monkeypatch.setattr(imu_pi, "Imu", broken_imu)
+    monkeypatch.setattr(imu_pi.MultiprocLogging, "configurer", lambda q: None)
+    monkeypatch.setattr(imu_pi.ImuFake, "update", stop)
+
+    with pytest.raises(_StopLoop):
+        imu_pi.imu_monitor(shared_state, console, None, use_sensor=True)
+
+    assert "DEGRADED_OPS IMU" in console.items
+    updated = shared_state.hardware()
+    assert updated.imu_check == CHECK_FAULT
+    assert updated.imu_usable is False
+    assert updated.charger_check == CHECK_OK
+    assert updated.has_bq25895 is True
+    assert updated.is_rev4 is True
