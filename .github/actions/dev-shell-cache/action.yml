@@ -1,12 +1,13 @@
 name: Dev shell
 description: >
-  Builds the dev shell, with its Nix store from the GitHub Actions cache.
-  A job then downloads the dev shell only after a dependency change. Use it
-  after setup-nix. The key is a hash of the files that define the dev
-  shell. A job with a new key restores the newest cache of the same system,
-  downloads only the paths that changed, and saves a new cache at once,
-  before the tests run. A job with a cache for its key saves nothing.
-  GitHub removes the caches that no job used for 7 days.
+  Sets up the dev shell, with its Nix store and its environment from the
+  GitHub Actions cache. Use it after setup-nix. The key is a hash of the
+  files that define the dev shell. With a cache for the key, the job loads
+  the saved environment (nix print-dev-env) and does not evaluate flake.nix:
+  scripts/check.sh reads it from PIFINDER_DEV_ENV. With a new key, the job
+  restores the newest cache of the same system, builds the dev shell,
+  downloads only the paths that changed, and saves a new cache before the
+  tests run. GitHub removes the caches that no job used for 7 days.
 inputs:
   system:
     description: The Nix system of the runner, for example aarch64-linux.
@@ -19,15 +20,28 @@ runs:
       with:
         primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
         restore-prefixes-first-match: dev-shell-${{ inputs.system }}-
+        paths: ~/.cache/pifinder-ci
 
     - name: Build dev shell
       shell: bash
-      run: .github/scripts/build_dev_shell.sh "${{ inputs.system }}"
+      env:
+        HIT: ${{ steps.restore.outputs.hit-primary-key }}
+      run: |
+        env_file="$HOME/.cache/pifinder-ci/dev-env-${{ inputs.system }}.sh"
+        if [ "$HIT" = true ] && [ -s "$env_file" ]; then
+            echo "The dev shell environment is from the cache."
+        else
+            .github/scripts/build_dev_shell.sh "${{ inputs.system }}"
+            mkdir -p "$(dirname "$env_file")"
+            nix print-dev-env ".#devShells.${{ inputs.system }}.default" > "$env_file"
+        fi
+        echo "PIFINDER_DEV_ENV=$env_file" >> "$GITHUB_ENV"
 
     - if: steps.restore.outputs.hit-primary-key != 'true'
       uses: nix-community/cache-nix-action/save@v7
       with:
         primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        paths: ~/.cache/pifinder-ci
         # Remove what the dev shell does not need. build_dev_shell.sh makes
         # the GC roots that keep the dev shell and the flake inputs.
         gc-max-store-size-linux: 3G
