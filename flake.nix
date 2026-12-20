@@ -580,6 +580,9 @@
     # VM test of the space guard that frees a full SD card at boot.
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
+    # VM test of the card health verdict on a real btrfs file system (ADR 0058).
+    checks.x86_64-linux.card-health =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/card-health/test.nix;
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/packs/test.nix;

@@ -1061,6 +1061,20 @@ Some of the key information shown:
   arrived.  On a healthy link the names change constantly and the age stays under a
   second.  A frozen name with a climbing age, or names starting with ``?``, point to a
   GPS problem.  See :ref:`troubleshooting:the gps never locks`.
+- The CARD rows at the end of the list.  They show the health of the SD card.
+
+  - CARD is ``OK``, ``WARN`` or ``FAULT``.  ``WARN`` means that a read or a write of the
+    card failed, or that the card is almost full.  ``FAULT`` means that the card has
+    damaged data, or that it is read-only (``RO``).  After a ``FAULT``, make a backup of
+    your data in the web interface.  Then write the release to the card again or use a new
+    card.  See :doc:`sd_card`.
+  - CARD ERR is ``0`` on a good card.  If not, it shows each type of error with its count:
+    ``w`` write, ``r`` read, ``f`` flush, ``c`` corruption, ``g`` generation.  The counts
+    stay after a restart.
+  - CARD FREE is the free space.
+
+  The PiFinder does not read the full card for this check.  ``OK`` means that it found no
+  error during normal use.  A card with the ext4 layout of an older release shows ``--``.
 
 Place & Time
 ----------------------------------
