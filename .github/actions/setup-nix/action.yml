@@ -11,6 +11,13 @@ inputs:
     description: '"true" on a self-hosted runner, which already has Nix installed.'
     required: false
     default: "false"
+  optimise-store:
+    description: >
+      "false" for a job that uses the dev shell cache: the cache archive has
+      no /nix/store/.links, so a store with hard links to it cannot be
+      restored. Large builds keep the default, which saves disk space.
+    required: false
+    default: "true"
 runs:
   using: composite
   steps:
@@ -20,6 +27,7 @@ runs:
         determinate: false
         extra-conf: |
           extra-system-features = big-parallel
+          auto-optimise-store = ${{ inputs.optimise-store }}
           extra-substituters = https://cache.pifinder.io/pifinder
           extra-trusted-public-keys = pifinder:8UU/O3oLkaJHHUyqEcPGl+9F1m4MqDca39Ewl49jBmE=
 

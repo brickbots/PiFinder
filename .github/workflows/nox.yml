@@ -34,6 +34,7 @@ jobs:
       - uses: ./.github/actions/setup-nix
         with:
           attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || '' }}
+          optimise-store: "false"
       - name: Dev shell
         uses: ./.github/actions/dev-shell-cache
         with:
