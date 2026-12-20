@@ -47,7 +47,7 @@ from PIL import Image
 import PiFinder.i18n  # noqa: F401
 import PiFinder.comets as comets
 import PiFinder.config as config_module
-from PiFinder import sys_utils_fake, utils
+from PiFinder import utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.comet_catalog import CometCatalog
 from PiFinder.config import Config
@@ -580,8 +580,6 @@ class UIHarness:
         )
 
         inert = mock.MagicMock(name="sys_utils")
-        # The upgrade screen reads numbers from the progress: a mock gives none.
-        inert.get_upgrade_progress.side_effect = sys_utils_fake.get_upgrade_progress
         enter(mock.patch.object(callbacks, "sys_utils", inert))
         enter(mock.patch("PiFinder.ui.software.sys_utils", inert))
         enter(mock.patch("PiFinder.ui.status.sys_utils", inert))
