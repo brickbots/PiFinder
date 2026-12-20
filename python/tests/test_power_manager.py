@@ -11,6 +11,7 @@ from unittest.mock import Mock, call
 import pytest
 
 from PiFinder import main
+from PiFinder.app.backlight import Backlight
 from PiFinder.ui.base import UIModule
 
 pytestmark = pytest.mark.unit
@@ -57,12 +58,13 @@ def rig(monkeypatch):
     shared_state = Mock()
     imu = {"value": None}
     monkeypatch.setattr(main, "time", clock)
-    monkeypatch.setattr(main, "display_device", display)
-    monkeypatch.setattr(main, "keypad_pwm", pwm)
     monkeypatch.setattr(UIModule, "snapshot", SimpleNamespace(imu=lambda: imu["value"]))
-    power_manager = main.PowerManager(cfg, shared_state, display)
+    backlight = Backlight(display)
+    backlight.keypad_pwm = pwm
+    power_manager = main.PowerManager(cfg, shared_state, backlight)
     return SimpleNamespace(
         pm=power_manager,
+        backlight=backlight,
         clock=clock,
         display=display,
         pwm=pwm,
@@ -278,8 +280,8 @@ def test_the_heartbeat_does_nothing_without_a_screen_off_time(rig):
     rig.pwm.change_duty_cycle.assert_not_called()
 
 
-def test_no_keypad_pwm_sets_only_the_display(rig, monkeypatch):
-    monkeypatch.setattr(main, "keypad_pwm", None)
+def test_no_keypad_pwm_sets_only_the_display(rig):
+    rig.backlight.keypad_pwm = None
     put_to_sleep(rig)
     rig.imu["value"] = moving(True)
     rig.pm.update()

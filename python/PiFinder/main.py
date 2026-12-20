@@ -55,6 +55,7 @@ from PiFinder.sky_sim import SKY_SIM_COMMANDS, angular_distance
 from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
+from PiFinder.app.backlight import Backlight
 from PiFinder.app.queues import Queues
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
@@ -66,7 +67,7 @@ from PiFinder.state import SharedStateObj, UIState
 
 from PiFinder.image_util import subtract_background
 
-from PiFinder.displays import DisplayBase, get_display
+from PiFinder.displays import get_display
 
 import PiFinder.manager_patch as patch
 
@@ -110,54 +111,6 @@ UI_PRELOAD_MODULES = [
 
 hardware_platform = "Pi"
 display_hardware = "SSD1351"
-display_device: DisplayBase = DisplayBase()
-keypad_pwm = None
-
-
-def init_keypad_pwm():
-    # TODO: Keypad pwm class that can be faked maybe?
-    global keypad_pwm
-    global hardware_platform
-    if hardware_platform == "Pi":
-        keypad_pwm = HardwarePWM(pwm_channel=1, hz=120)
-        keypad_pwm.start(0)
-
-
-def set_keypad_brightness(percentage: float):
-    """
-    keypad brightness between 0-100, although effective range seems 0-12
-    """
-    global keypad_pwm
-    if percentage < 0 or percentage > 100:
-        logger.error("Invalid percentage for keypad brightness")
-        percentage = max(0, min(100, percentage))
-    if keypad_pwm:
-        keypad_pwm.change_duty_cycle(percentage)
-
-
-def set_brightness(level, cfg):
-    """
-    Sets oled/keypad brightness
-    0-255
-    """
-    global display_device
-    display_device.set_brightness(level)
-
-    if keypad_pwm:
-        # determine offset for keypad
-        keypad_offsets = {
-            "+3": 2,
-            "+2": 1.6,
-            "+1": 1.3,
-            "0": 1,
-            "-1": 0.75,
-            "-2": 0.5,
-            "-3": 0.25,
-            "-4": 0.13,
-            "Off": 0,
-        }
-        keypad_brightness = cfg.get_option("keypad_brightness")
-        set_keypad_brightness(level * 0.05 * keypad_offsets[keypad_brightness])
 
 
 def apply_test_mode_gps(shared_state, location, console):
@@ -236,10 +189,10 @@ StateManager.register("NewImage", Image.new)
 
 
 class PowerManager:
-    def __init__(self, cfg, shared_state, display_device):
+    def __init__(self, cfg, shared_state, backlight: Backlight):
         self.cfg = cfg
         self.shared_state = shared_state
-        self.display_device = display_device
+        self.backlight = backlight
         self.last_activity = time.time()
         self.sleep_start_time = None
         self.screen_off_start_time = None
@@ -365,21 +318,21 @@ class PowerManager:
 
     def wake_screen(self) -> None:
         screen_brightness = self.cfg.get_option("display_brightness")
-        set_brightness(screen_brightness, self.cfg)
-        self.display_device.device.show()
+        self.backlight.set_brightness(screen_brightness, self.cfg)
+        self.backlight.display_device.device.show()
 
     def sleep_screen(self):
         screen_brightness = self.cfg.get_option("display_brightness")
-        set_brightness(int(screen_brightness / 4), self.cfg)
-        self.display_device.device.show()
+        self.backlight.set_brightness(int(screen_brightness / 4), self.cfg)
+        self.backlight.display_device.device.show()
 
     def screen_off(self):
         """Completely blank screen and turn off LEDs"""
         self.power_state = -1
         self.shared_state.set_power_state(-1)
         self.screen_off_start_time = time.time()
-        self.display_device.device.hide()
-        set_keypad_brightness(0)
+        self.backlight.display_device.device.hide()
+        self.backlight.set_keypad_brightness(0)
 
     def update_heartbeat(self):
         """Pulse all LEDs briefly every hour"""
@@ -387,9 +340,9 @@ class PowerManager:
             return
         seconds_into_hour = (time.time() - self.screen_off_start_time) % 3600
         if seconds_into_hour < 0.5:
-            set_keypad_brightness(2)
+            self.backlight.set_keypad_brightness(2)
         else:
-            set_keypad_brightness(0)
+            self.backlight.set_keypad_brightness(0)
 
 
 def start_profiling():
@@ -636,8 +589,6 @@ def main(
     """
     Get this show on the road!
     """
-    global display_device, display_hardware
-
     # The log sink reads only the log queues that exist when it starts.
     queues = Queues.create(log_helper)
     console_queue = queues.console
@@ -670,8 +621,11 @@ def main(
     # Start log consolidation process first.
     log_helper.start()
 
-    display_device = get_display(display_hardware)
-    init_keypad_pwm()
+    backlight = Backlight(
+        get_display(display_hardware),
+        HardwarePWM if hardware_platform == "Pi" else None,
+    )
+    display_device = backlight.display_device
     setup_dirs()
 
     # Instantiate base keyboard class for keycode
@@ -690,8 +644,8 @@ def main(
     mount_network.set_mount_network(cfg.get_option("mount_network"))
 
     # init screen
-    screen_brightness = cfg.get_option("display_brightness")
-    set_brightness(screen_brightness, cfg)
+    backlight.level = cfg.get_option("display_brightness")
+    backlight.apply(cfg)
 
     # Now that the keypad backlights are up, turn off the Raspberry Pi's red
     # power LED — it's a bright, fixed-on light that hurts night vision.  The
@@ -1007,7 +961,7 @@ def main(
         )
 
         # Initialize power manager
-        power_manager = PowerManager(cfg, shared_state, display_device)
+        power_manager = PowerManager(cfg, shared_state, backlight)
 
         # Start main event loop
         console.write("   Event Loop")
@@ -1229,7 +1183,7 @@ def main(
                             ui_command, integrator_command_queue, mountcontrol_queue
                         )
                 elif ui_command == "set_brightness":
-                    set_brightness(screen_brightness, cfg)
+                    backlight.apply(cfg)
                 elif ui_command == "push_object":
                     # Another process put an object on the recent list (the
                     # satellite page of the web interface): show it.
@@ -1422,27 +1376,13 @@ def main(
                             keycode == keyboard_base.ALT_PLUS
                             or keycode == keyboard_base.ALT_MINUS
                         ):
-                            if keycode == keyboard_base.ALT_PLUS:
-                                screen_adjust = int(screen_brightness * 0.2)
-                                if screen_adjust < 2:
-                                    screen_adjust = 2
-
-                                screen_brightness += screen_adjust
-                                if screen_brightness > 255:
-                                    screen_brightness = 255
-                            else:
-                                screen_adjust = int(screen_brightness * 0.1)
-                                if screen_adjust < 1:
-                                    screen_adjust = 1
-
-                                screen_brightness -= screen_adjust
-                                if screen_brightness < 0:
-                                    screen_brightness = 0
-
-                            set_brightness(screen_brightness, cfg)
-                            cfg.set_option("display_brightness", screen_brightness)
-                            console.write("Brightness: " + str(screen_brightness))
-                            logger.info("Brightness: %s", screen_brightness)
+                            backlight.level = Backlight.step(
+                                backlight.level, keycode == keyboard_base.ALT_PLUS
+                            )
+                            backlight.apply(cfg)
+                            cfg.set_option("display_brightness", backlight.level)
+                            console.write("Brightness: " + str(backlight.level))
+                            logger.info("Brightness: %s", backlight.level)
 
                         if keycode == keyboard_base.ALT_0:
                             # screenshot
