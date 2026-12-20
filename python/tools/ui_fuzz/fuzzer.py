@@ -203,8 +203,12 @@ class Fuzzer:
         target: Target,
         seed: int = 0,
         log: Callable[[str], None] = lambda text: print(text, flush=True),
+        shard: tuple[int, int] = (0, 1),
     ) -> None:
         self.target = target
+        # (index, count): the menu walk below the top menu goes to `count`
+        # fuzzers in turn, so that they can run in parallel (seed_from_menus).
+        self.shard = shard
         self.rng = random.Random(seed)
         self.log = log
         self.corpus: list[_Entry] = []
@@ -332,8 +336,14 @@ class Fuzzer:
         marking menu or help page is not a screen. Then each seed screen
         gets the keys of SCREEN_SWEEP, SQUARE_FIRST_SWEEP and EVENT_SWEEP.
         The walk stops at ``deadline`` (time.monotonic()).
+
+        With ``shard`` (index, count), the items of the menus one level
+        below the top menu go to the shards in turn: each fuzzer walks the
+        top menu and the parts below its own items.
         """
         self._walked = True
+        shard_index, shard_count = self.shard
+        branch = 0
         frontier = [TestCase([], warm) for warm in (False, True)]
         for case in frontier:
             self.execute(case)
@@ -356,6 +366,10 @@ class Fuzzer:
                 for path in paths:
                     if time.monotonic() >= deadline:
                         break
+                    if _depth == 1:
+                        branch += 1
+                        if branch % shard_count != shard_index:
+                            continue
                     child = TestCase(case.keys + path, case.warm)
                     self.execute(child)
                     if not self.last_result.end_state:
