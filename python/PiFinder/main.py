@@ -86,7 +86,10 @@ def main(
     if not utils.acquire_single_instance_lock():
         return
 
-    # Start log consolidation process first.
+    # The log sink opens PiFinder_data/pifinder.log at its start, so the data
+    # folders come first. Then the log sink starts, before the other
+    # processes.
+    setup_dirs()
     log_helper.start()
 
     backlight = Backlight(
@@ -94,7 +97,6 @@ def main(
         profile.keypad_pwm_class,
     )
     display_device = backlight.display_device
-    setup_dirs()
 
     os_detail, platform, arch = utils.get_os_info()
     logger.info("PiFinder running on %s, %s, %s", os_detail, platform, arch)
