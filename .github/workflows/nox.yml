@@ -126,15 +126,19 @@ jobs:
     # package is x86_64 only. The nox job has no INDI and skips these tests.
     runs-on: ubuntu-24.04
     # A PR that changes python/uv.lock or flake.lock builds the x86 dev shell.
-    timeout-minutes: 90
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: ./python
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-nix
-      - name: Build dev shell
-        run: nix develop ..#default -c true
+        with:
+          optimise-store: "false"
+      - name: Dev shell
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: x86_64-linux
       - name: Mount tests with INDI
         run: scripts/check.sh indi
       - name: indiserver VM test

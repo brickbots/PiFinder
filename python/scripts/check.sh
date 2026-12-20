@@ -6,7 +6,7 @@
 # Usage: scripts/check.sh [lint|format|types|smoke|unit|integration|fuzz|indi|all]...
 # With no stage it runs all of them except indi. "format" reformats the code;
 # "lint" only reports format faults. "indi" runs the mount tests with the
-# device's INDI. It needs x86_64 and takes about 15 minutes.
+# device's INDI. It needs x86_64 and takes about a minute.
 set -euo pipefail
 
 python_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -66,9 +66,21 @@ run_stage() {
             ;;
         # The integration stage skips these tests when indiserver is not on
         # PATH. This stage puts the device's INDI on PATH.
+        # The INDI telescope simulator moves in real time, so these tests
+        # run with a fast clock (libfaketime): the tests, indiserver and the
+        # simulator all see time pass INDI_CLOCK_SPEED times faster.
+        # INDI_CLOCK_SPEED=1 runs them in real time. Each worker has its own
+        # indiserver, so the tests of one file also run in parallel.
         indi)
             indi="$(nix build --no-link --print-out-paths "$repo_dir#packages.x86_64-linux.indi")"
-            PATH="$indi/bin:$PATH" run_pytest -m integration \
+            faketime="$(nix build --no-link --print-out-paths --inputs-from "$repo_dir" nixpkgs#libfaketime)"
+            speed="${INDI_CLOCK_SPEED:-10}"
+            clock=()
+            if [ "$speed" != 1 ]; then
+                clock=(env LD_PRELOAD="$faketime/lib/libfaketimeMT.so.1" FAKETIME="+0 x$speed")
+            fi
+            PATH="$indi/bin:$PATH" "${clock[@]}" env HOME="$test_home" PIFINDER_TEST_HOME="$test_home" \
+                pytest -n "${PYTEST_WORKERS:-4}" --dist load -m integration \
                 tests/mount_client/test_mountcontrol_indi.py \
                 tests/mount_client/test_indi_client.py \
                 tests/mount_client/test_indi_drivers.py
