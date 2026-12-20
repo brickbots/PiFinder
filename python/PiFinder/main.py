@@ -38,16 +38,13 @@ from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
 from PiFinder.types.sound import Earcon
-from PiFinder.battery_bq25895 import (
-    POLL_INTERVAL as BATTERY_POLL_INTERVAL,
-    LowBatteryWarner,
-)
 
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.app.backlight import Backlight
+from PiFinder.app.handlers.battery import BatteryWatch
 from PiFinder.app.handlers.console import ConsoleHandler
 from PiFinder.app.handlers.gps import GpsHandler, apply_test_mode_gps
 from PiFinder.app.handlers.pygame_input import PygameInput
@@ -411,12 +408,6 @@ def main(
         if record_path:
             display_device.start_recording(Path(record_path), record_audio)
 
-        # Advisory low-battery warnings (ADR 0021). UI-only: the shutdown
-        # trigger lives in the battery monitor and keys on ADC validity,
-        # never on this estimate.
-        low_battery_warner = LowBatteryWarner()
-        last_battery_watch = 0.0
-
         console_handler = ConsoleHandler(
             console_queue, menu_manager, console, lambda: UIModule.snapshot
         )
@@ -440,6 +431,7 @@ def main(
             location_owner=gps,
             platform=profile.platform,
         )
+        battery_watch = BatteryWatch(shared_state, console, menu_manager, sound_queue)
 
         # Start of main except handler / loop
         try:
@@ -465,32 +457,8 @@ def main(
                 # ui queue
                 ui_commands.tick()
 
-                # Low-battery warnings (ADR 0021): watch the estimated state
-                # of charge fall through the advisory thresholds. Sampled at
-                # the battery monitor's own cadence — it can't change faster.
-                # Monotonic clock: a backwards GPS/NTP time step must not
-                # silence the watcher (same reason PlayEarcon stamps
-                # monotonic, see ADR 0008).
-                if time.monotonic() - last_battery_watch >= BATTERY_POLL_INTERVAL:
-                    last_battery_watch = time.monotonic()
-                    battery_state = shared_state.battery()
-                    if battery_state is not None:
-                        warn_pct = low_battery_warner.update(
-                            battery_state.state_of_charge_pct,
-                            battery_state.on_external_power,
-                        )
-                        if warn_pct is not None:
-                            logger.warning(
-                                "Low battery: %d%% runtime remaining", warn_pct
-                            )
-                            console.write(f"Low battery: {warn_pct}%")
-                            # NB: keep "%" at the end of the msgid — babel
-                            # parses "% l"-like sequences as python-format
-                            # placeholders and then rejects the catalogs.
-                            menu_manager.message(
-                                _("Low battery\nat {pct}%").format(pct=warn_pct), 3
-                            )
-                            sound.request(sound_queue, Earcon.LOW_BATTERY)
+                # Low-battery warnings (ADR 0021)
+                battery_watch.tick()
 
                 # Keyboard
                 keycode = None
