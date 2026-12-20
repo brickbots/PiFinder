@@ -246,7 +246,6 @@ class MountControlIndi(MountControlBase):
         self.device: Optional[str] = None
 
         self.current_time: float = 0.0  # Timestamp of last position update
-        self._current_position_update_threshold = 1.5  # seconds
 
         self._target_ra: Optional[float] = None
         self._target_dec: Optional[float] = None
@@ -474,8 +473,6 @@ class MountControlIndi(MountControlBase):
             self._target_ra,
             self._target_dec,
         )
-        # Make is_mount_moving() False at once.
-        self.current_time -= self._current_position_update_threshold + 1.0
         self.mount_target_reached()
 
     #
@@ -963,7 +960,6 @@ class MountControlIndi(MountControlBase):
         if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
             self._slewing = False
             return False
-        self.current_time = time.time()
         return True
 
     def move_mount_to_target(self, target_ra_deg: float, target_dec_deg: float) -> bool:

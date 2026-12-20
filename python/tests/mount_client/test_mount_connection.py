@@ -344,9 +344,12 @@ def _slewing_mount(target):
 
 def test_slew_end_at_target_is_target_reached():
     mount = _slewing_mount((84.0, 22.0))
+    before = time.time()
     mount._mount_current_position(84.001, 22.0, "Ok")
     assert mount.target_reached
     assert mount.console_queue.empty()
+    # The position keeps the time of its report.
+    assert mount.current_time >= before
 
 
 def test_slew_end_far_from_target_is_interrupted():
@@ -434,8 +437,11 @@ def test_the_goto_values_are_ready_when_the_slew_flag_goes_up():
     # The values of the goto before this one.
     mount._slew_target = (1.0, 2.0)
     mount._slew_busy_seen = True
+    mount.current_time = 1000.0
     assert mount._goto(84.0, 22.0)
     assert mount.at_start == ((84.0, 22.0), False)
+    # A goto is not a position report.
+    assert mount.current_time == 1000.0
 
 
 @pytest.mark.parametrize(
