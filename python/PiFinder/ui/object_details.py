@@ -254,35 +254,42 @@ class UIObjectDetails(UIModule):
         self._image_checked = 0.0
 
         # Default Marking Menu
-        self._default_marking_menu = MarkingMenu(
-            left=MarkingMenuOption(),
-            right=MarkingMenuOption(label=_("Packs"), menu_jump="data_packs"),
-            down=MarkingMenuOption(
-                label=_("ALIGN"),
-                callback=MarkingMenu(
-                    up=MarkingMenuOption(),
-                    left=MarkingMenuOption(label=_("CANCEL"), callback=self.mm_cancel),
-                    down=MarkingMenuOption(),
-                    right=MarkingMenuOption(label=_("ALIGN"), callback=self.mm_align),
-                ),
-            ),
+        self._default_marking_menu = self._default_menu(MarkingMenuOption())
+        # On a POSS image of an object that also has a Gaia chart: CHART
+        # shows the chart.
+        self._poss_marking_menu = self._default_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            MarkingMenuOption(label=_("CHART"), callback=self.mm_toggle_chart)
+        )
+        # The user selected the chart and no chart shows (it loads, or the
+        # Gaia data is not there): IMAGE shows the image again.
+        self._no_chart_marking_menu = self._default_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            MarkingMenuOption(label=_("IMAGE"), callback=self.mm_toggle_chart)
         )
         # On the mount page: a sync, the mount status, the mount settings
         # and the help of the mount page. The labels are short, as they sit
         # on the ring of the marking menu.
         self._mount_marking_menu = MarkingMenu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             up=MarkingMenuOption(label=_("SYNC"), callback=self.mm_sync),
             left=help_option(),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("SETUP"), menu_jump="mount_settings"),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             down=MarkingMenuOption(label=_("STATUS"), menu_jump="mount_status"),
         )
 
         # Gaia Chart Marking Menu - Settings access
-        self._gaia_chart_marking_menu = MarkingMenu(
-            up=MarkingMenuOption(label=_("SETTINGS"), menu_jump="obj_chart_settings"),
-            right=MarkingMenuOption(label=_("ANIM"), menu_jump="obj_chart_crosshair"),
-            down=MarkingMenuOption(label=_("MARK"), menu_jump="obj_chart_mark"),
-            left=MarkingMenuOption(label=_("LM"), menu_jump="obj_chart_lm"),
+        self._gaia_chart_marking_menu = self._chart_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            MarkingMenuOption(label=_("LM"), menu_jump="obj_chart_lm")
+        )
+        # The chart that the user selected in place of the POSS image: IMAGE
+        # shows the image again. The LM setting is in SETTINGS.
+        self._selected_chart_marking_menu = self._chart_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            MarkingMenuOption(label=_("IMAGE"), callback=self.mm_toggle_chart)
         )
 
         # Used for displaying observation counts
@@ -327,15 +334,58 @@ class UIObjectDetails(UIModule):
         self.active()  # fill in activation time
         self.update_object_info()
 
+    def _default_menu(self, left: MarkingMenuOption) -> MarkingMenu:
+        """The marking menu of the views that show no chart, with its left
+        option."""
+        return MarkingMenu(
+            left=left,
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            right=MarkingMenuOption(label=_("Packs"), menu_jump="data_packs"),
+            down=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                label=_("ALIGN"),
+                callback=MarkingMenu(
+                    up=MarkingMenuOption(),
+                    # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                    left=MarkingMenuOption(label=_("CANCEL"), callback=self.mm_cancel),
+                    down=MarkingMenuOption(),
+                    # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                    right=MarkingMenuOption(label=_("ALIGN"), callback=self.mm_align),
+                ),
+            ),
+        )
+
+    def _chart_menu(self, left: MarkingMenuOption) -> MarkingMenu:
+        """The marking menu of the Gaia chart, with its left option."""
+        return MarkingMenu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            up=MarkingMenuOption(label=_("SETTINGS"), menu_jump="obj_chart_settings"),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            right=MarkingMenuOption(label=_("ANIM"), menu_jump="obj_chart_crosshair"),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            down=MarkingMenuOption(label=_("MARK"), menu_jump="obj_chart_mark"),
+            left=left,
+        )
+
     @property
     def marking_menu(self):
         """
-        Return appropriate marking menu based on current view mode
+        Return appropriate marking menu based on current view mode. On the
+        image view the left option changes between the POSS image and the
+        Gaia chart, for an object that has the two.
         """
         if self.object_display_mode == DM_MOUNT:
             return self._mount_marking_menu
+        if self.object_display_mode != DM_IMAGE:
+            return self._default_marking_menu
         if self._is_gaia_chart:
+            if self._force_gaia_chart:
+                return self._selected_chart_marking_menu
             return self._gaia_chart_marking_menu
+        if self._force_gaia_chart:
+            return self._no_chart_marking_menu
+        if not self._image_missing and has_display_image(self.object, True):
+            return self._poss_marking_menu
         return self._default_marking_menu
 
     def _layout_designator(self):
@@ -1613,6 +1663,17 @@ class UIObjectDetails(UIModule):
         """
         return True
 
+    def mm_toggle_chart(self, _marking_menu, _menu_item) -> bool:
+        """Show the Gaia chart in place of the POSS image, or the image
+        again."""
+        self._toggle_chart()
+        return True
+
+    def _toggle_chart(self) -> None:
+        self._force_gaia_chart = not self._force_gaia_chart
+        self.update_object_info()
+        self.update()
+
     def mm_toggle_crosshair(self, _marking_menu, _menu_item) -> bool:
         """
         Cycle through crosshair modes: off -> on -> pulse -> off
@@ -1915,10 +1976,15 @@ class UIObjectDetails(UIModule):
             self._mount_command(command)
 
     def key_number(self, number):
-        """Number keys: eyepiece entry on the image, mount keys elsewhere."""
-        if self.object_display_mode == DM_IMAGE:
-            return self._key_number_image(number)
-        return self._key_number_mount(number)
+        """Number keys: eyepiece entry on the image, mount keys elsewhere.
+        With mount control on, key 0 is STOP on the image too. It is a
+        digit only during an eyepiece entry, which the user started with a
+        key from 1 to 9."""
+        if self.object_display_mode != DM_IMAGE:
+            return self._key_number_mount(number)
+        if number == 0 and self.mount_control and not self.eyepiece_input_display:
+            return self._key_number_mount(number)
+        return self._key_number_image(number)
 
     def _key_number_mount(self, number):
         """Mount control keys."""
@@ -2248,7 +2314,8 @@ class UIObjectDetails(UIModule):
         """
         Handle number key presses
         When viewing image (DM_IMAGE):
-        - 0: Toggle between POSS image and Gaia chart (only if no input active)
+        - 0: Toggle between POSS image and Gaia chart (only if no input
+          active, and only with mount control off: see key_number)
         - 1-9: Start custom eyepiece input
         - After first digit, 0-9 adds second digit or completes input
         """
@@ -2260,23 +2327,7 @@ class UIObjectDetails(UIModule):
 
         # Special case: 0 when no input is active toggles POSS/chart
         if number == 0 and not self.eyepiece_input_display:
-            logger.info(
-                f">>> Toggling _force_gaia_chart (was: {self._force_gaia_chart})"
-            )
-            # Toggle the flag
-            self._force_gaia_chart = not self._force_gaia_chart
-            logger.info(f">>> _force_gaia_chart now: {self._force_gaia_chart}")
-
-            # Reload image with new setting
-            logger.info(">>> Calling update_object_info()...")
-            self.update_object_info()
-            logger.info(
-                f">>> After update_object_info(), self.object_image type: {type(self.object_image)}, size: {self.object_image.size if self.object_image else None}"
-            )
-            logger.info(">>> Calling update()...")
-            update_result = self.update()
-            logger.info(f">>> update() returned: {type(update_result)}")
-            logger.info(">>> key_number(0) complete")
+            self._toggle_chart()
             return True
 
         # Handle custom eyepiece input (1-9 to start, 0-9 for second digit)

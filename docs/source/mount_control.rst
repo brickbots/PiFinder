@@ -173,6 +173,11 @@ one step: with a step of 14.6', the object moves 14.6 arcminutes in the eyepiece
 When you select another eyepiece with **+** or **-**, the step goes back to 20% of its
 field of view.
 
+The image page of the object is different.  There the keys **1** to **9** start the
+entry of an eyepiece focal length, and they do not control the mount.  **0** still stops
+the mount.  It is a digit only as the second key of a focal length: **2** then **0** is
+a 20 mm eyepiece.
+
 Directions
    By default the direction keys follow the eyepiece view: **8** moves the telescope
    towards what you see at the top of the eyepiece, and **4** towards what you see on

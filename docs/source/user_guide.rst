@@ -731,6 +731,11 @@ feel for the object's full extent.  You can switch both overlays off under Image
 The bottom left of the screen shows the source of the current image, and the left side
 shows the current FOV information.
 
+With the star data of a data pack, the PiFinder can also draw a star chart of the same
+field.  An object without an image shows this chart.  For an object that has the two,
+press and hold **SQUARE** on the image and select CHART from the
+:ref:`user_guide:quick menu` to see the chart.  Select IMAGE there to go back to the image.
+
 Logging Observations
 -----------------------
 

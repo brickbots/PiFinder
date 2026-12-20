@@ -110,7 +110,9 @@ class UITextEntry(UIModule):
                 left=MarkingMenuOption(),
                 down=MarkingMenuOption(),
                 right=MarkingMenuOption(
-                    label=_("Input"), menu_jump="search_input_method"
+                    # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                    label=_("Input"),
+                    menu_jump="search_input_method",
                 ),
             )
 

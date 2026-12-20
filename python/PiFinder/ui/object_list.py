@@ -359,6 +359,7 @@ class UIObjectList(UITextMenu):
 
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Sort"),
                 callback=MarkingMenu(
                     up=MarkingMenuOption(
@@ -367,6 +368,7 @@ class UIObjectList(UITextMenu):
                         value=SortOrder.BRIGHTEST,
                     ),
                     left=MarkingMenuOption(
+                        # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                         label=_("NEAR"),
                         callback=self.mm_change_sort,
                         value=SortOrder.NEAREST,
@@ -377,6 +379,7 @@ class UIObjectList(UITextMenu):
                         value=third_sort[1],
                     ),
                     right=MarkingMenuOption(
+                        # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                         label=_("STD"),
                         callback=self.mm_change_sort,
                         value=SortOrder.CATALOG_SEQUENCE,
@@ -384,6 +387,7 @@ class UIObjectList(UITextMenu):
                 ),
             ),
             down=marking_menu_down,
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("Filter"), menu_jump="filter_options"),
         )
 
@@ -512,6 +516,7 @@ class UIObjectList(UITextMenu):
             and self.item_definition.get("value") in REFRESH_CATALOGS
         ):
             return MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Refresh"),
                 callback=self.mm_refresh_dynamic_catalog,
             )
