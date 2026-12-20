@@ -1,5 +1,5 @@
-"""The ui queue of the main loop (PiFinder.app.handlers.ui_commands): one
-command each pass, the string commands, the tuple commands of the sky
+"""The ui queue of the main loop (PiFinder.app.handlers.ui_commands): the
+commands of each pass, the string commands, the tuple commands of the sky
 simulator page, the shutdown chokepoint and the commands that do nothing.
 forward_dev_command has its tests in test_server_dev."""
 
@@ -115,12 +115,30 @@ def test_the_string_commands_are_in_the_table(rig):
     ]
 
 
-def test_one_command_each_pass(rig):
-    rig.ui_queue.put("push_object")
-    rig.ui_queue.put("push_object")
+def test_a_pass_runs_the_commands_that_are_in_the_queue(rig):
+    for _ in range(3):
+        rig.ui_queue.put("push_object")
     rig.handler.tick()
-    assert rig.menu_manager.jump_to_label.call_count == 1
-    assert rig.ui_queue.qsize() == 1
+    assert rig.menu_manager.jump_to_label.call_count == 3
+    assert rig.ui_queue.empty()
+
+
+def test_a_pass_runs_at_most_a_limit_of_commands(rig):
+    for _ in range(ui_module.MAX_COMMANDS_EACH_PASS + 2):
+        rig.ui_queue.put("push_object")
+    rig.handler.tick()
+    assert rig.menu_manager.jump_to_label.call_count == (
+        ui_module.MAX_COMMANDS_EACH_PASS
+    )
+    assert rig.ui_queue.qsize() == 2
+
+
+def test_a_command_that_a_command_puts_runs_on_the_next_pass(rig):
+    # The final low battery warning shows on one frame before the shutdown.
+    rig.ui_queue.put("low_battery_shutdown")
+    rig.handler.tick()
+    rig.sys_utils.shutdown.assert_not_called()
+    assert queued(rig.ui_queue) == ["play_shutdown_sound"]
 
 
 def test_an_empty_queue_does_nothing(rig):

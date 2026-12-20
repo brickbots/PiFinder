@@ -162,11 +162,12 @@ def test_a_pass_takes_the_messages_of_each_queue(rig):
     rig.queues.gps.put(("satellites", (3, 4)))
     rig.app.tick()
     assert rig.queues.console.qsize() == 1
-    assert rig.queues.ui.qsize() == 1
+    assert rig.queues.ui.empty()
     assert rig.queues.keyboard.empty()
     assert rig.queues.gps.empty()
     rig.shared_state.set_sats.assert_called_once_with((3, 4))
-    assert rig.menu_manager.method_calls[:2] == [
+    assert rig.menu_manager.method_calls[:3] == [
+        call.jump_to_label("recent"),
         call.jump_to_label("recent"),
         call.key_down(),
     ]

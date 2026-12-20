@@ -36,6 +36,10 @@ align_on_radec = lazy_import.lazy_function("PiFinder.ui.align", "align_on_radec"
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
 
+# The most commands that one pass of the loop runs. While the PiFinder
+# sleeps, the loop makes 1 to 5 passes a second.
+MAX_COMMANDS_EACH_PASS = 10
+
 
 class LocationOwner(Protocol):
     """The object that owns the location of the main loop (GpsHandler)."""
@@ -64,7 +68,9 @@ def forward_dev_command(command: Any, integrator_queue: Any, mount_queue: Any) -
 
 
 class UiCommands:
-    """Takes one command from the ui queue each pass and runs it.
+    """Each pass runs the commands that are in the ui queue at its start,
+    at most MAX_COMMANDS_EACH_PASS. A command that a command puts on the
+    queue runs on the next pass, after the display shows the first one.
 
     `commands` maps a string command to its method. `tuple_commands` maps
     the name of a tuple command to its method; a tuple with another name
@@ -124,19 +130,26 @@ class UiCommands:
         }
 
     def tick(self) -> None:
-        try:
-            ui_command = self.ui_queue.get(block=False)
-        except queue.Empty:
-            ui_command = None
+        commands = []
+        for _ in range(MAX_COMMANDS_EACH_PASS):
+            try:
+                commands.append(self.ui_queue.get(block=False))
+            except queue.Empty:
+                break
+        for ui_command in commands:
+            self.run(ui_command)
+
+    def run(self, ui_command: Any) -> None:
+        """Run one command."""
         if isinstance(ui_command, tuple):
             # The commands of the sky simulator page, the GoTo and the
             # Align. A tuple can hold a dict: test it before the table
             # lookup below, which hashes the command.
             name = ui_command[0]
-            run = self.tuple_commands.get(name) if isinstance(name, str) else None
-            if run is None:
-                run = self.forward_dev_command
-            run(ui_command)
+            handler = self.tuple_commands.get(name) if isinstance(name, str) else None
+            if handler is None:
+                handler = self.forward_dev_command
+            handler(ui_command)
             return
         action = self.commands.get(ui_command)
         if action is not None:
