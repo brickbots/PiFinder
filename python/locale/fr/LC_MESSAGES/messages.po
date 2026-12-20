@@ -6896,6 +6896,24 @@ msgstr "ciel"
 msgid "type"
 msgstr "type"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:176
+msgid ""
+"IMU fault\n"
+"Check Status"
+msgstr ""
+"Défaut IMU\n"
+"Vérifier état"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:177
+msgid ""
+"Battery fault\n"
+"Check Status"
+msgstr ""
+"Défaut batterie\n"
+"Vérifier état"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

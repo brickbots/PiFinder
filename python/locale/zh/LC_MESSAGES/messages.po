@@ -6858,6 +6858,24 @@ msgstr "天空"
 msgid "type"
 msgstr "类型"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:176
+msgid ""
+"IMU fault\n"
+"Check Status"
+msgstr ""
+"IMU 故障\n"
+"检查状态"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:177
+msgid ""
+"Battery fault\n"
+"Check Status"
+msgstr ""
+"电池故障\n"
+"检查状态"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

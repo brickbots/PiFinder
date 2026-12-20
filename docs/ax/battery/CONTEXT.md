@@ -55,7 +55,7 @@ The startup-detected record of which optional hardware is present on this board 
 _Avoid_: "hardware platform", "config" (it's detected at runtime, not user-set).
 
 **Hardware probe**:
-A non-destructive I²C presence check (`hardware_detect.i2c_present(address, bus)`, confirmed by reading the BQ25895 part-number register) used at startup to populate `HardwareCapabilities`. The battery monitor only spawns when the charger is detected.
+The startup check of one I²C device: one register read of its ID (the BNO055 chip ID, which must be 0xA0 because the IMU driver refuses another one; the BQ25895 part number in REG14, where another value only gives a log line, because the battery monitor does not check it). All probes run at the same time with one time limit (`hardware_detect.CHECK_TIMEOUT_S`), so a device that holds the bus cannot stop the start (brickbots#752). Each device gets `OK`, `ABSENT` (no answer at the address) or `FAULT` (bus error, wrong ID, no result in the time limit), kept in `HardwareCapabilities` as `charger_check` and `imu_check`. The battery monitor only spawns when the charger is `OK`. An IMU that is not `OK` is not read, and a warning names it; so does a charger `FAULT`. An `ABSENT` charger is normal (rev3, rev4 without a battery).
 _Avoid_: "scan", "autodetect" (reserve for the camera-type detection).
 
 ### Power path (hardware, not software)
