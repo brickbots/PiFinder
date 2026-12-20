@@ -322,8 +322,8 @@ def test_hung_charger_still_leaves_budget_for_healthy_imu(board, monkeypatch):
 @pytest.mark.unit
 def test_subprocess_timeout_kills_child_and_leaves_no_threads():
     """Real hardware probes run in an exec-isolated subprocess: a timed-out
-    probe is killed with SIGKILL and leaves zero background threads behind."""
-    before = threading.active_count()
+    probe is killed with SIGKILL and leaves no I2C check thread behind.
+    Other threads of the test process (pytest-xdist) can start and stop."""
     started = time.monotonic()
     result, duration, warnings = hardware_detect._run_probe_subprocess(
         "imu",
@@ -337,7 +337,7 @@ def test_subprocess_timeout_kills_child_and_leaves_no_threads():
     assert duration is None
     assert warnings == []
     assert elapsed < 1.0
-    assert threading.active_count() == before
+    assert not [t for t in threading.enumerate() if t.name.startswith("i2c-check")]
 
 
 @pytest.mark.unit

@@ -34,12 +34,10 @@ jobs:
       - uses: ./.github/actions/setup-nix
         with:
           attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || '' }}
-      - uses: ./.github/actions/dev-shell-cache
+      - name: Dev shell
+        uses: ./.github/actions/dev-shell-cache
         with:
           system: aarch64-linux
-      - name: Build dev shell
-        working-directory: .
-        run: .github/scripts/build_dev_shell.sh aarch64-linux
       - name: Lint and format check
         run: scripts/check.sh lint
       - name: Type check
