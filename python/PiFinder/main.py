@@ -49,12 +49,13 @@ from PiFinder.battery_bq25895 import (
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.calc_utils import sf_utils
-from PiFinder.sky_sim import SKY_SIM_COMMANDS, angular_distance
+from PiFinder.sky_sim import SKY_SIM_COMMANDS
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.app.backlight import Backlight
 from PiFinder.app.handlers.console import ConsoleHandler
 from PiFinder.app.handlers.pygame_input import PygameInput
+from PiFinder.app.handlers.sky_sim_tour import SkySimTour
 from PiFinder.app.hardware import (
     HardwareProfile,
     HardwareSelectionError,
@@ -67,7 +68,6 @@ from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui.obs_list import open_observing_list
-from PiFinder.ui.object_details import UIObjectDetails
 
 from PiFinder.state import SharedStateObj, UIState
 
@@ -263,8 +263,6 @@ LONG_NUMBER_CODES = {
     for code, held in ((long_code, False), (hold_code, True))
 }
 
-# A tour object selects the observing list object within this distance.
-TOUR_SELECT_DEG = 0.5
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
 
@@ -287,37 +285,6 @@ def forward_dev_command(command, integrator_queue, mount_queue) -> None:
         )
     elif name == "mount_stop":
         mount_queue.put({"type": "stop_movement"})
-
-
-def select_tour_object(target: dict, ui_state, menu_manager) -> bool:
-    """Open the object of the observing list nearest to a sky simulator
-    tour target ({"name", "ra", "dec"}, J2000), within TOUR_SELECT_DEG. The
-    object screen gets the observing list, so Next and Prev of the mount
-    page walk the tour. It replaces an object screen on top of the stack.
-    False if no object is near."""
-    position = (target["ra"], target["dec"])
-    objects = list(ui_state.observing_list() or [])
-    best, best_distance = None, TOUR_SELECT_DEG
-    for index, obj in enumerate(objects):
-        distance = angular_distance((obj.ra, obj.dec), position)
-        if distance <= best_distance:
-            best, best_distance = index, distance
-    if best is None:
-        logger.info("Sky simulator: %s is not in the observing list", target["name"])
-        return False
-    if menu_manager.stack[-1].item_definition.get("label") == "object_details":
-        menu_manager.remove_from_stack()
-    menu_manager.add_to_stack(
-        {
-            "name": objects[best].display_name,
-            "class": UIObjectDetails,
-            "object": objects[best],
-            "object_list": objects,
-            "object_index": best,
-            "label": "object_details",
-        }
-    )
-    return True
 
 
 def main(
@@ -545,9 +512,6 @@ def main(
         # never on this estimate.
         low_battery_warner = LowBatteryWarner()
         last_battery_watch = 0.0
-        # The sky simulator tour object that the UI selected last.
-        last_tour_target = None
-
         log_time = True
         # GPS messages waiting to go to the shared state (see the GPS block in
         # the loop), and when satellites and comms last went there.
@@ -556,6 +520,9 @@ def main(
 
         console_handler = ConsoleHandler(
             console_queue, menu_manager, console, lambda: UIModule.snapshot
+        )
+        sky_sim_tour = SkySimTour(
+            lambda: UIModule.snapshot, ui_state, menu_manager, power_manager
         )
 
         # Start of main except handler / loop
@@ -574,20 +541,7 @@ def main(
 
                 # A sky simulator tour of an observing list: select the
                 # object that the telescope is at or moves to.
-                sim_status = UIModule.snapshot.sky_sim()
-                if sim_status and sim_status.get("moving"):
-                    # The simulated telescope moves: on a real PiFinder the
-                    # IMU sees that and keeps it awake.
-                    power_manager.register_activity()
-                tour_target = None
-                if sim_status and sim_status.get("select"):
-                    tour_target = sim_status.get("target")
-                if tour_target != last_tour_target:
-                    last_tour_target = tour_target
-                    if tour_target and "ra" in tour_target:
-                        if select_tour_object(tour_target, ui_state, menu_manager):
-                            # A new object on the screen, as after a key.
-                            power_manager.register_activity()
+                sky_sim_tour.tick()
 
                 # GPS. The GPS process sends many messages a second, and each
                 # one applied is a round trip to the shared state: on a CM4

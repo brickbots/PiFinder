@@ -9,6 +9,7 @@ import pytest
 
 from PiFinder import main, sky_sim, utils
 from PiFinder import server as server_module
+from PiFinder.app.handlers.sky_sim_tour import select_tour_object
 from PiFinder.types.mount import MountStatus
 
 pytestmark = pytest.mark.unit
@@ -352,10 +353,10 @@ def test_main_opens_the_tour_object_with_the_tour_list():
     m57, m13 = _Object("M 57", 283.4, 33.03), _Object("M 13", 250.42, 36.46)
     ui_state = _UIState([m57, m13])
     menu = _MenuManager()
-    assert main.select_tour_object(
+    assert select_tour_object(
         {"name": "M 57", "ra": 283.396, "dec": 33.029}, ui_state, menu
     )
-    assert main.select_tour_object(
+    assert select_tour_object(
         {"name": "M 13", "ra": 250.4235, "dec": 36.4613}, ui_state, menu
     )
     # The second object screen replaces the first one.
@@ -366,7 +367,7 @@ def test_main_opens_the_tour_object_with_the_tour_list():
     # Next and Prev of the mount page walk the tour list.
     assert item["object_list"] == [m57, m13]
     far = {"name": "Vega", "ra": 279.23, "dec": 38.78}
-    assert not main.select_tour_object(far, ui_state, menu)
+    assert not select_tour_object(far, ui_state, menu)
     assert len(menu.stack) == 2
 
 
