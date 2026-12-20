@@ -28,7 +28,29 @@ class KeyboardInterface:
     LNG_DOWN = 202
     LNG_RIGHT = 203
     LNG_SQUARE = 204
+    # A long press of key 1 or key 7 from a backend without a release event
+    # (local keyboard, pygame, web remote, demo display).
+    LNG_1 = 205
+    LNG_7 = 206
     POWER_BTN = 300
+    # An arrow held for HOLD_START_S (keypad.HoldTracker): it starts, and
+    # HOLD_END stops, a continuous move. HOLD_END also ends HOLD_1 and
+    # HOLD_7. Only the matrix scanner sends them.
+    HOLD_LEFT = 400
+    HOLD_UP = 401
+    HOLD_DOWN = 402
+    HOLD_RIGHT = 403
+    HOLD_END = 404
+    # Key 1 or key 7 held for a long press (keypad.HoldTracker.long_press).
+    # HOLD_END follows at the release. Only the matrix scanner sends them.
+    HOLD_1 = 405
+    HOLD_7 = 406
+    # The number keys with a long press: number -> (LNG_ code, HOLD_ code).
+    LONG_NUMBER_KEYS = {1: (LNG_1, HOLD_1), 7: (LNG_7, HOLD_7)}
+    # The letter of a computer keyboard that sends the LNG_ code of a number
+    # key (local keyboard, pygame window): x is next to z (SQUARE), u is
+    # below 7.
+    LONG_NUMBER_LETTERS = {1: "x", 7: "u"}
 
     def __init__(self, q=None):
         self.q = q

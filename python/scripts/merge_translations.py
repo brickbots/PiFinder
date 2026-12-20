@@ -14,6 +14,11 @@ both sides. A message that both sides have keeps the text of the first side
 use again is removed. Then each messages.po is compiled to its messages.mo,
 also where only the .mo file had a conflict.
 
+A merge can also give a message twice with no conflict: both branches add
+it, at different places in the file. Babel reads such a file without an
+error, so the script also removes each later copy of a message, in each
+messages.po, and lists a copy with a different translation.
+
 It reads the conflict markers of git (also the diff3 and zdiff3 styles) and
 the snapshot and diff markers of other version control tools. Check the
 result with git diff, then mark the files as resolved.
@@ -23,7 +28,7 @@ import io
 import re
 import sys
 from pathlib import Path
-from typing import List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 from babel.messages.catalog import Catalog
 from babel.messages.mofile import write_mo
@@ -145,6 +150,52 @@ def merge_po(text: str) -> Tuple[bytes, List[str]]:
     return out.getvalue(), differ
 
 
+_FIELD = re.compile(r'^(msgctxt|msgid|msgstr) ((?:".*"(?:\n|$))+)', re.M)
+
+
+def _fields(entry: str) -> Dict[str, str]:
+    """The msgctxt, msgid and msgstr of one entry, as written in the file
+    (the quoted lines joined, escapes not decoded)."""
+    return {
+        m.group(1): "".join(re.findall(r'"(.*)"', m.group(2)))
+        for m in _FIELD.finditer(entry)
+    }
+
+
+def _key(entry: str) -> Optional[Tuple[str, str]]:
+    """(msgctxt, msgid) of an active message; None for the header, an
+    obsolete entry (#~) or a block that is not a message."""
+    if all(line.startswith("#~") for line in entry.splitlines() if line):
+        return None
+    fields = _fields(entry)
+    if not fields.get("msgid"):
+        return None
+    return fields.get("msgctxt", ""), fields["msgid"]
+
+
+def remove_duplicates(text: str) -> Tuple[str, List[str], List[str]]:
+    """The .po text with only the first entry of each message. Return the
+    text, the removed messages and the removed messages that had another
+    translation than the entry that stays."""
+    kept: List[str] = []
+    first: Dict[Tuple[str, str], str] = {}
+    removed: List[str] = []
+    differ: List[str] = []
+    for entry in text.split("\n\n"):
+        key = _key(entry)
+        if key is None:
+            kept.append(entry)
+            continue
+        if key not in first:
+            first[key] = entry
+            kept.append(entry)
+            continue
+        removed.append(key[1])
+        if _fields(entry).get("msgstr") != _fields(first[key]).get("msgstr"):
+            differ.append(key[1])
+    return "\n\n".join(kept), removed, differ
+
+
 def compile_mo(po_path: Path) -> None:
     with open(po_path, "rb") as f:
         catalog = read_po(f)
@@ -160,6 +211,13 @@ def main() -> int:
             merged, differ = merge_po(text)
             po_path.write_bytes(merged)
             print(f"{lang}: merged the conflicts")
+            for message_id in differ:
+                print(f"  kept the first translation of: {message_id!r}")
+            text = po_path.read_text(encoding="utf-8")
+        text, removed, differ = remove_duplicates(text)
+        if removed:
+            po_path.write_text(text, encoding="utf-8")
+            print(f"{lang}: removed {len(removed)} duplicate messages")
             for message_id in differ:
                 print(f"  kept the first translation of: {message_id!r}")
         compile_mo(po_path)

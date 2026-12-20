@@ -46,6 +46,7 @@ scripts/check.sh lint         # ruff check + ruff format --check
 scripts/check.sh format       # ruff format (writes the files)
 scripts/check.sh types        # mypy PiFinder
 scripts/check.sh unit         # pytest -m unit (also: smoke, integration)
+scripts/check.sh indi         # mount tests with the device's INDI (x86_64, not in "all")
 ```
 
 The integration stage skips the web tests, which need Selenium and a running
@@ -72,11 +73,29 @@ closing the window stops every process it started. Do not start PiFinder with
 `uv run` or with a cedar-detect binary from another folder: `bin/` holds only
 the license.
 
+**Testing without a sky (sky simulator):** to test mount control (INDI GoTo,
+sync, refine), push-to screens or anything that needs a position, use the sky
+simulator. It replaces the plate solves with solves from a model, and can
+follow the INDI telescope simulator as the mount:
+
+```bash
+python/scripts/sky_sim.sh --mount --sky-sim clouds   # PiFinder + indiserver, web on :8080
+```
+
+Drive and check it over HTTP (login once, password `solveit`): start tours and
+scenarios, send a GoTo, read the mount phase and the pointing from
+`/dev/skysim/api/state`, press keys with `/api/key`, take the screen with
+`/api/screen`. Reference: `docs/source/api.rst` ("Sky simulator"). Guide:
+`docs/source/dev_guide.rst` ("Simulating the sky"). Built-in tours and
+scenarios are `.pifinder` files in `sky_sim/`.
+
 **Merge conflicts in `python/locale`:** do not resolve the `.po` and `.mo`
 files by hand. Run `python scripts/merge_translations.py` from `python/` (in
 the dev shell). It keeps the messages of both sides and compiles the `.mo`
-files. Then run the unit tests: `tests/test_i18n_catalogs.py` checks the
-catalogs.
+files, and removes a message that a merge gave twice without a conflict.
+Run it after each merge that changes `python/locale`, also with no
+conflict. Then run the unit tests: `tests/test_i18n_catalogs.py` and
+`tests/test_merge_translations.py` check the catalogs.
 
 ## Reference Documentation
 

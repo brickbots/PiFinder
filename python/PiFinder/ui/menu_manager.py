@@ -198,6 +198,11 @@ class MenuManager:
         in all the required UI Module arguments + the
         item dict
         """
+        if self.stack:
+            # The release of a held arrow goes to the top screen, which is
+            # the new one after this call. The screen that got the hold
+            # ends it now: a mount that it moves stops.
+            self.stack[-1].arrow_hold_end()
         if item.get("state") is not None:
             self.stack[-1].inactive()
             self.stack.append(item["state"])
@@ -375,6 +380,17 @@ class MenuManager:
 
         self.stack[-1].key_number(number)
 
+    def key_long_number(self, number: int, held: bool = False) -> None:
+        """A long press of a number key. ``held``: the key is still down,
+        and HOLD_END comes at the release (arrow_hold_end)."""
+        if self.help_images is not None:
+            # Exit help
+            self.help_images = None
+            self.update()
+            return
+
+        self.stack[-1].key_long_number(number, held)
+
     def key_plus(self):
         self.stack[-1].key_plus()
 
@@ -421,6 +437,9 @@ class MenuManager:
         pass
 
     def key_long_right(self):
+        if getattr(self.stack[-1], "holds_arrows", False):
+            # The screen moves something while RIGHT is held.
+            return
         # jump to the most recent object; recent_list() is newest first
         if self.stack[-1].item_definition.get("label") != "object_details":
             recent_list = self.ui_state.recent_list()
@@ -435,10 +454,23 @@ class MenuManager:
                 }
                 self.add_to_stack(object_item_definition)
 
+    def arrow_hold(self, direction: str) -> None:
+        """An arrow is held down: "up", "down", "left" or "right"."""
+        if self.help_images is not None or self.marking_menu_stack:
+            return
+        self.stack[-1].arrow_hold(direction)
+
+    def arrow_hold_end(self) -> None:
+        """The held arrow, or the key of a held long press, was released."""
+        self.stack[-1].arrow_hold_end()
+
     def key_long_left(self):
         """
         Return to top of menu
         """
+        if getattr(self.stack[-1], "holds_arrows", False):
+            # The screen moves something while LEFT is held.
+            return
         if self.help_images is not None:
             # Exit help
             self.help_images = None

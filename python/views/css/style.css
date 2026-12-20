@@ -50,3 +50,19 @@ main {
     background-color: #555;
   }
 }
+
+/* The top menu. On a wide screen the bar is wider than the page and the
+   links are compact, so they do not run into the logo. */
+@media only screen and (min-width: 993px) {
+  nav .nav-wrapper.container {
+    width: 92%;
+  }
+
+  nav ul.right a {
+    padding: 0 10px;
+  }
+
+  nav ul.right a i.material-icons.right {
+    margin-left: 0;
+  }
+}

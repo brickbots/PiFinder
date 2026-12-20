@@ -14,7 +14,9 @@ pytestmark = pytest.mark.unit
 def _menu_manager(depth: int) -> MenuManager:
     """A MenuManager with ``depth`` stub screens and no display."""
     menu_manager = MenuManager.__new__(MenuManager)
-    menu_manager.stack = [MagicMock(name=f"screen{i}") for i in range(depth)]
+    menu_manager.stack = [
+        MagicMock(name=f"screen{i}", holds_arrows=False) for i in range(depth)
+    ]
     menu_manager.help_images = None
     menu_manager.marking_menu_stack = []
     menu_manager.config_object = MagicMock()
@@ -58,3 +60,28 @@ def test_left_that_the_screen_refuses_keeps_the_screen_active():
 
     top.inactive.assert_not_called()
     assert len(menu_manager.stack) == 2
+
+
+def test_a_new_screen_ends_the_arrow_hold_of_the_screen_below():
+    """The release of a held arrow goes to the top screen. A screen that
+    comes on top during the hold must not leave the hold of the screen
+    below open: that screen would keep a mount moving."""
+    menu_manager = _menu_manager(2)
+    for name in (
+        "display_class",
+        "camera_image",
+        "shared_state",
+        "command_queues",
+        "catalogs",
+    ):
+        setattr(menu_manager, name, MagicMock())
+    below = menu_manager.stack[-1]
+    new_screen = MagicMock(name="new", holds_arrows=False)
+
+    menu_manager.add_to_stack({"class": MagicMock(return_value=new_screen)})
+
+    below.arrow_hold_end.assert_called_once()
+    below.inactive.assert_not_called()
+    assert menu_manager.stack[-1] is new_screen
+    menu_manager.arrow_hold_end()
+    new_screen.arrow_hold_end.assert_called_once()

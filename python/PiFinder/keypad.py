@@ -21,7 +21,7 @@ The matrix is scanned identically on every revision; revisions differ only in
 which positions are populated.
 """
 
-from typing import FrozenSet, List, Tuple
+from typing import FrozenSet, List, Optional, Tuple
 
 from PiFinder.keyboard_interface import KeyboardInterface as K
 
@@ -52,9 +52,9 @@ ALT_KEYMAP: List[int] = [
     K.ALT_LEFT, K.ALT_UP, K.ALT_DOWN, K.ALT_RIGHT, K.NA,
 ]
 LONG_KEYMAP: List[int] = [
-    K.NA, K.NA, K.NA, K.NA, K.LNG_UP,
+    K.LNG_7, K.NA, K.NA, K.NA, K.LNG_UP,
     K.NA, K.NA, K.NA, K.NA, K.LNG_LEFT,
-    K.NA, K.NA, K.NA, K.NA, K.LNG_DOWN,
+    K.LNG_1, K.NA, K.NA, K.NA, K.LNG_DOWN,
     K.NA, K.NA, K.NA, K.LNG_SQUARE, K.LNG_RIGHT,
     K.LNG_LEFT, K.LNG_UP, K.LNG_DOWN, K.LNG_RIGHT, K.LNG_SQUARE,
 ]
@@ -117,3 +117,79 @@ POPULATION_MAPS = {
     "rev3": REV3_POPULATED,
     "rev4": REV4_POPULATED,
 }
+
+
+# --- Hold events for the arrows ----------------------------------------------
+
+# An arrow held this long starts a hold (mount control moves while held).
+HOLD_START_S = 0.4
+
+
+class HoldTracker:
+    """Decides the hold events of the arrow keys for the matrix scanner.
+
+    The scanner sends a key on release. For an arrow it also sends
+    HOLD_<arrow> once the key is held for HOLD_START_S, and HOLD_END after
+    the release key. The existing behaviour stays: UP/DOWN repeat and
+    LEFT/RIGHT send their long codes after 1 s. A screen that does not use
+    holds ignores the hold codes.
+
+    A long press of a number key of K.LONG_NUMBER_KEYS (after 1 s, as the
+    other long presses) sends its HOLD_ code in place of its LNG_ code, and
+    the release sends HOLD_END. The screen then knows when the key goes up.
+
+    A long press of a key without a long code (NA in LONG_KEYMAP) sends
+    the key itself: a held 5 starts a goto, a held 0 stops the mount.
+    """
+
+    # Long codes that the scanner sends as a hold code, with HOLD_END at
+    # the release.
+    LONG_HOLD_CODES = {long: hold for long, hold in K.LONG_NUMBER_KEYS.values()}
+
+    def __init__(self, keymap: List[int]):
+        self._keymap = keymap
+        self._hold_code = {
+            K.LEFT: K.HOLD_LEFT,
+            K.UP: K.HOLD_UP,
+            K.DOWN: K.HOLD_DOWN,
+            K.RIGHT: K.HOLD_RIGHT,
+        }
+        self._arrow_keycodes = {
+            i: self._hold_code[v] for i, v in enumerate(keymap) if v in self._hold_code
+        }
+        self._pressed_at: dict[int, float] = {}
+        self._holding: Optional[int] = None
+
+    def press(self, keycode: int, now: float) -> None:
+        if keycode in self._arrow_keycodes and self._holding is None:
+            self._pressed_at[keycode] = now
+
+    def tick(self, now: float) -> List[int]:
+        """Hold codes that are due now."""
+        if self._holding is not None:
+            return []
+        for keycode, since in self._pressed_at.items():
+            if now - since >= HOLD_START_S:
+                self._holding = keycode
+                return [self._arrow_keycodes[keycode]]
+        return []
+
+    def long_press(self, keycode: int, long_code: int) -> int:
+        """The code to send for a long press of keycode: its hold code
+        (LONG_HOLD_CODES), long_code, or the key itself when long_code is
+        NA. After a hold code the release of the key sends HOLD_END."""
+        if long_code == K.NA:
+            return self._keymap[keycode]
+        hold_code = self.LONG_HOLD_CODES.get(long_code)
+        if hold_code is None or self._holding is not None:
+            return long_code
+        self._holding = keycode
+        return hold_code
+
+    def release(self, keycode: int) -> List[int]:
+        """Codes to send after the normal release key."""
+        self._pressed_at.pop(keycode, None)
+        if self._holding == keycode:
+            self._holding = None
+            return [K.HOLD_END]
+        return []

@@ -66,6 +66,7 @@
       ./nixos/hardware.nix
       ./nixos/networking.nix
       ./nixos/services.nix
+      ./nixos/indi.nix
       ./nixos/python-env.nix
       ./nixos/migration.nix
       ./nixos/packs.nix
@@ -567,6 +568,14 @@
     };
 
     packages.x86_64-linux.pifinder-kernel-cross = pifinderCrossKernel;
+    # The device's INDI, for the mount tests: nix shell .#indi
+    packages.x86_64-linux.indi = import ./nixos/pkgs/indi.nix {
+      pkgs = nixpkgs.legacyPackages.x86_64-linux;
+    };
+
+    # VM test of the indiserver service and its driver FIFO.
+    checks.x86_64-linux.indiserver =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/indiserver/test.nix;
 
     # VM test of the space guard that frees a full SD card at boot.
     checks.x86_64-linux.space-guard =

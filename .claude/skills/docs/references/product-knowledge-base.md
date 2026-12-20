@@ -463,14 +463,14 @@ The PiFinder supports multiple connection methods:
 - **SSH**: Shell access for advanced users (user: `pifinder`)
 - **SMB (Samba)**: File sharing for images, logs, observing lists (//pifinder.local/shared)
 - **LX200 protocol**: Planetarium app integration (port 4030) — works with SkySafari, Stellarium, Guide 9, Cartes du Ciel (via ASCOM/INDI LX200 drivers), and any software supporting standard telescope control protocols
-- **INDI support** is being added as part of GoTo mount integration (see below). Currently LX200 is the only supported protocol for planetarium apps.
+- **INDI**: the PiFinder controls a GoTo mount through INDI (see GoTo Mount Support below). SkySafari 7 and later, KStars and other INDI clients can also connect to the PiFinder over INDI (port 7624, device **PiFinder**), and a GoTo in SkySafari then moves the mount. See `docs/source/skysafari.rst`.
 
 ### GoTo Mount Support
-- As of May 2026, GoTo mount integration is **in active development** and Richard's working target is release within roughly a month (~June 2026).
-- This will be a **software-only update** — all existing PiFinders will be compatible.
-- Will support triggering and correcting GoTo moves. Plate solving is superior to encoders for large Dobs — self-correcting and immune to mechanical slippage.
-- **Tracking**: GoTo tracking will use plate solved position + object position. Because it uses plate solving (not sidereal rate), it can track non-sidereal objects like comets that don't move at sidereal rate.
-- **Targeting INDI**: Any mount that offers INDI drivers will be supported. This includes the ZWO AM5, OnStep-based mounts, and many others.
+- **Mount control is in the NixOS image as an experimental feature.** The user guide is `docs/source/mount_control.rst`: connection, setup, keys, the status band, tracking, park and troubleshooting. Take mount behavior from that page, not from this file.
+- It is a **software-only** feature — all existing PiFinders can use it.
+- The PiFinder slews the mount to the object, plate solves, corrects the mount and moves again until the object is centered. No star alignment is needed. Plate solving is superior to encoders for large Dobs — self-correcting and immune to mechanical slippage.
+- **Tracking**: the mount tracks at the sidereal rate. Drift compensation and the **Keep centred** setting use the plate solves to keep the object centered.
+- **INDI**: the PiFinder supports most GoTo mounts through their INDI drivers: OnStep and OnStepX, SkyWatcher (EQMod, AZ-GTi), iOptron, Celestron, Meade, ZWO AM5 and more.
 - **Currently seeking testers** with experience in Linux and command-line tools to install the testing version of the software.
 - **ServoCat (retired)**: ServoCat integration was specifically part of the GoTo development effort, but this ended when the **ServoCat company closed down**. No longer an active target. A path forward for existing ServoCat/ServoFi owners would require a community-built INDI driver for ServoFi.
 - **OnStep focus**: OnStep is a more modern and popular solution for Dobsonian mechanization. GoTo development is continuing with OnStep support as a primary target.
@@ -632,7 +632,7 @@ A: Tested from -15°C/5°F to 40°C/100°F. Like all electronics, battery life d
 A: The PiFinder has two USB-C ports and does not come with a cable — any standard USB-C cable works. On **rev4** the ports are labelled on the faceplate: **POWER** for charging and running the unit, **DATA** for external devices. On **v3/v2.5** it's the top rear port for charging and the port near the keypad for power only.
 
 **Q: Can it work with GoTo mounts?**
-A: GoTo integration is in active development (as of April 2026). It targets INDI, so any mount with INDI drivers will be supported (AM5, OnStep, and many others). OnStep is a primary focus for Dobsonian mechanization. Expected to release as a software-only update within a few months. Testers with Linux/command-line experience are welcome. GoTo tracking will use plate solved position + object position, which also enables tracking non-sidereal objects like comets. Note: ServoCat integration was previously part of this effort but ended when the ServoCat company closed down; a path forward for ServoFi owners would require a community-built INDI driver. In the meantime, PiFinder works great for push-to use on GoTo mounts — users can use the hand controller or push the OTA by hand to find objects.
+A: Yes, with the experimental mount control of the NixOS image (see `docs/source/mount_control.rst`). The PiFinder controls the mount through INDI, so it supports most GoTo mounts (OnStep, SkyWatcher, iOptron, Celestron, Meade, AM5 and more). It slews to the object, plate solves and corrects the mount until the object is centered, with no star alignment. OnStep is a primary focus for Dobsonian mechanization. Note: ServoCat integration was previously part of this effort but ended when the ServoCat company closed down; a path forward for ServoFi owners would require a community-built INDI driver. Without mount control, PiFinder works great for push-to use on GoTo mounts — users can use the hand controller or push the OTA by hand to find objects.
 
 **Q: How do I update the software?**
 A: From the PiFinder menu: **Tools → Software Upd**. Also accessible via the web interface at http://pifinder.local → Tools → Software Upd. The PiFinder must be in Client mode connected to a WiFi network with internet access. If the version shows "unknown," it means there's no internet connection. Re-imaging the SD card is an alternative but should not be the first step for update issues. When re-imaging with software 3, use any image writer (Raspberry Pi Imager: "Use Custom") and do NOT apply Imager's OS customisation settings. Set up WiFi afterwards through PiFinderAP and the web interface. Default documentation link: `https://pifinder.readthedocs.io/en/release/user_guide.html#update-software`.

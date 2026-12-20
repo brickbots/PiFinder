@@ -388,7 +388,7 @@ read the record by polling `shared_state.solution()` (which returns a
 - **UI** (`PiFinder/ui/*`) — chart, telrad, catalog pages.
 - **Web server** (`PiFinder/server.py`) — `/api/current-selection`,
   status table, SkySafari proxy pages.
-- **Position server** (`PiFinder/pos_server.py`) — serves the LX200-style
+- **Position server** (`PiFinder/telescope_server/lx200.py`) — serves the LX200-style
   telescope protocol to SkySafari and other planetarium apps.
 - **Catalogs** — use `pointing.aligned.estimate` (and `Alt`/`Az` when
   available) to compute visibility and "near me" lists.
