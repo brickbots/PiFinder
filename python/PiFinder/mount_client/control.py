@@ -22,6 +22,7 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
+from PiFinder.keypad import HOLD_START_S
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.target_follow import (
@@ -42,6 +43,7 @@ from PiFinder.types.mount import (
     ROTATION_TURNING,
     MountInfo,
     MountStatus,
+    compass_letter,
     format_step,
 )
 
@@ -717,7 +719,9 @@ class MountControlBase:
         self._follow_offset_check = 0.0
         # System time since which the mount moves slowly, or None.
         self._follow_quiet_since: Optional[float] = None
-        # A held arrow during a follow: (north, east, last step, start).
+        # A pressed arrow during a follow: (north, east, moved to, start).
+        # The path has moved for the press up to the time "moved to". That
+        # time is later than now until the hold of the press starts.
         self._follow_motion: Optional[tuple[float, float, float, float]] = None
         # True while a follow keeps the tracking of the mount off.
         self._follow_tracking_off = False
@@ -2314,20 +2318,39 @@ class MountControlBase:
 
     def _follow_nudge_command(self, command: dict, now: Optional[float]) -> None:
         """An arrow during a follow moves the path, not only the mount: the
-        follow then holds the target where the user put it."""
+        follow then holds the target where the user put it.
+
+        A short press is one step and a hold moves the path
+        (_follow_held_arrow). The keypad measures the press: it sends
+        manual_movement for a short press and motion_start when the hold
+        starts. A client sends motion_start, with "rate", when the press
+        starts: its hold starts HOLD_START_S later, and a motion_stop before
+        that time makes the press one step. A motion_start during a press
+        changes only the direction."""
         follow = self._follow
         if follow is None or now is None:
             return
         if command["type"] == "motion_stop":
-            self._follow_motion = None
-            return
-        north, east, step_size = self._command_offset(command)
+            press, self._follow_motion = self._follow_motion, None
+            if press is None:
+                return
+            north, east, moved_to, _started = press
+            if now >= moved_to:
+                return
+            step_size, label = self.step_size, compass_letter(north, east)
+        else:
+            north, east, step_size = self._command_offset(command)
+            label = command.get("label", "")
         if command["type"] == "motion_start":
-            self._follow_motion = (north, east, now, now)
+            if self._follow_motion is not None:
+                moved_to = self._follow_motion[2]
+            else:
+                moved_to = now + (HOLD_START_S if "rate" in command else 0.0)
+            self._follow_motion = (north, east, moved_to, now)
             return
         follow.nudge(north * step_size, east * step_size, now)
         self._follow_nudged(follow)
-        self._notify_step(command, step_size)
+        self._notify_step(label, step_size)
 
     def _command_offset(self, command: dict) -> tuple[float, float, float]:
         """The sky direction (north, east) and the step size of a move
@@ -2339,20 +2362,21 @@ class MountControlBase:
             north, east = command["north"], command["east"]
         return north, east, command.get("step_size", self.step_size)
 
-    def _notify_step(self, command: dict, step_size: float) -> None:
-        """Show the move: the "label" of the command and the step size."""
-        label = command.get("label", "")
+    def _notify_step(self, label: str, step_size: float) -> None:
+        """Show the move: its name on the screen and the step size."""
         self.notify(f"{label} {format_step(step_size)}".strip())
 
     def _follow_held_arrow(self, follow: TargetFollow, now: float) -> None:
         """A held arrow moves the path one step size per second."""
         if self._follow_motion is None:
             return
-        north, east, last, started = self._follow_motion
+        north, east, moved_to, started = self._follow_motion
         if now - started > MAX_MOTION_S:
             self._follow_motion = None
             return
-        angle = self.step_size * (now - last)
+        if now <= moved_to:
+            return
+        angle = self.step_size * (now - moved_to)
         follow.nudge(north * angle, east * angle, now)
         self._follow_motion = (north, east, now, started)
 
@@ -2931,7 +2955,7 @@ class MountControlBase:
                 logger.warning("Mount: Manual movement failed")
                 self.warn(_("Mount did not move!"))
             else:
-                self._notify_step(command, step_size)
+                self._notify_step(command.get("label", ""), step_size)
 
         elif command["type"] == "manual_movement":
             logger.debug("Mount: manual_movement command received")

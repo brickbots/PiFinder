@@ -12,6 +12,7 @@ import pytest
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.calc_utils import FastAltAz
+from PiFinder.keypad import HOLD_START_S
 from PiFinder.mount_client.control import MountControlPhases
 from PiFinder.mount_client.target_follow import (
     BodyTarget,
@@ -359,6 +360,86 @@ def test_arrow_during_a_follow_corrects_the_path_and_keeps_the_follow():
     mount.phase()
     still = follow.point(at)
     assert angular_distance(still.ra, still.dec, moved.ra, moved.dec) < 1e-6
+
+
+def client_press(north: float, east: float) -> dict:
+    """The start of an arrow press of a client, as the PiFinder INDI device
+    sends it."""
+    return {"type": "motion_start", "north": north, "east": east, "rate": 1.0}
+
+
+def stepping_follow() -> tuple[FakeMount, TargetFollow]:
+    """A follow of the fast target with a step size of 0.5 degrees."""
+    mount = start_follow(FAST_T0 - 60.0)
+    mount.start_motion = Mock(return_value=True)
+    mount.step_size = 0.5
+    mount.notify.reset_mock()
+    follow = mount._follow
+    assert follow is not None
+    return mount, follow
+
+
+def hold(mount: FakeMount, seconds: float) -> None:
+    """Run the phase loop for this time, 10 passes a second."""
+    for _pass in range(round(seconds * 10)):
+        mount.now += 0.1
+        mount.phase()
+
+
+def test_short_client_press_during_a_follow_is_one_step():
+    mount, follow = stepping_follow()
+    mount.command(client_press(1.0, 0.0))
+    hold(mount, HOLD_START_S - 0.1)
+    assert follow.offset_north == 0.0
+    mount.command({"type": "motion_stop"})
+    assert follow.offset_north == pytest.approx(0.5, abs=0.01)
+    assert follow.offset_east == 0.0
+    # The message of a step with an arrow key.
+    mount.notify.assert_called_once_with("N 30.0'")
+    mount.start_motion.assert_not_called()
+    # The press is over: the path stays.
+    hold(mount, 1.0)
+    assert follow.offset_north == pytest.approx(0.5, abs=0.01)
+
+
+def test_held_client_press_during_a_follow_moves_the_path_after_the_hold_start():
+    mount, follow = stepping_follow()
+    mount.command(client_press(0.0, -1.0))
+    hold(mount, HOLD_START_S + 2.0)
+    mount.command({"type": "motion_stop"})
+    # One step size for each second of the hold, and no step at its end.
+    assert follow.offset_east == pytest.approx(-1.0, abs=0.01)
+    assert follow.offset_north == 0.0
+    mount.notify.assert_not_called()
+    mount.start_motion.assert_not_called()
+
+
+def test_second_client_arrow_during_a_press_keeps_its_hold_start():
+    mount, follow = stepping_follow()
+    mount.command(client_press(1.0, 0.0))
+    hold(mount, 0.2)
+    # The second arrow: the device sends the two directions together.
+    mount.command(client_press(1.0, 1.0))
+    hold(mount, HOLD_START_S - 0.2 + 1.0)
+    assert follow.offset_north == pytest.approx(0.5, abs=0.01)
+    assert follow.offset_east == pytest.approx(0.5, abs=0.01)
+    # The release of one arrow: the hold continues with the other one.
+    mount.command(client_press(1.0, 0.0))
+    hold(mount, 0.2)
+    mount.command({"type": "motion_stop"})
+    assert follow.offset_north == pytest.approx(0.6, abs=0.01)
+    assert follow.offset_east == pytest.approx(0.5, abs=0.01)
+    mount.notify.assert_not_called()
+
+
+def test_held_arrow_key_during_a_follow_moves_the_path_from_its_start():
+    """The keypad sends motion_start when its hold starts."""
+    mount, follow = stepping_follow()
+    mount.command({"type": "motion_start", "north": 1.0, "east": 0.0})
+    hold(mount, 0.2)
+    mount.command({"type": "motion_stop"})
+    assert follow.offset_north == pytest.approx(0.1, abs=0.01)
+    mount.notify.assert_not_called()
 
 
 def start_tracking(now: float) -> FakeMount:
