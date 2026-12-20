@@ -12,6 +12,7 @@ import pytest
 
 from PiFinder import main, utils
 from PiFinder import server as server_module
+from PiFinder.app.handlers.pygame_input import build_pygame_keymaps
 from PiFinder.keyboard_interface import KeyboardInterface as K
 from PiFinder.keyboard_local import KeyboardLocal
 
@@ -28,7 +29,7 @@ def test_the_main_loop_maps_each_long_code_to_its_number():
 
 
 def test_the_pygame_window_has_x_and_u_for_the_long_presses():
-    key_map, _ctrl_key_map = main._build_pygame_keymaps()
+    key_map, _ctrl_key_map = build_pygame_keymaps(pygame)
     assert key_map[pygame.K_x] == K.LNG_1
     assert key_map[pygame.K_u] == K.LNG_7
     assert key_map[pygame.K_7] == 7

@@ -55,6 +55,7 @@ from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.app.backlight import Backlight
+from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.hardware import (
     HardwareProfile,
     HardwareSelectionError,
@@ -218,68 +219,6 @@ def stop_profiling(profiler, startup_profile_start):
         f.write("=" * 80 + "\n")
         ps.sort_stats("time").print_stats(30)
     logger.info(f"Text summary saved to: {summary_path}")
-
-
-def _build_pygame_keymaps():
-    """
-    Build the pygame key -> KeyboardInterface keycode maps used when a pygame
-    display is active. Returns (key_map, ctrl_key_map).
-
-    Ctrl+key produces the ALT_* keycodes, which emulate the hardware keypad's
-    SQUARE-modifier chord (see keyboard_local.py). Pulled out of main() purely
-    to keep the event loop readable; see docs/adr/0004 for why pygame keys are
-    captured in the main process at all rather than in a keyboard_* subprocess.
-    """
-    import pygame
-    from PiFinder.keyboard_interface import KeyboardInterface
-
-    # +/= and - for PLUS/MINUS, Enter/Space/Z for SQUARE, M for LNG_SQUARE,
-    # and LONG_NUMBER_LETTERS for the long presses of the number keys (X for
-    # key 1, U for key 7)
-    key_map = {
-        pygame.K_LEFT: KeyboardInterface.LEFT,
-        pygame.K_UP: KeyboardInterface.UP,
-        pygame.K_DOWN: KeyboardInterface.DOWN,
-        pygame.K_RIGHT: KeyboardInterface.RIGHT,
-        pygame.K_EQUALS: KeyboardInterface.PLUS,
-        pygame.K_PLUS: KeyboardInterface.PLUS,
-        pygame.K_KP_PLUS: KeyboardInterface.PLUS,
-        pygame.K_MINUS: KeyboardInterface.MINUS,
-        pygame.K_KP_MINUS: KeyboardInterface.MINUS,
-        pygame.K_RETURN: KeyboardInterface.SQUARE,
-        pygame.K_KP_ENTER: KeyboardInterface.SQUARE,
-        pygame.K_SPACE: KeyboardInterface.SQUARE,
-        pygame.K_z: KeyboardInterface.SQUARE,
-        pygame.K_m: KeyboardInterface.LNG_SQUARE,
-        pygame.K_0: 0,
-        pygame.K_1: 1,
-        pygame.K_2: 2,
-        pygame.K_3: 3,
-        pygame.K_4: 4,
-        pygame.K_5: 5,
-        pygame.K_6: 6,
-        pygame.K_7: 7,
-        pygame.K_8: 8,
-        pygame.K_9: 9,
-    }
-    for number, letter in KeyboardInterface.LONG_NUMBER_LETTERS.items():
-        long_code, _hold_code = KeyboardInterface.LONG_NUMBER_KEYS[number]
-        key_map[getattr(pygame, f"K_{letter}")] = long_code
-
-    ctrl_key_map = {
-        pygame.K_EQUALS: KeyboardInterface.ALT_PLUS,
-        pygame.K_PLUS: KeyboardInterface.ALT_PLUS,
-        pygame.K_KP_PLUS: KeyboardInterface.ALT_PLUS,
-        pygame.K_MINUS: KeyboardInterface.ALT_MINUS,
-        pygame.K_KP_MINUS: KeyboardInterface.ALT_MINUS,
-        pygame.K_LEFT: KeyboardInterface.ALT_LEFT,
-        pygame.K_UP: KeyboardInterface.ALT_UP,
-        pygame.K_DOWN: KeyboardInterface.ALT_DOWN,
-        pygame.K_RIGHT: KeyboardInterface.ALT_RIGHT,
-        pygame.K_0: KeyboardInterface.ALT_0,
-    }
-
-    return key_map, ctrl_key_map
 
 
 def drain_gps_queue(gps_queue, pending: dict) -> list:
@@ -619,17 +558,11 @@ def main(
         # Stop profiling (uncomment to analyze startup performance)
         # stop_profiling(profiler, startup_profile_start)
 
-        # Pygame can only read keyboard events from the process that owns the
-        # display window, and pynput/PyHotKey (keyboard_local) can't read the
-        # keyboard under Wayland. So when a pygame display is active we capture
-        # keys here in the main loop; the spawned keyboard process is the no-op
-        # keyboard_none. See docs/adr/0004-pygame-keyboard-in-main-loop.md.
-        pygame_events_enabled = profile.display_hardware.startswith("pg_")
-        if pygame_events_enabled:
-            import pygame
-
-            logger.info("Pygame event polling enabled for keyboard input")
-            pygame_key_map, pygame_ctrl_key_map = _build_pygame_keymaps()
+        # A pygame window gives its keys to the main loop, see
+        # docs/adr/0004-pygame-keyboard-in-main-loop.md.
+        pygame_input = PygameInput.for_display(
+            profile.display_hardware, keyboard_queue, display_device
+        )
 
         # Start the recording only now: a child process forked after this
         # keeps the ffmpeg pipe open, and the video file does not end.
@@ -654,23 +587,8 @@ def main(
         try:
             while True:
                 # Poll pygame keyboard events
-                if pygame_events_enabled:
-                    for event in pygame.event.get():
-                        if event.type == pygame.KEYDOWN:
-                            ctrl_held = event.mod & pygame.KMOD_CTRL
-                            if ctrl_held and event.key in pygame_ctrl_key_map:
-                                keyboard_queue.put(pygame_ctrl_key_map[event.key])
-                            elif event.key in pygame_key_map:
-                                keyboard_queue.put(pygame_key_map[event.key])
-                        elif event.type == pygame.MOUSEBUTTONDOWN:
-                            # The demo display maps a click on a button
-                            # in its photo to that key.
-                            clicked = display_device.keycode_for_event(event)
-                            if clicked is not None:
-                                keyboard_queue.put(clicked)
-                        elif event.type == pygame.QUIT:
-                            logger.info("Pygame window closed, exiting...")
-                            raise KeyboardInterrupt
+                if pygame_input is not None:
+                    pygame_input.tick()
 
                 # Console
                 try:
