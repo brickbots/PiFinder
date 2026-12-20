@@ -100,6 +100,10 @@ CAMPAIGN_SEED = 1
 # A run count, not a time: the same cases run on a slow and on a fast
 # computer. The menu walk uses about 2,050 of the runs.
 CAMPAIGN_RUNS = 3000
+# The campaign is split in this many parts, which pytest-xdist runs in
+# parallel. Each part walks the top menu and its share of the menus below
+# it, then fuzzes with its share of the runs.
+CAMPAIGN_SHARDS = 4
 
 
 class FakeTarget:
@@ -536,8 +540,9 @@ def test_harness_tells_what_each_key_found():
 
 
 @pytest.mark.integration
-def test_fuzz_campaign_finds_no_new_failures(tmp_path):
-    """A short seeded campaign against the real UI.
+@pytest.mark.parametrize("shard", range(CAMPAIGN_SHARDS))
+def test_fuzz_campaign_finds_no_new_failures(tmp_path, shard):
+    """A short seeded campaign against the real UI, one part of it.
 
     It fails on a finding that is not in KNOWN_FINDINGS. The finding is
     written as a .pfs key script; the failure message names it.
@@ -547,9 +552,14 @@ def test_fuzz_campaign_finds_no_new_failures(tmp_path):
     logging.disable(logging.INFO)
     try:
         with Coverage() as coverage, UIHarness(coverage=coverage.take_new) as ui:
-            fuzzer = Fuzzer(ui, seed=CAMPAIGN_SEED, log=print)
+            fuzzer = Fuzzer(
+                ui,
+                seed=CAMPAIGN_SEED + shard,
+                log=print,
+                shard=(shard, CAMPAIGN_SHARDS),
+            )
             started = time.monotonic()
-            stats = fuzzer.fuzz(max_executions=CAMPAIGN_RUNS)
+            stats = fuzzer.fuzz(max_executions=CAMPAIGN_RUNS // CAMPAIGN_SHARDS)
             print(stats.summary(), f"in {time.monotonic() - started:.0f}s")
     finally:
         logging.disable(logging.NOTSET)
