@@ -6740,6 +6740,11 @@ msgid "LM"
 msgstr "GG"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_details.py
+msgid "IMAGE"
+msgstr "BILD"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:229 PiFinder/ui/polar_align.py:550
 msgid "Need GPS lock"
 msgstr "GPS-Fix nötig"

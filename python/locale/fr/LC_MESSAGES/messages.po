@@ -6890,6 +6890,11 @@ msgid "LM"
 msgstr "MLim"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/object_details.py
+msgid "IMAGE"
+msgstr "IMAGE"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:229 PiFinder/ui/polar_align.py:550
 msgid "Need GPS lock"
 msgstr "GPS requis"
