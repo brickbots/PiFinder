@@ -27,6 +27,9 @@ runs:
       env:
         HIT: ${{ steps.restore.outputs.hit-primary-key }}
       run: |
+        # The restore runs as root and creates ~/.cache for root. nix needs
+        # to write there (fetcher locks), so the runner user gets it back.
+        sudo chown -R "$(id -u):$(id -g)" "$HOME/.cache" 2>/dev/null || true
         env_file="$HOME/.cache/pifinder-ci/dev-env-${{ inputs.system }}.sh"
         if [ "$HIT" = true ] && [ -s "$env_file" ]; then
             echo "The dev shell environment is from the cache."
