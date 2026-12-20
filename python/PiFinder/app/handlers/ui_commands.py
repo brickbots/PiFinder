@@ -10,7 +10,6 @@ import functools
 import logging
 import queue
 import time
-from collections.abc import Hashable
 from typing import TYPE_CHECKING, Any, Callable, Dict, Protocol
 
 import PiFinder.i18n  # noqa: F401
@@ -157,7 +156,7 @@ class UiCommands:
                 return
             handler(ui_command)
             return
-        if not isinstance(ui_command, Hashable):
+        if not isinstance(ui_command, str):
             logger.warning("Skipped a ui command: %r", ui_command)
             return
         action = self.commands.get(ui_command)
