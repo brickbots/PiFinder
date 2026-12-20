@@ -157,9 +157,11 @@ def test_a_lock_with_no_time_has_no_lock_time(rig):
     assert rig.handler.location.last_gps_lock == "--"
 
 
-def test_a_fix_with_a_position_takes_the_location_of_the_shared_state(rig):
+# (-30, 30) is in South Africa: lat + lon is 0 there.
+@pytest.mark.parametrize("lat, lon", [(50.0, 4.0), (-30.0, 30.0), (0.0, 12.0)])
+def test_a_fix_with_a_position_takes_the_location_of_the_shared_state(rig, lat, lon):
     rig.shared_state.stored.source = "WEB"
-    send(rig, ("fix", fix(lock=True)))
+    send(rig, ("fix", fix(lat=lat, lon=lon, lock=True)))
     assert rig.handler.location is not rig.location
     assert rig.handler.location.source == "WEB"
     assert rig.shared_state.calls == []

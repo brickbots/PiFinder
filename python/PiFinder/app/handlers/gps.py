@@ -169,8 +169,15 @@ class GpsHandler:
 
     def apply_fix(self, gps_content: Dict[str, Any]) -> None:
         """Update the location from a fix, and with a lock send it to the
-        shared state and to skyfield."""
-        if gps_content["lat"] + gps_content["lon"] != 0:
+        shared state and to skyfield.
+
+        A fix without a lock changes only the own location. The next fix
+        with a position replaces the own location with the location of the
+        shared state, so a fix without a lock has no lasting effect.
+        """
+        # A fix at (0, 0) has no position: a u-blox receiver sends it before
+        # its first fix. Such a fix keeps the own location.
+        if gps_content["lat"] != 0 or gps_content["lon"] != 0:
             self.location = self.shared_state.location()
         location = self.location
 
