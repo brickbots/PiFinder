@@ -365,6 +365,7 @@ brighter or dimmer than the screen, use **Key Bright** in the
    Only key presses keep it awake. Motion wakes the PiFinder, but it does not reset the
    timer, so slow work at the telescope can dim the screen while you watch it. Set Sleep
    Time to Off when that gets in the way.
+   The Focus screen keeps the PiFinder awake, so the star images and the HFD keep updating.
 
 Start with the Start menu
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
