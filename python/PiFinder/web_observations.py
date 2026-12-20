@@ -27,7 +27,13 @@ from PiFinder.displays import GREY, DisplayBase
 from PiFinder.object_images.chart_provider import ChartImageProvider, gaia_catalog_dir
 from PiFinder.object_images.image_base import ImageType
 from PiFinder.object_images.poss_provider import POSSImageProvider
-from PiFinder.observing_nights import parse_notes
+from PiFinder.observing_nights import (
+    TIME_CORRECTED,
+    TIME_UNCERTAIN,
+    parse_notes,
+    time_uncertain,
+    zone_for,
+)
 
 logger = logging.getLogger("Web.Observations")
 
@@ -38,7 +44,16 @@ RATING_MAX = 5
 
 # Note keys with a home of their own in the UI; everything else in the
 # blob falls through to a generic chip so older schemas still show up.
-HANDLED_NOTE_KEYS = set(RATING_NOTE_KEYS) | {"schema_ver", "sqm"}
+HANDLED_NOTE_KEYS = set(RATING_NOTE_KEYS) | {
+    "schema_ver",
+    "sqm",
+    TIME_UNCERTAIN,
+    TIME_CORRECTED,
+}
+
+# The format of the date and time fields of the time correction form.
+FORM_DATE_FORMAT = "%Y-%m-%d"
+FORM_TIME_FORMAT = "%H:%M"
 
 # Web renders are square and much larger than the device panel; the fonts
 # scale with them so burnt-in overlays stay legible.
@@ -147,6 +162,10 @@ def decorate_logs(logs: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     for log in logs:
         entry = dict(log)
         entry["notes"] = decode_notes(log.get("notes"))
+        entry["time_uncertain"] = time_uncertain(log.get("notes"))
+        entry["time_corrected"] = bool(
+            parse_notes(log.get("notes")).get(TIME_CORRECTED)
+        )
         entry["solution"] = decode_solution(log.get("solution"))
         entry["starts_new_run"] = (
             previous_session is not None and log.get("session_uid") != previous_session
@@ -296,7 +315,27 @@ def night_summary(nights: List[Dict[str, Any]]) -> Dict[str, Any]:
         "night_count": len(nights),
         "object_count": sum(night["observations"] for night in nights),
         "total_hours": sum(night["span_hours"] for night in nights),
+        "uncertain_count": sum(night.get("uncertain", 0) for night in nights),
     }
+
+
+def form_epoch(
+    date_text: str, time_text: str, tzname: Optional[str]
+) -> Optional[float]:
+    """The epoch of a date and a time that the user typed, in the timezone
+    of the session (UTC when it has none). None for an invalid entry."""
+    try:
+        # Naive on purpose: the session timezone is applied below.
+        naive = datetime.datetime.strptime(  # noqa: DTZ007
+            f"{date_text.strip()} {time_text.strip()}",
+            f"{FORM_DATE_FORMAT} {FORM_TIME_FORMAT}",
+        )
+    except (AttributeError, ValueError):
+        return None
+    zone = zone_for(tzname)
+    localize = getattr(zone, "localize", None)
+    aware = localize(naive) if localize else naive.replace(tzinfo=zone)
+    return aware.timestamp()
 
 
 def strip_ticks(night: Dict[str, Any], logs: List[Dict[str, Any]]) -> List[float]:

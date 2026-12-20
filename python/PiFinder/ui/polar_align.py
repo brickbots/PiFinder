@@ -173,8 +173,10 @@ class UIPolarAlign(UIModule):
         # Marking menu (long-press square): advanced actions. The roll
         # option's label tracks the current state (see _update_roll_label).
         self.marking_menu = MarkingMenu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             left=MarkingMenuOption(label=_("REDO PT"), callback=self.mm_redo_point),
             down=MarkingMenuOption(callback=self.mm_toggle_roll),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("STATS"), callback=self.mm_stats),
         )
         self._update_roll_label()
@@ -1219,7 +1221,11 @@ class UIPolarAlign(UIModule):
     def _update_roll_label(self):
         """Roll option shows the current state: on = roll used in the fit."""
         self.marking_menu.down.label = (
-            _("Roll Off") if self.ignore_roll else _("Roll On")
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            _("Roll Off")
+            if self.ignore_roll
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            else _("Roll On")
         )
 
     def mm_toggle_roll(self, _marking_menu, _menu_item) -> bool:

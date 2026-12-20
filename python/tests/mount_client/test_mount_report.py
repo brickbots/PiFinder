@@ -289,6 +289,7 @@ def test_the_report_of_a_full_driver():
         "Min alt": "10°",
         "Mount limit": "Off",
         "Keep centred": "Off",
+        "Mount sync": "On",
         "Arrow rate": "16x",
     }
 

@@ -17,10 +17,20 @@ from PiFinder.mount_client import indi_drivers
 
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.indi_client import IndiProperty
+from PiFinder.mount_client.rate_signs import RateSigns, RateSignStore
 from PiFinder.mount_client.settings import MountSettings
-from PiFinder.mount_client.control_indi import MountControlIndi
-from PiFinder.mount_client.control import MountControlBase, MountControlPhases
+from PiFinder.mount_client import control_indi
+from PiFinder.mount_client.control_indi import (
+    SIDEREAL_RATE_ARCSEC_S,
+    MountControlIndi,
+)
+from PiFinder.mount_client.control import (
+    MountControlBase,
+    MountControlPhases,
+    MountDirectionsEquatorial,
+)
 from PiFinder.state import Location, SharedStateObj
+from PiFinder.ui import callbacks
 
 pytestmark = pytest.mark.unit
 
@@ -218,6 +228,15 @@ def test_a_sync_keeps_tracking_off():
     mount = _mount(tracking=False)
     assert mount.sync_mount(10.0, 20.0)
     assert _track_state_sends(mount) == [TRACK_OFF]
+
+
+def test_a_sync_does_not_start_tracking():
+    """With the tracking setting on, a sync sends no tracking switch: a
+    mount that a STOP or an automatic reconnect left without tracking does
+    not start."""
+    mount = _mount(tracking=True)
+    assert mount.sync_mount(10.0, 20.0)
+    assert _track_state_sends(mount) == []
 
 
 # The end of a slew
@@ -644,3 +663,341 @@ def test_no_custom_rate_updates_while_tracking_is_off():
     mount.refresh_track_rate()
     mount._body_rate_values.assert_not_called()
     assert mount.client.sent == []
+
+
+# The fixed track rate: a parked mount, the end of a move, a connect
+
+RATE = "TELESCOPE_TRACK_RATE"
+RATE_DRIVER = {
+    **DRIVER,
+    RATE: {"TRACK_RATE_RA": SIDEREAL_RATE_ARCSEC_S, "TRACK_RATE_DE": 0.0},
+    "TELESCOPE_PIER_SIDE": {"PIER_WEST": True, "PIER_EAST": False},
+}
+SITE = Location(lat=50.0, lon=4.0, altitude=0.0, lock=True)
+
+
+def _rate_mount(driver=None) -> MountControlIndi:
+    """A mount whose driver takes custom track rates."""
+    mount = _mount(driver=RATE_DRIVER if driver is None else driver)
+    mount.client.props[RATE].perm = "rw"
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    return mount
+
+
+def _rate_sends(mount) -> list:
+    """The values of each TELESCOPE_TRACK_RATE send."""
+    return [c[2] for c in mount.client.sent if c[1] == RATE]
+
+
+def _command(mount, command: dict) -> None:
+    for _step in mount._process_command(command, 1, 0.0):
+        pass
+
+
+def _to_pier(mount, side: str) -> None:
+    mount.client.props["TELESCOPE_PIER_SIDE"].elements = {
+        "PIER_WEST": side == "PIER_WEST",
+        "PIER_EAST": side == "PIER_EAST",
+    }
+
+
+def test_a_fixed_rate_for_a_parked_mount_waits_for_the_unpark():
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.client.props["TELESCOPE_PARK"].elements = {"PARK": True, "UNPARK": False}
+    _command(mount, {"type": "set_track_rate", "rate": track_rates.LUNAR})
+    assert mount.client.sent == []
+    assert mount.track_rate == track_rates.LUNAR
+    # The unpark applies the tracking setting with the stored rate.
+    mount.client.props["TELESCOPE_PARK"].elements = {"PARK": False, "UNPARK": True}
+    mount.apply_tracking()
+    assert LUNAR in mount.client.sent
+
+
+def test_a_fixed_rate_applies_at_once():
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _command(mount, {"type": "set_track_rate", "rate": track_rates.LUNAR})
+    assert _mode_sends(mount) == [LUNAR]
+    assert mount.track_rate == track_rates.LUNAR
+
+
+def _move_ends(mount) -> None:
+    """The main loop sees the end of a move."""
+    mount.slew_active = Mock(return_value=True)
+    mount.check_tracking()
+    mount.slew_active.return_value = False
+    mount.check_tracking()
+
+
+def test_the_end_of_a_move_sends_the_lunar_rate_again():
+    """A driver that goes back to the sidereal mode at a goto gets the
+    lunar mode again when the move ends."""
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.track_rate = track_rates.LUNAR
+    _move_ends(mount)
+    assert _mode_sends(mount) == [LUNAR]
+    # The mount reports the lunar mode now: the next move end sends nothing.
+    _move_ends(mount)
+    assert _mode_sends(mount) == [LUNAR]
+
+
+@pytest.mark.parametrize("case", ["sidereal", "tracking off", "parked", "follow"])
+def test_the_end_of_a_move_sends_no_rate(case):
+    mount = _mount(tracking=case != "tracking off", driver=LUNAR_DRIVER)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.track_rate = track_rates.SIDEREAL if case == "sidereal" else track_rates.LUNAR
+    if case == "parked":
+        mount.client.props["TELESCOPE_PARK"].elements = {
+            "PARK": True,
+            "UNPARK": False,
+        }
+    if case == "follow":
+        mount._follow = Mock()
+    _move_ends(mount)
+    assert _mode_sends(mount) == []
+
+
+@pytest.mark.parametrize(
+    "setting, rate",
+    [
+        (track_rates.LUNAR, track_rates.LUNAR),
+        (track_rates.SOLAR, track_rates.SOLAR),
+        (track_rates.AUTO, track_rates.SIDEREAL),
+        ("unknown", track_rates.SIDEREAL),
+    ],
+)
+def test_a_connect_tracks_at_the_fixed_rate_of_the_setting(setting, rate):
+    mount = _mount(driver=LUNAR_DRIVER)
+    mount._load_track_rate = lambda: setting
+    assert mount.connect_track_rate() == rate
+    mount.track_rate = track_rates.SOLAR if rate != track_rates.SOLAR else rate
+    mount.init_mount = Mock(return_value=True)
+    mount.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+    for _step in mount._process_phase(1, 0.0):
+        pass
+    assert mount.track_rate == rate
+
+
+@pytest.mark.parametrize(
+    "setting, rate",
+    [
+        (track_rates.LUNAR, track_rates.LUNAR),
+        (track_rates.SIDEREAL, track_rates.SIDEREAL),
+        (track_rates.AUTO, track_rates.SIDEREAL),
+    ],
+)
+def test_the_track_rate_menu_sends_the_rate_at_once(setting, rate):
+    """Auto tracks at the sidereal rate until a goto selects a rate."""
+    ui_module = Mock()
+    ui_module.config_object.get_option.return_value = setting
+    mount_queue: Queue = Queue()
+    ui_module.command_queues = {"mountcontrol": mount_queue}
+    callbacks.mount_track_rate_changed(ui_module)
+    assert mount_queue.get_nowait() == {"type": "set_track_rate", "rate": rate}
+    assert mount_queue.empty()
+
+
+# Custom rates of a body and the pier side
+
+
+def _body_mount(monkeypatch, store=None) -> MountControlIndi:
+    """A mount without TRACK_LUNAR: the Moon needs custom rates. The Moon
+    moves 0.0001 degrees a second in RA and 0.0002 in Dec."""
+    monkeypatch.setattr(track_rates, "body_rates", Mock(return_value=(1e-4, 2e-4)))
+    mount = _rate_mount()
+    mount.shared_state.location.return_value = SITE
+    mount.shared_state.datetime.return_value = datetime.datetime.now(
+        datetime.timezone.utc
+    )
+    if store is not None:
+        mount.rate_signs = RateSigns(store)
+        mount.rate_signs.load("Sim")
+    return mount
+
+
+def test_body_rates_use_the_signs_of_the_pier_side(monkeypatch):
+    store = RateSignStore()
+    store.save("Sim", "PIER_EAST", [1.0, -1.0])
+    mount = _body_mount(monkeypatch, store)
+    _to_pier(mount, "PIER_EAST")
+    assert mount.apply_track_rate(track_rates.LUNAR)
+    assert _rate_sends(mount) == [
+        {
+            "TRACK_RATE_RA": pytest.approx(SIDEREAL_RATE_ARCSEC_S + 0.36),
+            "TRACK_RATE_DE": pytest.approx(-0.72),
+        }
+    ]
+
+
+def test_a_new_pier_side_sends_the_body_rates_at_once(monkeypatch):
+    store = RateSignStore()
+    store.save("Sim", "PIER_EAST", [1.0, -1.0])
+    mount = _body_mount(monkeypatch, store)
+    assert mount.apply_track_rate(track_rates.LUNAR)
+    assert _rate_sends(mount)[-1]["TRACK_RATE_DE"] == pytest.approx(0.72)
+    mount.client.sent.clear()
+    # The same side, and the minute is not over.
+    mount.refresh_track_rate()
+    assert _rate_sends(mount) == []
+    _to_pier(mount, "PIER_EAST")
+    mount.refresh_track_rate()
+    assert _rate_sends(mount)[-1]["TRACK_RATE_DE"] == pytest.approx(-0.72)
+
+
+def test_a_follow_step_reads_the_pier_side(monkeypatch):
+    """The follow checks the rate signs at each step, also between its
+    rate updates."""
+    store = RateSignStore()
+    store.save("Sim", "PIER_EAST", [1.0, -1.0])
+    mount = _body_mount(monkeypatch, store)
+    assert mount.set_track_rates(1e-4, 2e-4)
+    assert mount.rate_signs.pier == "PIER_WEST"
+    _to_pier(mount, "PIER_EAST")
+    mount.check_track_rate_signs()
+    assert mount.rate_signs.pier == "PIER_EAST"
+    assert mount.rate_signs.dec.sign == -1.0
+    # Without custom tracking there is nothing to check.
+    mount._custom_tracking = False
+    _to_pier(mount, "PIER_WEST")
+    mount.check_track_rate_signs()
+    assert mount.rate_signs.pier == "PIER_EAST"
+
+
+# Track rates that the driver cannot take
+
+
+def test_read_only_track_rates_are_refused():
+    mount = _rate_mount()
+    mount.client.props[RATE].perm = "ro"
+    assert not mount.set_track_rates(1e-4, 0.0)
+    assert _rate_sends(mount) == []
+
+
+def test_track_rates_outside_the_driver_limits_are_refused():
+    mount = _rate_mount()
+    limits = mount.client.props[RATE].number_limits
+    limits["TRACK_RATE_RA"] = (-16.0, 16.0, 0.0)
+    # Min and max of Dec are the same: no limit.
+    limits["TRACK_RATE_DE"] = (0.0, 0.0, 0.0)
+    assert mount._set_track_rate_values(17.0, 0.0) is None
+    assert _rate_sends(mount) == []
+    assert mount._set_track_rate_values(15.5, 400.0) == set()
+    assert _rate_sends(mount) == [{"TRACK_RATE_RA": 15.5, "TRACK_RATE_DE": 400.0}]
+
+
+def test_an_alert_reply_to_the_track_rates_fails_the_next_call():
+    mount = _rate_mount()
+    rates = mount.client.props[RATE]
+    # An Alert from before the first send says nothing about it.
+    rates.state = "Alert"
+    assert mount._set_track_rate_values(15.5, 0.0) == set()
+    # The driver answers with an Alert.
+    rates.updates += 1
+    assert mount._set_track_rate_values(15.6, 0.0) is None
+    assert len(_rate_sends(mount)) == 1
+    # The refusal counts once: the next call sends again.
+    assert mount._set_track_rate_values(15.6, 0.0) == set()
+    assert len(_rate_sends(mount)) == 2
+    # An Ok reply is no refusal.
+    rates.state = "Ok"
+    rates.updates += 1
+    assert mount._set_track_rate_values(15.7, 0.0) == set()
+
+
+def test_a_rate_reversal_waits_for_the_zero_rate():
+    """The rate with the opposite sign goes out after the driver took the
+    zero rate, or after RATE_ZERO_WAIT_S."""
+    mount = _rate_mount()
+    rates = mount.client.props[RATE]
+    rates.elements["TRACK_RATE_DE"] = 3.6
+    waits = []
+
+    def wait_for(predicate, timeout):
+        waits.append((list(_rate_sends(mount)), timeout, predicate()))
+        rates.updates += 1
+        return predicate()
+
+    mount.client.wait_for = wait_for
+    assert mount._set_track_rate_values(15.0, -3.6) == {"TRACK_RATE_DE"}
+    zero = {"TRACK_RATE_RA": 15.0, "TRACK_RATE_DE": 0.0}
+    # The wait starts after the zero rate and ends at the reply to it.
+    assert waits == [([zero], control_indi.RATE_ZERO_WAIT_S, False)]
+    assert _rate_sends(mount) == [zero, {"TRACK_RATE_RA": 15.0, "TRACK_RATE_DE": -3.6}]
+
+
+# Drift compensation: a send that fails, and an axis with no drift
+
+
+def test_a_retry_of_a_drift_correction_does_not_turn_the_axis_back():
+    mount = _rate_mount()
+    mount.rate_signs.set_pier("PIER_WEST")
+    mount._last_drift = (1e-4, 1e-6, 0.0, 0.0)
+    sign = mount.rate_signs.ra.sign
+    send = mount.client.set_number
+    mount.client.set_number = Mock(return_value=False)
+    # The drift grew: the RA direction turns, but the send fails.
+    assert not mount.adjust_mount_drift_rates(2e-4, 0.0, ra_se=1e-6)
+    assert mount.rate_signs.ra.sign == -sign
+    mount.client.set_number = send
+    assert mount.adjust_mount_drift_rates(2e-4, 0.0, ra_se=1e-6)
+    assert mount.rate_signs.ra.sign == -sign
+
+
+def test_a_retry_of_the_first_drift_correction_starts_from_sidereal():
+    """The first send failed after the switch to TRACK_CUSTOM. The rates
+    that the driver keeps are not the base of the retry."""
+    mount = _rate_mount()
+    mount.client.props[RATE].elements = {"TRACK_RATE_RA": 20.0, "TRACK_RATE_DE": 5.0}
+    send = mount.client.set_number
+    mount.client.set_number = Mock(return_value=False)
+    assert not mount.adjust_mount_drift_rates(1e-4, 0.0)
+    assert mount._custom_tracking
+    mount.client.set_number = send
+    assert mount.adjust_mount_drift_rates(1e-4, 0.0)
+    sign = mount.rate_signs.ra.sign
+    assert _rate_sends(mount)[-1] == {
+        "TRACK_RATE_RA": pytest.approx(SIDEREAL_RATE_ARCSEC_S - sign * 0.36),
+        "TRACK_RATE_DE": pytest.approx(0.0),
+    }
+    # The next correction is on top of the rates of the driver.
+    mount.client.props[RATE].elements = {"TRACK_RATE_RA": 15.4, "TRACK_RATE_DE": 0.0}
+    assert mount.adjust_mount_drift_rates(1e-5, 0.0)
+    assert _rate_sends(mount)[-1]["TRACK_RATE_RA"] == pytest.approx(15.4 - sign * 0.036)
+
+
+def test_an_axis_with_no_drift_keeps_the_drift_of_its_last_correction():
+    mount = _rate_mount()
+    mount._check_drift_directions(1e-4, 1e-6, 1e-4, 1e-6)
+    ra_sign, dec_sign = mount.rate_signs.ra.sign, mount.rate_signs.dec.sign
+    # Only Dec has a significant drift in the next window.
+    mount._check_drift_directions(0.0, 0.0, 5e-5, 1e-6)
+    assert mount._last_drift == (1e-4, 1e-6, 5e-5, 1e-6)
+    # The RA drift after its last correction is larger: RA turns.
+    mount._check_drift_directions(2e-4, 1e-6, 0.0, 0.0)
+    assert mount.rate_signs.ra.sign == -ra_sign
+    assert mount.rate_signs.dec.sign == dec_sign
+
+
+# Steps and the site
+
+
+@pytest.mark.parametrize("dec, ra_step", [(0.0, 1.0), (60.0, 2.0), (90.0, 1000.0)])
+def test_a_step_east_is_an_angle_on_the_sky(dec, ra_step):
+    mount = _rate_mount()
+    mount.current_ra, mount.current_dec = 10.0, dec
+    assert mount.move_mount_manual(MountDirectionsEquatorial.EAST, 1.0)
+    target = [c[2] for c in mount.client.sent if c[1] == control_indi.POSITION][-1]
+    assert target["RA"] * 15.0 == pytest.approx((10.0 + ra_step) % 360.0)
+    assert target["DEC"] == dec
+
+
+def test_a_longitude_that_rounds_to_360_goes_out_as_0():
+    mount = _rate_mount()
+    mount.shared_state.location.return_value = Location(
+        lat=50.0, lon=-0.00001, altitude=0.0, lock=True
+    )
+    mount.sync_mount_location_and_time()
+    site = [c[2] for c in mount.client.sent if c[1] == "GEOGRAPHIC_COORD"]
+    assert site == [{"LAT": 50.0, "LONG": 0.0, "ELEV": 0}]

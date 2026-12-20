@@ -163,6 +163,9 @@ def test_parse_number_sexagesimal() -> None:
         parse_number("abc")
     with pytest.raises(ValueError):
         parse_number("")
+    for text in ("nan", "inf", "-inf", "NaN"):
+        with pytest.raises(ValueError):
+            parse_number(text)
 
 
 @pytest.mark.unit
@@ -264,6 +267,48 @@ def test_set_updates_values_and_state(
     assert coord.elements["RA"] == pytest.approx(6.0)
     assert coord.elements["DEC"] == pytest.approx(-5.5)
     assert client.get_value("Mount", "CONNECTION", "CONNECT") is True
+
+
+@pytest.mark.unit
+def test_a_bad_number_in_a_set_keeps_the_last_value(
+    server: FakeIndiServer, client: IndiClient
+) -> None:
+    load_defs(server, client)
+    server.send(
+        b'<setNumberVector device="Mount" name="EQUATORIAL_EOD_COORD" state="Ok">'
+        b'<oneNumber name="RA">nan</oneNumber>'
+        b'<oneNumber name="DEC">10</oneNumber></setNumberVector>'
+    )
+    assert client.wait_for(
+        lambda: client.get_value("Mount", "EQUATORIAL_EOD_COORD", "DEC") == 10.0, 2.0
+    )
+    assert client.get_value("Mount", "EQUATORIAL_EOD_COORD", "RA") == pytest.approx(
+        12 + 30 / 60 + 15.5 / 3600
+    )
+
+
+@pytest.mark.unit
+def test_updates_counts_the_messages_for_a_property(
+    server: FakeIndiServer, client: IndiClient
+) -> None:
+    def updates() -> int:
+        prop = client.get_property("Mount", "CONNECTION")
+        assert prop is not None
+        return prop.updates
+
+    load_defs(server, client)
+    assert updates() == 0
+    # A set with the same values and state counts too.
+    for count in (1, 2):
+        server.send(
+            b'<setSwitchVector device="Mount" name="CONNECTION" state="Idle">'
+            b'<oneSwitch name="CONNECT">Off</oneSwitch>'
+            b'<oneSwitch name="DISCONNECT">On</oneSwitch></setSwitchVector>'
+        )
+        assert client.wait_for(lambda: updates() == count, 2.0)
+    # A new definition of the property keeps the count.
+    server.send(MOUNT_DEFS)
+    assert client.wait_for(lambda: updates() == 3, 2.0)
 
 
 @pytest.mark.unit

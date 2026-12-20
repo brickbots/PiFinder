@@ -49,7 +49,7 @@ import PiFinder.asteroids as asteroids
 import PiFinder.comets as comets
 import PiFinder.config as config_module
 import PiFinder.satellites as satellites
-from PiFinder import utils
+from PiFinder import sys_utils_fake, utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.comet_catalog import CometCatalog
 from PiFinder.satellite_catalog import SatelliteCatalog
@@ -603,6 +603,8 @@ class UIHarness:
         enter(mock.patch.object(SatelliteCatalog, "_download_loop", lambda self: None))
 
         inert = mock.MagicMock(name="sys_utils")
+        # The upgrade screen reads numbers from the progress: a mock gives none.
+        inert.get_upgrade_progress.side_effect = sys_utils_fake.get_upgrade_progress
         enter(mock.patch.object(callbacks, "sys_utils", inert))
         enter(mock.patch("PiFinder.ui.software.sys_utils", inert))
         enter(mock.patch("PiFinder.ui.status.sys_utils", inert))

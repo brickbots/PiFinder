@@ -8,21 +8,27 @@ resolves entries against the PiFinder catalog database, and provides
 the list as CompositeObject instances for the UI.
 
 Writing always produces SkySafari .skylist format.
+
+The process keeps the parsed list of each file in memory (see
+_read_obs_list), and each ArrayCatalog keeps its name index (see
+Catalogs.find_name), so a list opens fast the second time. Resolution against
+the catalogs runs at every read, so the objects always come from the current
+catalogs.
 """
 
 from __future__ import annotations
 
+import functools
 import os
 import logging
-import re
+
 from PiFinder import utils
 from PiFinder.calc_utils import sf_utils
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.catalog_base import VirtualIDManager
 from PiFinder.catalogs import Catalogs
 from PiFinder.composite_object import CompositeObject
-from PiFinder.designations import is_ambiguous_designation, listing_named
-from PiFinder.ui.ui_utils import normalize
+from PiFinder.designations import is_ambiguous_designation, listing_named, name_key
 from PiFinder.obslist_formats import (
     ObsList,
     ObsListEntry,
@@ -252,41 +258,31 @@ def _normalize_designation(name: str):
     return None
 
 
-def _name_key(name: str) -> tuple:
-    """
-    The name-index key of ``name``: the normalized name (ui_utils.normalize,
-    which ignores case, spaces and hyphens, with leading zeros removed) and
-    its digit groups as numbers.
-    The digit groups keep "M 2-9" (2, 9), a Minkowski nebula, apart from
-    "M 29" (29). "Sh 2-71" and "Sh2 71" both give (2, 71), and "NGC 0497" and
-    "NGC 497" both give (497,), so these still match.
-    """
-    text = re.sub(r"\d+", lambda m: str(int(m.group())), normalize(name))
-    return (text, tuple(int(d) for d in re.findall(r"\d+", name)))
+# 32 lists cover a night of use; a parsed list takes 30-200 KiB, so at most about 6 MB.
+@functools.lru_cache(maxsize=32)
+def _parse(filepath: str, stamp: tuple) -> ObsList:
+    """The parsed observing list in ``filepath``. ``stamp`` is the file's
+    (mtime, size, inode), so a changed file is parsed again."""
+    return formats_read_file(filepath)
 
 
-def _build_name_index(catalogs: Catalogs) -> dict:
-    """
-    Map every catalog object's names to a function that returns the object,
-    for name-based resolution; the object is made only for a name that an
-    entry uses. The key is _name_key, so spacing/case variants like
-    "NGC 6205" and "NGC6205" collapse together. First writer wins, so a name
-    resolves to one stable object.
-    """
-    index: dict = {}
-    for name, resolve in catalogs.iter_names():
-        key = _name_key(name)
-        if key[0] and key not in index:
-            index[key] = resolve
-    return index
+def _read_obs_list(filepath: str) -> ObsList:
+    """The parsed observing list in ``filepath``, from _parse's cache when the
+    file did not change."""
+    try:
+        stat = os.stat(filepath)
+    except OSError:
+        # read_file raises the error for a file that cannot be read.
+        return formats_read_file(filepath)
+    return _parse(filepath, (stat.st_mtime_ns, stat.st_size, stat.st_ino))
 
 
-def resolve_by_name(name: str, name_index: dict):
+def resolve_by_name(name: str, catalogs: Catalogs):
     """
-    Resolve an entry to a catalog object by name (see _name_key: case-,
-    space- and hyphen-insensitive, but the digit groups must match), also
-    trying a constellation-normalized variant ("VY Andromedae" -> "VY And").
-    Returns the shared catalog object or None.
+    Resolve an entry to a catalog object by name (see designations.name_key:
+    case-, space- and hyphen-insensitive, but the digit groups must match),
+    also trying a constellation-normalized variant ("VY Andromedae" ->
+    "VY And"). Returns the shared catalog object or None.
 
     A designation with a bare "A", "B" or "H" prefix ("H 24", "B 33") is not
     matched by name: catalogs use those names for different objects (a double
@@ -295,14 +291,14 @@ def resolve_by_name(name: str, name_index: dict):
     """
     if not name or is_ambiguous_designation(name):
         return None
-    keys = [_name_key(name)]
+    keys = [name_key(name)]
     designation = _normalize_designation(name)
     if designation:
-        keys.append(_name_key(designation))
+        keys.append(name_key(designation))
     for key in keys:
-        resolve = name_index.get(key)
-        if resolve:
-            return resolve()
+        obj = catalogs.find_name(key)
+        if obj is not None:
+            return obj
     return None
 
 
@@ -315,7 +311,7 @@ def read_list(catalogs: Catalogs, name):
     filepath = os.path.join(OBSLIST_DIR, name)
 
     try:
-        obs_list = formats_read_file(filepath)
+        obs_list = _read_obs_list(filepath)
     except Exception as e:
         logger.critical("Failed to read observing list %s: %s", name, e)
         return {
@@ -326,7 +322,6 @@ def read_list(catalogs: Catalogs, name):
         }
 
     list_catalog: list = []
-    name_index = None  # built lazily, only if an entry needs name resolution
     errors = 0
     last_error: Exception | None = None
     try:
@@ -339,9 +334,7 @@ def read_list(catalogs: Catalogs, name):
                 # No catalog match: try resolving by object name (handles lists
                 # that identify objects only by name, e.g. "VY Andromedae").
                 if not _object and entry.name:
-                    if name_index is None:
-                        name_index = _build_name_index(catalogs)
-                    _object = resolve_by_name(entry.name, name_index)
+                    _object = resolve_by_name(entry.name, catalogs)
 
                 # Resolved objects are shared catalog instances: record this
                 # list's description under the list name rather than clobbering

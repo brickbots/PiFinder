@@ -8,6 +8,7 @@ import time
 from unittest.mock import Mock
 
 # Import the classes we want to test
+from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.control_indi import _drift_grew
 from PiFinder.mount_client.control import (
     DRIFT_CORRECTION_GAIN,
@@ -714,6 +715,128 @@ class TestMountControlPhases:
         for _step in self.mount_control._process_phase(retry_count=3, delay=0.01):
             pass
         assert self.mount_control.drift_solve_times == []
+
+    @pytest.mark.parametrize("rate", [track_rates.LUNAR, track_rates.SOLAR])
+    def test_no_drift_compensation_at_a_lunar_or_solar_rate(self, rate):
+        """The mount moves relative to the stars at these rates. A drift
+        correction would bring it back to the sidereal rate."""
+        self.mount_control.track_rate = rate
+        calls = self._feed_drift(30.0, 1.0, ra_drift_arcsec=36.0)
+        assert calls == []
+        assert self.mount_control.drift_solve_times == []
+
+    @pytest.mark.parametrize("case", ["parked", "slew"])
+    def test_no_drift_solves_from_a_parked_mount_or_a_slew(self, case):
+        mc = self.mount_control
+        mc.mount_parked = Mock(return_value=case == "parked")
+        mc.slew_active = Mock(return_value=case == "slew")
+        before = time.time()
+        calls = self._feed_drift(30.0, 1.0, ra_drift_arcsec=36.0)
+        assert calls == []
+        assert mc.drift_solve_times == []
+        # The window after it uses only solves from after the slew.
+        assert mc._drift_used_until >= before
+
+    def test_a_window_after_a_change_uses_only_later_solves(self):
+        """After a change of the mount motion, a solve with an exposure
+        from before the change is not in the new window."""
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        mc.drift_solve_times.append(5.0)
+        mc._start_drift_window()
+        assert mc._drift_used_until == 5.0
+        before = time.time()
+        mc._start_drift_window(changed=True)
+        assert mc._drift_used_until >= before
+        for solve_time, count in ((before - 1.0, 0), (time.time() + 1.0, 1)):
+            self.shared_state.solution.return_value = {
+                "solve_time": solve_time,
+                "RA_target": 80.0,
+                "Dec_target": 10.0,
+            }
+            for _step in mc._process_phase(retry_count=3, delay=0.01):
+                pass
+            assert len(mc.drift_solve_times) == count
+
+    @pytest.mark.parametrize(
+        "target, solve",
+        [
+            # 5° of RA at Dec 89.9° is 0.009° on the sky.
+            ((15.5, 89.9), (20.5, 89.9)),
+            # Both sides of RA 0.
+            ((0.002, 0.0), (359.998, 0.0)),
+        ],
+    )
+    def test_refine_measures_the_angle_on_the_sky(self, target, solve):
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc.target_ra, mc.target_dec = target
+        self.mock_solution["RA_target"], self.mock_solution["Dec_target"] = solve
+        self._execute_phase_generator()
+        assert mc.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        mc.sync_mount.assert_not_called()
+        mc.move_mount_to_target.assert_not_called()
+
+    def test_a_small_angle_in_dec_is_off_target(self):
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc.target_ra, mc.target_dec = 15.5, 89.9
+        self.mock_solution["RA_target"] = 15.5
+        self.mock_solution["Dec_target"] = 89.88
+        self._execute_phase_generator()
+        mc.sync_mount.assert_called_once()
+        mc.move_mount_to_target.assert_called_once()
+
+    def test_a_new_phase_ends_the_wait_of_the_connect_retry(self):
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+        mc.init_mount.return_value = False
+        gen = mc._process_phase(retry_count=3, delay=1.0)
+        next(gen)  # The first connect fails; the phase waits for the retry.
+        mc.state = MountControlPhases.MOUNT_UNKNOWN
+        for _step in gen:
+            pass
+        mc.init_mount.assert_called_once()
+        mc.disconnect_mount.assert_not_called()
+        assert mc.state == MountControlPhases.MOUNT_UNKNOWN
+        assert self.console_queue.empty()
+
+    def test_run_ends_a_waiting_phase_step_when_the_phase_changes(self):
+        """A phase step that waits does not run in a different phase: the
+        main loop closes it and starts the step of the new phase."""
+        mc = self.mount_control
+        mc.loop_period = Mock(return_value=0.0)
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        log: list = []
+
+        def phase(*_args, **_kwargs):
+            started = mc.state
+            log.append(("start", started, mc.state))
+            try:
+                while True:
+                    yield
+                    log.append(("step", started, mc.state))
+            finally:
+                log.append(("end", started, mc.state))
+
+        loops = [0]
+
+        def loop_start():
+            loops[0] += 1
+            if loops[0] == 4:
+                mc.state = MountControlPhases.MOUNT_TRACKING
+            if loops[0] == 7:
+                mc.mount_queue.put({"type": "exit"})
+
+        mc._process_phase = phase
+        mc.check_connection = Mock(side_effect=loop_start)
+        mc.run()
+        refine = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        tracking = MountControlPhases.MOUNT_TRACKING
+        assert ("step", refine, refine) in log
+        assert ("step", refine, tracking) not in log
+        assert ("end", refine, tracking) in log
+        assert ("step", tracking, tracking) in log
 
     def test_mount_spiral_search_unimplemented(self):
         """Test MOUNT_SPIRAL_SEARCH phase that is not yet implemented."""

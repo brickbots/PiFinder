@@ -117,8 +117,11 @@ def test_summary_counters_display(driver):
     )
     body_text = driver.find_element(By.TAG_NAME, "body").text
 
+    # The CSS shows the labels in capitals, and Selenium reads the shown text.
     for label in ("Nights", "Objects", "Hours"):
-        assert label in body_text, f"Counter '{label}' not found on the page"
+        assert (
+            label.upper() in body_text.upper()
+        ), f"Counter '{label}' not found on the page"
 
 
 @pytest.mark.web
@@ -173,9 +176,9 @@ def test_night_detail_page_content(driver):
     wait = WebDriverWait(driver, 10)
     _open_first_night(driver, wait)
 
-    body_text = driver.find_element(By.TAG_NAME, "body").text
-    assert "Objects" in body_text
-    assert "Hours" in body_text
+    body_text = driver.find_element(By.TAG_NAME, "body").text.upper()
+    assert "OBJECTS" in body_text
+    assert "HOURS" in body_text
 
     download_link = driver.find_element(By.CSS_SELECTOR, "a[href*='download=1']")
     assert download_link.is_displayed()
@@ -199,9 +202,9 @@ def test_logged_object_links_to_its_own_page(driver):
     links[0].click()
     wait.until(lambda d: "/observations/object/" in d.current_url)
 
-    body_text = driver.find_element(By.TAG_NAME, "body").text
-    assert "Observations" in body_text
-    assert "Observation history" in body_text
+    body_text = driver.find_element(By.TAG_NAME, "body").text.upper()
+    assert "OBSERVATIONS" in body_text
+    assert "OBSERVATION HISTORY" in body_text
     assert driver.find_elements(By.CLASS_NAME, "obs-log__entry")
 
 

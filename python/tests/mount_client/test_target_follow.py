@@ -895,6 +895,88 @@ def test_tracking_on_applies_the_track_rate():
     mount.apply_track_rate.assert_not_called()
 
 
+def test_the_altitude_of_a_corrected_point_is_at_the_corrected_position():
+    """The altitude limit is for the place where the mount points."""
+    now = high_time(60.0, 30.0)
+    samples = [
+        (now + seconds, 60.0 + 0.2 * seconds, 30.0 - 0.05 * seconds)
+        for seconds in range(-900, 901, 60)
+    ]
+    target = SampledTarget("FAST", samples, LOCATION.lat, LOCATION.lon)
+    follow = TargetFollow(target, now)
+    plain = follow.point(now)
+    # The target is on the meridian: 4° south is 4° lower.
+    follow.nudge(-4.0, 0.0, now)
+    corrected = follow.point(now)
+    assert corrected.dec == pytest.approx(plain.dec - 4.0)
+    assert corrected.alt == pytest.approx(plain.alt - 4.0, abs=0.1)
+
+
+def test_the_altitude_of_a_corrected_satellite_is_at_the_corrected_position():
+    now = iss_pass().culmination.timestamp()
+    follow = TargetFollow(iss_target(), now)
+    plain = follow.point(now)
+    # At the culmination the track is level: across the track is up or down.
+    follow.cross_deg = 3.0
+    corrected = follow.point(now)
+    alt, _az = FastAltAz(LOCATION.lat, LOCATION.lon, utc(now)).radec_to_altaz(
+        corrected.ra, corrected.dec, alt_only=True
+    )
+    assert corrected.alt == pytest.approx(alt, abs=0.01)
+    assert abs(corrected.alt - plain.alt) > 1.0
+
+
+def test_a_follow_checks_the_rate_signs_at_each_step_of_its_track():
+    mount = start_tracking(iss_pass().culmination.timestamp() - 90.0)
+    mount.check_track_rate_signs = Mock()
+    sends = mount.set_track_rates.call_count
+    # A step before the next rate update is due.
+    mount.now += 0.01
+    mount.phase()
+    assert mount.set_track_rates.call_count == sends
+    mount.check_track_rate_signs.assert_called_once()
+
+
+def test_no_rate_sign_check_before_the_track():
+    mount = start_follow(iss_pass().culmination.timestamp() - 90.0)
+    mount.check_track_rate_signs = Mock()
+    mount.now += 1.0
+    mount.phase()
+    assert mount._follow.stage == FollowStage.AIM
+    mount.check_track_rate_signs.assert_not_called()
+
+
+def test_the_end_of_the_process_ends_a_follow():
+    mount = start_tracking(iss_pass().culmination.timestamp() - 90.0)
+    mount.restore_sidereal_tracking.reset_mock()
+    mount.shutdown()
+    assert mount._follow is None
+    mount.restore_sidereal_tracking.assert_called_once()
+
+
+def test_the_status_of_a_follow_does_not_say_tracking_off():
+    """A follow tracks, also with the tracking setting off."""
+    now = high_time(80.0, 30.0)
+    mount = untracked(FakeMount(rates_ok=True))
+    assert mount.mount_status().tracking_off
+    mount.now = now
+    mount.command(samples_command("C/2026 A1", comet_samples(now)))
+    assert mount._follow is not None
+    assert not mount.mount_status().tracking_off
+    mount.command({"type": "stop_movement"})
+    assert mount.mount_status().tracking_off
+
+
+def test_a_follow_command_for_a_mount_without_connection_is_refused():
+    mount = FakeMount(rates_ok=True)
+    mount.mount_connected = Mock(return_value=False)
+    mount.now = iss_pass().culmination.timestamp() - 60.0
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert console_messages(mount) == [["WARNING", "Mount not connected"]]
+
+
 def test_bad_follow_command_is_refused():
     mount = FakeMount(rates_ok=True)
     mount.command({"type": "follow_target", "kind": "ufo"})
@@ -1389,11 +1471,10 @@ def test_meet_at_the_normal_altitude(limit):
 def test_no_connected_mount_keeps_the_normal_meet_altitude():
     mount = limited_follow(30.0, connected=False)
     assert mount.meet_altitude() == target_follow.MEET_ALT_DEG
-    # The meet at 20° is below the limit: the goto is refused as without
-    # the raised meet altitude, and no meet message comes.
+    # A mount without a connection refuses the follow command itself.
     assert mount._follow is None
     mount.move_mount_to_target.assert_not_called()
-    assert console_messages(mount) == [["WARNING", "Target too low"]]
+    assert console_messages(mount) == [["WARNING", "Mount not connected"]]
 
 
 def test_limit_above_the_meet_altitude_raises_it():
