@@ -270,6 +270,12 @@ first one and lists the string. Then it compiles every ``messages.po`` to its
 ``messages.mo``. Check the result with ``git diff`` and mark the files as
 resolved.
 
+A merge can also give a string twice with no conflict, when the two branches
+added it at different places. The script removes each later copy in every
+``messages.po``, also when it found no conflict. Run it after each merge that
+changes ``python/locale``. The unit tests fail on a catalog that has a string
+twice.
+
 Setup the development environment
 ---------------------------------
 
