@@ -2,7 +2,7 @@ import queue
 
 import pytest
 
-from PiFinder.main import drain_gps_queue
+from PiFinder.app.handlers.gps import drain_gps_queue
 
 
 def _drain(messages, pending=None):
