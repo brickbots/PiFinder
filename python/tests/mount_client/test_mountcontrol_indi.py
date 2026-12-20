@@ -628,7 +628,9 @@ def test_drift_rates_start_from_sidereal_after_a_goto(indi: int) -> None:
         assert _wait(
             lambda: rates() == pytest.approx((sidereal + 3.6, -3.6), abs=0.01), 5
         )
-        assert _wait(lambda: mount.current_dec == pytest.approx(90.0), 10)
+        # The mount starts at the pole. The drift rate moves it a little
+        # before the first position report, more so with a fast clock.
+        assert _wait(lambda: mount.current_dec == pytest.approx(90.0, abs=0.1), 10)
         assert mount.move_mount_to_target(mount.current_ra, 80.0)
         assert _wait(lambda: mount.target_reached, 60)
         assert mount.adjust_mount_drift_rates(0.0002, 0.0)
@@ -848,7 +850,10 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
     try:
         mount, sim = _closed_loop_goto(indi, shared_state, mounts)
         _assert_on_target_in_the_true_frame(mount, sim)
-        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.01)
+        # The sky turns 0.004°/s between the solve and the sync. With the
+        # fast clock of the INDI tests on a busy runner, that is up to 0.07°.
+        # A location error (1.35° in the tests below) is much larger.
+        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.1)
     finally:
         _stop_closed_loop(mounts)
 
@@ -953,7 +958,9 @@ def test_continuous_move_north_until_stop(indi: int) -> None:
         assert mount.init_mount()
         # The simulator starts at the pole. A short goto leaves room to the
         # north.
-        assert _wait(lambda: mount.current_dec == pytest.approx(90.0), 10)
+        # The mount starts at the pole. The drift rate moves it a little
+        # before the first position report, more so with a fast clock.
+        assert _wait(lambda: mount.current_dec == pytest.approx(90.0, abs=0.1), 10)
         assert mount.move_mount_to_target(mount.current_ra, 80.0)
         assert _wait(lambda: mount.target_reached, 60)
         dec_start = mount.client.get_value(mount.device, POSITION, "DEC")
