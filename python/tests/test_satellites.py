@@ -386,17 +386,38 @@ def test_all_elements_merge_groups_and_drop_old_sets(tmp_path):
     assert satellites.load_all_elements(far_future, tmp_path) == []
 
 
-@pytest.mark.unit
-def test_an_older_user_set_does_not_replace_a_newer_download(tmp_path):
+def old_iss_elements() -> satellites.SatElements:
+    """The ISS set with an older epoch (day 300.5 of 2026) and its own name."""
     element = iss_elements()
-    (tmp_path / "stations.tle").write_text(element.to_tle())
     line1 = element.line1[:18] + "26300.50000000" + element.line1[32:68]
     line1 += str(compute_checksum(line1))
-    old = satellites.parse_elements(f"OLD ISS\n{line1}\n{element.line2}\n")
-    assert old[1] == [], old[1]
-    satellites.save_user_elements(old[0], tmp_path)
+    results, errors = satellites.parse_elements(f"OLD ISS\n{line1}\n{element.line2}\n")
+    assert errors == [], errors
+    return results[0]
+
+
+@pytest.mark.unit
+def test_an_older_user_set_does_not_replace_a_newer_download(tmp_path):
+    (tmp_path / "stations.tle").write_text(iss_elements().to_tle())
+    satellites.save_user_elements([old_iss_elements()], tmp_path)
     merged = {e.norad_id: e for e in satellites.load_all_elements(NOW, tmp_path)}
     assert merged[ISS_NORAD].source == "celestrak"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "old_group, new_group", [("visual", "stations"), ("stations", "visual")]
+)
+def test_the_newer_set_of_a_satellite_in_two_groups_is_used(
+    tmp_path, old_group, new_group
+):
+    """The groups download at different times, so their sets of one
+    satellite can have different epochs."""
+    seed_groups(tmp_path, [], ["visual", "stations"])
+    (tmp_path / f"{old_group}.tle").write_text(old_iss_elements().to_tle())
+    (tmp_path / f"{new_group}.tle").write_text(iss_elements().to_tle())
+    merged = {e.norad_id: e for e in satellites.load_all_elements(NOW, tmp_path)}
+    assert merged[ISS_NORAD].epoch == iss_elements().epoch
 
 
 @pytest.mark.unit

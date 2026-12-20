@@ -1240,31 +1240,32 @@ class _StoredSets:
         ``selection``, the groups that are not selected and the disabled
         sets are left out."""
         by_id: dict[int, SatElements] = {}
+
+        def add(element: SatElements) -> None:
+            existing = by_id.get(element.norad_id)
+            if existing is None or _replaces(element, existing):
+                by_id[element.norad_id] = element
+
         for group, elements in self.groups.items():
-            if selection is not None and not selection.group_enabled(group):
-                continue
-            for element in elements:
-                by_id.setdefault(element.norad_id, element)
+            if selection is None or selection.group_enabled(group):
+                for element in elements:
+                    add(element)
         for kind, elements in self.own.items():
             for element in elements:
-                if selection is not None and not selection.enabled(
-                    kind, element.norad_id
-                ):
-                    continue
-                existing = by_id.get(element.norad_id)
-                if existing is None or _replaces(kind, element, existing):
-                    by_id[element.norad_id] = element
+                if selection is None or selection.enabled(kind, element.norad_id):
+                    add(element)
         return [
             e for e in by_id.values() if abs(e.age_days(now)) <= MAX_ELEMENT_AGE_DAYS
         ]
 
 
-def _replaces(kind: str, element: SatElements, existing: SatElements) -> bool:
-    """A user set replaces a set of the same object only if it is newer, so
-    a pasted TLE does not stay in use after CelesTrak has a fresh one. A
+def _replaces(element: SatElements, existing: SatElements) -> bool:
+    """A set replaces a set of the same object only if it is newer. So the
+    newest download is used for a satellite that is in two groups, and a
+    pasted TLE does not stay in use after CelesTrak has a fresh one. A
     corrected set keeps the epoch of the set it corrects. It replaces a set
     of the same epoch or older, so a newer download replaces the correction."""
-    if kind == "corrected":
+    if element.source == "corrected":
         return element.epoch >= existing.epoch
     return element.epoch > existing.epoch
 
