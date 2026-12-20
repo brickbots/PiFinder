@@ -24,7 +24,7 @@ test_home="$(mktemp -d)"
 trap 'rm -rf "$test_home"' EXIT
 
 run_pytest() {
-    HOME="$test_home" pytest "$@"
+    HOME="$test_home" PIFINDER_TEST_HOME="$test_home" pytest "$@"
 }
 
 # The unit and integration tests run in parallel worker processes, one for
