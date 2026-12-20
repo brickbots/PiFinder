@@ -1248,12 +1248,12 @@ def test_object_details_next_and_prev(display, camera_image, catalogs, monkeypat
 def test_object_details_next_follows_a_moving_object(
     display, camera_image, catalogs, monkeypatch
 ):
-    """Confirmed Next on a moving object (a comet) starts the follow, as
-    key 5 does."""
+    """Confirmed Next on a moving object (a satellite) starts the follow,
+    as key 5 does."""
     module, objects, mount_queue = _next_prev_module(
         display, camera_image, catalogs, monkeypatch
     )
-    follow = {"type": "follow_target", "kind": "samples", "name": "C/2026 A1"}
+    follow = {"type": "follow_target", "kind": "satellite", "name": "ISS"}
     monkeypatch.setattr(
         object_details,
         "follow_command",

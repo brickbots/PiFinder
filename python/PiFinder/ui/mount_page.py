@@ -175,8 +175,8 @@ class MountPageState:
     confirm_name: str = ""
     confirm_back: bool = False
     confirm_altitude: Optional[float] = None
-    # The GOTO confirmation starts a follow (a comet that moves fast), so
-    # the popup says Follow.
+    # The GOTO confirmation starts a follow (a satellite, a comet or an
+    # asteroid that moves fast), so the popup says Follow.
     confirm_follow: bool = False
     # A long press of a key: the key, when, and True while the key is still
     # down (a release event follows).
@@ -519,7 +519,7 @@ def goto_question(
     fits in width pixels."""
     if follow:
         # TRANSLATORS: question in the mount confirmation popup; {name} is a
-        # moving object (a comet) that the mount follows.
+        # moving object (a satellite) that the mount follows.
         template = _("Follow {name}?")
     else:
         # TRANSLATORS: question in the mount confirmation popup; {name} is

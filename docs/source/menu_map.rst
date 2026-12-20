@@ -437,6 +437,9 @@ Experimental
          Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
          for the Moon, the solar rate for the Sun, the sidereal rate for all
          other objects.
+      Max wait
+         Values: 15 min, 30 min (default), 1 h, 2 h.  The longest wait for a
+         satellite at its meet point.
       Connection
          Values: USB, WiFi.
       WiFi Address

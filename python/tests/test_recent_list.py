@@ -71,6 +71,7 @@ def _details(ui_state: UIState, object_list: list, start: int) -> UIObjectDetail
     details.command_queues = {}
     details.object_display_mode = object_details.DM_LOCATE
     details._mount_page_state = MountPageState()
+    details.eyepiece_input_display = False
     details.active()
     return details
 

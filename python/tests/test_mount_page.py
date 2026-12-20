@@ -11,6 +11,8 @@ import pytest
 from PIL import Image, ImageDraw
 
 from PiFinder.displays import get_display
+from PiFinder.mount_client.control import meet_text
+from PiFinder.mount_client.target_follow import MeetPoint
 from PiFinder.ui.fonts import Fonts
 from PiFinder.types.mount import MountStatus
 from PiFinder.ui import mount_page
@@ -412,10 +414,14 @@ FOLLOW = "MOUNT_TARGET_FOLLOW"
 FOLLOW_BANDS = [
     ("slewing", FOLLOW, "Follow slew", 24.6),
     ("slewing far", FOLLOW, "Follow slew", 124.6),
-    ("wait", FOLLOW, "Follow in 12s", 0.001),
-    ("wait far", FOLLOW, "Follow in 125s", 124.6),
+    ("meet wait", FOLLOW, meet_text(453.2, MeetPoint(0.0, 20.0, 225.0)), 0.001),
+    ("meet wait far", FOLLOW, meet_text(453.2, MeetPoint(0.0, 20.0, 225.0)), 124.6),
+    ("wait", FOLLOW, "Follow in 12s -0.4s", 0.001),
     ("following", FOLLOW, "Following", 0.001),
+    ("correction", FOLLOW, "Follow -0.4s", 0.001),
+    ("large correction", FOLLOW, "Follow +12.3s", 3.4),
     ("pass", FOLLOW, "Follow pass", 0.001),
+    ("pass correction", FOLLOW, "Follow pass -0.4s", 0.001),
     ("pass end", "MOUNT_TRACKING", "Tracking", 0.001),
 ]
 
@@ -451,18 +457,18 @@ def test_follow_band_shows_the_whole_status(display, phase, text, distance):
 
 
 @pytest.mark.parametrize(
-    "phase,text,band,rest",
+    "text,band,rest",
     [
-        ("MOUNT_DRIFT_COMPENSATION", "No tracking Solar", "NO TRACKING", "Solar"),
-        ("MOUNT_TRACKING", "Tracking Lunar", "TRACKING LUNAR", ""),
-        (FOLLOW, "Follow in 12s", "FOLLOW IN 12S", ""),
-        (FOLLOW, "Follow pass", "FOLLOW PASS", ""),
+        ("Meet 7:34 20°SW", "MEET 7:34", "20°SW"),
+        ("Follow in 12s -0.4s", "FOLLOW IN 12S", "-0.4s"),
+        ("Follow pass -0.4s", "FOLLOW PASS", "-0.4s"),
+        ("Follow -0.4s", "FOLLOW -0.4S", ""),
     ],
 )
-def test_small_screen_puts_the_rest_under_the_band(phase, text, band, rest):
+def test_small_screen_puts_the_rest_under_the_band(text, band, rest):
     d = get_display("headless")
     draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
-    status = _status(phase, text, 0.001)
+    status = _status(FOLLOW, text, 0.001)
     texts = band_texts(draw, d.fonts, d.resX, status, NOW)
     assert texts[:4] == (band, "<1'", rest, ("  " if rest else "") + "step 15.0'")
 
@@ -780,10 +786,10 @@ def test_the_altitude_shows_only_when_it_is_known():
 def test_the_popup_says_follow_for_a_moving_object():
     d = get_display("headless_176")
     state = MountPageState()
-    state.ask("goto", NOW, name="C/2026 A1", follow=True)
+    state.ask("goto", NOW, name="ISS", follow=True)
     values = [t[0] for t in _drawn(d, _connected(), state)[0]]
     assert values[-2:] == [
-        "Follow C/2026 A1?",
+        "Follow ISS?",
         f"{SQUARE_KEY} Follow, {ICON_UP}{ICON_DOWN} list",
     ]
 

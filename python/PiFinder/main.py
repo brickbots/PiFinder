@@ -42,6 +42,7 @@ from PiFinder import keyboard_interface
 from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
+from PiFinder.types.mount import keeps_awake
 from PiFinder.types.sound import Earcon, SetVolume
 from PiFinder.battery_bq25895 import (
     POLL_INTERVAL as BATTERY_POLL_INTERVAL,
@@ -543,6 +544,15 @@ HOLD_DIRECTIONS = {
     keyboard_interface.KeyboardInterface.HOLD_RIGHT: "right",
 }
 
+
+def must_stay_awake(menu_manager, snapshot) -> bool:
+    """True while the screen on top or a mount follow must keep the
+    PiFinder awake. A key press that wakes the PiFinder does nothing else,
+    so a sleep during a follow would lose the "I see it" press at the meet
+    point."""
+    return menu_manager.keep_awake() or keeps_awake(snapshot.mount_status())
+
+
 # Long press codes of the number keys -> (number, held). A HOLD_ code comes
 # while the key is down (keypad), and HOLD_END follows at the release.
 LONG_NUMBER_CODES = {
@@ -556,7 +566,9 @@ LONG_NUMBER_CODES = {
 # A tour object selects the observing list object within this distance.
 TOUR_SELECT_DEG = 0.5
 # Seconds on screen of a [kind, text] console message, by kind.
-STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
+STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5, "CONFIRM": 2.0}
+# Seconds on screen of a console message of three lines or more.
+LONG_MESSAGE_SECONDS = 6.0
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
 
@@ -614,14 +626,22 @@ def select_tour_object(target: dict, ui_state, menu_manager) -> bool:
 
 def show_status_message(menu_manager, console, message) -> None:
     """Show a [kind, text] message from a worker process on the screen,
-    and keep it in the console log. Kinds: "WARNING" (a fault) and
-    "MOUNT" (mount control progress)."""
+    and keep it in the console log. Kinds: "WARNING" (a fault), "MOUNT"
+    (mount control progress) and "CONFIRM" (the mount accepted a user
+    input, for example "Seen"). The mount page hides "MOUNT" only."""
     kind, text = str(message[0]), str(message[1])
     console.write(f"{kind}: {text}")
     # The mount page shows mount progress in its status band.
     if kind == "MOUNT" and getattr(menu_manager.stack[-1], "shows_mount_status", False):
         return
-    menu_manager.message(text, STATUS_MESSAGE_SECONDS.get(kind, 2.0))
+    seconds = STATUS_MESSAGE_SECONDS.get(kind, 2.0)
+    lines = text.count("\n") + 1
+    if lines > 2:
+        # A longer message gets a larger box and more time.
+        size = sat_groups.message_box(menu_manager.stack[-1], lines)
+        menu_manager.message(text, max(seconds, LONG_MESSAGE_SECONDS), size=size)
+        return
+    menu_manager.message(text, seconds)
 
 
 def main(
@@ -1585,7 +1605,9 @@ def main(
                             menu_manager.key_right()
 
                 menu_manager.update()
-                power_manager.update(keep_awake=menu_manager.keep_awake())
+                power_manager.update(
+                    keep_awake=must_stay_awake(menu_manager, UIModule.snapshot)
+                )
                 display_device.tick()
 
         except KeyboardInterrupt:

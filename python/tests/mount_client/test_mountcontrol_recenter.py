@@ -178,7 +178,7 @@ def test_a_solve_before_the_mount_settled_does_not_count():
         {"type": "sync"},
         {"type": "stop_movement"},
         {"type": "park"},
-        {"type": "follow_target", "kind": "samples"},
+        {"type": "follow_target", "kind": "satellite"},
         {"type": "set_track_rate", "rate": track_rates.SIDEREAL},
         {"type": "rotate_ra", "angle_deg": 10.0},
     ],
