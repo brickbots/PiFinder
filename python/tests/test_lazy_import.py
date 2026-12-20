@@ -1,6 +1,7 @@
 """Tests for PiFinder.lazy_import."""
 
 import importlib.util
+import logging
 import pickle
 import subprocess
 import sys
@@ -14,9 +15,16 @@ FAKE_NAME = "_pifinder_lazy_fake"
 
 
 @pytest.fixture
-def fake_module(monkeypatch):
-    """A module that records when it loads, found through sys.meta_path."""
+def fake_module_exec():
+    return []
+
+
+@pytest.fixture
+def fake_module(monkeypatch, fake_module_exec):
+    """A module that records when it loads, found through sys.meta_path.
+    A function in fake_module_exec runs at the load."""
     loads = []
+    exec_hook = fake_module_exec
 
     class _Finder:
         def find_spec(self, name, path=None, target=None):
@@ -30,6 +38,8 @@ def fake_module(monkeypatch):
 
         def exec_module(self, module):
             loads.append(module.__name__)
+            if exec_hook:
+                exec_hook[0]()
             module.value = 42
             module.double = lambda x: 2 * x
 
@@ -93,3 +103,35 @@ def test_state_import_leaves_timezonefinder_unloaded():
         [sys.executable, "-c", code], capture_output=True, text=True, check=True
     )
     assert result.stdout.strip() == "False"
+
+
+@pytest.fixture
+def root_logger():
+    """The root logger, with its handlers and level put back after the test."""
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    yield root
+    root.handlers[:] = handlers
+    root.setLevel(level)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("how", ["preload", "lazy_module"])
+def test_an_import_keeps_the_root_logger(
+    fake_module, fake_module_exec, root_logger, how
+):
+    # pydeepskylog calls logging.basicConfig(force=True) at its import. That
+    # removed the handler to the log sink of the main process.
+    sink = logging.Handler()
+    root_logger.handlers[:] = [sink]
+    root_logger.setLevel(logging.DEBUG)
+    fake_module_exec.append(
+        lambda: logging.basicConfig(level=logging.WARNING, force=True)
+    )
+    if how == "preload":
+        preload([FAKE_NAME]).join(timeout=10)
+    else:
+        assert lazy_module(FAKE_NAME).value == 42
+    assert fake_module == [FAKE_NAME]
+    assert root_logger.handlers == [sink]
+    assert root_logger.level == logging.DEBUG
