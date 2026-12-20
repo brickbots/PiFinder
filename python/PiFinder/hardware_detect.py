@@ -70,21 +70,29 @@ MODEL_FILE = Path("/proc/device-tree/model")
 @dataclass(frozen=True)
 class Probe:
     """One register read: the device answers OK when ``accept`` is true
-    for the byte that it returns."""
+    for the byte that it returns. With ``strict`` False, a device that
+    answers with another value is also OK, and the log has the value."""
 
     address: int
     register: int
     accept: Callable[[int], bool]
+    strict: bool = True
 
 
 PROBES: Dict[str, Probe] = {
+    # The IMU driver (adafruit_bno055) refuses a chip ID other than 0xA0,
+    # so a different ID cannot work and is a fault.
     "imu": Probe(
         BNO055_ADDRESS, BNO055_CHIP_ID_REGISTER, lambda v: v == BNO055_CHIP_ID
     ),
+    # The battery monitor does not check the part number, and a related
+    # part of the charger family can have another one. Any answer at the
+    # address starts the battery monitor.
     "charger": Probe(
         BQ25895_ADDRESS,
         BQ25895_PN_REGISTER,
         lambda v: (v >> 3) & 0b111 == BQ25895_PN,
+        strict=False,
     ),
 }
 
@@ -144,7 +152,7 @@ def run_probe(bus: int, probe: Probe) -> str:
         probe.address,
         probe.register,
     )
-    return CHECK_FAULT
+    return CHECK_FAULT if probe.strict else CHECK_OK
 
 
 def check_devices(

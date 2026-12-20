@@ -158,6 +158,17 @@ def test_wrong_chip_id_is_a_fault(board):
 
 
 @pytest.mark.unit
+def test_charger_with_another_part_number_still_counts(board, caplog):
+    """The battery monitor does not check the part number, so a charger
+    that answers with another one still starts it. The log has the value."""
+    board({**GOOD_IMU, BQ25895_ADDRESS: 0b000_000})
+    caps = hardware_detect.detect_capabilities()
+    assert caps.charger_check == CHECK_OK
+    assert caps.has_bq25895 is True
+    assert "unexpected value 0x00 at 0x6a" in caplog.text
+
+
+@pytest.mark.unit
 def test_charger_part_number_uses_bits_5_to_3(board):
     """The other bits of REG14 (reset, revision) do not change the result."""
     board({**GOOD_IMU, BQ25895_ADDRESS: GOOD_PN_REGISTER | 0b1000_0011})
