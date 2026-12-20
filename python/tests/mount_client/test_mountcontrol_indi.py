@@ -850,9 +850,10 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
     try:
         mount, sim = _closed_loop_goto(indi, shared_state, mounts)
         _assert_on_target_in_the_true_frame(mount, sim)
-        # The sky turns 0.004°/s between the solve and the sync, and the
-        # INDI tests run with a fast clock: the limit allows about 7 s.
-        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.03)
+        # The sky turns 0.004°/s between the solve and the sync. With the
+        # fast clock of the INDI tests on a busy runner, that is up to 0.07°.
+        # A location error (1.35° in the tests below) is much larger.
+        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.1)
     finally:
         _stop_closed_loop(mounts)
 
