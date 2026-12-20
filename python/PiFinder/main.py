@@ -31,11 +31,8 @@ from multiprocessing.managers import BaseManager
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
 from PiFinder import utils
-from PiFinder import keyboard_interface
 from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
-import PiFinder.sound as sound
-from PiFinder.types.sound import Earcon
 
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
@@ -46,6 +43,7 @@ from PiFinder.app.handlers.battery import BatteryWatch
 from PiFinder.app.handlers.console import ConsoleHandler
 from PiFinder.app.handlers.debug_dump import DebugDump
 from PiFinder.app.handlers.gps import GpsHandler, apply_test_mode_gps
+from PiFinder.app.handlers.keys import BrightnessKeys, KeyDispatcher, Screenshot
 from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.handlers.sky_sim_tour import SkySimTour
 from PiFinder.app.handlers.ui_commands import UiCommands
@@ -169,25 +167,6 @@ def stop_profiling(profiler, startup_profile_start):
     logger.info(f"Text summary saved to: {summary_path}")
 
 
-# Hold codes of the keypad scanner -> arrow direction.
-HOLD_DIRECTIONS = {
-    keyboard_interface.KeyboardInterface.HOLD_UP: "up",
-    keyboard_interface.KeyboardInterface.HOLD_DOWN: "down",
-    keyboard_interface.KeyboardInterface.HOLD_LEFT: "left",
-    keyboard_interface.KeyboardInterface.HOLD_RIGHT: "right",
-}
-
-# Long press codes of the number keys -> (number, held). A HOLD_ code comes
-# while the key is down (keypad), and HOLD_END follows at the release.
-LONG_NUMBER_CODES = {
-    code: (number, held)
-    for number, (long_code, hold_code) in (
-        keyboard_interface.KeyboardInterface.LONG_NUMBER_KEYS.items()
-    )
-    for code, held in ((long_code, False), (hold_code, True))
-}
-
-
 def main(
     log_helper: MultiprocLogging,
     profile: HardwareProfile,
@@ -224,9 +203,6 @@ def main(
     )
     display_device = backlight.display_device
     setup_dirs()
-
-    # Instantiate base keyboard class for keycode
-    keyboard_base = keyboard_interface.KeyboardInterface()
 
     os_detail, platform, arch = utils.get_os_info()
     logger.info("PiFinder running on %s, %s, %s", os_detail, platform, arch)
@@ -430,8 +406,17 @@ def main(
             platform=profile.platform,
         )
         battery_watch = BatteryWatch(shared_state, console, menu_manager, sound_queue)
-        debug_dump = DebugDump(
-            camera_image, menu_manager, shared_state, ui_state, console
+        key_dispatcher = KeyDispatcher(
+            keyboard_queue,
+            display_device,
+            power_manager,
+            menu_manager,
+            sound_queue,
+            brightness=BrightnessKeys(backlight, cfg, console),
+            screenshot=Screenshot(menu_manager, console),
+            debug_dump=DebugDump(
+                camera_image, menu_manager, shared_state, ui_state, console
+            ),
         )
 
         # Start of main except handler / loop
@@ -462,123 +447,7 @@ def main(
                 battery_watch.tick()
 
                 # Keyboard
-                keycode = None
-                hold_ended = False
-                try:
-                    while True:
-                        keycode = keyboard_queue.get(block=False)
-                        display_device.show_key(keycode)
-                        if keycode == keyboard_base.HOLD_END:
-                            hold_ended = True
-                except queue.Empty:
-                    pass
-
-                # Register activity here will return True if the power
-                # state changes.  If so, we DO NOT process this keystroke
-                woke_up = False
-                if keycode is not None:
-                    woke_up = power_manager.register_activity()
-
-                # A release always ends a hold (a held arrow moves the
-                # mount), also when it woke the screen or a later key
-                # replaced it in the queue.
-                if hold_ended and (woke_up or keycode != keyboard_base.HOLD_END):
-                    menu_manager.arrow_hold_end()
-
-                if keycode is not None and not woke_up:
-                    # Beep on accepted keys, except the wake-up press (handled
-                    # above) and POWER_BTN (which opens shutdown — that path has
-                    # its own SHUTDOWN cue).
-                    # No beep for the hold codes: the press already beeped.
-                    if keycode not in (
-                        keyboard_base.POWER_BTN,
-                        keyboard_base.HOLD_UP,
-                        keyboard_base.HOLD_DOWN,
-                        keyboard_base.HOLD_LEFT,
-                        keyboard_base.HOLD_RIGHT,
-                        keyboard_base.HOLD_END,
-                    ):
-                        sound.request(sound_queue, Earcon.KEYPRESS)
-                    # ignore keystroke if we have been asleep
-                    if keycode > 99:
-                        # Long left is return to top
-                        if keycode == keyboard_base.LNG_LEFT:
-                            menu_manager.key_long_left()
-
-                        # Long right is return to last observed object
-                        if keycode == keyboard_base.LNG_RIGHT:
-                            menu_manager.key_long_right()
-
-                        # An arrow held down, and its release
-                        if keycode in HOLD_DIRECTIONS:
-                            menu_manager.arrow_hold(HOLD_DIRECTIONS[keycode])
-                        if keycode == keyboard_base.HOLD_END:
-                            menu_manager.arrow_hold_end()
-
-                        # Long square is marking menu
-                        if keycode == keyboard_base.LNG_SQUARE:
-                            menu_manager.key_long_square()
-
-                        # A long press of a number key: HOLD_<n> while
-                        # the key is down (keypad), LNG_<n> from the other
-                        # backends.
-                        if keycode in LONG_NUMBER_CODES:
-                            number, held = LONG_NUMBER_CODES[keycode]
-                            menu_manager.key_long_number(number, held=held)
-
-                        # Power button: jump to / confirm shutdown
-                        if keycode == keyboard_base.POWER_BTN:
-                            menu_manager.key_power()
-
-                        # Special codes....
-                        if (
-                            keycode == keyboard_base.ALT_PLUS
-                            or keycode == keyboard_base.ALT_MINUS
-                        ):
-                            backlight.level = Backlight.step(
-                                backlight.level, keycode == keyboard_base.ALT_PLUS
-                            )
-                            backlight.apply(cfg)
-                            cfg.set_option("display_brightness", backlight.level)
-                            console.write("Brightness: " + str(backlight.level))
-                            logger.info("Brightness: %s", backlight.level)
-
-                        if keycode == keyboard_base.ALT_0:
-                            # screenshot
-                            menu_manager.screengrab()
-                            console.write("Screenshot saved")
-                            logger.info("Screenshot saved")
-
-                        if (
-                            keycode == keyboard_base.ALT_LEFT
-                            or keycode == keyboard_base.ALT_RIGHT
-                        ):
-                            debug_dump(keycode)
-
-                    else:
-                        if keycode < 10:
-                            menu_manager.key_number(keycode)
-
-                        elif keycode == keyboard_base.PLUS:
-                            menu_manager.key_plus()
-
-                        elif keycode == keyboard_base.MINUS:
-                            menu_manager.key_minus()
-
-                        elif keycode == keyboard_base.SQUARE:
-                            menu_manager.key_square()
-
-                        elif keycode == keyboard_base.LEFT:
-                            menu_manager.key_left()
-
-                        elif keycode == keyboard_base.UP:
-                            menu_manager.key_up()
-
-                        elif keycode == keyboard_base.DOWN:
-                            menu_manager.key_down()
-
-                        elif keycode == keyboard_base.RIGHT:
-                            menu_manager.key_right()
+                key_dispatcher.tick()
 
                 menu_manager.update()
                 power_manager.update(keep_awake=menu_manager.keep_awake())
