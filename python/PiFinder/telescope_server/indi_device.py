@@ -90,6 +90,8 @@ _MOVING_PHASES = (
     "MOUNT_TARGET_ACQUISITION_MOVE",
     "MOUNT_TARGET_ACQUISITION_REFINE",
     "MOUNT_SPIRAL_SEARCH",
+    "MOUNT_RA_ROTATION",
+    "MOUNT_TARGET_FOLLOW",
 )
 
 
@@ -554,8 +556,12 @@ class IndiDevice:
         if "RA" not in values or "DEC" not in values:
             vector.state = "Alert"
             return [self.set_vector(vector, "RA and DEC are both needed")]
-        ra_deg = float(values["RA"]) * 15.0
-        dec_deg = float(values["DEC"])
+        ra_hours, dec_deg = float(values["RA"]), float(values["DEC"])
+        # A comparison with NaN is False, so NaN is out of range too.
+        if not (0.0 <= ra_hours <= 24.0 and -90.0 <= dec_deg <= 90.0):
+            vector.state = "Alert"
+            return [self.set_vector(vector, "RA or DEC is out of range")]
+        ra_deg = ra_hours * 15.0
         if coord_set["SYNC"]:
             return self._align(ra_deg, dec_deg)
         # The PiFinder shows the target, with or without a mount. The client

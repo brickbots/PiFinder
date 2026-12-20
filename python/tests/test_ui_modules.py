@@ -1206,7 +1206,7 @@ def test_object_details_next_confirmation_cancels(
     assert state.confirming() is None
     # The timeout cancels.
     module.key_number(1)
-    later = time.time() + mount_page.PARK_CONFIRM_S + 1
+    later = time.monotonic() + mount_page.PARK_CONFIRM_S + 1
     assert state.confirming(later) is None
     assert _gotos(mount_queue) == []
     # Without a connected mount a long press does nothing. On the
@@ -1237,10 +1237,10 @@ def test_object_details_arrows_step_during_the_goto_confirmation(
     module.key_number(1)
     assert module.object is objects[1]
     # Down is the next object, up the previous one; each restarts the time.
-    state.confirm_until = 0.0 + time.time() + 1.0
+    state.confirm_until = 0.0 + time.monotonic() + 1.0
     module.key_down()
     assert module.object is objects[2]
-    assert state.confirm_until > time.time() + 5
+    assert state.confirm_until > time.monotonic() + 5
     module.key_up()
     module.key_up()
     assert module.object is objects[0]
@@ -1292,9 +1292,9 @@ def test_object_details_long_press_one_runs_only_prev(
     manager.key_long_number(1, held=True)
     assert module.object is objects[1]
     state = module._mount_page_state
-    assert state.showing_long(1, time.time() + 30)
+    assert state.showing_long(1, time.monotonic() + 30)
     manager.arrow_hold_end()
-    assert not state.showing_long(1, time.time() + 30)
+    assert not state.showing_long(1, time.monotonic() + 30)
     assert module.object is objects[1]
     assert state.confirming() == "goto"
     assert _gotos(mount_queue) == []
@@ -1356,9 +1356,9 @@ def test_object_details_long_press_seven_switches_tracking(
     manager.key_long_number(7, held=True)
     assert _tracking(module) is True
     module.message.assert_called_with("Tracking on", 1.5)
-    assert state.showing_long(7, time.time() + 30)
+    assert state.showing_long(7, time.monotonic() + 30)
     manager.arrow_hold_end()
-    assert not state.showing_long(7, time.time() + 30)
+    assert not state.showing_long(7, time.monotonic() + 30)
     assert [c["type"] for c in mount_queue.queue] == ["reload_config"]
     # A short press still asks for the square key before a park.
     mount_queue.queue.clear()

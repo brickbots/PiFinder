@@ -730,6 +730,68 @@ def test_tracking_on_applies_the_track_rate():
     mount.apply_track_rate.assert_not_called()
 
 
+def test_the_altitude_of_a_corrected_point_is_at_the_corrected_position():
+    """The altitude limit is for the place where the mount points."""
+    follow = TargetFollow(fast_target(), FAST_T0)
+    plain = follow.point(FAST_T0)
+    # The target is on the meridian: 4° south is 4° lower.
+    follow.nudge(-4.0, 0.0, FAST_T0)
+    corrected = follow.point(FAST_T0)
+    assert corrected.dec == pytest.approx(plain.dec - 4.0)
+    assert corrected.alt == pytest.approx(plain.alt - 4.0, abs=0.1)
+
+
+def test_a_follow_checks_the_rate_signs_at_each_step_of_its_track():
+    mount = start_tracking(FAST_T0 - 90.0)
+    mount.check_track_rate_signs = Mock()
+    sends = mount.set_track_rates.call_count
+    # A step before the next rate update is due.
+    mount.now += 0.01
+    mount.phase()
+    assert mount.set_track_rates.call_count == sends
+    mount.check_track_rate_signs.assert_called_once()
+
+
+def test_no_rate_sign_check_before_the_track():
+    mount = start_follow(FAST_T0 - 90.0)
+    mount.check_track_rate_signs = Mock()
+    mount.now += 1.0
+    mount.phase()
+    assert mount._follow.stage == FollowStage.AIM
+    mount.check_track_rate_signs.assert_not_called()
+
+
+def test_the_end_of_the_process_ends_a_follow():
+    mount = start_tracking(FAST_T0 - 90.0)
+    mount.restore_sidereal_tracking.reset_mock()
+    mount.shutdown()
+    assert mount._follow is None
+    mount.restore_sidereal_tracking.assert_called_once()
+
+
+def test_the_status_of_a_follow_does_not_say_tracking_off():
+    """A follow tracks, also with the tracking setting off."""
+    now = high_time(80.0, 30.0)
+    mount = untracked(FakeMount(rates_ok=True))
+    assert mount.mount_status().tracking_off
+    mount.now = now
+    mount.command(samples_command("C/2026 A1", comet_samples(now)))
+    assert mount._follow is not None
+    assert not mount.mount_status().tracking_off
+    mount.command({"type": "stop_movement"})
+    assert mount.mount_status().tracking_off
+
+
+def test_a_follow_command_for_a_mount_without_connection_is_refused():
+    mount = FakeMount(rates_ok=True)
+    mount.mount_connected = Mock(return_value=False)
+    mount.now = FAST_T0 - 60.0
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert console_messages(mount) == [["WARNING", "Mount not connected"]]
+
+
 def test_bad_follow_command_is_refused():
     mount = FakeMount(rates_ok=True)
     mount.command({"type": "follow_target", "kind": "ufo"})

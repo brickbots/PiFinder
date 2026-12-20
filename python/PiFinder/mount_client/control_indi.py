@@ -71,9 +71,6 @@ POSITION = "EQUATORIAL_EOD_COORD"
 DEVICE_TIMEOUT_S = 10.0
 # Time for the driver to open the port and talk to the mount.
 CONNECT_TIMEOUT_S = 20.0
-# Time for the driver to answer a CONNECT with Busy or Ok. The CONNECTION
-# state can still be Alert from the last attempt until then.
-CONNECT_START_S = 3.0
 # The connect waits in slices of this length, and checks for a STOP, an
 # exit or a settings change after each slice.
 WAIT_SLICE_S = 0.25
@@ -121,6 +118,11 @@ SIDEREAL_RATE_ARCSEC_S = SIDEREAL_DEG_PER_DAY * 3600.0 / 86400.0
 # follow sets the rates once a second, and the last position report can be
 # some tenths of a second old: the check must fit in less than a second.
 RATE_CHECK_MIN_S = 0.5
+# Time for the driver to answer a track rate of zero, before the rate with
+# the opposite sign goes out.
+RATE_ZERO_WAIT_S = 0.5
+# A manual step east or west divides by cos(Dec), at least this value.
+MANUAL_STEP_MIN_COS_DEC = 1e-3
 RATE_CHECK_MIN_DEG_S = 0.002
 # A position report older than this is the start of a sign check at the
 # time of the check, not at the time of the report.
@@ -232,6 +234,8 @@ class MountControlIndi(MountControlBase):
         super().__init__(mount_queue, console_queue, shared_state)
         self.settings = settings
         self._load_settings = load_settings or settings_from_config
+        # Reads the track rate setting (track_rates.OPTION).
+        self._load_track_rate: Callable[[], str] = track_rate_from_config
         self.log_queue = log_queue
         self.indi_host = indi_host
         self.indi_port = indi_port
@@ -254,6 +258,12 @@ class MountControlIndi(MountControlBase):
         self._slew_target: Optional[Tuple[float, float]] = None
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
+        # True when the driver got custom rates from PiFinder in this custom
+        # tracking (see adjust_mount_drift_rates).
+        self._custom_rates_set = False
+        # TELESCOPE_TRACK_RATE: its update count at the last send of rates
+        # (see _set_track_rate_values).
+        self._rate_updates_at_send: Optional[int] = None
         # The signs of the custom track rates of this driver, for each pier
         # side (set_track_rates, adjust_mount_drift_rates).
         self.rate_signs = RateSigns(rate_sign_store)
@@ -436,10 +446,12 @@ class MountControlIndi(MountControlBase):
             self._slew_busy_seen = True
             return
         if (
-            not self._slew_busy_seen
+            state != "Alert"
+            and not self._slew_busy_seen
             and time.monotonic() - self._slew_start < SLEW_START_GRACE_S
         ):
-            # Not this goto's end yet, for example the reply to a sync.
+            # Not this goto's end yet, for example the reply to a sync. An
+            # Alert is the driver's refusal of the goto: it ends at once.
             return
         self._slewing = False
         if self._slew_target is not None and state != "Alert":
@@ -515,29 +527,26 @@ class MountControlIndi(MountControlBase):
         """Configure the link, send CONNECT and wait for this attempt's reply.
 
         Before this attempt, CONNECTION can be Alert (previous failed connect)
-        or Ok with CONNECT=Off (previous clean disconnect). Wait first for Busy
-        or Ok+CONNECT=On, then for Ok+CONNECT=On or Alert.
+        or Ok with CONNECT=Off (previous clean disconnect). The wait ends at
+        Ok+CONNECT=On, or at an Alert that the driver sent after the CONNECT
+        of this attempt. A driver that opens the port without a Busy state
+        sends its reply only at the end.
         """
         if not self._configure_connection():
             return False
+        before = self.client.get_property(self.device or "", "CONNECTION")
+        updates_before = before.updates if before is not None else 0
         if not self._set_switch("CONNECTION", "CONNECT"):
             return False
 
-        def started() -> bool:
-            prop = self.client.get_property(self.device or "", "CONNECTION")
-            return prop is not None and (
-                prop.state == "Busy"
-                or (prop.state == "Ok" and prop.elements.get("CONNECT") is True)
-            )
-
         def finished() -> bool:
             prop = self.client.get_property(self.device or "", "CONNECTION")
-            return prop is not None and (
-                prop.state == "Alert"
-                or (prop.state == "Ok" and prop.elements.get("CONNECT") is True)
-            )
+            if prop is None:
+                return False
+            if prop.state == "Ok" and prop.elements.get("CONNECT") is True:
+                return True
+            return prop.state == "Alert" and prop.updates != updates_before
 
-        self._wait(started, CONNECT_START_S)
         if (
             not self._wait(finished, CONNECT_TIMEOUT_S)
             or not self._is_driver_connected()
@@ -933,10 +942,11 @@ class MountControlIndi(MountControlBase):
     def _goto(self, ra_deg: float, dec_deg: float) -> bool:
         if not self._set_switch("ON_COORD_SET", "TRACK"):
             return False
-        self._slewing = True
+        # The reader thread uses these values as soon as _slewing is True.
         self._slew_busy_seen = False
         self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
+        self._slewing = True
         if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
             self._slewing = False
             return False
@@ -1028,7 +1038,7 @@ class MountControlIndi(MountControlBase):
         self._check_drift_directions(
             drift_rate_adjustment_ra, ra_se, drift_rate_adjustment_dec, dec_se
         )
-        if not self._custom_tracking:
+        if not self._custom_tracking or not self._custom_rates_set:
             # The first correction after a goto, a new connection or a reload
             # starts from the sidereal rate. The custom rates that the driver
             # keeps cancel the drift at an earlier target, or come from its
@@ -1047,24 +1057,25 @@ class MountControlIndi(MountControlBase):
         signs = self.rate_signs
         new_ra = ra_rate - signs.ra.sign * drift_rate_adjustment_ra * 3600.0
         new_dec = dec_rate - signs.dec.sign * drift_rate_adjustment_dec * 3600.0
-        ok = self._set_track_rate_values(new_ra, new_dec) is not None
-        if ok:
-            self._last_drift = (
-                drift_rate_adjustment_ra,
-                ra_se,
-                drift_rate_adjustment_dec,
-                dec_se,
-            )
-        return ok
+        return self._set_track_rate_values(new_ra, new_dec) is not None
 
     def _check_drift_directions(
         self, ra_drift: float, ra_se: float, dec_drift: float, dec_se: float
     ) -> None:
         """Turn the direction of an axis whose last correction made the
-        drift larger."""
-        if self._last_drift is None:
-            return
-        last_ra, last_ra_se, last_dec, last_dec_se = self._last_drift
+        drift larger, and store this drift for the next check.
+
+        The drift is stored before the rates go to the mount: a second
+        call with the same drift, after a send that failed, turns no
+        direction again. An axis with no significant drift (0.0) gets no
+        correction now and keeps the drift of its last correction.
+        """
+        last_ra, last_ra_se, last_dec, last_dec_se = self._last_drift or (
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+        )
         signs = self.rate_signs
         if _drift_grew(last_ra, last_ra_se, ra_drift, ra_se):
             signs.turn(signs.ra)
@@ -1074,6 +1085,11 @@ class MountControlIndi(MountControlBase):
             logger.info(
                 "Dec track rate direction of this driver: %+.0f", signs.dec.sign
             )
+        if ra_drift != 0.0:
+            last_ra, last_ra_se = ra_drift, ra_se
+        if dec_drift != 0.0:
+            last_dec, last_dec_se = dec_drift, dec_se
+        self._last_drift = (last_ra, last_ra_se, last_dec, last_dec_se)
 
     def _has_custom_tracking(self) -> bool:
         """The driver has the TRACK_CUSTOM track mode."""
@@ -1087,12 +1103,15 @@ class MountControlIndi(MountControlBase):
 
     def _enter_custom_tracking(self) -> bool:
         """Switch to the TRACK_CUSTOM track mode, if it is not on. A new
-        custom tracking has no sign check sample yet."""
+        custom tracking has no sign check sample yet, and the custom rates
+        of the driver are not from PiFinder yet."""
         if self._custom_tracking:
             return True
         if not self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"):
             return False
         self._custom_tracking = True
+        self._custom_rates_set = False
+        self._rate_updates_at_send = None
         self._rate_sample = None
         return True
 
@@ -1117,7 +1136,10 @@ class MountControlIndi(MountControlBase):
         """
         if self.device is None:
             return None
-        rates = self.client.get_property(self.device, "TELESCOPE_TRACK_RATE")
+        device = self.device
+        rates = self.client.get_property(device, "TELESCOPE_TRACK_RATE")
+        if rates is not None and self._rates_refused(rates, ra, dec):
+            return None
         current = rates.elements if rates is not None else {}
         now_ra = current.get("TRACK_RATE_RA")
         now_dec = current.get("TRACK_RATE_DE")
@@ -1132,16 +1154,63 @@ class MountControlIndi(MountControlBase):
                 },
             ):
                 return None
+            if rates is not None:
+                # The driver must have the zero rate before the rate with
+                # the opposite sign.
+                updates = rates.updates
+                self.client.wait_for(
+                    lambda: self._rate_updates(device) != updates, RATE_ZERO_WAIT_S
+                )
+        # The count before the send: the reply can come at once.
+        updates_at_send = self._rate_updates(device)
         if not self._set_number(
             "TELESCOPE_TRACK_RATE", {"TRACK_RATE_RA": ra, "TRACK_RATE_DE": dec}
         ):
             return None
+        self._rate_updates_at_send = updates_at_send
+        self._custom_rates_set = True
         reversed_axes = set()
         if reverse_ra:
             reversed_axes.add("TRACK_RATE_RA")
         if reverse_dec:
             reversed_axes.add("TRACK_RATE_DE")
         return reversed_axes
+
+    def _rate_updates(self, device: str) -> Optional[int]:
+        """The update count of TELESCOPE_TRACK_RATE, or None without it."""
+        rates = self.client.get_property(device, "TELESCOPE_TRACK_RATE")
+        return None if rates is None else rates.updates
+
+    def _rates_refused(self, rates: IndiProperty, ra: float, dec: float) -> bool:
+        """True when the driver cannot take these track rates: the property
+        is read-only, a rate is outside the limits of the driver, or the
+        driver answered the last rates with the Alert state. That answer
+        comes after the send, so the call after it sees it. An Alert that
+        was there before the last send says nothing about it."""
+        if rates.perm == "ro":
+            logger.info("TELESCOPE_TRACK_RATE is read-only")
+            return True
+        for element, value in (("TRACK_RATE_RA", ra), ("TRACK_RATE_DE", dec)):
+            low, high, _step = rates.number_limits.get(element, (0.0, 0.0, 0.0))
+            # A driver without limits gives min and max as the same value.
+            if high > low and not low <= value <= high:
+                logger.info(
+                    'Track rate %s %.1f"/s is outside the limits %.1f to %.1f',
+                    element,
+                    value,
+                    low,
+                    high,
+                )
+                return True
+        if (
+            rates.state == "Alert"
+            and self._rate_updates_at_send is not None
+            and rates.updates != self._rate_updates_at_send
+        ):
+            logger.info("The driver refused the last track rates (Alert)")
+            self._rate_updates_at_send = rates.updates
+            return True
+        return False
 
     def set_tracking(self, on: bool) -> bool:
         if self.device is None or not self._has("TELESCOPE_TRACK_STATE"):
@@ -1189,11 +1258,19 @@ class MountControlIndi(MountControlBase):
             )
         return reversed_axes is not None
 
-    def _check_pier_side(self) -> None:
+    def _check_pier_side(self) -> bool:
         """Use the signs of the current pier side. Some drivers turn the
-        direction of an axis with the pier side."""
+        direction of an axis with the pier side. True when the side
+        changed."""
         if self.rate_signs.set_pier(self.pier_side() or None):
             self._rate_sample = None
+            return True
+        return False
+
+    def check_track_rate_signs(self) -> None:
+        if self._custom_tracking:
+            self._check_pier_side()
+            self._check_rate_signs()
 
     def _check_rate_signs(self) -> None:
         """Turn the sign of an axis that moved against the requested rate.
@@ -1219,12 +1296,19 @@ class MountControlIndi(MountControlBase):
             _motion_sign(ra_moved, ra_rate), _motion_sign(dec_moved, dec_rate)
         )
 
+    def connect_track_rate(self) -> str:
+        setting = self._load_track_rate()
+        if setting in track_rates.TRACK_RATES:
+            return setting
+        return track_rates.SIDEREAL
+
     def apply_track_rate(self, rate: str) -> bool:
         """Sidereal, lunar or solar tracking: the INDI track mode if the
         driver has it, else custom rates from the ephemeris."""
         self._body_custom_rate = None
         if self.device is None:
             return rate == track_rates.SIDEREAL
+        self._check_pier_side()
         mode = track_rates.INDI_TRACK_MODES[rate]
         if rate == track_rates.SIDEREAL:
             if self._custom_tracking:
@@ -1270,11 +1354,15 @@ class MountControlIndi(MountControlBase):
         return None
 
     def refresh_track_rate(self) -> None:
-        """The rates of the Moon change in hours: update them every minute.
+        """The rates of the Moon change in hours: update them every minute,
+        and at once on a new pier side, which can have other rate signs.
         Not while tracking is off."""
         if self._body_custom_rate is None or self.tracking_off():
             return
-        if time.time() - self._body_rate_time < track_rates.RATE_STEP_S:
+        new_side = self._check_pier_side()
+        if not new_side and (
+            time.time() - self._body_rate_time < track_rates.RATE_STEP_S
+        ):
             return
         values = self._body_rate_values(self._body_custom_rate)
         if (
@@ -1315,14 +1403,19 @@ class MountControlIndi(MountControlBase):
             return False
         ra = self.current_ra
         dec = self.current_dec
+        # A step east or west is an angle on the sky: the RA changes by
+        # more at a high declination.
+        ra_step = step_size_deg / max(
+            math.cos(math.radians(dec)), MANUAL_STEP_MIN_COS_DEC
+        )
         if direction in (MountDirectionsEquatorial.NORTH, MountDirectionsAltAz.UP):
             dec += step_size_deg
         elif direction in (MountDirectionsEquatorial.SOUTH, MountDirectionsAltAz.DOWN):
             dec -= step_size_deg
         elif direction in (MountDirectionsEquatorial.EAST, MountDirectionsAltAz.RIGHT):
-            ra += step_size_deg
+            ra += ra_step
         elif direction in (MountDirectionsEquatorial.WEST, MountDirectionsAltAz.LEFT):
-            ra -= step_size_deg
+            ra -= ra_step
         else:
             logger.error("Unknown direction: %s", direction)
             return False
@@ -1537,11 +1630,11 @@ class MountControlIndi(MountControlBase):
         location = self.shared_state.location()
         # Without a lock the location is the 0,0 default.
         if location is not None and location.lock:
-            # INDI longitude is 0..360 degrees East. Rounded to about 10 m,
-            # so GPS jitter does not resend it.
+            # INDI longitude is 0..360 degrees East, 360 excluded. Rounded to
+            # about 10 m, so GPS jitter does not resend it.
             current = (
                 round(location.lat, 4),
-                round(location.lon % 360.0, 4),
+                round(location.lon % 360.0, 4) % 360.0,
                 round(location.altitude or 0.0),
             )
             if current != self._last_synced_location and self._set_number(
@@ -1645,6 +1738,11 @@ def split_address(address: str) -> Tuple[str, str]:
 
 def settings_from_config() -> MountSettings:
     return MountSettings.from_config(config.Config())
+
+
+def track_rate_from_config() -> str:
+    """The track rate setting: track_rates.AUTO or a fixed rate."""
+    return config.Config().get_option(track_rates.OPTION, track_rates.AUTO)
 
 
 def run(

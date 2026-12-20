@@ -310,6 +310,44 @@ def test_goto_with_mount_goes_to_mount_control(device, clock):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "ra_hours, dec_deg",
+    [(24.5, 0.0), (-0.1, 0.0), (5.5, 90.5), (5.5, -91.0)],
+)
+def test_goto_out_of_range_is_refused(device, ra_hours, dec_deg):
+    answer = goto(device, ra_hours, dec_deg)
+    assert answer[0].get("state") == "Alert"
+    assert answer[0].get("message") == "RA or DEC is out of range"
+    assert drain(device.mount_queue) == []
+    assert drain(device.ui_queue) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ra_hours, dec_deg", [("nan", 0.0), (5.5, "inf")])
+def test_goto_to_a_value_that_is_not_a_number_is_refused(device, ra_hours, dec_deg):
+    answer = goto(device, ra_hours, dec_deg)
+    assert answer[0].get("message", "").startswith("Bad number")
+    assert drain(device.mount_queue) == []
+    assert drain(device.ui_queue) == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("ra_hours, dec_deg", [(0.0, -90.0), (24.0, 90.0)])
+def test_goto_at_the_range_limits_runs(device, ra_hours, dec_deg):
+    assert goto(device, ra_hours, dec_deg)[0].get("state") == "Busy"
+    assert [c["type"] for c in drain(device.mount_queue)] == ["goto_target"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("phase", ["MOUNT_RA_ROTATION", "MOUNT_TARGET_FOLLOW"])
+def test_position_is_busy_while_the_mount_turns_or_follows(device, clock, phase):
+    goto(device, 5.5, 22.0)
+    clock.now += 10
+    device.shared_state.mount_status.return_value = mount_status(phase, clock.now)
+    assert parse(device.updates())[0].get("state") == "Busy"
+
+
+@pytest.mark.unit
 def test_goto_that_fails_shows_alert(device, clock):
     goto(device, 5.5, 22.0)
     clock.now += 10
