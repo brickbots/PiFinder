@@ -2112,12 +2112,14 @@ class MountControlBase:
 
         A satellite at the meet altitude or higher is past its meet point.
         The meet point must be in ``max_wait_min``. A satellite that is
-        higher than MIN_ALT_DEG but has no meet point, or a meet point closer
-        than the lead, gets the follow without one. A lower satellite without
-        a meet point gets no follow: the PiFinder tells the next pass in
-        NEXT_PASS_HOURS. With a meet altitude above MEET_ALT_DEG (from the
-        altitude limit), a higher satellite without a meet point also gets
-        no follow: "Target too low".
+        higher than MIN_ALT_DEG but has no meet point gets the follow without
+        one. So does a satellite with a meet point closer than the lead, at
+        an altitude where a follow continues (``_follow_too_low``): the goto
+        ahead by the lead is past the meet point. A satellite below
+        MIN_ALT_DEG without a meet point gets no follow: the PiFinder tells
+        the next pass in NEXT_PASS_HOURS. With a meet altitude above
+        MEET_ALT_DEG (from the altitude limit), a higher satellite without a
+        meet point also gets no follow: "Target too low".
 
         The first search covers only the wait. The search of NEXT_PASS_HOURS
         comes only for the text of the next pass, or for a pass that is not
@@ -2151,7 +2153,7 @@ class MountControlBase:
                 self.warn(_("Target too low"))
                 return False
         if meet is not None and (
-            alt < target_follow.MIN_ALT_DEG or meet.time - now > follow.lead_s
+            self._follow_too_low(alt) or meet.time - now > follow.lead_s
         ):
             follow.set_meet(meet)
             logger.info(
@@ -2460,11 +2462,7 @@ class MountControlBase:
         """End the follow when the target is below MIN_ALT_DEG or below the
         altitude limit, and no meet point waits for it. True when the follow
         ended."""
-        limit = self.altitude_limit()
-        below_limit = limit is not None and point.alt < limit
-        if (
-            point.alt >= target_follow.MIN_ALT_DEG and not below_limit
-        ) or follow.meet_pending(now):
+        if not self._follow_too_low(point.alt) or follow.meet_pending(now):
             return False
         if point.alt < target_follow.MIN_ALT_DEG:
             # TRANSLATORS: the followed object is below the horizon now
@@ -2474,6 +2472,12 @@ class MountControlBase:
         self._end_follow()
         self._stop_mount()
         return True
+
+    def _follow_too_low(self, alt: float) -> bool:
+        """True for a target altitude where a follow ends without a meet
+        point: below MIN_ALT_DEG or below the altitude limit."""
+        limit = self.altitude_limit()
+        return alt < target_follow.MIN_ALT_DEG or (limit is not None and alt < limit)
 
     def _follow_meet_refresh(self, follow: TargetFollow, now: float) -> None:
         """Shortly before the meet time, goto the meet point again if a plate

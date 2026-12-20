@@ -1434,13 +1434,16 @@ def test_max_wait_setting_decides_on_the_meet(monkeypatch):
 # -- meet altitude and the altitude limit -----------------------------------
 
 
-def limited_follow(limit: Optional[float], connected: bool = True) -> FakeMount:
-    """A mount with this altitude limit that starts a follow of the ISS
-    below the horizon, ten minutes before its high pass."""
+def limited_follow(
+    limit: Optional[float], connected: bool = True, now: Optional[float] = None
+) -> FakeMount:
+    """A mount with this altitude limit that starts a follow of the ISS at
+    ``now``. The default is ten minutes before its high pass: the ISS is
+    below the horizon."""
     mount = FakeMount(rates_ok=True)
     mount.altitude_limit = Mock(return_value=limit)
     mount.mount_connected = Mock(return_value=connected)
-    mount.now = meet_start()
+    mount.now = meet_start() if now is None else now
     mount.command(follow_command())
     return mount
 
@@ -1550,6 +1553,40 @@ def test_satellite_going_down_below_the_raised_meet_altitude_gets_no_follow():
     assert mount._follow is None
     mount.move_mount_to_target.assert_not_called()
     assert console_messages(mount) == [["WARNING", "Target too low"]]
+
+
+@pytest.mark.parametrize("before_s", [19.0, 10.0])
+def test_satellite_below_the_limit_close_to_the_meet_gets_its_meet_point(before_s):
+    limit = 30.0
+    assert before_s < target_follow.DEFAULT_LEAD_S
+    mount = limited_follow(
+        limit, now=limited_follow(limit)._follow.meet.time - before_s
+    )
+    follow = mount._follow
+    assert follow is not None and follow.meet is not None
+    assert follow.point(mount.now).alt < limit
+    # The pass search finds the meet time to 0.5 s.
+    meet_time = follow.meet.time
+    assert meet_time - mount.now == pytest.approx(before_s, abs=0.5)
+    assert follow.aim_time == meet_time
+    assert console_messages(mount) == [["CONFIRM", "Meet 31°\nAltitude limit"]]
+
+    # The satellite is below the limit until the meet time: the follow stays.
+    while mount.now + 1.1 < meet_time:
+        mount.now += 1.1
+        mount.phase()
+        assert mount._follow is follow
+
+    # The slew ends after the meet time. The satellite is past the meet
+    # point and above the limit: the next goto is ahead of it.
+    mount.now = meet_time + 6.0
+    mount.target_reached = True
+    mount.phase()
+    assert mount._follow is follow
+    assert mount.move_mount_to_target.call_count == 2
+    assert follow.aim_time == mount.now + follow.lead_s
+    assert follow.point(follow.aim_time).alt > limit
+    assert console_messages(mount) == []
 
 
 def test_meet_altitude_follows_the_connection_and_the_limit_now():
