@@ -7,6 +7,9 @@ result and the time limit can be exercised without real hardware.
 """
 
 import errno
+import fcntl
+import os
+import sys
 import threading
 import time
 
@@ -229,3 +232,193 @@ def test_is_compute_module(tmp_path, model, expected):
 @pytest.mark.unit
 def test_is_compute_module_without_model_file(tmp_path):
     assert hardware_detect.is_compute_module(tmp_path / "missing") is False
+
+
+@pytest.mark.unit
+def test_read_register_uses_atomic_i2c_rdwr(monkeypatch):
+    """read_register performs one combined repeated-start I2C_RDWR ioctl
+    rather than separate write() and read() calls."""
+    calls = []
+    closed = []
+
+    monkeypatch.setattr(os, "open", lambda path, flags: 42)
+    monkeypatch.setattr(os, "close", lambda fd: closed.append(fd))
+
+    def fake_ioctl(fd, request, arg):
+        calls.append((fd, request, arg.nmsgs))
+        assert arg.nmsgs == 2
+        w_msg, r_msg = arg.msgs[0], arg.msgs[1]
+        assert w_msg.addr == BNO055_ADDRESS
+        assert w_msg.flags == 0
+        assert w_msg.len == 1
+        assert w_msg.buf[0] == hardware_detect.BNO055_CHIP_ID_REGISTER
+        assert r_msg.addr == BNO055_ADDRESS
+        assert r_msg.flags == hardware_detect.I2C_M_RD
+        assert r_msg.len == 1
+        r_msg.buf[0] = BNO055_CHIP_ID
+        return 0
+
+    monkeypatch.setattr(fcntl, "ioctl", fake_ioctl)
+
+    assert (
+        hardware_detect.read_register(
+            1, BNO055_ADDRESS, hardware_detect.BNO055_CHIP_ID_REGISTER
+        )
+        == BNO055_CHIP_ID
+    )
+    assert calls == [(42, hardware_detect.I2C_RDWR, 2)]
+    assert closed == [42]
+
+
+@pytest.mark.unit
+def test_charger_probed_before_imu_under_shared_bus_lock(monkeypatch):
+    """On Linux every transfer shares adapter->bus_lock. Probing charger first
+    guarantees a healthy charger succeeds before a wedged IMU is addressed."""
+    assert list(hardware_detect.PROBES)[0] == "charger"
+    bus_lock = threading.Lock()
+    order = []
+    stuck = threading.Event()
+
+    def locked_bus(bus, address, register):
+        with bus_lock:
+            order.append(address)
+            if address == BNO055_ADDRESS:
+                # Hold the bus lock until released after timeout.
+                stuck.wait(10)
+                raise OSError(errno.ETIMEDOUT, "timed out")
+            if address == BQ25895_ADDRESS:
+                return GOOD_PN_REGISTER
+            raise OSError(errno.EREMOTEIO, "no ACK")
+
+    monkeypatch.setattr(hardware_detect, "read_register", locked_bus)
+    try:
+        checks = hardware_detect.check_devices(bus=1, timeout=0.3)
+    finally:
+        stuck.set()
+    assert checks == {"charger": CHECK_OK, "imu": CHECK_FAULT}
+    assert order == [BQ25895_ADDRESS, BNO055_ADDRESS]
+
+
+@pytest.mark.unit
+def test_hung_charger_still_leaves_budget_for_healthy_imu(board, monkeypatch):
+    """A hung charger consumes only its share of the timeout so a healthy IMU
+    is still checked and remains usable."""
+    monkeypatch.setattr(hardware_detect, "CHECK_TIMEOUT_S", 0.3)
+    stuck = threading.Event()
+    board({BQ25895_ADDRESS: stuck, **GOOD_IMU})
+    started = time.monotonic()
+    try:
+        caps = hardware_detect.detect_capabilities()
+    finally:
+        stuck.set()
+    assert time.monotonic() - started < 2
+    assert caps.charger_check == CHECK_FAULT
+    assert caps.has_bq25895 is False
+    assert caps.imu_check == CHECK_OK
+    assert caps.imu_usable is True
+    assert caps.degraded_parts() == ["BATT"]
+
+
+@pytest.mark.unit
+def test_subprocess_timeout_kills_child_and_leaves_no_threads():
+    """Real hardware probes run in an exec-isolated subprocess: a timed-out
+    probe is killed with SIGKILL and leaves zero background threads behind."""
+    before = threading.active_count()
+    started = time.monotonic()
+    result, duration, warnings = hardware_detect._run_probe_subprocess(
+        "imu",
+        1,
+        hardware_detect.PROBES["imu"],
+        timeout=0.1,
+        cmd=[sys.executable, "-c", "import time; time.sleep(10)"],
+    )
+    elapsed = time.monotonic() - started
+    assert result is None
+    assert duration is None
+    assert warnings == []
+    assert elapsed < 1.0
+    assert threading.active_count() == before
+
+
+@pytest.mark.unit
+def test_helper_that_cannot_start_is_a_fault():
+    """A helper that cannot start must not stop the boot."""
+    result, duration, warnings = hardware_detect._run_probe_subprocess(
+        "imu",
+        1,
+        hardware_detect.PROBES["imu"],
+        timeout=1.0,
+        cmd=["/nonexistent/python-for-the-test"],
+    )
+    assert result == CHECK_FAULT
+    assert duration is None
+    assert "did not start" in warnings[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("output", ["not json", '{"duration": 0.1}', "[1, 2]"])
+def test_helper_output_that_is_not_valid_is_a_fault(output):
+    result, _duration, warnings = hardware_detect._run_probe_subprocess(
+        "imu",
+        1,
+        hardware_detect.PROBES["imu"],
+        timeout=5.0,
+        cmd=[sys.executable, "-c", f"print({output!r})"],
+    )
+    assert result == CHECK_FAULT
+    assert "not valid" in warnings[0]
+
+
+@pytest.mark.unit
+def test_real_helper_without_an_i2c_bus(monkeypatch, tmp_path):
+    """The real helper process on a computer without the bus: ABSENT."""
+    monkeypatch.setattr(hardware_detect, "I2C_DEV", str(tmp_path / "i2c-{}"))
+    checks = hardware_detect.check_devices(bus=1, timeout=10)
+    assert checks == {"charger": CHECK_ABSENT, "imu": CHECK_ABSENT}
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "transient",
+    [OSError(errno.EREMOTEIO, "clock stretch NACK"), 0x00],
+)
+def test_run_probe_retries_fast_transient_glitch(monkeypatch, transient, caplog):
+    """A single fast transient NACK or garbled byte does not permanently
+    disable a healthy IMU."""
+    responses = iter([transient, transient, BNO055_CHIP_ID])
+    seen = []
+
+    def flaky(bus, address, register):
+        seen.append(address)
+        item = next(responses)
+        if isinstance(item, OSError):
+            raise item
+        return item
+
+    monkeypatch.setattr(hardware_detect, "read_register", flaky)
+    result = hardware_detect.run_probe(
+        1, hardware_detect.PROBES["imu"], attempts=3, retry_delay=0.0
+    )
+    assert result == CHECK_OK
+    assert len(seen) == 3
+    assert caplog.text == ""
+
+
+@pytest.mark.unit
+def test_run_probe_does_not_retry_slow_bus_fault(monkeypatch):
+    """A slow failure (holding the bus) is not retried."""
+    monkeypatch.setattr(hardware_detect, "RETRY_FAST_LIMIT_S", 0.01)
+    calls = 0
+
+    def slow_fault(bus, address, register):
+        nonlocal calls
+        calls += 1
+        time.sleep(0.02)
+        raise OSError(errno.EIO, "bus held")
+
+    monkeypatch.setattr(hardware_detect, "read_register", slow_fault)
+    result = hardware_detect.run_probe(
+        1, hardware_detect.PROBES["imu"], attempts=3, retry_delay=0.0
+    )
+    assert result == CHECK_FAULT
+    assert calls == 1
