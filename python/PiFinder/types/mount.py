@@ -108,7 +108,9 @@ class MountInfo:
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
     time.time() of the last sync, ``fault_at`` the time of the last fault
-    (MountStatus.error).
+    (MountStatus.error). ``pointing_offset`` is the mount position minus
+    the plate solve (RA, Dec degrees) with the sync setting off, None with
+    it on.
     """
 
     connected_at: Optional[float] = None
@@ -127,6 +129,7 @@ class MountInfo:
     pier_side: str = ""
     synced_at: Optional[float] = None
     fault_at: Optional[float] = None
+    pointing_offset: Optional[tuple[float, float]] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING

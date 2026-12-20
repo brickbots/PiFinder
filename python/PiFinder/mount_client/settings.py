@@ -47,11 +47,12 @@ OPTIONS = {
     "limit_override": "mount_control_limit_override",
     "recenter": "mount_control_recenter",
     "tracking": "mount_control_tracking",
+    "sync": "mount_control_sync",
 }
 # The fields that the mount process applies without a new connect: the
-# altitude limit, keep centred and tracking. A change of only these fields
-# keeps the mount connected.
-LIVE_FIELDS = ("min_alt", "limit_override", "recenter", "tracking")
+# altitude limit, keep centred, tracking and sync. A change of only these
+# fields keeps the mount connected.
+LIVE_FIELDS = ("min_alt", "limit_override", "recenter", "tracking", "sync")
 PRESETS_OPTION = "mount_control_presets"
 
 
@@ -65,7 +66,10 @@ class MountSettings:
     limit of the mount (mountcontrol_indi). With ``recenter``, PiFinder
     keeps a goto target centred: a target that drifts off centre gets a
     refine round. ``tracking`` off stops the tracking of the mount: the
-    mount stands still after a connect, an unpark and a goto.
+    mount stands still after a connect, an unpark and a goto. ``sync``
+    off: PiFinder never syncs the mount. It keeps a pointing offset from
+    the plate solves and adds it to each goto, so a pointing model in the
+    mount (for example TPoint) does not change.
     """
 
     enabled: bool = False
@@ -78,6 +82,7 @@ class MountSettings:
     limit_override: bool = False
     recenter: bool = False
     tracking: bool = True
+    sync: bool = True
 
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
@@ -339,4 +344,5 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         limit_override=form.get("limit_override") == "on",
         recenter=form.get("recenter") == "on",
         tracking=form.get("tracking") == "on",
+        sync=form.get("sync") == "on",
     )

@@ -414,6 +414,9 @@ Experimental
       Tracking
          Values: Off, On (default).  Off: the mount does not track, also after
          a connect, an unpark or a goto.
+      Mount sync
+         Values: Off, On (default).  Off: the PiFinder never syncs the mount.
+         It adds the offset from the plate solves to each goto.
       Track Rate
          Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
          for the Moon, the solar rate for the Sun, the sidereal rate for all
