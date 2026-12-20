@@ -7,9 +7,10 @@ import time
 
 import pytest
 
-from PiFinder import main, sky_sim, utils
+from PiFinder import sky_sim, utils
 from PiFinder import server as server_module
 from PiFinder.app.handlers.sky_sim_tour import select_tour_object
+from PiFinder.app.handlers.ui_commands import forward_dev_command
 from PiFinder.types.mount import MountStatus
 
 pytestmark = pytest.mark.unit
@@ -180,7 +181,7 @@ def test_main_sends_the_page_commands_on():
         ("mount_stop", None),
         ("unknown", None),
     ]:
-        main.forward_dev_command(command, integrator_queue, mount_queue)
+        forward_dev_command(command, integrator_queue, mount_queue)
     assert integrator_queue.get_nowait() == ("sky_sim_start", {"name": "clouds"})
     assert integrator_queue.empty()
     assert mount_queue.get_nowait() == {

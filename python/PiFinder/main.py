@@ -32,13 +32,12 @@ from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
-from PiFinder.telescope_server import goto_target
 from PiFinder import utils
 from PiFinder import keyboard_interface
 from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
 import PiFinder.sound as sound
-from PiFinder.types.sound import Earcon, SetVolume
+from PiFinder.types.sound import Earcon
 from PiFinder.battery_bq25895 import (
     POLL_INTERVAL as BATTERY_POLL_INTERVAL,
     LowBatteryWarner,
@@ -46,7 +45,6 @@ from PiFinder.battery_bq25895 import (
 
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
-from PiFinder.sky_sim import SKY_SIM_COMMANDS
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.app.backlight import Backlight
@@ -54,6 +52,7 @@ from PiFinder.app.handlers.console import ConsoleHandler
 from PiFinder.app.handlers.gps import GpsHandler, apply_test_mode_gps
 from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.handlers.sky_sim_tour import SkySimTour
+from PiFinder.app.handlers.ui_commands import UiCommands
 from PiFinder.app.hardware import (
     HardwareProfile,
     HardwareSelectionError,
@@ -65,7 +64,6 @@ from PiFinder.app.queues import Queues
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.menu_manager import MenuManager
-from PiFinder.ui.obs_list import open_observing_list
 
 from PiFinder.state import SharedStateObj, UIState
 
@@ -85,9 +83,6 @@ if TYPE_CHECKING:
 
 
 logger = logging.getLogger("main")
-
-# Loads PiFinder.ui.align at the first call.
-align_on_radec = lazy_import.lazy_function("PiFinder.ui.align", "align_on_radec")
 
 # The UI uses these modules only after it shows the first screen.
 UI_PRELOAD_MODULES = [
@@ -196,29 +191,6 @@ LONG_NUMBER_CODES = {
     )
     for code, held in ((long_code, False), (hold_code, True))
 }
-
-# ui_queue commands of the web server -> mount process command types.
-MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
-
-
-def forward_dev_command(command, integrator_queue, mount_queue) -> None:
-    """Send a (name, argument) command of the sky simulator page on: the
-    start and stop of the simulator to the integrator, a GoTo (J2000) and a
-    stop to the mount process."""
-    name, argument = command
-    if name in SKY_SIM_COMMANDS:
-        integrator_queue.put(command)
-    elif name == "mount_goto":
-        mount_queue.put(
-            {
-                "type": "goto_target",
-                "ra": argument["ra"],
-                "dec": argument["dec"],
-                "epoch": "J2000",
-            }
-        )
-    elif name == "mount_stop":
-        mount_queue.put({"type": "stop_movement"})
 
 
 def main(
@@ -391,8 +363,6 @@ def main(
         _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
         _new_filter.load_from_config(cfg)
         catalogs.set_catalog_filter(_new_filter)
-        # The number of the last GoTo target with no catalog object.
-        push_sequence = 0
         console.write("   Menus")
         console.update()
 
@@ -454,6 +424,22 @@ def main(
             lambda: UIModule.snapshot, ui_state, menu_manager, power_manager
         )
         gps = GpsHandler(gps_queue, shared_state, console, location)
+        ui_commands = UiCommands(
+            ui_queue=ui_queue,
+            integrator_queue=integrator_command_queue,
+            mount_queue=mountcontrol_queue,
+            sound_queue=sound_queue,
+            command_queues=command_queues,
+            shared_state=shared_state,
+            ui_state=ui_state,
+            cfg=cfg,
+            console=console,
+            menu_manager=menu_manager,
+            catalogs=catalogs,
+            backlight=backlight,
+            location_owner=gps,
+            platform=profile.platform,
+        )
 
         # Start of main except handler / loop
         try:
@@ -477,120 +463,7 @@ def main(
                 gps.tick()
 
                 # ui queue
-                try:
-                    ui_command = ui_queue.get(block=False)
-                except queue.Empty:
-                    ui_command = None
-                if isinstance(ui_command, tuple):
-                    # The commands of the sky simulator page. A tuple holds
-                    # a dict: test it before the "in" tests below, which
-                    # hash the command.
-                    if ui_command[0] == "load_obslist":
-                        # A tour from an observing list: the PiFinder shows
-                        # its objects, as the Obs Lists menu does.
-                        open_observing_list(
-                            ui_command[1],
-                            catalogs,
-                            ui_state,
-                            menu_manager.message,
-                            menu_manager.add_to_stack,
-                        )
-                    else:
-                        forward_dev_command(
-                            ui_command, integrator_command_queue, mountcontrol_queue
-                        )
-                elif ui_command == "set_brightness":
-                    backlight.apply(cfg)
-                elif ui_command == "push_object":
-                    # Another process put an object on the recent list (the
-                    # satellite page of the web interface): show it.
-                    menu_manager.jump_to_label("recent")
-                elif isinstance(ui_command, tuple) and ui_command[0] == "push_target":
-                    # A GoTo from a planetarium app (pos_server, indi_device):
-                    # show the catalog object at the J2000 position.
-                    _command, push_ra, push_dec = ui_command
-                    push_sequence += 1
-                    pushed = goto_target.target_object(
-                        catalogs,
-                        push_ra,
-                        push_dec,
-                        push_sequence,
-                        lookup=cfg.get_option("goto_name_lookup"),
-                    )
-                    logger.info("GoTo target: %s", pushed.display_name)
-                    shared_state.ui_state().add_recent(pushed)
-                    shared_state.ui_state().set_new_pushto(True)
-                    menu_manager.jump_to_label("recent")
-                elif (
-                    isinstance(ui_command, tuple) and ui_command[0] == "align_on_radec"
-                ):
-                    # An Align from an INDI client such as SkySafari (indi_device).
-                    _command, align_ra, align_dec = ui_command
-                    if align_on_radec(
-                        align_ra, align_dec, command_queues, cfg, shared_state
-                    ):
-                        menu_manager.message(_("Aligned!"), 1)
-                    else:
-                        menu_manager.message(_("Alignment failed"), 2)
-                elif ui_command in MOUNT_UI_COMMANDS:
-                    # Park and unpark from the web page.
-                    mountcontrol_queue.put({"type": MOUNT_UI_COMMANDS[ui_command]})
-                elif ui_command == "reload_config":
-                    cfg.load_config()
-                    mountcontrol_queue.put({"type": "reload_config"})
-                    # The web page may have changed the active telescope,
-                    # and each telescope keeps its own alignment point.
-                    shared_state.set_target_pixel(cfg.active_target_pixel())
-                elif ui_command == "test_mode":
-                    # Toggle test mode (store in both shared_state and config).
-                    # The camera process follows shared_state.test_mode()
-                    # directly, so this is the single point of control.
-                    new_test_mode = not cfg.get_option("test_mode", False)
-                    shared_state.set_test_mode(new_test_mode)
-                    cfg.set_option("test_mode", new_test_mode)
-                    if new_test_mode:
-                        apply_test_mode_gps(shared_state, gps.location, console)
-                        menu_manager.message(_("Test Mode ON\nfake cam+GPS"), 2)
-                    else:
-                        menu_manager.message(_("Test Mode\nOFF"), 2)
-                elif ui_command == "set_volume":
-                    # Master volume changed in the menu: re-push the level
-                    # (main owns both cfg and sound_queue). The player plays
-                    # VOLUME_SAMPLE at the new level as feedback.
-                    if sound_queue is not None:
-                        sound_queue.put(SetVolume(cfg.get_option("sound_volume")))
-                elif ui_command == "play_shutdown_sound":
-                    # Shutdown chokepoint. Best-effort delivery can't promise
-                    # the cue beats the GPIO14 power latch, so play SHUTDOWN and
-                    # wait its catalog duration + margin *before* the OS
-                    # shutdown takes the buzzer process down (ADR 0008 / 0007).
-                    # callbacks.shutdown routes here because it does not hold
-                    # sound_queue; doing the wait + shutdown here guarantees the
-                    # ordering. Shutdown still happens with no buzzer.
-                    if sound_queue is not None:
-                        sound.request(sound_queue, Earcon.SHUTDOWN)
-                        time.sleep(
-                            sound.total_duration_ms(Earcon.SHUTDOWN) / 1000.0 + 0.5
-                        )
-                    utils.get_sys_utils().shutdown()
-                elif ui_command == "low_battery_shutdown":
-                    # ADR 0021: the battery monitor saw sustained ADC-blind
-                    # reads on battery — the cell is below the blind floor and
-                    # the unwarned hard power cut is due within the hour. Show
-                    # the final warning, then route through the user-shutdown
-                    # chokepoint above (next loop pass picks it up) so the
-                    # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
-                    logger.warning("Low battery: shutting down (ADC blind floor)")
-                    console.write("Low battery: shutting down")
-                    menu_manager.message(_("Low battery\nShutting down"), 10)
-                    if profile.platform == "Pi":
-                        ui_queue.put("play_shutdown_sound")
-                    else:
-                        # -fh: the request came from battery_fake's scripted
-                        # blind tail. Show the UX but never power off the
-                        # host — it may be a real Pi (docs screenshots over
-                        # SSH) or a dev box with a working sys_utils.
-                        logger.warning("Fake hardware platform: skipping OS shutdown")
+                ui_commands.tick()
 
                 # Low-battery warnings (ADR 0021): watch the estimated state
                 # of charge fall through the advisory thresholds. Sampled at

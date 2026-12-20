@@ -18,7 +18,9 @@ pytestmark = pytest.mark.unit
 def rig(monkeypatch):
     events: list = []
     monkeypatch.setattr(
-        console_module.time, "sleep", lambda s: events.append(("sleep", s))
+        console_module,
+        "time",
+        SimpleNamespace(sleep=lambda s: events.append(("sleep", s))),
     )
     monkeypatch.setattr(
         console_module,
