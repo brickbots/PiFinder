@@ -97,6 +97,14 @@ class TestSyncAfterInit:
         _run(mount._process_phase())
         mount.sync_mount.assert_not_called()
 
+    def test_a_stop_ends_the_wait_for_the_first_solve(self):
+        mount = _mount()
+        _connect(mount)
+        _run(mount._process_command({"type": "stop_movement"}))
+        mount.latest_solve.return_value = (10.0, 20.0, time.time() + 1)
+        _run(mount._process_phase())
+        mount.sync_mount.assert_not_called()
+
     def test_a_failed_sync_warns_and_does_not_repeat(self):
         mount = _mount()
         _connect(mount)
@@ -349,6 +357,13 @@ class TestPark:
         assert "park" in MOVING_COMMANDS
         mount = _mount()
         mount.mount_queue.put({"type": "park"})
+        mount.mount_queue.put({"type": "stop_movement"})
+        assert mount._take_urgent() == {"type": "stop_movement"}
+        assert not mount._pending
+
+    def test_a_stop_drops_a_waiting_unpark(self):
+        mount = _mount()
+        mount.mount_queue.put({"type": "unpark"})
         mount.mount_queue.put({"type": "stop_movement"})
         assert mount._take_urgent() == {"type": "stop_movement"}
         assert not mount._pending
