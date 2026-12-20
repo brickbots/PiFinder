@@ -78,7 +78,7 @@ def test_alt_right_also_saves_the_state(rig, caplog):
     rig.dump(K.ALT_RIGHT)
     assert sorted(p.name for p in rig.path.iterdir()) == [
         "abcd1234_datetime.json",
-        "abcd1234_location.dgb",
+        "abcd1234_location.dbg",
         "abcd1234_raw.png",
         "abcd1234_screenshot.png",
         "abcd1234_solution.dbg",
@@ -86,7 +86,7 @@ def test_alt_right_also_saves_the_state(rig, caplog):
         "abcd1234_uistate.pkl",
     ]
     assert (rig.path / "abcd1234_solution.dbg").read_text() == "{'RA': 1.0}"
-    assert (rig.path / "abcd1234_location.dgb").read_text() == "Location(here)"
+    assert (rig.path / "abcd1234_location.dbg").read_text() == "Location(here)"
     assert json.loads((rig.path / "abcd1234_datetime.json").read_text()) == (
         "2026-01-02T03:04:05+00:00"
     )

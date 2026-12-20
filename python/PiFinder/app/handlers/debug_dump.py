@@ -74,7 +74,7 @@ class DebugDump:
             with open(f"{dump_dir}/{uid}_solution.dbg", "w") as f:
                 f.write(str(debug_solution))
 
-            with open(f"{dump_dir}/{uid}_location.dgb", "w") as f:
+            with open(f"{dump_dir}/{uid}_location.dbg", "w") as f:
                 f.write(str(debug_location))
 
             if debug_dt is not None:
