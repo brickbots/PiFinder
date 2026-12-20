@@ -1820,7 +1820,19 @@ def test_geostationary_elements_are_found():
     geo = satellites.parse_elements(GEO_TLE)[0][0]
     assert geo.geostationary
     assert geo.revs_per_day == pytest.approx(1.0027, abs=1e-4)
+    assert geo.inclination == pytest.approx(0.8523)
     assert not iss_elements().geostationary
+
+
+@pytest.mark.unit
+def test_an_inclined_geosynchronous_satellite_is_not_geostationary():
+    """An orbit of one day at 55 degrees to the equator (BeiDou IGSO): the
+    satellite moves 55 degrees north and south each day, so it has passes."""
+    geo = satellites.parse_elements(GEO_TLE)[0][0]
+    line2 = geo.line2[:8] + " 55.0000" + geo.line2[16:]
+    inclined = dataclasses.replace(geo, line2=line2, parsed=None)
+    assert inclined.inclination == 55.0
+    assert not inclined.geostationary
 
 
 @pytest.mark.unit

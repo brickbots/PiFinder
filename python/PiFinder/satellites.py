@@ -98,11 +98,14 @@ STD_MAG_FILE = astro_data_dir / "satellite_std_mags.csv"
 DEFAULT_STD_MAG = 4.0
 # Element sets older than this give positions that are wrong by many degrees.
 MAX_ELEMENT_AGE_DAYS = 30.0
-# A geostationary orbit: one turn per sidereal day, almost circular. Such a
-# satellite stays at one place in the sky, so it has no passes.
+# A geostationary orbit: one turn per sidereal day, almost circular, near
+# the equator. Such a satellite stays at one place in the sky, so it has no
+# passes. With more inclination the satellite moves north and south by that
+# angle each day.
 GEO_REVS_PER_DAY = 1.0027
 GEO_REVS_TOLERANCE = 0.01
 GEO_MAX_ECCENTRICITY = 0.01
+GEO_MAX_INCLINATION_DEG = 5.0
 # CelesTrak updates the groups a few times a day. It blocks (HTTP 403) a
 # client that asks for the same data more often than every two hours.
 DOWNLOAD_INTERVAL_HOURS = 12.0
@@ -222,12 +225,18 @@ class SatElements:
     def eccentricity(self) -> float:
         return float("0." + self.line2[26:33].strip())
 
+    @property
+    def inclination(self) -> float:
+        """Degrees between the orbit and the equator."""
+        return float(self.line2[8:16])
+
     @cached_property
     def geostationary(self) -> bool:
         """True for a satellite that stays at one place in the sky."""
         return (
             abs(self.revs_per_day - GEO_REVS_PER_DAY) < GEO_REVS_TOLERANCE
             and self.eccentricity < GEO_MAX_ECCENTRICITY
+            and self.inclination < GEO_MAX_INCLINATION_DEG
         )
 
     def to_earth_satellite(self) -> EarthSatellite:
