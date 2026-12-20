@@ -23,6 +23,7 @@
 - **A handler gets its dependencies by its constructor.** No handler reads a module global.
 - **`main.py` keeps the command-line arguments and the logging setup.** Its `main()` function gets the `HardwareProfile` as an argument. `python -m PiFinder.main` and its options do not change, so the systemd unit and the scripts that start PiFinder do not change.
 - **The work has two phases.** Phase 1 moves the startup, the shutdown, the hardware selection, the backlight and the power manager into `PiFinder.app`. Phase 2 moves the event loop into the handlers. Each phase keeps the behavior. A test for the old code comes before each move where a test is possible.
+- **Phase 3 fixes faults that the first two phases kept.** It changes the behavior in small steps, one fault for each commit. Two changes touch the options: `--camera` takes only `pi`, `debug` or `none`, and `--keyboard` takes only `pi`, `local` or `none`. The options `--notmp` and `--log`, which had no effect, are gone. No launcher of the repository used the removed values.
 
 ## Considered options
 

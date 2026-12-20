@@ -65,7 +65,7 @@ _Avoid_: gated menu item, hard block, disabled screen (the menu never refuses to
 ### Navigation
 
 **MenuManager**:
-The single object (`ui/menu_manager.py`) that owns the navigation stack, dispatches keys to the active module, runs the render loop, and serialises UI state for the API. Constructed once in `main.py`.
+The single object (`ui/menu_manager.py`) that owns the navigation stack, dispatches keys to the active module, runs the render loop, and serialises UI state for the API. Constructed once in `main()` of `main.py`; the event loop (`PiFinder.app.app.App`) calls it each pass.
 _Avoid_: navigator, router, controller.
 
 **Stack** (the navigation stack):
