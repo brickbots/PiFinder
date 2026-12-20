@@ -341,6 +341,43 @@ def test_subprocess_timeout_kills_child_and_leaves_no_threads():
 
 
 @pytest.mark.unit
+def test_helper_that_cannot_start_is_a_fault():
+    """A helper that cannot start must not stop the boot."""
+    result, duration, warnings = hardware_detect._run_probe_subprocess(
+        "imu",
+        1,
+        hardware_detect.PROBES["imu"],
+        timeout=1.0,
+        cmd=["/nonexistent/python-for-the-test"],
+    )
+    assert result == CHECK_FAULT
+    assert duration is None
+    assert "did not start" in warnings[0]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("output", ["not json", '{"duration": 0.1}', "[1, 2]"])
+def test_helper_output_that_is_not_valid_is_a_fault(output):
+    result, _duration, warnings = hardware_detect._run_probe_subprocess(
+        "imu",
+        1,
+        hardware_detect.PROBES["imu"],
+        timeout=5.0,
+        cmd=[sys.executable, "-c", f"print({output!r})"],
+    )
+    assert result == CHECK_FAULT
+    assert "not valid" in warnings[0]
+
+
+@pytest.mark.unit
+def test_real_helper_without_an_i2c_bus(monkeypatch, tmp_path):
+    """The real helper process on a computer without the bus: ABSENT."""
+    monkeypatch.setattr(hardware_detect, "I2C_DEV", str(tmp_path / "i2c-{}"))
+    checks = hardware_detect.check_devices(bus=1, timeout=10)
+    assert checks == {"charger": CHECK_ABSENT, "imu": CHECK_ABSENT}
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "transient",
     [OSError(errno.EREMOTEIO, "clock stretch NACK"), 0x00],

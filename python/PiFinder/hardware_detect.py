@@ -317,13 +317,22 @@ def _run_probe_subprocess(
             "--i2c-dev",
             I2C_DEV,
         ]
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        text=True,
-        env=_subprocess_env(),
-    )
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            env=_subprocess_env(),
+        )
+    except OSError as e:
+        # No process could start (no memory, no executable): a fault of the
+        # check, which must not stop the boot.
+        return (
+            CHECK_FAULT,
+            None,
+            [f"I2C check: probe helper did not start for 0x{probe.address:02x}: {e}"],
+        )
     try:
         stdout, _ = proc.communicate(timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -339,8 +348,15 @@ def _run_probe_subprocess(
             None,
             [f"I2C check: probe helper failed for 0x{probe.address:02x}"],
         )
-    data = json.loads(stdout)
-    return data["result"], data["duration"], data.get("warnings", [])
+    try:
+        data = json.loads(stdout)
+        return data["result"], data["duration"], data.get("warnings", [])
+    except (ValueError, KeyError, TypeError):
+        return (
+            CHECK_FAULT,
+            None,
+            [f"I2C check: probe helper output not valid for 0x{probe.address:02x}"],
+        )
 
 
 def _run_probe_in_thread(
