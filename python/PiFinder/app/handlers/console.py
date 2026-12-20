@@ -56,7 +56,8 @@ class ConsoleHandler:
 
     A [kind, text] list or tuple is a status message. "DEGRADED_OPS <part>"
     shows a warning and waits DEGRADED_SECONDS. Other text goes to the
-    console. With an empty queue the pass waits for the frame rate.
+    console. A message of another type goes to the log only. With an empty
+    queue the pass waits for the frame rate.
     `snapshot` gives the shared state snapshot of the current frame.
     """
 
@@ -75,8 +76,11 @@ class ConsoleHandler:
     def tick(self) -> None:
         try:
             console_msg = self.console_queue.get(block=False)
-            if isinstance(console_msg, (list, tuple)):
+            if isinstance(console_msg, (list, tuple)) and len(console_msg) >= 2:
                 show_status_message(self.menu_manager, self.console, console_msg)
+            elif not isinstance(console_msg, str):
+                # A fault in a child process must not stop the UI.
+                logger.warning("Skipped a console message: %r", console_msg)
             elif console_msg.startswith("DEGRADED_OPS"):
                 self.menu_manager.message(
                     degraded_message(console_msg), DEGRADED_SECONDS

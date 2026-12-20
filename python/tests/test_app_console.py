@@ -83,7 +83,13 @@ def test_an_empty_queue_waits_for_the_frame_rate_with_the_current_snapshot(rig):
     rig.console.write.assert_not_called()
 
 
-def test_a_message_of_another_type_raises(rig):
-    rig.messages.put(7)
-    with pytest.raises(AttributeError):
-        rig.handler.tick()
+@pytest.mark.parametrize("message", [7, None, b"bytes", ["WARNING"], ()])
+def test_a_bad_message_is_logged_and_skipped(rig, caplog, message):
+    rig.messages.put(message)
+    rig.messages.put("next")
+    rig.handler.tick()
+    assert "Skipped a console message" in caplog.text
+    rig.menu_manager.message.assert_not_called()
+    rig.console.write.assert_not_called()
+    rig.handler.tick()
+    rig.console.write.assert_called_once_with("next")
