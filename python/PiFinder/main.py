@@ -29,7 +29,6 @@ import argparse
 import pickle
 from pathlib import Path
 from PIL import Image, ImageOps
-from multiprocessing import Process
 from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
@@ -62,6 +61,7 @@ from PiFinder.app.hardware import (
     select_hardware,
 )
 from PiFinder.app.power import PowerManager
+from PiFinder.app.processes import Lazy, Supervisor, build_process_specs
 from PiFinder.app.queues import Queues
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
@@ -88,19 +88,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("main")
 
-# Only the child processes use these modules. Each child loads its own module,
-# so the main process does not load tetra3, grpc or flask.
-run_web_server = lazy_import.lazy_function("PiFinder.server", "run_server")
-run_solver = lazy_import.lazy_function("PiFinder.solver", "solver")
-run_pos_server = lazy_import.lazy_function(
-    "PiFinder.telescope_server.lx200", "run_server"
-)
-run_mount_control = lazy_import.lazy_function(
-    "PiFinder.mount_client.control_indi", "run"
-)
-run_indi_device = lazy_import.lazy_function(
-    "PiFinder.telescope_server.indi_device", "run"
-)
+# Loads PiFinder.ui.align at the first call.
 align_on_radec = lazy_import.lazy_function("PiFinder.ui.align", "align_on_radec")
 
 # The UI uses these modules only after it shows the first screen.
@@ -441,23 +429,7 @@ def main(
     console_queue = queues.console
     keyboard_queue = queues.keyboard
     gps_queue = queues.gps
-    camera_command_queue = queues.camera_command
-    solver_queue = queues.solver
-    alignment_command_queue = queues.align_command
-    alignment_response_queue = queues.align_response
     ui_queue = queues.ui
-    keyboard_logqueue = queues.keyboard_log
-    gps_logqueue = queues.gps_log
-    camera_logqueue = queues.camera_log
-    solver_logqueue = queues.solver_log
-    server_logqueue = queues.server_log
-    posserver_logqueue = queues.posserver_log
-    integrator_logqueque = queues.integrator_log
-    imu_logqueue = queues.imu_log
-    battery_logqueue = queues.battery_log
-    sound_logqueue = queues.sound_log
-    mountcontrol_logqueue = queues.mountcontrol_log
-    indidevice_logqueue = queues.indidevice_log
 
     # Refuse to start if another instance is already running. A second copy
     # would otherwise boot and let its subsystems (web/pos-server ports, cedar
@@ -562,212 +534,28 @@ def main(
             except OSError:
                 pass
 
-        # spawn gps service....
-        console.write("   GPS")
-        console.update()
-        logger.info("   GPS")
-        gps_process = Process(
-            name="GPS",
-            target=profile.gps_monitor.gps_monitor,
-            args=(
-                gps_queue,
-                console_queue,
-                gps_logqueue,
-            ),
+        # Start the child processes. The shared camera image is made just
+        # before the camera process starts.
+        shared_image = Lazy(
+            lambda: manager.NewImage("RGB", (512, 512))  # type: ignore[attr-defined]
         )
-        gps_process.start()
-        console.set_shared_state(shared_state)
-
-        # spawn keyboard service....
-        console.write("   Keyboard")
-        logger.info("   Keyboard")
-        console.update()
-        keyboard_process = Process(
-            name="Keyboard",
-            target=profile.keyboard.run_keyboard,  # type: ignore[union-attr]
-            args=(keyboard_queue, shared_state, keyboard_logqueue),
-        )
-        keyboard_process.start()
-        if script_name:
-            script_path = str(utils.pifinder_dir / "scripts" / f"{script_name}.pfs")
-            p = Process(
-                name="Script",
-                target=keyboard_interface.KeyboardInterface.run_script,
-                args=(script_path, keyboard_queue, keyboard_logqueue),
-            )
-            p.start()
-
-        # Web server
-        console.write("   Webserver")
-        logger.info("   Webserver")
-        console.update()
-
-        server_process = Process(
-            name="Webserver",
-            target=run_web_server,
-            args=(
-                keyboard_queue,
-                ui_queue,
-                gps_queue,
+        supervisor = Supervisor(
+            build_process_specs(
+                profile,
+                queues,
                 shared_state,
-                server_logqueue,
-                verbose,
+                shared_image,
+                console,
+                cfg,
                 display_device.resolution,
-            ),
-        )
-        server_process.start()
-
-        console.write("   Camera")
-        logger.info("   Camera")
-        console.update()
-        camera_image = manager.NewImage("RGB", (512, 512))  # type: ignore[attr-defined]
-        image_process = Process(
-            name="Camera",
-            target=profile.camera.get_images,  # type: ignore[union-attr]
-            args=(
-                shared_state,
-                camera_image,
-                camera_command_queue,
-                console_queue,
-                camera_logqueue,
-            ),
-        )
-        image_process.start()
-        time.sleep(1)
-
-        # IMU
-        console.write("   IMU")
-        logger.info("   IMU")
-        console.update()
-        # A bad or absent IMU can hold the I2C bus, so the IMU process
-        # does not read it. The warning below names the part.
-        imu_kwargs = {} if profile.capabilities.imu_usable else {"use_sensor": False}
-        imu_process = Process(
-            name="IMU",
-            target=profile.imu.imu_monitor,
-            args=(shared_state, console_queue, imu_logqueue),
-            kwargs=imu_kwargs,
-        )
-        imu_process.start()
-        for part in profile.capabilities.degraded_parts():
-            console_queue.put(f"DEGRADED_OPS {part}")
-
-        # Battery monitor (rev4 BQ25895 only; read-only telemetry)
-        if profile.capabilities.has_bq25895:
-            console.write("   Battery")
-            logger.info("   Battery")
-            console.update()
-            battery_process = Process(
-                name="Battery",
-                target=profile.battery.battery_monitor,  # type: ignore[union-attr]
-                args=(shared_state, console_queue, ui_queue, battery_logqueue),
+                script_name=script_name,
+                verbose=verbose,
+                sky_sim=sky_sim,
             )
-            battery_process.start()
-
-        # Sound / earcons (rev4 buzzer only; real hardware only — there is no
-        # PWM to drive under -fh, so dev stays silent and sound_queue is None).
-        # request() no-ops on the None queue (see PiFinder.sound).
+        )
+        supervisor.start_all(console)
+        camera_image = shared_image()
         sound_queue = queues.sound
-        sound_process = None
-        if profile.capabilities.has_buzzer and profile.platform == "Pi":
-            console.write("   Sound")
-            logger.info("   Sound")
-            console.update()
-            sound_queue = queues.open_sound()
-            sound_process = Process(
-                name="Sound",
-                target=sound.sound_monitor,
-                args=(sound_queue, shared_state, sound_logqueue),
-            )
-            sound_process.start()
-            # Push the configured level (applied silently), then the startup
-            # cue. Restarts are intentionally not distinguished — every boot
-            # plays STARTUP.
-            sound_queue.put(SetVolume(cfg.get_option("sound_volume")))
-            sound.request(sound_queue, Earcon.STARTUP)
-
-        # Solver
-        console.write("   Solver")
-        logger.info("   Solver")
-        console.update()
-        solver_process = Process(
-            name="Solver",
-            target=run_solver,
-            args=(
-                shared_state,
-                solver_queue,
-                camera_image,
-                console_queue,
-                solver_logqueue,
-                alignment_command_queue,
-                alignment_response_queue,
-                camera_command_queue,  # For raw SQM capture
-                verbose,
-            ),
-        )
-        solver_process.start()
-
-        # Integrator
-        console.write("   Integrator")
-        logger.info("   Integrator")
-        console.update()
-        integrator_process = Process(
-            name="Integrator",
-            target=profile.integrator.integrator,
-            args=(
-                shared_state,
-                solver_queue,
-                console_queue,
-                integrator_logqueque,
-                verbose,
-            ),
-            kwargs={
-                "command_queue": integrator_command_queue,
-                "camera_command_queue": camera_command_queue,
-                "sky_sim": sky_sim,
-            },
-        )
-        integrator_process.start()
-
-        # Server
-        console.write("  POS Server")
-        logger.info("  POS Server")
-        console.update()
-        posserver_process = Process(
-            name="SkySafariServer",
-            target=run_pos_server,
-            args=(shared_state, ui_queue, posserver_logqueue),
-        )
-        posserver_process.start()
-
-        # Mount control (INDI). The process reads its settings from the
-        # config, is idle while mount control is off, and applies changed
-        # settings on reload_config.
-        console.write("  Mount Control")
-        logger.info("  Mount Control")
-        console.update()
-        mountcontrol_process = Process(
-            name="MountControl",
-            target=run_mount_control,
-            args=(
-                mountcontrol_queue,
-                console_queue,
-                shared_state,
-                mountcontrol_logqueue,
-            ),
-        )
-        mountcontrol_process.start()
-
-        # The PiFinder INDI device for INDI clients such as SkySafari 7.
-        console.write("  INDI Device")
-        logger.info("  INDI Device")
-        console.update()
-        indidevice_process = Process(
-            name="IndiDevice",
-            target=run_indi_device,
-            args=(shared_state, mountcontrol_queue, ui_queue, indidevice_logqueue),
-        )
-        indidevice_process.start()
 
         # Initialize Catalogs
         console.write("   Catalogs")
@@ -1350,49 +1138,7 @@ def main(
             except queue.Empty:
                 pass
 
-            logger.info("\tKeyboard...")
-            try:
-                while True:
-                    keyboard_queue.get(block=False)
-            except queue.Empty:
-                keyboard_process.join()
-
-            logger.info("\tServer...")
-            server_process.join()
-
-            logger.info("\tPos Server...")
-            posserver_process.join()
-
-            logger.info("\tMount Control...")
-            mountcontrol_queue.put({"type": "exit"})
-            mountcontrol_process.join(timeout=5)
-            if mountcontrol_process.is_alive():
-                mountcontrol_process.terminate()
-                mountcontrol_process.join()
-
-            logger.info("\tINDI Device...")
-            indidevice_process.terminate()
-
-            logger.info("\tGPS...")
-            gps_process.terminate()
-
-            logger.info("\tImaging...")
-            image_process.join()
-
-            logger.info("\tIMU...")
-            imu_process.join()
-
-            logger.info("\tIntegrator...")
-            integrator_process.join()
-
-            logger.info("\tSolver...")
-            solver_process.join()
-
-            if sound_process is not None:
-                logger.info("\tSound...")
-                # SIGTERM -> the player's finally silences/releases the buzzer.
-                sound_process.terminate()
-                sound_process.join()
+            supervisor.stop_all()
 
             state_reader.close()
             snapshot_block.close()
