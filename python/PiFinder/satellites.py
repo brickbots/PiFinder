@@ -23,12 +23,12 @@ import re
 import tempfile
 import threading
 import time
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Optional
+from typing import IO, Any, Callable, Iterable, Iterator, Optional
 
 import numpy as np
 import requests
@@ -565,10 +565,10 @@ class GroupRefresh:
         return dict(self.errors).get(group, "")
 
 
+# One download at a time: this lock for the threads of this process, the lock
+# file for the other process (the device and the web server both download).
 _download_lock = threading.Lock()
-# The result of the last run of refresh_groups. A run that waited for the
-# lock reads it. Only the holder of _download_lock reads or writes it.
-_last_refresh: Optional[GroupRefresh] = None
+DOWNLOAD_LOCK_NAME = "download.lock"
 
 
 def forced_download_wait(
@@ -615,28 +615,25 @@ def refresh_groups(
     file age decides. With ``force`` each group downloads, except a group
     that ``forced_download_wait`` refuses.
 
-    When another download runs, the result is "busy". With ``wait`` the call
-    waits for that download instead. A group that the other download got or
-    failed to get counts as downloaded or failed in this result, so the
-    caller gets a real result and the group does not download again.
+    When another download runs, in this process or in the other one, the
+    result is "busy". With ``wait`` the call waits for that download instead.
+    A group that the other download got or failed to get counts as
+    downloaded or failed in this result, so the caller gets a real result
+    and the group does not download again.
     """
-    global _last_refresh
-    earlier: Optional[GroupRefresh] = None
-    if not _download_lock.acquire(blocking=False):
-        if not wait:
-            return GroupRefresh("busy")
-        started = time.monotonic()
-        _download_lock.acquire()
-        now += timedelta(seconds=time.monotonic() - started)
-        earlier = _last_refresh
-    try:
-        result = _refresh_groups_locked(
-            now, force, directory, progress_callback, on_start, groups, earlier
+    lock_file = directory / DOWNLOAD_LOCK_NAME
+    before: Optional[dict[str, GroupStatus]] = None
+    with ExitStack() as stack:
+        if not stack.enter_context(_file_lock(lock_file, _download_lock, wait=False)):
+            if not wait:
+                return GroupRefresh("busy")
+            before = load_download_status(directory)
+            started = time.monotonic()
+            stack.enter_context(_file_lock(lock_file, _download_lock))
+            now += timedelta(seconds=time.monotonic() - started)
+        return _refresh_groups_locked(
+            now, force, directory, progress_callback, on_start, groups, before
         )
-        _last_refresh = result
-        return result
-    finally:
-        _download_lock.release()
 
 
 def _refresh_groups_locked(
@@ -646,34 +643,40 @@ def _refresh_groups_locked(
     progress_callback: Optional[Callable[[Optional[int]], None]],
     on_start: Optional[Callable[[], None]],
     groups: Optional[Iterable[str]],
-    earlier: Optional[GroupRefresh],
+    before: Optional[dict[str, GroupStatus]],
 ) -> GroupRefresh:
-    """The work of ``refresh_groups``, with the lock held. ``earlier`` is
-    the result of the download that this call waited for, or None."""
+    """The work of ``refresh_groups``, with the lock held. After a wait for
+    another download, ``before`` is the download status from before the
+    wait: an entry that is different now has the result of that download."""
     if groups is None:
         groups = selected_groups(directory)
     groups = tuple(groups)
     if not groups:
         return GroupRefresh("no_groups")
     waits = forced_download_wait(now, directory, groups)
-    earlier_done = earlier.downloaded if earlier is not None else ()
-    earlier_errors = dict(earlier.errors) if earlier is not None else {}
-    earlier_failed = earlier.failed if earlier is not None else ()
+    other = {
+        group: entry
+        for group, entry in load_download_status(directory).items()
+        if before is not None and entry != before.get(group)
+    }
     wanted = []
     refused = []
     downloaded = []
     failed = []
     errors = []
     for group in groups:
+        other_result = other[group].result if group in other else None
         needed, reason = group_download_needed(group, now, directory)
-        if needed or (force and waits[group] <= 0):
+        if other_result == RESULT_OK:
+            # The other download got the group during the wait: no second
+            # request, also when the two clock readings are close.
+            downloaded.append(group)
+        elif needed or (force and waits[group] <= 0):
             logger.info("Satellite group %s: %s", group, reason)
             wanted.append(group)
-        elif group in earlier_done:
-            downloaded.append(group)
-        elif group in earlier_failed:
+        elif other_result == RESULT_FAILED:
             failed.append(group)
-            errors.append((group, earlier_errors.get(group, "")))
+            errors.append((group, other[group].error))
         elif force:
             refused.append((group, waits[group]))
     wait = min((seconds for _group, seconds in refused), default=0.0)
@@ -798,17 +801,38 @@ def retry_wait_seconds(failures: int, server_answered: bool = False) -> float:
     return wait
 
 
+def _flock(lock: IO, wait: bool) -> bool:
+    """Lock the open file. Without ``wait``, False when another open file
+    has the lock."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
 @contextmanager
-def _file_lock(path: Path, thread_lock: threading.Lock) -> Iterator[None]:
+def _file_lock(
+    path: Path, thread_lock: threading.Lock, wait: bool = True
+) -> Iterator[bool]:
     """Keep the threads of this process apart with ``thread_lock``, and the
-    processes (the device and the web server) with the lock file ``path``."""
+    processes (the device and the web server) with the lock file ``path``.
+
+    The value is True when the caller has the lock. Without ``wait`` it is
+    False when a thread or a process has the lock.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    with thread_lock, open(path, "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    with ExitStack() as held:
+        locked = thread_lock.acquire(blocking=wait)
+        if locked:
+            held.callback(thread_lock.release)
+            lock = held.enter_context(open(path, "a"))
+            locked = _flock(lock, wait)
+            if locked:
+                held.callback(fcntl.flock, lock, fcntl.LOCK_UN)
+            else:
+                held.close()
+        yield locked
 
 
 def _update_status(directory: Path, group: str, change: Callable) -> None:
@@ -981,7 +1005,7 @@ _user_file_lock = threading.Lock()
 USER_DATA_LOCK_NAME = "user_data.lock"
 
 
-def _user_data_lock(directory: Path) -> AbstractContextManager[None]:
+def _user_data_lock(directory: Path) -> AbstractContextManager[bool]:
     """Keep a read and a write of the user files apart."""
     return _file_lock(directory / USER_DATA_LOCK_NAME, _user_file_lock)
 
