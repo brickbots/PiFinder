@@ -32,7 +32,6 @@ from PIL import Image, ImageOps
 from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
-from PiFinder.i18n import N_
 from PiFinder import config
 from PiFinder.telescope_server import goto_target
 from PiFinder import utils
@@ -51,10 +50,10 @@ from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.calc_utils import sf_utils
 from PiFinder.sky_sim import SKY_SIM_COMMANDS, angular_distance
-from PiFinder.state_utils import sleep_for_framerate
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
 from PiFinder.app.backlight import Backlight
+from PiFinder.app.handlers.console import ConsoleHandler
 from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.hardware import (
     HardwareProfile,
@@ -128,20 +127,6 @@ def apply_test_mode_gps(shared_state, location, console):
         location.lon,
         location.altitude,
     )
-
-
-# The warning after the start for each part that the startup check or a
-# process reports with "DEGRADED_OPS <part>".
-DEGRADED_MESSAGES = {
-    "IMU": N_("IMU fault\nCheck Status"),
-    "BATT": N_("Battery fault\nCheck Status"),
-}
-
-
-def degraded_message(console_msg: str) -> str:
-    """The translated warning for a "DEGRADED_OPS <part>" message."""
-    part = console_msg.removeprefix("DEGRADED_OPS").strip()
-    return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
 
 
 def rollback_cause(notice: Path) -> str:
@@ -280,8 +265,6 @@ LONG_NUMBER_CODES = {
 
 # A tour object selects the observing list object within this distance.
 TOUR_SELECT_DEG = 0.5
-# Seconds on screen of a [kind, text] console message, by kind.
-STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
 
@@ -335,18 +318,6 @@ def select_tour_object(target: dict, ui_state, menu_manager) -> bool:
         }
     )
     return True
-
-
-def show_status_message(menu_manager, console, message) -> None:
-    """Show a [kind, text] message from a worker process on the screen,
-    and keep it in the console log. Kinds: "WARNING" (a fault) and
-    "MOUNT" (mount control progress)."""
-    kind, text = str(message[0]), str(message[1])
-    console.write(f"{kind}: {text}")
-    # The mount page shows mount progress in its status band.
-    if kind == "MOUNT" and getattr(menu_manager.stack[-1], "shows_mount_status", False):
-        return
-    menu_manager.message(text, STATUS_MESSAGE_SECONDS.get(kind, 2.0))
 
 
 def main(
@@ -583,6 +554,10 @@ def main(
         gps_pending: dict = {}
         gps_last_push = {"satellites": 0.0, "comms": 0.0}
 
+        console_handler = ConsoleHandler(
+            console_queue, menu_manager, console, lambda: UIModule.snapshot
+        )
+
         # Start of main except handler / loop
         try:
             while True:
@@ -591,19 +566,7 @@ def main(
                     pygame_input.tick()
 
                 # Console
-                try:
-                    console_msg = console_queue.get(block=False)
-                    if isinstance(console_msg, (list, tuple)):
-                        show_status_message(menu_manager, console, console_msg)
-                    elif console_msg.startswith("DEGRADED_OPS"):
-                        menu_manager.message(degraded_message(console_msg), 5)
-                        time.sleep(5)
-                    else:
-                        console.write(console_msg)
-                except queue.Empty:
-                    # Frame-rate-limit the main loop; sleep_for_framerate also
-                    # handles power-save by sleeping longer when asleep.
-                    sleep_for_framerate(UIModule.snapshot)
+                console_handler.tick()
 
                 # One read of the shared state for this frame. Screens read
                 # it from UIModule.snapshot.

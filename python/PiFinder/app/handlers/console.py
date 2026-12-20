@@ -1,0 +1,90 @@
+"""The console queue: the start messages, the warnings of the child
+processes and the status messages."""
+
+import logging
+import queue
+import time
+from typing import TYPE_CHECKING, Any, Callable
+
+import PiFinder.i18n  # noqa: F401
+from PiFinder.i18n import N_
+from PiFinder.state_utils import sleep_for_framerate
+
+# Mypy i8n fix
+if TYPE_CHECKING:
+
+    def _(a) -> Any:
+        return a
+
+
+logger = logging.getLogger("main")
+
+# The warning after the start for each part that the startup check or a
+# process reports with "DEGRADED_OPS <part>".
+DEGRADED_MESSAGES = {
+    "IMU": N_("IMU fault\nCheck Status"),
+    "BATT": N_("Battery fault\nCheck Status"),
+}
+
+# Seconds on screen of a [kind, text] console message, by kind.
+STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
+
+# Seconds on screen of a DEGRADED_OPS warning. The loop waits as long.
+DEGRADED_SECONDS = 5
+
+
+def degraded_message(console_msg: str) -> str:
+    """The translated warning for a "DEGRADED_OPS <part>" message."""
+    part = console_msg.removeprefix("DEGRADED_OPS").strip()
+    return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
+
+
+def show_status_message(menu_manager: Any, console: Any, message: Any) -> None:
+    """Show a [kind, text] message from a worker process on the screen,
+    and keep it in the console log. Kinds: "WARNING" (a fault) and
+    "MOUNT" (mount control progress)."""
+    kind, text = str(message[0]), str(message[1])
+    console.write(f"{kind}: {text}")
+    # The mount page shows mount progress in its status band.
+    if kind == "MOUNT" and getattr(menu_manager.stack[-1], "shows_mount_status", False):
+        return
+    menu_manager.message(text, STATUS_MESSAGE_SECONDS.get(kind, 2.0))
+
+
+class ConsoleHandler:
+    """Takes one message from the console queue each pass.
+
+    A [kind, text] list or tuple is a status message. "DEGRADED_OPS <part>"
+    shows a warning and waits DEGRADED_SECONDS. Other text goes to the
+    console. With an empty queue the pass waits for the frame rate.
+    `snapshot` gives the shared state snapshot of the current frame.
+    """
+
+    def __init__(
+        self,
+        console_queue: Any,
+        menu_manager: Any,
+        console: Any,
+        snapshot: Callable[[], Any],
+    ) -> None:
+        self.console_queue = console_queue
+        self.menu_manager = menu_manager
+        self.console = console
+        self.snapshot = snapshot
+
+    def tick(self) -> None:
+        try:
+            console_msg = self.console_queue.get(block=False)
+            if isinstance(console_msg, (list, tuple)):
+                show_status_message(self.menu_manager, self.console, console_msg)
+            elif console_msg.startswith("DEGRADED_OPS"):
+                self.menu_manager.message(
+                    degraded_message(console_msg), DEGRADED_SECONDS
+                )
+                time.sleep(DEGRADED_SECONDS)
+            else:
+                self.console.write(console_msg)
+        except queue.Empty:
+            # Frame-rate-limit the main loop; sleep_for_framerate also
+            # handles power-save by sleeping longer when asleep.
+            sleep_for_framerate(self.snapshot())
