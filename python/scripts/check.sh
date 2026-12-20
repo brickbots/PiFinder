@@ -28,6 +28,13 @@ run_pytest() {
     HOME="$test_home" pytest "$@"
 }
 
+# The unit and integration tests run in parallel worker processes, one for
+# each CPU (pytest-xdist). A test file stays in one worker, so a module
+# fixture starts once. PYTEST_WORKERS=0 runs them in one process.
+run_pytest_parallel() {
+    run_pytest -n "${PYTEST_WORKERS:-auto}" --dist loadfile "$@"
+}
+
 run_stage() {
     case "$1" in
         lint)
@@ -37,9 +44,9 @@ run_stage() {
         format) ruff format . ;;
         types) mypy PiFinder ;;
         smoke) run_pytest -m smoke ;;
-        unit) run_pytest -m unit ;;
+        unit) run_pytest_parallel -m unit ;;
         # The web tests need a Selenium grid and a running PiFinder.
-        integration) run_pytest -m integration --ignore-glob='tests/test_web_*' ;;
+        integration) run_pytest_parallel -m integration --ignore-glob='tests/test_web_*' ;;
         # The integration stage skips these tests when indiserver is not on
         # PATH. This stage puts the device's INDI on PATH.
         indi)
