@@ -1,4 +1,5 @@
-"""The power manager: sleep, wake, screen off and the keypad heartbeat.
+"""The power manager (PiFinder.app.power): sleep, wake, screen off and
+the keypad heartbeat.
 
 The tests use a fake clock, a fake display, a fake keypad PWM and a fake
 IMU reading. They record the calls to the display, the keypad PWM, the
@@ -10,9 +11,8 @@ from unittest.mock import Mock, call
 
 import pytest
 
-from PiFinder import main
+from PiFinder.app import power
 from PiFinder.app.backlight import Backlight
-from PiFinder.ui.base import UIModule
 
 pytestmark = pytest.mark.unit
 
@@ -57,11 +57,12 @@ def rig(monkeypatch):
     cfg = FakeConfig()
     shared_state = Mock()
     imu = {"value": None}
-    monkeypatch.setattr(main, "time", clock)
-    monkeypatch.setattr(UIModule, "snapshot", SimpleNamespace(imu=lambda: imu["value"]))
+    monkeypatch.setattr(power, "time", clock)
     backlight = Backlight(display)
     backlight.keypad_pwm = pwm
-    power_manager = main.PowerManager(cfg, shared_state, backlight)
+    power_manager = power.PowerManager(
+        cfg, shared_state, backlight, lambda: imu["value"]
+    )
     return SimpleNamespace(
         pm=power_manager,
         backlight=backlight,
