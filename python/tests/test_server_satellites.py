@@ -14,12 +14,14 @@ from PiFinder import server as server_module
 from PiFinder.state import UIState
 from PiFinder.utils import satellite_data_dir
 from satellite_helpers import (
+    DECAYED_NORAD,
     GEO_TLE,
     ISS_NORAD,
     NOW,
     SAT_DATA as DATA,
     FakeDownloads,
     SatSharedState,
+    decaying_elements,
     make_catalog,
     make_old,
     seed_groups,
@@ -327,6 +329,16 @@ def test_geostationary_page_says_always_up(web):
     assert 'id="satellite_geostationary"' in page
     assert "Always up: alt" in page
     assert 'id="satellite_pass_table"' not in page
+
+
+@pytest.mark.unit
+def test_page_of_a_decayed_satellite_says_no_position(web):
+    client, _shared_state, directory = web
+    satellites.save_user_elements([decaying_elements(24.0)], directory)
+    response = client.get(f"/satellites/{DECAYED_NORAD}")
+    assert response.status_code == 200
+    assert 'id="satellite_no_position"' in response.get_data(as_text=True)
+    assert client.post(f"/satellites/show/{DECAYED_NORAD}").status_code == 302
 
 
 def status_rows(page: str) -> dict:

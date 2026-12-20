@@ -9,8 +9,6 @@ from types import SimpleNamespace
 
 import numpy as np
 import pytest
-from sgp4 import exporter
-from sgp4.api import WGS72, Satrec
 from sgp4.io import compute_checksum
 from skyfield.api import wgs84
 
@@ -25,12 +23,14 @@ from PiFinder.ui.fonts import Font
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.utils import pifinder_dir
 from satellite_helpers import (
+    DECAYED_NORAD,
     GEO_TLE,
     ISS_NORAD,
     NOW,
     SAT_DATA as DATA,
     FakeDownloads,
     SatSharedState,
+    decaying_elements,
     iss_elements,
     make_catalog,
     make_old,
@@ -311,31 +311,6 @@ def test_passes_in_progress_at_the_start_and_at_the_end_of_the_window():
     )
 
 
-def decaying_elements() -> satellites.SatElements:
-    """A satellite at 200 km with a very high drag term. SGP4 reports that
-    it decays some hours after its epoch."""
-    satrec = Satrec()
-    epoch = iss_elements().epoch + datetime.timedelta(days=0.5)
-    days = epoch - datetime.datetime(1949, 12, 31, tzinfo=datetime.timezone.utc)
-    satrec.sgp4init(
-        WGS72,
-        "i",
-        99999,
-        days.total_seconds() / 86400.0,
-        0.5,
-        0.0,
-        0.0,
-        0.001,
-        0.0,
-        0.9,
-        0.0,
-        0.0675,
-        0.0,
-    )
-    line1, line2 = exporter.export_tle(satrec)
-    return satellites.SatElements("DECAYED", 99999, line1, line2, "user")
-
-
 @pytest.mark.unit
 def test_element_set_that_sgp4_cannot_propagate_is_skipped(caplog):
     bad = satellites.TrackedSatellite.from_elements(decaying_elements())
@@ -346,6 +321,41 @@ def test_element_set_that_sgp4_cannot_propagate_is_skipped(caplog):
     assert len(found[1]) >= 2
     warnings = [r for r in caplog.records if r.levelname == "WARNING"]
     assert len(warnings) == 1 and "DECAYED" in warnings[0].getMessage()
+
+
+@pytest.mark.unit
+def test_a_decayed_satellite_has_no_position():
+    decayed = satellites.TrackedSatellite.from_elements(decaying_elements(24.0))
+    look = satellites.look(decayed, BRUSSELS, NOW)
+    assert not look.valid
+    assert np.isnan([look.alt, look.az, look.range_km]).all()
+    assert satellites.compass(look.az) == ""
+    assert satellites.radec_at(decayed, BRUSSELS, NOW) is None
+    # The same satellite before it decays.
+    before = NOW - datetime.timedelta(hours=12)
+    assert satellites.look(decayed, BRUSSELS, before).valid
+
+
+@pytest.mark.unit
+def test_a_decayed_satellite_has_no_position_in_the_catalog(catalog, tmp_path):
+    satellites.save_user_elements([decaying_elements(24.0)], tmp_path)
+    catalog.do_timed_task()
+    obj = next(o for o in catalog._get_objects() if o.sequence == DECAYED_NORAD)
+    assert obj.description == "No position\nElements not usable"
+    assert catalog.radec_of(DECAYED_NORAD, NOW) is None
+    # A satellite that had a position before: its next pass goes too.
+    obj.next_pass_ts = NOW.timestamp()
+    sat = catalog.tracked(DECAYED_NORAD)
+    look = satellites.look(sat, BRUSSELS, NOW)
+    catalog._update_object(obj, sat, look, datetime.timezone.utc, None)
+    assert obj.next_pass_ts is None
+    assert catalog.list_info_text(obj) == "--"
+
+    detail = web_satellites.satellite_detail(
+        DECAYED_NORAD, NOW, SatSharedState(NOW).location(), directory=tmp_path
+    )
+    assert detail["no_position"] and detail["now"] is None
+    assert detail["passes"] == []
 
 
 @pytest.mark.unit

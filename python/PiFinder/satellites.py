@@ -265,6 +265,12 @@ class SatLook:
     def visible(self) -> bool:
         return self.alt > 0 and self.sunlit and self.sun_alt < DARK_SUN_ALT_DEG
 
+    @property
+    def valid(self) -> bool:
+        """False when SGP4 cannot propagate the element set to this time:
+        the position is NaN."""
+        return math.isfinite(self.ra) and math.isfinite(self.dec)
+
 
 @dataclass
 class SatPass:
@@ -1549,7 +1555,9 @@ def _geometry_many(
     whole = np.floor(days)
     if array is None:
         array = satrec_array(sats)
-    _errors, teme_km, _velocity = array.sgp4(whole + UNIX_EPOCH_JD, days - whole)
+    errors, teme_km, _velocity = array.sgp4(whole + UNIX_EPOCH_JD, days - whole)
+    # SGP4 gives a position below the ground for a satellite that decayed.
+    teme_km[errors != 0] = np.nan
     # The rotation matrix goes from GCRS to TEME: use its transpose.
     sat_km = np.einsum("jim,nmj->inm", TEME.rotation_at(t), teme_km)
     relative_km = sat_km - topos.at(t).position.km[:, np.newaxis, :]
@@ -1710,10 +1718,16 @@ def seconds_until_set(
     return result
 
 
-def radec_at(sat: TrackedSatellite, topos, dt: datetime) -> tuple[float, float]:
-    """J2000 RA/Dec in degrees only: cheap enough for every UI frame."""
+def radec_at(
+    sat: TrackedSatellite, topos, dt: datetime
+) -> Optional[tuple[float, float]]:
+    """J2000 RA/Dec in degrees only: cheap enough for every UI frame. None
+    when SGP4 cannot propagate the element set to ``dt``."""
     t = sf_utils.ts.from_datetime(_as_utc(dt))
-    ra, dec, _ = (sat.satellite - topos).at(t).radec()
+    position = (sat.satellite - topos).at(t)
+    if position.message is not None:
+        return None
+    ra, dec, _ = position.radec()
     return float(ra._degrees), float(dec.degrees)
 
 
@@ -2234,4 +2248,7 @@ AZ_NAMES = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
 
 def compass(az: float) -> str:
+    """The compass point nearest to an azimuth. "" for NaN."""
+    if not math.isfinite(az):
+        return ""
     return AZ_NAMES[int(((az % 360.0) + 22.5) // 45.0) % 8]
