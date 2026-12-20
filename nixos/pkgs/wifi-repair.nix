@@ -17,8 +17,9 @@
 #    ranges of the ext4 where btrfs keeps its superblocks, and it can store
 #    wrong checksums for the moved data. The data on the card is correct, but
 #    each read gives an I/O error, so the image does not mount.
-# When no source can be read, or NetworkManager does not answer, the script
-# does not mark the repair as done, and the next start tries again.
+# When no source can be read, NetworkManager does not answer, or no keyfile
+# can be written, the script does not mark the repair as done, and the next
+# start tries again.
 #
 # The journal of the migration system is in RAM only, so each message also
 # goes to PiFinder_data/logs/network.log.
@@ -70,16 +71,28 @@ pkgs.writeShellApplication {
     }
 
     # Mounts the ext4 image $1. A file in a range with wrong checksums can
-    # be there and still not be readable, so read both files.
+    # be there and still not be readable, so read both files; any error
+    # other than a missing file fails the mount.
     mount_image() {
-      local f
+      local f err
       mnt=$(mktemp -d)
-      if mount -t ext4 -o ro,loop,noload "$1" "$mnt" 2>/dev/null; then
+      if err=$(LC_ALL=C mount -t ext4 -o ro,loop,noload "$1" "$mnt" 2>&1); then
         for f in "$mnt/etc/wpa_supplicant/wpa_supplicant.conf" "$mnt/etc/hostapd/hostapd.conf"; do
-          [ ! -e "$f" ] || cat "$f" > /dev/null 2>&1 || { f=""; break; }
+          if ! err=$(LC_ALL=C cat "$f" 2>&1 >/dev/null); then
+            case "$err" in
+              *"No such file or directory"*) ;;
+              *)
+                log "cannot read ''${f#"$mnt"} in $1: ''${err//$'\n'/; }"
+                f=""
+                break
+                ;;
+            esac
+          fi
         done
         [ -z "$f" ] || return 0
         umount "$mnt" 2>/dev/null || true
+      else
+        log "cannot mount $1: ''${err//$'\n'/; }"
       fi
       rmdir "$mnt" 2>/dev/null || true
       mnt=""
@@ -96,19 +109,31 @@ pkgs.writeShellApplication {
     # gives the place of that address on the card. An extent is in one
     # piece on the card.
     repair_copy() {
-      local dev blocks extents range first count lstart pstart len a b phys
-      dev=$(findmnt -no SOURCE -T "$image") || return 1
+      local dev blocks extents range first count lstart pstart len a b phys err
+      if ! dev=$(findmnt -no SOURCE -T "$image"); then
+        log "repair copy: cannot find mount source for $image"
+        return 1
+      fi
       dev=''${dev%%\[*}
-      [ -b "$dev" ] || return 1
+      if [ ! -b "$dev" ]; then
+        log "repair copy: $dev is not a block device"
+        return 1
+      fi
       rm -f "$copy"
-      cp --reflink=always "$image" "$copy" 2>/dev/null || return 1
+      if ! err=$(LC_ALL=C cp --reflink=always "$image" "$copy" 2>&1); then
+        log "repair copy: reflink copy of $image failed: ''${err//$'\n'/; }"
+        return 1
+      fi
       chmod 600 "$copy" || return 1
       blocks=$(( $(stat -c %s "$copy") / 4096 ))
       # One line per extent, in blocks of 4 KiB: the place in the file, the
       # btrfs address, the length.
       extents=$(filefrag -v -b4096 "$copy" 2>/dev/null \
-        | awk '/^ *[0-9]+:/ { gsub(/\.\.|:/, " "); print $2, $4, $6 }') || return 1
-      [ -n "$extents" ] || return 1
+        | awk '/^ *[0-9]+:/ { gsub(/\.\.|:/, " "); print $2, $4, $6 }') || true
+      if [ -z "$extents" ]; then
+        log "repair copy: filefrag gave no extents for $copy"
+        return 1
+      fi
       for range in "0 256" "16384 16" "67108864 16"; do
         read -r first count <<< "$range"
         [ "$first" -lt "$blocks" ] || continue
@@ -117,10 +142,16 @@ pkgs.writeShellApplication {
           b=$(( lstart + len < first + count ? lstart + len : first + count ))
           [ "$a" -lt "$b" ] || continue
           phys=$(btrfs-map-logical -l $(( (pstart + a - lstart) * 4096 )) "$dev" 2>/dev/null \
-            | awk '!found && match($0, / physical ([0-9]+) device /, m) { print m[1]; found = 1 }') || return 1
-          if [ -z "$phys" ] || [ $(( phys % 4096 )) -ne 0 ]; then return 1; fi
-          dd if="$dev" of="$copy" bs=4096 skip=$(( phys / 4096 )) seek="$a" \
-            count=$(( b - a )) conv=notrunc status=none || return 1
+            | awk '!found && match($0, / physical ([0-9]+) device /, m) { print m[1]; found = 1 }') || true
+          if [ -z "$phys" ] || [ $(( phys % 4096 )) -ne 0 ]; then
+            log "repair copy: cannot map logical offset $(( (pstart + a - lstart) * 4096 )) on $dev"
+            return 1
+          fi
+          if ! err=$(LC_ALL=C dd if="$dev" of="$copy" bs=4096 skip=$(( phys / 4096 )) seek="$a" \
+            count=$(( b - a )) conv=notrunc status=none 2>&1); then
+            log "repair copy: dd failed for blocks $a..$b: ''${err//$'\n'/; }"
+            return 1
+          fi
         done <<< "$extents"
       done
     }
@@ -149,7 +180,8 @@ pkgs.writeShellApplication {
       exit 0
     fi
 
-    # 0: the repair is done. 75: NetworkManager did not answer.
+    # 0: the repair is done. 75: retry at the next start (NetworkManager
+    # did not answer, or no keyfile could be written).
     rc=0
     PYTHONPATH=${modules} ${pkgs.python3Minimal}/bin/python3 -B -P -m PiFinder.wifi_repair \
       --wpa-conf "$wpa" --hostapd-conf "$hostapd" --state "$state" \
@@ -157,7 +189,10 @@ pkgs.writeShellApplication {
     case "$rc" in
       0) finish ;;
       75) exit 0 ;;
-      *) exit "$rc" ;;
+      *)
+        log "wifi_repair exited with code $rc; the next start tries again"
+        exit "$rc"
+        ;;
     esac
   '';
 }

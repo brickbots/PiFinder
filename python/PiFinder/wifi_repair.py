@@ -21,7 +21,7 @@ the rules for a name and a password. nixos/pkgs/wifi-repair.nix finds the Pi
 OS files and starts this script.
 
 Exit code 0: the repair is done. Exit code 75: NetworkManager did not answer,
-and the next start must try again.
+or no keyfile could be written, and the next start must try again.
 
 Standard library only: the migration system runs it with a Python that has no
 packages.
@@ -236,10 +236,11 @@ def repair(
         written[new_uuid] = name
     if networks and not written:
         log(
-            f"no keyfile could be written for {len(networks)} networks;"
-            " the converted networks stay"
+            f"no keyfile could be written for {len(networks)} networks"
+            f" in {connections}; the converted networks stay and the next"
+            " start tries again"
         )
-        return 0
+        return EXIT_RETRY
 
     for start in range(0, len(old), _DELETE_GROUP):
         group = old[start : start + _DELETE_GROUP]

@@ -273,13 +273,15 @@ class TestRepair:
         run = FakeNetworkManager(card.connections, loaded=["old-2"])
         card.connections.chmod(0o500)
         try:
-            assert card.repair(run) == 0
+            assert card.repair(run) == wifi_repair.EXIT_RETRY
         finally:
             card.connections.chmod(0o700)
         assert (card.connections / "Home.nmconnection").read_bytes() == old
         assert run.called("nmcli", "connection") == []
+        assert any("no keyfile for Home:" in line for line in card.lines)
         assert card.lines[-1] == (
-            "no keyfile could be written for 2 networks; the converted networks stay"
+            f"no keyfile could be written for 2 networks in {card.connections};"
+            " the converted networks stay and the next start tries again"
         )
 
     def test_networkmanager_refuses_a_keyfile(self, card):
