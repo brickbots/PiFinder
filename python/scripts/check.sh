@@ -62,7 +62,7 @@ run_stage() {
             if [ "$speed" != 1 ]; then
                 clock=(env LD_PRELOAD="$faketime/lib/libfaketimeMT.so.1" FAKETIME="+0 x$speed")
             fi
-            PATH="$indi/bin:$PATH" "${clock[@]}" env HOME="$test_home" \
+            PATH="$indi/bin:$PATH" "${clock[@]}" env HOME="$test_home" PIFINDER_TEST_HOME="$test_home" \
                 pytest -n "${PYTEST_WORKERS:-4}" --dist load -m integration \
                 tests/mount_client/test_mountcontrol_indi.py \
                 tests/mount_client/test_indi_client.py \
