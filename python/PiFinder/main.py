@@ -38,15 +38,10 @@ from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.state_snapshot import SnapshotBlock, StateReader, attach_writer
 
+from PiFinder.app.app import App
 from PiFinder.app.backlight import Backlight
-from PiFinder.app.handlers.battery import BatteryWatch
-from PiFinder.app.handlers.console import ConsoleHandler
-from PiFinder.app.handlers.debug_dump import DebugDump
-from PiFinder.app.handlers.gps import GpsHandler, apply_test_mode_gps
-from PiFinder.app.handlers.keys import BrightnessKeys, KeyDispatcher, Screenshot
+from PiFinder.app.handlers.gps import apply_test_mode_gps
 from PiFinder.app.handlers.pygame_input import PygameInput
-from PiFinder.app.handlers.sky_sim_tour import SkySimTour
-from PiFinder.app.handlers.ui_commands import UiCommands
 from PiFinder.app.hardware import (
     HardwareProfile,
     HardwareSelectionError,
@@ -183,10 +178,6 @@ def main(
     """
     # The log sink reads only the log queues that exist when it starts.
     queues = Queues.create(log_helper)
-    console_queue = queues.console
-    keyboard_queue = queues.keyboard
-    gps_queue = queues.gps
-    ui_queue = queues.ui
 
     # Refuse to start if another instance is already running. A second copy
     # would otherwise boot and let its subsystems (web/pos-server ports, cedar
@@ -208,8 +199,6 @@ def main(
     logger.info("PiFinder running on %s, %s, %s", os_detail, platform, arch)
 
     # init UI Modes
-    integrator_command_queue = queues.integrator_command
-    mountcontrol_queue = queues.mountcontrol
     command_queues = queues.command_queues()
     cfg = config.Config()
 
@@ -309,7 +298,6 @@ def main(
         )
         supervisor.start_all(console)
         camera_image = shared_image()
-        sound_queue = queues.sound
 
         # Initialize Catalogs
         console.write("   Catalogs")
@@ -374,7 +362,7 @@ def main(
         # A pygame window gives its keys to the main loop, see
         # docs/adr/0004-pygame-keyboard-in-main-loop.md.
         pygame_input = PygameInput.for_display(
-            profile.display_hardware, keyboard_queue, display_device
+            profile.display_hardware, queues.keyboard, display_device
         )
 
         # Start the recording only now: a child process forked after this
@@ -382,76 +370,26 @@ def main(
         if record_path:
             display_device.start_recording(Path(record_path), record_audio)
 
-        console_handler = ConsoleHandler(
-            console_queue, menu_manager, console, lambda: UIModule.snapshot
-        )
-        sky_sim_tour = SkySimTour(
-            lambda: UIModule.snapshot, ui_state, menu_manager, power_manager
-        )
-        gps = GpsHandler(gps_queue, shared_state, console, location)
-        ui_commands = UiCommands(
-            ui_queue=ui_queue,
-            integrator_queue=integrator_command_queue,
-            mount_queue=mountcontrol_queue,
-            sound_queue=sound_queue,
-            command_queues=command_queues,
+        app = App(
+            platform=profile.platform,
+            queues=queues,
             shared_state=shared_state,
             ui_state=ui_state,
-            cfg=cfg,
+            state_reader=state_reader,
             console=console,
-            menu_manager=menu_manager,
+            cfg=cfg,
             catalogs=catalogs,
+            menu_manager=menu_manager,
+            power_manager=power_manager,
             backlight=backlight,
-            location_owner=gps,
-            platform=profile.platform,
-        )
-        battery_watch = BatteryWatch(shared_state, console, menu_manager, sound_queue)
-        key_dispatcher = KeyDispatcher(
-            keyboard_queue,
-            display_device,
-            power_manager,
-            menu_manager,
-            sound_queue,
-            brightness=BrightnessKeys(backlight, cfg, console),
-            screenshot=Screenshot(menu_manager, console),
-            debug_dump=DebugDump(
-                camera_image, menu_manager, shared_state, ui_state, console
-            ),
+            camera_image=camera_image,
+            location=location,
+            pygame_input=pygame_input,
         )
 
         # Start of main except handler / loop
         try:
-            while True:
-                # Poll pygame keyboard events
-                if pygame_input is not None:
-                    pygame_input.tick()
-
-                # Console
-                console_handler.tick()
-
-                # One read of the shared state for this frame. Screens read
-                # it from UIModule.snapshot.
-                UIModule.snapshot = state_reader.read()
-
-                # A sky simulator tour of an observing list: select the
-                # object that the telescope is at or moves to.
-                sky_sim_tour.tick()
-
-                # GPS
-                gps.tick()
-
-                # ui queue
-                ui_commands.tick()
-
-                # Low-battery warnings (ADR 0021)
-                battery_watch.tick()
-
-                # Keyboard
-                key_dispatcher.tick()
-
-                menu_manager.update()
-                power_manager.update(keep_awake=menu_manager.keep_awake())
-                display_device.tick()
+            app.run()
 
         except KeyboardInterrupt:
             logger.info("KeyboardInterrupt received: shutting down.")
@@ -460,7 +398,7 @@ def main(
             try:
                 logger.debug("\tClearing console queue...")
                 while True:
-                    console_queue.get(block=False)
+                    queues.console.get(block=False)
             except queue.Empty:
                 pass
 

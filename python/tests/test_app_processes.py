@@ -537,9 +537,10 @@ def test_lazy_makes_its_value_once():
     assert calls == [1]
 
 
-def test_the_main_process_does_not_load_the_child_modules():
+@pytest.mark.parametrize("module", ["PiFinder.main", "PiFinder.app.app"])
+def test_the_main_process_does_not_load_the_child_modules(module):
     code = (
-        "import sys, PiFinder.main\n"
+        f"import sys, {module}\n"
         "names = ['PiFinder.server', 'PiFinder.solver',"
         " 'PiFinder.telescope_server.lx200', 'PiFinder.mount_client.control_indi',"
         " 'PiFinder.telescope_server.indi_device', 'tetra3', 'grpc', 'flask']\n"

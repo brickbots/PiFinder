@@ -6,7 +6,8 @@ import time
 
 import pytest
 
-from PiFinder import config, main, utils
+from PiFinder import config, utils
+from PiFinder.app.handlers.ui_commands import MOUNT_UI_COMMANDS
 from PiFinder import server as server_module
 from PiFinder.types.mount import MountInfo, MountStatus
 
@@ -48,7 +49,7 @@ def test_park_and_unpark_go_through_the_main_process(mount_client):
     commands = _queued(server)
     assert commands == ["mount_park", "mount_unpark"]
     # The main process sends them to the mount process.
-    assert [main.MOUNT_UI_COMMANDS[c] for c in commands] == ["park", "unpark"]
+    assert [MOUNT_UI_COMMANDS[c] for c in commands] == ["park", "unpark"]
 
 
 @pytest.mark.parametrize(
