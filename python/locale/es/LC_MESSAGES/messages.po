@@ -4742,6 +4742,71 @@ msgstr ""
 "Fallo batería\n"
 "Ver Estado"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:314
+msgid "Not Logged"
+msgstr "No Registrado"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:50
+msgid "Enter a valid date and time."
+msgstr "Introduzca una fecha y una hora válidas."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65
+msgid "Logged without a time from the GPS. Correct the time."
+msgstr "Registrado sin hora del GPS. Corrija la hora."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:318
+msgid ""
+"Logged!\n"
+"Time uncertain"
+msgstr ""
+"¡Registrado!\n"
+"Hora incierta"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:24
+msgid "No observation has an uncertain time."
+msgstr "Ninguna observación tiene una hora incierta."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "The time was corrected by hand."
+msgstr "La hora se corrigió a mano."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:20
+msgid ""
+"These objects were logged before the PiFinder had a time from the GPS or "
+"from you. They have the time of the PiFinder clock, which can be wrong. "
+"Enter the correct date and time of each one."
+msgstr ""
+"Estos objetos se registraron antes de que el PiFinder tuviera una hora "
+"del GPS o de usted. Tienen la hora del reloj del PiFinder, que puede ser "
+"incorrecta. Introduzca la fecha y la hora correctas de cada uno."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1181 views/obs_uncertain.html:12
+msgid "Uncertain times"
+msgstr "Horas inciertas"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "time corrected"
+msgstr "hora corregida"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65 views/obs_uncertain.html:35
+msgid "time uncertain"
+msgstr "hora incierta"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:27 views/obs_nights.html:62
+msgid "uncertain times"
+msgstr "horas inciertas"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

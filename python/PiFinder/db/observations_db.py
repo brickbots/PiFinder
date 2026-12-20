@@ -10,10 +10,14 @@ from PiFinder.composite_object import CompositeObject
 from PiFinder.db.db import Database
 from PiFinder.db.objects_db import ObjectsDatabase
 from PiFinder.observing_nights import (
+    TIME_CORRECTED,
+    TIME_UNCERTAIN,
     coerce_epoch,
     group_into_nights,
     local_datetime,
     night_key as night_key_for,
+    parse_notes,
+    time_uncertain,
 )
 import PiFinder.utils as utils
 
@@ -536,9 +540,20 @@ class ObservationsDatabase(Database):
         Includes the stored solution, which carries the constellation and
         the object's Alt/Az at the moment it was logged.
         """
+        return [
+            record
+            for record in self._logs_with_session()
+            if record["night_key"] == night_key
+        ]
+
+    def _logs_with_session(self, where: str = "", params: tuple = ()):
+        """Observations with the timezone and place of their session, in
+        the order they were made, each with its epoch, local time and
+        night. ``where`` narrows the query on ``o`` (obs_objects)."""
         rows = self.cursor.execute(
-            """
+            f"""
                 select
+                    o.id,
                     o.session_uid,
                     o.obs_time_local,
                     o.catalog,
@@ -558,21 +573,56 @@ class ObservationsDatabase(Database):
                     from obs_sessions
                     group by uid
                 ) s on s.uid = o.session_uid
+                {where}
                 order by o.obs_time_local
-            """
+            """,
+            params,
         ).fetchall()
 
         logs = []
         for row in rows:
             record = dict(row)
             epoch = coerce_epoch(record["obs_time_local"])
-            if epoch is None or night_key_for(epoch, record["timezone"]) != night_key:
+            if epoch is None:
                 continue
             record["epoch"] = epoch
             record["local_time"] = local_datetime(epoch, record["timezone"])
+            record["night_key"] = night_key_for(epoch, record["timezone"])
             logs.append(record)
-
         return logs
+
+    def get_uncertain_logs(self):
+        """Observations logged with the system clock (no time from the GPS
+        or the user) whose time is not corrected yet, oldest first."""
+        return [
+            record
+            for record in self._logs_with_session()
+            if time_uncertain(record["notes"])
+        ]
+
+    def get_log(self, observation_id):
+        """One observation with its session context, or None."""
+        logs = self._logs_with_session("where o.id = ?", (observation_id,))
+        return logs[0] if logs else None
+
+    def set_observation_time(self, observation_id, epoch) -> bool:
+        """Set the time of one observation, as the user corrected it. The
+        uncertain-time mark becomes a corrected-time mark. False when there
+        is no such observation."""
+        row = self.cursor.execute(
+            "select notes from obs_objects where id = ?", (observation_id,)
+        ).fetchone()
+        if row is None:
+            return False
+        notes = parse_notes(row["notes"])
+        notes.pop(TIME_UNCERTAIN, None)
+        notes[TIME_CORRECTED] = True
+        self.cursor.execute(
+            "update obs_objects set obs_time_local = ?, notes = ? where id = ?",
+            (epoch, json.dumps(notes), observation_id),
+        )
+        self.conn.commit()
+        return True
 
     def get_session_timezones(self):
         """

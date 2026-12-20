@@ -56,3 +56,14 @@
   {% endif %}
 </div>
 {% endmacro %}
+
+{% macro time_badge(log) %}
+{# A log entry made with the PiFinder clock: it links to the page where the
+   user corrects the time. #}
+{% if log["time_uncertain"] %}
+<a class="obs-badge obs-badge--warn" href="/observations/uncertain#obs-{{ log['id'] }}"
+   title="{{ _('Logged without a time from the GPS. Correct the time.') }}">{{ _('time uncertain') }}</a>
+{% elif log["time_corrected"] %}
+<span class="obs-badge" title="{{ _('The time was corrected by hand.') }}">{{ _('time corrected') }}</span>
+{% endif %}
+{% endmacro %}
