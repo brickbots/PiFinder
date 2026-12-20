@@ -69,7 +69,7 @@ from PIL import Image
 import PiFinder.i18n  # noqa: F401
 
 import PiFinder.ui as ui_pkg
-from PiFinder import utils
+from PiFinder import data_packs, object_images, utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.config import Config
 from PiFinder.displays import get_display
@@ -83,6 +83,8 @@ from PiFinder.types.positioning import (
     SolveSource,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder.object_images import poss_provider
+from PiFinder.object_images.image_base import ImageType
 from PiFinder.ui import callbacks, menu_structure, mount_page, object_details
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager, find_menu_by_label
@@ -777,6 +779,63 @@ def test_object_details_scrolls_past_a_sibling_listing(display, camera_image, ca
 
 
 @pytest.mark.integration
+def test_object_details_no_image_screen(
+    display, camera_image, catalogs, sample_object, monkeypatch, tmp_path
+):
+    """An object with no POSS image and no Gaia chart: the image view shows
+    the way to the Data packs screen, then the download progress of the
+    catalog-images pack, then the image when the pack has it."""
+    monkeypatch.setattr(object_images, "gaia_catalog_dir", lambda: None)
+    monkeypatch.setattr(poss_provider, "resolve_image_name", lambda obj, source: "")
+    status: dict = {"entry": None}
+    monkeypatch.setattr(
+        object_details, "catalog_images_status", lambda: status["entry"]
+    )
+
+    module = UIObjectDetails(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        _make_command_queues(),
+        Config(),
+        catalogs,
+        item_definition=_build_dynamic_item_definition(
+            "UIObjectDetails", sample_object
+        ),
+    )
+    module.object_display_mode = object_details.DM_IMAGE
+    module.update_object_info()
+    module.update()
+    assert module._image_missing
+    assert module._no_image_lines == [
+        "No image",
+        f"Hold {module._SQUARE_} then {module._RIGHT_ARROW}:",
+        "Data packs",
+    ]
+    no_image = module.object_image.copy()
+    assert no_image.getbbox() is not None
+
+    # A download of the pack starts: the screen shows its progress.
+    status["entry"] = {"state": data_packs.DOWNLOADING, "done": 37, "total": 100}
+    module._image_checked -= 2
+    module.update()
+    assert module._no_image_lines == ["Downloading 37%"]
+    assert module.object_image.tobytes() != no_image.tobytes()
+
+    # The pack has the image now: the image view shows it.
+    image_path = tmp_path / "NGC1_POSS.jpg"
+    Image.new("RGB", (1024, 1024), (90, 90, 90)).save(image_path)
+    monkeypatch.setattr(
+        poss_provider, "resolve_image_name", lambda obj, source: str(image_path)
+    )
+    module._image_checked -= 2
+    module.update()
+    assert not module._image_missing
+    assert module._no_image_lines == []
+    assert module.object_image.image_type == ImageType.POSS
+
+
+@pytest.mark.integration
 def test_object_details_mount_keys(
     display, camera_image, catalogs, sample_object, monkeypatch
 ):
@@ -842,7 +901,7 @@ def test_object_details_mount_keys(
     assert module.object_display_mode == object_details.DM_MOUNT
     module.cycle_display_mode()
     assert module.object_display_mode == object_details.DM_LOCATE
-    assert module.marking_menu is module._object_marking_menu
+    assert module.marking_menu is module._default_marking_menu
 
     # The square key reaches the mount key page, and it renders.
     for _step in range(6):
@@ -1322,6 +1381,138 @@ def test_object_details_held_arrow_in_the_park_question_makes_no_steps(
     # After the release an arrow makes a step again.
     module.key_up()
     assert [c["type"] for c in mount_queue.queue] == ["manual_movement"]
+
+
+def _image_view(module, monkeypatch, poss=True, chart=True) -> None:
+    """Open the image view of the module with a fake POSS image (``poss``)
+    and a fake Gaia chart (``chart``) of the object."""
+
+    def display_image(*_args, force_chart=False, **_kwargs):
+        image = Image.new("RGB", module.display_class.resolution)
+        image.image_type = (  # type: ignore[attr-defined]
+            ImageType.GAIA_CHART if force_chart or not poss else ImageType.POSS
+        )
+        return image
+
+    monkeypatch.setattr(object_details, "get_display_image", display_image)
+    monkeypatch.setattr(
+        object_details,
+        "has_display_image",
+        lambda _obj, force_chart=False: chart or (poss and not force_chart),
+    )
+    module._get_gaia_chart_generator = Mock(return_value=None)
+    module._draw_object_mark = Mock()
+    module.object_display_mode = object_details.DM_IMAGE
+    module.update_object_info()
+    module.update()
+
+
+def _labels(menu) -> list:
+    return [o.label for o in (menu.up, menu.right, menu.down, menu.left)]
+
+
+def _select_left(module) -> None:
+    """Select the left option of the marking menu, as the menu manager
+    does."""
+    manager = Mock(stack=[module], marking_menu_stack=[module.marking_menu])
+    MenuManager.mm_select(manager, module.marking_menu.left)
+
+
+@pytest.mark.integration
+def test_object_details_stop_key_on_the_image_view(
+    display, camera_image, catalogs, monkeypatch
+):
+    """With mount control on, key 0 is STOP on the image view. It does not
+    change between the POSS image and the Gaia chart."""
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    _image_view(module, monkeypatch)
+    module.key_number(0)
+    assert list(mount_queue.queue) == [{"type": "stop_movement"}]
+    assert not module._force_gaia_chart
+    assert module.object_image.image_type == ImageType.POSS
+
+    # In an eyepiece entry key 0 is the second digit, and sends no stop.
+    mount_queue.queue.clear()
+    module.key_number(2)
+    assert module.eyepiece_input_display
+    module.key_number(0)
+    assert not module.eyepiece_input_display
+    assert module.config_object.equipment.active_eyepiece.focal_length_mm == 20
+    assert "stop_movement" not in [c["type"] for c in mount_queue.queue]
+
+    # After the entry key 0 is STOP again.
+    mount_queue.queue.clear()
+    module.key_number(0)
+    assert {"type": "stop_movement"} in list(mount_queue.queue)
+
+
+@pytest.mark.integration
+def test_object_details_zero_key_without_mount_control_changes_the_image(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    module.config_object.set_option("mount_control", False)
+    _image_view(module, monkeypatch)
+    module.key_number(0)
+    assert module.object_image.image_type == ImageType.GAIA_CHART
+    module.key_number(0)
+    assert module.object_image.image_type == ImageType.POSS
+    assert list(mount_queue.queue) == []
+
+
+@pytest.mark.integration
+def test_object_details_marking_menu_changes_between_image_and_chart(
+    display, camera_image, catalogs, monkeypatch
+):
+    """The left option of the marking menu of the image view: CHART on the
+    POSS image, IMAGE on the chart that it selected."""
+    module, _objects, _mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    _image_view(module, monkeypatch)
+    assert _labels(module.marking_menu) == ["HELP", "Packs", "ALIGN", "CHART"]
+
+    _select_left(module)
+    assert module.object_image.image_type == ImageType.GAIA_CHART
+    assert _labels(module.marking_menu) == ["SETTINGS", "ANIM", "MARK", "IMAGE"]
+
+    _select_left(module)
+    assert module.object_image.image_type == ImageType.POSS
+    assert _labels(module.marking_menu) == ["HELP", "Packs", "ALIGN", "CHART"]
+
+    # The other views keep the default menu, also after a chart.
+    _select_left(module)
+    module.cycle_display_mode()
+    assert module.object_display_mode == object_details.DM_DESC
+    assert module.marking_menu is module._default_marking_menu
+
+
+@pytest.mark.integration
+def test_object_details_marking_menu_without_the_two_images(
+    display, camera_image, catalogs, monkeypatch
+):
+    module, _objects, _mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    # No Gaia chart: the POSS image has no CHART option.
+    _image_view(module, monkeypatch, chart=False)
+    assert module.marking_menu is module._default_marking_menu
+
+    # No POSS image: the chart shows, and its menu has no IMAGE option.
+    _image_view(module, monkeypatch, poss=False)
+    assert _labels(module.marking_menu) == ["SETTINGS", "ANIM", "MARK", "LM"]
+
+    # The chart is selected and there is no chart: IMAGE goes back.
+    module._force_gaia_chart = True
+    _image_view(module, monkeypatch, chart=False)
+    assert module._image_missing
+    assert _labels(module.marking_menu) == ["HELP", "Packs", "ALIGN", "IMAGE"]
+    _select_left(module)
+    assert module.object_image.image_type == ImageType.POSS
 
 
 def _tracking(module) -> bool:

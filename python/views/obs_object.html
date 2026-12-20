@@ -16,13 +16,20 @@
     </div>
   </header>
 
-  {% if has_image %}
+  {% if has_image or has_chart %}
   <div class="obs-object__hero">
     {% if has_image %}
     <figure class="obs-figure">
       <img src="/observations/object/{{ object.catalog_code }}/{{ object.sequence }}/image.jpg"
            alt="{{ _('Survey image of') }} {{ object.display_name }}" loading="lazy">
       <figcaption>{{ _('Sky survey') }}</figcaption>
+    </figure>
+    {% endif %}
+    {% if has_chart %}
+    <figure class="obs-figure">
+      <img src="/observations/object/{{ object.catalog_code }}/{{ object.sequence }}/chart.png"
+           alt="{{ _('Star chart of') }} {{ object.display_name }}" loading="lazy">
+      <figcaption>{{ _('Gaia chart') }}</figcaption>
     </figure>
     {% endif %}
   </div>
