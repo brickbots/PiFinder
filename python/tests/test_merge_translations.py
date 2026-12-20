@@ -121,3 +121,59 @@ def test_unfinished_conflict_is_an_error():
 def test_catalogs_of_the_repository_have_no_conflict():
     for po_path in merge_translations.LOCALE_DIR.glob("*/LC_MESSAGES/messages.po"):
         assert not merge_translations.has_conflict(po_path.read_text("utf-8"))
+
+
+def test_duplicate_message_without_conflict_is_removed():
+    """Both branches added "a" at another place: no conflict marker, two
+    entries. The first entry stays; a different translation is listed."""
+    text = (
+        HEADER
+        + _entry("a", "A1")
+        + "\n"
+        + _entry("b", "B")
+        + "\n"
+        + _entry("a", "A2")
+        + "\n"
+        + '#~ msgid "a"\n#~ msgstr "old"\n'
+    )
+    result, removed, differ = merge_translations.remove_duplicates(text)
+    assert removed == ["a"]
+    assert differ == ["a"]
+    assert result.splitlines().count('msgid "a"') == 1
+    assert 'msgstr "A1"' in result and 'msgstr "A2"' not in result
+    # The obsolete entry is not a copy of the active one.
+    assert '#~ msgid "a"' in result
+    messages, _catalog = _messages(result.encode())
+    assert messages["a"] == "A1" and messages["b"] == "B"
+
+
+def test_multi_line_duplicate_is_found():
+    entry = 'msgid ""\n"Two\\n"\n"lines"\nmsgstr ""\n"Zwei\\n"\n"Zeilen"\n'
+    text = HEADER + entry + "\n" + entry
+    result, removed, differ = merge_translations.remove_duplicates(text)
+    assert removed == ["Two\\nlines"]
+    assert differ == []
+    assert result.count('"Two\\n"') == 1
+
+
+def test_same_msgid_in_another_context_is_not_a_duplicate():
+    text = (
+        HEADER
+        + 'msgctxt "menu"\n'
+        + _entry("a", "A")
+        + "\n"
+        + 'msgctxt "button"\n'
+        + _entry("a", "B")
+    )
+    _result, removed, _differ = merge_translations.remove_duplicates(text)
+    assert removed == []
+
+
+def test_catalogs_of_the_repository_have_no_duplicate_message():
+    """Babel reads a duplicate without an error, so this test reads the
+    text of each catalog."""
+    for po_path in merge_translations.LOCALE_DIR.glob("*/LC_MESSAGES/messages.po"):
+        _text, removed, _differ = merge_translations.remove_duplicates(
+            po_path.read_text("utf-8")
+        )
+        assert removed == [], f"{po_path}: {removed}"

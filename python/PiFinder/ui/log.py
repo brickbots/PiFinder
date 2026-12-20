@@ -244,14 +244,16 @@ class UILog(UIModule):
             fill=self.colors.get(255),
         )
 
-    def record_object(self):
+    def record_object(self) -> bool:
         """
         Creates a session if needed
         then records the current target
 
         _object should be a target like CompositeObject
 
-        These will be jsonified when logging
+        These will be jsonified when logging. Without a known time the
+        entry gets the system clock and an uncertain-time mark (obslog).
+        Returns False when the database refuses the entry.
         """
         # build notes
         log_eyepiece = self.config_object.equipment.active_eyepiece
@@ -280,14 +282,17 @@ class UILog(UIModule):
             self.shared_state, self.__uuid__
         )
 
-        self._observing_session.log_object(
+        logged = self._observing_session.log_object(
             catalog=self.object.catalog_code,
             sequence=self.object.sequence,
             solution=self.snapshot.solution(),
             notes=notes,
         )
+        if not logged:
+            return False
         self.catalogs.mark_logged(self.object)
         self.reset_config()
+        return True
 
     def key_number(self, number: int):
         """
@@ -305,8 +310,14 @@ class UILog(UIModule):
         Log the logging
         """
         if self.menu_index == 0:
-            self.record_object()
-            self.message(_("Logged!"))
+            if not self.record_object():
+                self.message(_("Not Logged"))
+                return
+            if self.snapshot.local_datetime() is None:
+                # The user corrects the time on the web page (Observations).
+                self.message(_("Logged!\nTime uncertain"))
+            else:
+                self.message(_("Logged!"))
             self.remove_from_stack()
             return
 
