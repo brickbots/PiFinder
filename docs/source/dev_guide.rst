@@ -487,6 +487,14 @@ before you open a pull request. From ``python/``:
     scripts/check.sh lint     # one stage: lint, format, types, smoke, unit, integration
     scripts/check.sh indi     # the mount tests with the device's INDI (x86_64 only)
 
+The unit and integration stages run in parallel, one worker for each CPU. Set
+``PYTEST_WORKERS=0`` to run them in one process, for example to debug a test.
+
+The INDI telescope simulator moves in real time. The ``indi`` stage therefore
+runs its tests with a clock that is 10 times faster (libfaketime), in 4 workers:
+about a minute instead of 20. Set ``INDI_CLOCK_SPEED=1`` for real time, for
+example when a test fails only with the fast clock.
+
 Do not use ``uv sync`` or ``uv run`` to make a separate ``.venv``. It installs
 manylinux wheels instead of the Nix environment, and on NixOS those wheels fail
 to load ``libstdc++``.
