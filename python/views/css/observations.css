@@ -12,6 +12,7 @@
   --obs-accent: #e5533d;
   --obs-accent-soft: rgba(229, 83, 61, 0.18);
   --obs-radius: 10px;
+  --obs-warn: #e0a43a;
 }
 
 .obs-page {
@@ -209,6 +210,56 @@ a.obs-night:hover {
 .obs-badge--sky {
   border-color: var(--obs-accent);
   color: var(--obs-accent);
+}
+
+/* An observation with the time of the PiFinder clock: the user corrects it. */
+.obs-page a.obs-badge--warn,
+.obs-badge--warn {
+  border-color: var(--obs-warn);
+  color: var(--obs-warn);
+}
+
+.obs-filter {
+  align-self: center;
+  font-size: 0.8rem;
+}
+
+.obs-intro {
+  color: var(--obs-ink-dim);
+  max-width: 48rem;
+}
+
+.obs-time-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 0.6rem 1rem;
+  margin: 0.5rem 0;
+}
+
+.obs-time-form label {
+  display: flex;
+  flex-direction: column;
+  color: var(--obs-ink-dim);
+  font-size: 0.75rem;
+}
+
+.obs-time-form input[type="date"],
+.obs-time-form input[type="time"] {
+  color: var(--obs-ink);
+  margin: 0;
+  height: 2.2rem;
+  width: auto;
+}
+
+.obs-time-form__zone {
+  color: var(--obs-ink-faint);
+  font-size: 0.8rem;
+}
+
+.obs-time-form__error {
+  color: var(--obs-accent);
+  font-size: 0.8rem;
 }
 
 .obs-chip {
