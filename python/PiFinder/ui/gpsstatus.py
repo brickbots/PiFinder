@@ -43,9 +43,13 @@ class UIGPSStatus(UIModule):
         # Marking menu definition
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(
-                label=_("Save"), callback=self.mm_save_location, enabled=True
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                label=_("SAVE"),
+                callback=self.mm_save_location,
+                enabled=True,
             ),
             right=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Lock"),
                 callback=self.mm_lock_location,
                 enabled=True,  # TRANSLATORS GPS Context menu: lock position

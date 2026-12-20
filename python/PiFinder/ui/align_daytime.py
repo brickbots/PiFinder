@@ -113,11 +113,13 @@ class UIAlignDaytime(UIModule):
         # the camera's auto-exposure.
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Center"),
                 callback=self._mm_reset_center,
             ),
             down=MarkingMenuOption(),
             right=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Exp Auto"),
                 callback=self._mm_exposure_auto,
             ),

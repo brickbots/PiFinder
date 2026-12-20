@@ -173,7 +173,8 @@ class UIChart(UIModule):
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(),
             down=MarkingMenuOption(
-                label=_("Settings"),
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+                label=_("SETTINGS"),
                 menu_jump="chart_settings",
             ),
             right=MarkingMenuOption(),

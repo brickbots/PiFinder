@@ -1392,6 +1392,8 @@ msgid "Alignment Set"
 msgstr "Alignement en cours"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/align.py:74 PiFinder/ui/object_details.py:178
 #: PiFinder/ui/object_details.py:183
 msgid "ALIGN"
@@ -1438,11 +1440,15 @@ msgid "ALIGN DAY"
 msgstr "ALIGNER JOUR"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/align_daytime.py:116
 msgid "Center"
 msgstr "Centrer"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/align_daytime.py:121
 msgid "Exp Auto"
 msgstr "Exp Auto"
@@ -1627,6 +1633,8 @@ msgstr ""
 "échouée"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/chart.py:73
 msgid "CHART"
 msgstr "CARTE"
@@ -1926,9 +1934,20 @@ msgstr "Précis"
 msgid "Save"
 msgstr "Sauvegarder"
 
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: GPS 3D Fix
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
+#: PiFinder/ui/gpsstatus.py
+msgid "SAVE"
+msgstr "SAUVER"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/gpsstatus.py:49
 msgid "Lock"
-msgstr "Vérouillé"
+msgstr "Bloquer"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/gpsstatus.py:112
@@ -2210,7 +2229,8 @@ msgid "Logged!"
 msgstr "Enregistré!"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: Quick Menu option that shows the help of the screen
+#. TRANSLATORS: Quick Menu label that shows the help of the screen, at most 8
+#. characters (a Chinese character counts as two)
 #: PiFinder/ui/marking_menus.py:44
 msgid "HELP"
 msgstr "AIDE"
@@ -3142,26 +3162,36 @@ msgid "OBJECT"
 msgstr "OBJET"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:176
 msgid "Packs"
 msgstr "Packs"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:181
 msgid "CANCEL"
 msgstr "ANNULER"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:191
 msgid "SYNC"
 msgstr "SYNC"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:193
 msgid "SETUP"
 msgstr "CONFIG."
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:194 PiFinder/ui/status.py:60
 msgid "STATUS"
 msgstr "ÉTAT"
@@ -3303,25 +3333,36 @@ msgid "OBJECTS"
 msgstr "OBJETS"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:228
 msgid "Refresh"
-msgstr "Actualiser"
+msgstr "MàJ"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Marking menu option to refresh comet catalog
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:234
 msgid "Sort"
 msgstr "Trier"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:238 PiFinder/ui/object_list.py:1060
 msgid "Nearest"
-msgstr "Plus proche"
+msgstr "Proche"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:242 PiFinder/ui/object_list.py:1064
 msgid "Standard"
 msgstr "Standard"
 
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_list.py:247
 msgid "Filter"
 msgstr "Filtre"
@@ -3409,11 +3450,15 @@ msgid "POLAR ALIGN"
 msgstr "MISE EN STAT."
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:176
 msgid "REDO PT"
 msgstr "REFAIRE"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:178
 msgid "STATS"
 msgstr "DÉTAILS"
@@ -3909,14 +3954,18 @@ msgid "Capture 2 points first"
 msgstr "Capturez d'abord 2 points"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:1222 PiFinder/ui/polar_align.py:1231
 msgid "Roll Off"
-msgstr "Sans Roll"
+msgstr "Roll Non"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/polar_align.py:1222 PiFinder/ui/polar_align.py:1231
 msgid "Roll On"
-msgstr "Avec Roll"
+msgstr "Roll Oui"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:1246
@@ -4292,11 +4341,16 @@ msgid "No release notes"
 msgstr "Aucune note"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/sqm.py:46
 msgid "CALIB"
 msgstr "ÉTAL."
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Marking menu option to launch SQM calibration wizard
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/sqm.py:52
 msgid "SWEEP"
 msgstr "SCAN"
@@ -4621,6 +4675,8 @@ msgid "Select All"
 msgstr "Tout sélect."
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/textentry.py:113
 msgid "Input"
 msgstr "Saisie"
@@ -6870,26 +6926,36 @@ msgid "Fixed"
 msgstr "Fixe"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:243
 msgid "SETTINGS"
 msgstr "RÉGLAGES"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:244
 msgid "ANIM"
 msgstr "ANIM"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:245
 msgid "MARK"
 msgstr "REPÈRE"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py:246
 msgid "LM"
 msgstr "MLim"
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character
+#. counts as two)
 #: PiFinder/ui/object_details.py
 msgid "IMAGE"
 msgstr "IMAGE"

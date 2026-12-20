@@ -254,30 +254,37 @@ class UIObjectDetails(UIModule):
         # On a POSS image of an object that also has a Gaia chart: CHART
         # shows the chart.
         self._poss_marking_menu = self._default_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             MarkingMenuOption(label=_("CHART"), callback=self.mm_toggle_chart)
         )
         # The user selected the chart and no chart shows (it loads, or the
         # Gaia data is not there): IMAGE shows the image again.
         self._no_chart_marking_menu = self._default_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             MarkingMenuOption(label=_("IMAGE"), callback=self.mm_toggle_chart)
         )
         # On the mount page: a sync, the mount status, the mount settings
         # and the help of the mount page. The labels are short, as they sit
         # on the ring of the marking menu.
         self._mount_marking_menu = MarkingMenu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             up=MarkingMenuOption(label=_("SYNC"), callback=self.mm_sync),
             left=help_option(),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("SETUP"), menu_jump="mount_settings"),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             down=MarkingMenuOption(label=_("STATUS"), menu_jump="mount_status"),
         )
 
         # Gaia Chart Marking Menu - Settings access
         self._gaia_chart_marking_menu = self._chart_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             MarkingMenuOption(label=_("LM"), menu_jump="obj_chart_lm")
         )
         # The chart that the user selected in place of the POSS image: IMAGE
         # shows the image again. The LM setting is in SETTINGS.
         self._selected_chart_marking_menu = self._chart_menu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             MarkingMenuOption(label=_("IMAGE"), callback=self.mm_toggle_chart)
         )
 
@@ -328,13 +335,17 @@ class UIObjectDetails(UIModule):
         option."""
         return MarkingMenu(
             left=left,
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("Packs"), menu_jump="data_packs"),
             down=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("ALIGN"),
                 callback=MarkingMenu(
                     up=MarkingMenuOption(),
+                    # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                     left=MarkingMenuOption(label=_("CANCEL"), callback=self.mm_cancel),
                     down=MarkingMenuOption(),
+                    # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                     right=MarkingMenuOption(label=_("ALIGN"), callback=self.mm_align),
                 ),
             ),
@@ -343,8 +354,11 @@ class UIObjectDetails(UIModule):
     def _chart_menu(self, left: MarkingMenuOption) -> MarkingMenu:
         """The marking menu of the Gaia chart, with its left option."""
         return MarkingMenu(
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             up=MarkingMenuOption(label=_("SETTINGS"), menu_jump="obj_chart_settings"),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             right=MarkingMenuOption(label=_("ANIM"), menu_jump="obj_chart_crosshair"),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
             down=MarkingMenuOption(label=_("MARK"), menu_jump="obj_chart_mark"),
             left=left,
         )
