@@ -38,10 +38,8 @@ jobs:
         with:
           system: aarch64-linux
       - name: Build dev shell
-        # The out link is a GC root, so the cache keeps the dev shell.
-        run: |
-          nix build --out-link "$RUNNER_TEMP/dev-shell" ..#devShells.aarch64-linux.default
-          nix develop ..#default -c true
+        working-directory: .
+        run: .github/scripts/build_dev_shell.sh aarch64-linux
       - name: Lint and format check
         run: scripts/check.sh lint
       - name: Type check
