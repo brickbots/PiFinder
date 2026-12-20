@@ -212,7 +212,6 @@ def test_record_with_the_demo_display():
         ("PI", "PiFinder.camera_pi"),
         ("debug", "PiFinder.camera_debug"),
         ("none", "PiFinder.camera_none"),
-        ("other", "PiFinder.camera_none"),
     ],
 )
 def test_the_camera_option(camera, module):
@@ -222,21 +221,30 @@ def test_the_camera_option(camera, module):
     assert profile.camera.__name__ == module
 
 
-def test_the_asi_camera_loads_no_module():
+@pytest.mark.parametrize("fakehardware", [True, False])
+@pytest.mark.parametrize(
+    "changes, name",
+    [
+        ({"camera": "asi"}, "camera"),
+        ({"camera": "other"}, "camera"),
+        ({"keyboard": "server"}, "keyboard"),
+        ({"keyboard": "other"}, "keyboard"),
+    ],
+)
+def test_an_unknown_camera_or_keyboard_fails_before_any_module_loads(
+    fakehardware, changes, name
+):
     importer = FakeImporter()
-    profile = select_hardware(
-        options(fakehardware=True, camera="asi"), import_module=importer
-    )
-    assert profile.camera is None
-    assert not [name for name in importer.names if "camera" in name]
+    with pytest.raises(HardwareSelectionError, match=f"--{name}"):
+        select_hardware(
+            options(fakehardware=fakehardware, **changes), import_module=importer
+        )
+    assert importer.names == []
 
 
-@pytest.mark.parametrize("keyboard", ["server", "other"])
-def test_a_keyboard_without_a_module(keyboard):
-    profile = select_hardware(
-        options(fakehardware=True, keyboard=keyboard), import_module=FakeImporter()
-    )
-    assert profile.keyboard is None
+def test_the_choices_have_a_module():
+    assert hardware.CAMERA_CHOICES == ("pi", "debug", "none")
+    assert hardware.KEYBOARD_CHOICES == ("pi", "local", "none")
 
 
 def test_the_real_modules_of_a_development_computer():

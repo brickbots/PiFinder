@@ -19,18 +19,23 @@ logger = logging.getLogger("main")
 rlogger = logging.getLogger()
 
 
+# The values of --camera and --keyboard. Each one has a module.
+CAMERA_CHOICES = ("pi", "debug", "none")
+KEYBOARD_CHOICES = ("pi", "local", "none")
+
+
 class HardwareSelectionError(Exception):
-    """A command-line option does not fit the selected hardware."""
+    """A command-line option has no module, or does not fit the selected
+    hardware."""
 
 
 @dataclass
 class HardwareProfile:
     """The selected hardware.
 
-    `platform` is "Pi" or "Fake". `camera` is None for "--camera asi",
-    which loads no camera module. `keyboard` is None for a keyboard name
-    that has no module. `battery` is None when no battery monitor runs.
-    `keypad_pwm_class` is HardwarePWM on a Pi, and None on fake hardware.
+    `platform` is "Pi" or "Fake". `battery` is None when no battery
+    monitor runs. `keypad_pwm_class` is HardwarePWM on a Pi, and None on
+    fake hardware.
     """
 
     platform: str
@@ -39,8 +44,8 @@ class HardwareProfile:
     imu: ModuleType
     integrator: ModuleType
     gps_monitor: ModuleType
-    camera: Optional[ModuleType]
-    keyboard: Optional[ModuleType]
+    camera: ModuleType
+    keyboard: ModuleType
     battery: Optional[ModuleType] = None
     keypad_pwm_class: Optional[Callable[..., Any]] = None
 
@@ -54,9 +59,21 @@ def select_hardware(
 
     On a Pi this probes the board, and syncs the GPSD baud rate with the
     config. `cfg` is the config to read; with None, a Pi loads the config
-    and fake hardware reads none. Raises HardwareSelectionError when
-    --record has no demo display.
+    and fake hardware reads none. Raises HardwareSelectionError for a
+    camera or keyboard that is not in CAMERA_CHOICES or KEYBOARD_CHOICES,
+    before a module loads, and when --record has no demo display.
     """
+    camera_type = args.camera.lower() if args.camera is not None else None
+    if camera_type is not None and camera_type not in CAMERA_CHOICES:
+        raise HardwareSelectionError(
+            f"--camera {args.camera}: use one of {', '.join(CAMERA_CHOICES)}"
+        )
+    keyboard_type = args.keyboard.lower()
+    if keyboard_type not in KEYBOARD_CHOICES:
+        raise HardwareSelectionError(
+            f"--keyboard {args.keyboard}: use one of {', '.join(KEYBOARD_CHOICES)}"
+        )
+
     battery: Optional[ModuleType] = None
     keypad_pwm_class: Optional[Callable[..., Any]] = None
     if args.fakehardware:
@@ -121,29 +138,24 @@ def select_hardware(
     if args.record and not display_hardware.startswith("pg_demo"):
         raise HardwareSelectionError("--record needs --display pg_demo or pg_demo_176")
 
-    camera_type = args.camera.lower() if args.camera is not None else None
     if camera_type is None:
         camera_type = "debug" if args.fakehardware else "pi"
 
-    camera: Optional[ModuleType] = None
     if camera_type == "pi":
         rlogger.info("using pi camera")
         camera = import_module("PiFinder.camera_pi")
     elif camera_type == "debug":
         rlogger.info("using debug camera")
         camera = import_module("PiFinder.camera_debug")
-    elif camera_type == "asi":
-        rlogger.info("using asi camera")
     else:
         rlogger.warning("not using camera")
         camera = import_module("PiFinder.camera_none")
 
-    keyboard: Optional[ModuleType] = None
-    if args.keyboard.lower() == "pi":
+    if keyboard_type == "pi":
         keyboard = import_module("PiFinder.keyboard_pi")
 
         rlogger.info("using pi keyboard hat")
-    elif args.keyboard.lower() == "local":
+    elif keyboard_type == "local":
         if display_hardware.startswith("pg_"):
             keyboard = import_module("PiFinder.keyboard_none")
 
@@ -152,7 +164,8 @@ def select_hardware(
             keyboard = import_module("PiFinder.keyboard_local")
 
             rlogger.info("using local keyboard")
-    elif args.keyboard.lower() == "none":
+    else:
+        # The web server always runs: its remote page gives the keys.
         keyboard = import_module("PiFinder.keyboard_none")
 
         rlogger.warning("using no keyboard")

@@ -39,6 +39,8 @@ from PiFinder.app.backlight import Backlight
 from PiFinder.app.handlers.gps import apply_test_mode_gps
 from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.hardware import (
+    CAMERA_CHOICES,
+    KEYBOARD_CHOICES,
     HardwareProfile,
     HardwareSelectionError,
     select_hardware,
@@ -302,43 +304,8 @@ def main(
             exit()
 
 
-if __name__ == "__main__":
-    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
-    if debug_no_file_logs:
-        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
-
-    print("Bootstrap logging configuration ...")
-    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
-    rlogger = logging.getLogger()
-    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
-
-    if debug_no_file_logs:
-        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
-        MultiprocLogging.configurer(log_helper.get_queue())
-    else:
-        log_path = utils.data_dir / "pifinder.log"
-        try:
-            log_helper = MultiprocLogging(
-                utils.active_logconf_path(),
-                log_path,
-            )
-            MultiprocLogging.configurer(log_helper.get_queue())
-        except FileNotFoundError:
-            rlogger.warning(
-                "Cannot find log configuration file, proceeding with basic configuration."
-            )
-            rlogger.warning("Logs will not be stored on disk, unless you use --log")
-            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
-            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
-            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
-
-    rlogger.info("Starting PiFinder ...")
-    # The device and the Nix dev shell both run Python from the Nix store.
-    if not sys.prefix.startswith("/nix/store/"):
-        rlogger.warning(
-            "Python does not come from the Nix dev shell. Start PiFinder with "
-            "./run-dev.sh (or run-dev.ps1 on Windows)."
-        )
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line options of PiFinder.main."""
     parser = argparse.ArgumentParser(description="eFinder")
     parser.add_argument(
         "-fh",
@@ -360,7 +327,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-c",
         "--camera",
-        help="Specify which camera to use: pi, asi, debug or none",
+        help="Specify which camera to use: pi, debug or none. "
+        "The default is pi, and debug with --fakehardware",
+        type=str.lower,
+        choices=CAMERA_CHOICES,
         default=None,
         required=False,
     )
@@ -374,7 +344,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-k",
         "--keyboard",
-        help="Specify which keyboard to use: pi, local or server",
+        help="Specify which keyboard to use: pi, local or none. With none "
+        "the keys come from the remote page of the web server only",
+        type=str.lower,
+        choices=KEYBOARD_CHOICES,
         default="pi",
         required=False,
     )
@@ -452,6 +425,47 @@ if __name__ == "__main__":
         action="store_true",
         required=False,
     )
+    return parser
+
+
+if __name__ == "__main__":
+    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
+    if debug_no_file_logs:
+        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
+
+    print("Bootstrap logging configuration ...")
+    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
+    rlogger = logging.getLogger()
+    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
+
+    if debug_no_file_logs:
+        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
+        MultiprocLogging.configurer(log_helper.get_queue())
+    else:
+        log_path = utils.data_dir / "pifinder.log"
+        try:
+            log_helper = MultiprocLogging(
+                utils.active_logconf_path(),
+                log_path,
+            )
+            MultiprocLogging.configurer(log_helper.get_queue())
+        except FileNotFoundError:
+            rlogger.warning(
+                "Cannot find log configuration file, proceeding with basic configuration."
+            )
+            rlogger.warning("Logs will not be stored on disk, unless you use --log")
+            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
+            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
+            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
+
+    rlogger.info("Starting PiFinder ...")
+    # The device and the Nix dev shell both run Python from the Nix store.
+    if not sys.prefix.startswith("/nix/store/"):
+        rlogger.warning(
+            "Python does not come from the Nix dev shell. Start PiFinder with "
+            "./run-dev.sh (or run-dev.ps1 on Windows)."
+        )
+    parser = build_parser()
     args = parser.parse_args()
     # add the handlers to the logger
     if args.verbose:

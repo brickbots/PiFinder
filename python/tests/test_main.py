@@ -50,3 +50,19 @@ def test_the_data_folders_exist_before_the_log_sink_starts(monkeypatch):
             SimpleNamespace(display_hardware="headless"),  # type: ignore[arg-type]
         )
     assert events == ["dirs", "log sink start", "display"]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("argv", [["--camera", "asi"], ["-k", "server"]])
+def test_an_option_without_a_module_fails_at_the_parse(argv, capsys):
+    with pytest.raises(SystemExit):
+        main_module.build_parser().parse_args(argv)
+    assert "invalid choice" in capsys.readouterr().err
+
+
+@pytest.mark.unit
+def test_the_camera_and_keyboard_options():
+    parse = main_module.build_parser().parse_args
+    assert (parse([]).camera, parse([]).keyboard) == (None, "pi")
+    args = parse(["--camera", "Debug", "--keyboard", "NONE"])
+    assert (args.camera, args.keyboard) == ("debug", "none")
