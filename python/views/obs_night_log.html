@@ -66,6 +66,7 @@
           {%- if object["solution"]["constellation"] %}{{ object["solution"]["constellation"] }}{% endif %}
           {%- if object["solution"]["altitude"] is defined %} · {{ object["solution"]["altitude"] }}° {{ _('alt') }}{% endif %}
         </span>
+        {{ obs.time_badge(object) }}
       </div>
       {{ obs.note_block(object["notes"]) }}
     </li>

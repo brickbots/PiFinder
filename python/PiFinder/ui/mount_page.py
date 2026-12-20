@@ -181,8 +181,9 @@ class MountPageState:
     long_key: Optional[int] = None
     long_at: float = 0.0
     long_held: bool = False
-    # An arrow held during a GOTO confirmation: it made one step in the
-    # list, and its repeats and release make none.
+    # An arrow held during a confirmation: it made one step in the list
+    # (GOTO) or cancelled the confirmation (park), and its repeats and
+    # release do nothing.
     step_held: bool = False
     # The selected item of the connection screen.
     connect_item: int = CONNECT_ITEM

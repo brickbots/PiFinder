@@ -1691,7 +1691,8 @@ class UIObjectDetails(UIModule):
         """A held arrow moves the mount until the release. During a park
         confirmation it only cancels the confirmation. During a GOTO
         confirmation it makes one step in the list (up and down) or
-        nothing (left and right)."""
+        nothing (left and right). In a confirmation the repeats and the
+        release of the arrow do nothing (step_held)."""
         if not self._arrows_move_mount():
             return
         if self._confirming_goto():
@@ -1701,6 +1702,7 @@ class UIObjectDetails(UIModule):
             return
         if self._mount_page_state.confirming() is not None:
             self._mount_page_state.cancel()
+            self._mount_page_state.step_held = True
             return
         key = {"up": 8, "down": 2, "left": 4, "right": 6}[direction]
         north, east = self._sky_directions()[key]

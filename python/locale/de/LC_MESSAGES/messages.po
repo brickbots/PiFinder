@@ -6953,6 +6953,71 @@ msgstr ""
 "Akku-Fehler\n"
 "Status checken"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:314
+msgid "Not Logged"
+msgstr "Nicht geloggt"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:50
+msgid "Enter a valid date and time."
+msgstr "Gültiges Datum und gültige Uhrzeit eingeben."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65
+msgid "Logged without a time from the GPS. Correct the time."
+msgstr "Ohne Zeit vom GPS geloggt. Zeit korrigieren."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:318
+msgid ""
+"Logged!\n"
+"Time uncertain"
+msgstr ""
+"Geloggt!\n"
+"Zeit unsicher"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:24
+msgid "No observation has an uncertain time."
+msgstr "Keine Beobachtung hat eine unsichere Zeit."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "The time was corrected by hand."
+msgstr "Die Zeit wurde von Hand korrigiert."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:20
+msgid ""
+"These objects were logged before the PiFinder had a time from the GPS or "
+"from you. They have the time of the PiFinder clock, which can be wrong. "
+"Enter the correct date and time of each one."
+msgstr ""
+"Diese Objekte wurden geloggt, bevor der PiFinder eine Zeit vom GPS oder "
+"von dir hatte. Sie haben die Zeit der PiFinder-Uhr, die falsch sein kann."
+" Gib für jedes das richtige Datum und die richtige Uhrzeit ein."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1181 views/obs_uncertain.html:12
+msgid "Uncertain times"
+msgstr "Unsichere Zeiten"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "time corrected"
+msgstr "Zeit korrigiert"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65 views/obs_uncertain.html:35
+msgid "time uncertain"
+msgstr "Zeit unsicher"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:27 views/obs_nights.html:62
+msgid "uncertain times"
+msgstr "unsichere Zeiten"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

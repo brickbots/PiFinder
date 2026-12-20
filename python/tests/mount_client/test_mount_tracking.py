@@ -220,6 +220,15 @@ def test_a_sync_keeps_tracking_off():
     assert _track_state_sends(mount) == [TRACK_OFF]
 
 
+def test_a_sync_does_not_start_tracking():
+    """With the tracking setting on, a sync sends no tracking switch: a
+    mount that a STOP or an automatic reconnect left without tracking does
+    not start."""
+    mount = _mount(tracking=True)
+    assert mount.sync_mount(10.0, 20.0)
+    assert _track_state_sends(mount) == []
+
+
 # The end of a slew
 
 

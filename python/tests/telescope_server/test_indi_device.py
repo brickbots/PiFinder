@@ -450,6 +450,104 @@ def test_abort_stops_the_mount(device):
 
 
 @pytest.mark.unit
+def test_abort_off_does_not_stop_the_mount(device):
+    answer = parse(
+        device.handle(new_vector("Switch", "TELESCOPE_ABORT_MOTION", {"ABORT": "Off"}))
+    )
+    assert answer[0].get("state") == "Ok"
+    assert drain(device.mount_queue) == []
+
+
+@pytest.mark.unit
+def test_abort_turns_the_direction_switches_off(device):
+    """After an abort during a move north, the east button moves only
+    east, and its release stops the mount."""
+    device.handle(new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_NORTH": "On"}))
+    answer = parse(
+        device.handle(new_vector("Switch", "TELESCOPE_ABORT_MOTION", {"ABORT": "On"}))
+    )
+    assert [a.get("name") for a in answer] == [
+        "TELESCOPE_ABORT_MOTION",
+        "TELESCOPE_MOTION_NS",
+    ]
+    assert answer[1].get("state") == "Ok"
+    assert values(answer[1]) == {"MOTION_NORTH": "Off", "MOTION_SOUTH": "Off"}
+    drain(device.mount_queue)
+    device.handle(new_vector("Switch", "TELESCOPE_MOTION_WE", {"MOTION_EAST": "On"}))
+    device.handle(new_vector("Switch", "TELESCOPE_MOTION_WE", {"MOTION_EAST": "Off"}))
+    find = 2 / 3
+    assert drain(device.mount_queue) == [
+        {"type": "motion_start", "north": 0.0, "east": 1.0, "rate": find},
+        {"type": "motion_stop"},
+    ]
+
+
+@pytest.mark.unit
+def test_one_direction_switch_on_turns_the_opposite_one_off(device):
+    """A client that sends only the switch that changes: south after
+    north moves south."""
+    device.handle(new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_NORTH": "On"}))
+    answer = parse(
+        device.handle(
+            new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_SOUTH": "On"})
+        )
+    )
+    assert values(answer[0]) == {"MOTION_NORTH": "Off", "MOTION_SOUTH": "On"}
+    find = 2 / 3
+    assert drain(device.mount_queue) == [
+        {"type": "motion_start", "north": 1.0, "east": 0.0, "rate": find},
+        {"type": "motion_start", "north": -1.0, "east": 0.0, "rate": find},
+    ]
+
+
+@pytest.mark.unit
+def test_a_one_of_many_vector_keeps_one_switch_on(device):
+    before = dict(device.vectors["TELESCOPE_SLEW_RATE"].values)
+    assert list(before.values()).count(True) == 1
+    on = next(element for element, value in before.items() if value)
+    answer = parse(
+        device.handle(new_vector("Switch", "TELESCOPE_SLEW_RATE", {on: "Off"}))
+    )
+    assert values(answer[0])[on] == "On"
+    assert device.vectors["TELESCOPE_SLEW_RATE"].values == before
+
+
+@pytest.mark.unit
+def test_a_closed_connection_stops_a_direction_move(device):
+    """The relay connection ends while a client holds a direction button:
+    the mount stops, and the next connection sees the switches off."""
+    ours, theirs = socket.socketpair()
+    server = threading.Thread(
+        target=indi_device.serve_connection, args=(ours, device), daemon=True
+    )
+    server.start()
+    theirs.sendall(
+        ET.tostring(new_vector("Switch", "TELESCOPE_MOTION_NS", {"MOTION_NORTH": "On"}))
+    )
+    theirs.settimeout(5)
+    received = b""
+    while b"setSwitchVector" not in received:
+        received += theirs.recv(65536)
+    theirs.close()
+    server.join(timeout=5)
+    ours.close()
+    assert not server.is_alive()
+    assert [c["type"] for c in drain(device.mount_queue)] == [
+        "motion_start",
+        "motion_stop",
+    ]
+    motion = device.vectors["TELESCOPE_MOTION_NS"]
+    assert motion.state == "Ok"
+    assert not any(motion.values.values())
+
+
+@pytest.mark.unit
+def test_a_closed_connection_without_a_move_sends_no_stop(device):
+    device.connection_closed()
+    assert drain(device.mount_queue) == []
+
+
+@pytest.mark.unit
 def test_direction_button_starts_and_stops_a_move(device):
     device.handle(
         new_vector(

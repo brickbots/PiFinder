@@ -7,12 +7,14 @@ class
 
 """
 
+import datetime
 import logging
 from typing import Optional
 
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
+from PiFinder.observing_nights import TIME_UNCERTAIN
 
 logger = logging.getLogger("Observation.Log")
 
@@ -81,40 +83,52 @@ class Observation_session:
             return self.__session_uuid
 
         location = self.__shared_state.location()
-        local_time = self.__shared_state.local_datetime()
+        local_time = self.__shared_state.local_datetime() or datetime.datetime.now(
+            datetime.timezone.utc
+        )
 
-        # handle missing location or time
-        if not location:
-            logger.error(
-                "Session uuid could not be created, as location is not set (yet)."
-            )
-            return None
-        if not local_time:
-            logger.error(
-                "Session uuid could not be created, as local time is not set (yet)."
-            )
-            return None
-
+        # A session without a location keeps an empty location: the log
+        # entries count more than the place.
         self.db.create_obs_session(
             local_time.timestamp(),
-            location.lat,
-            location.lon,
-            location.timezone,
+            location.lat if location else None,
+            location.lon if location else None,
+            location.timezone if location else None,
             self.__session_uuid,
         )
 
         self.__session_init = True
         return self.__session_uuid
 
+    def _log_time(self) -> tuple[datetime.datetime, bool]:
+        """The time of a log entry, and True when it is uncertain.
+
+        Without a time from the GPS or the user, the entry gets the time of
+        the system clock. A Raspberry Pi keeps no time while it is off, so
+        that time can be wrong; the entry is marked so that the user can
+        correct it on the web page.
+        """
+        local_time = self.__shared_state.local_datetime()
+        if local_time is not None:
+            return local_time, False
+        logger.warning("No time set: logged with the system clock, time uncertain")
+        return datetime.datetime.now(datetime.timezone.utc), True
+
     def log_object(self, catalog, sequence, solution, notes):
+        """Log one object. Returns (session uuid, observation id), or False
+        when the database refuses the entry."""
         session_uuid = self.session_uuid()
         if not session_uuid:
             logger.error("Could not create session, so object could not be logged.")
             return False
 
+        obs_time, uncertain = self._log_time()
+        if uncertain:
+            notes = {**notes, TIME_UNCERTAIN: True}
+
         observation_id = self.db.log_object(
             session_uuid,
-            self.__shared_state.local_datetime().timestamp(),
+            obs_time.timestamp(),
             catalog,
             sequence,
             solution,

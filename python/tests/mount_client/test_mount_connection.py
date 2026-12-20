@@ -537,6 +537,33 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
 
 
 @pytest.mark.parametrize(
+    "props, label",
+    [
+        ({"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}, "SAL-33"),
+        ({"MOUNT_TYPE": {"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}}, "SAL-33"),
+        ({}, "AZ-GTi Alt-Az WiFi"),
+    ],
+)
+def test_each_alt_az_sign_counts_for_the_rotation_and_the_held_arrow(props, label):
+    """The RA rotation (is_altaz) and the held arrow (continuous_motion)
+    use one alt-az check: the INDI mount type, the OnStep mount type, or
+    the model label."""
+    mount = _mount(MotionClient({**MOTION_DRIVER, **props}), "usb")
+    mount.settings = MountSettings(True, label, "usb")
+    assert mount.is_altaz()
+    assert not mount.continuous_motion()
+
+
+def test_an_equatorial_mount_is_not_alt_az():
+    client = MotionClient(
+        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True}}
+    )
+    mount = _mount(client, "usb")
+    assert not mount.is_altaz()
+    assert mount.continuous_motion()
+
+
+@pytest.mark.parametrize(
     "elements, label, kind",
     [
         ({"ALTAZ": True, "EQ_FORK": False, "EQ_GEM": False}, "SAL-33", "ALTAZ"),
@@ -624,6 +651,45 @@ def test_a_deleted_device_is_a_lost_connection():
     mount._on_property("del", "Mount", None, None)
     mount.check_connection()
     assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_a_driver_that_lost_the_mount_is_a_lost_connection():
+    """A pulled cable or a mount without power: indiserver and the device
+    stay, and the driver turns CONNECTION.CONNECT off."""
+    client = MotionClient({"CONNECTION": {"CONNECT": True, "DISCONNECT": False}})
+    client.is_connected = Mock(return_value=True)
+    client.disconnect = Mock()
+    mount = _mount(client, "usb")
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount._slewing = True
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+    client.props["CONNECTION"].elements = {"CONNECT": False, "DISCONNECT": True}
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    assert mount.device is None
+    assert not mount._slewing
+    assert mount._auto_reconnect
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount connection lost"]
+    # Only once.
+    mount.check_connection()
+    assert mount.console_queue.empty()
+
+
+def test_a_driver_without_the_mount_is_no_lost_connection_before_a_connect():
+    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
+    client.is_connected = Mock(return_value=True)
+    client.disconnect = Mock()
+    mount = _mount(client, "usb")
+    for state in (
+        MountControlPhases.MOUNT_UNKNOWN,
+        MountControlPhases.MOUNT_INIT_TELESCOPE,
+    ):
+        mount.state = state
+        mount.check_connection()
+        assert mount.state == state
+    client.disconnect.assert_not_called()
+    assert mount.console_queue.empty()
 
 
 def test_an_own_disconnect_is_not_a_lost_connection():

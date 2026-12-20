@@ -1359,6 +1359,30 @@ def test_object_details_long_press_one_runs_only_prev(
     assert _gotos(mount_queue) == []
 
 
+@pytest.mark.integration
+def test_object_details_held_arrow_in_the_park_question_makes_no_steps(
+    display, camera_image, catalogs, monkeypatch
+):
+    """A held arrow during the park question cancels the question. The
+    repeats of the arrow and its release key move nothing."""
+    module, _objects, mount_queue = _next_prev_module(
+        display, camera_image, catalogs, monkeypatch
+    )
+    state = module._mount_page_state
+    module.key_number(7)
+    assert state.confirming() == "park"
+    module.arrow_hold("up")
+    assert state.confirming() is None
+    module.key_up()
+    module.key_up()
+    module.key_up()
+    module.arrow_hold_end()
+    assert list(mount_queue.queue) == []
+    # After the release an arrow makes a step again.
+    module.key_up()
+    assert [c["type"] for c in mount_queue.queue] == ["manual_movement"]
+
+
 def _tracking(module) -> bool:
     return module.config_object.get_option("mount_control_tracking", True)
 
