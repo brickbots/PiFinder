@@ -1205,19 +1205,23 @@ def test_follow_waits_at_the_meet_point_then_tracks(indi: int) -> None:
         while time.time() < deadline:
             now = mount.clock()
             stage = follow.stage
+            if stage == FollowStage.WAIT:
+                # Before the step: the step that starts the track moves the
+                # mount at the rate of the satellite.
+                at_meet = angular_distance(
+                    mount.current_ra, mount.current_dec, follow.aim_ra, follow.aim_dec
+                )
             mount._follow_step(now)
             texts.add(mount.status_text().split(" ")[0])
             if stage == FollowStage.WAIT and follow.stage == FollowStage.TRACK:
                 tracking_since = time.time()
-                at_meet = angular_distance(
-                    mount.current_ra, mount.current_dec, follow.aim_ra, follow.aim_dec
-                )
             if tracking_since and time.time() - tracking_since > 15:
                 break
             time.sleep(0.1)
         assert tracking_since is not None, follow.stage
         assert "Meet" in texts
-        # The sidereal tracking held the meet point during the wait.
+        # The sidereal tracking held the meet point during the wait: the
+        # position at the last step of the wait.
         assert at_meet is not None and at_meet < 0.05
         assert mount._follow is follow and follow.aim_count == 1
         point = follow.point(mount._position_time(mount.clock()))
