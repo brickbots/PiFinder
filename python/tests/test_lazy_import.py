@@ -121,8 +121,8 @@ def test_an_import_keeps_the_root_logger(
     fake_module, fake_module_exec, root_logger, how
 ):
     # pydeepskylog calls logging.basicConfig(force=True) at its import. That
-    # removed the handler to the log sink of the main process.
-    sink = logging.Handler()
+    # removes the handler to the log sink of the main process.
+    sink = logging.NullHandler()
     root_logger.handlers[:] = [sink]
     root_logger.setLevel(logging.DEBUG)
     fake_module_exec.append(
