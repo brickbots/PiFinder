@@ -11,6 +11,7 @@ from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder import calc_utils
 from PiFinder import card_health
+from PiFinder.types.hardware import CHECK_FAULT, CHECK_OK
 from PiFinder import utils
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll, SpaceCalculatorFixed
 from PiFinder.ui.layout import rows_below_titlebar
@@ -77,6 +78,13 @@ def _card_rows(health: card_health.CardHealth) -> dict:
     return {"CARD": verdict, "CARD ERR": errors, "CARD FREE": free}
 
 
+def _charger_row(hardware) -> str:
+    """The BATT row: the startup check of the battery charger. An absent
+    charger (rev3, or rev4 without a battery) shows "--"."""
+    check = hardware.charger_check if hardware else None
+    return check if check in (CHECK_OK, CHECK_FAULT) else "--"
+
+
 class UIStatus(UIModule):
     """
     Displays various status information
@@ -109,6 +117,7 @@ class UIStatus(UIModule):
             "LCL TM": "--",
             "UTC TM": "--",
             "CPU TMP": "--",
+            "BATT": "--",
             "CARD": "--",
             "CARD ERR": "--",
             "CARD FREE": "--",
@@ -177,9 +186,16 @@ class UIStatus(UIModule):
                     f"{solution.Az: >6.2f}/{solution.Alt: >6.2f}"
                 )
 
+        hardware = self.snapshot.hardware()
+        self.status_dict["BATT"] = _charger_row(hardware)
         imu = self.snapshot.imu()
         # IMU Status & reading
-        if imu:
+        if hardware and not hardware.imu_usable:
+            # The startup check found no IMU or a bad one: no readings.
+            self.status_dict["IMU"] = hardware.imu_check
+            self.status_dict["IMU qw,qx"] = "--"
+            self.status_dict["IMU qy,qz"] = "--"
+        elif imu:
             if imu.quat is not None:
                 if imu.moving:
                     mtext = "Moving"
