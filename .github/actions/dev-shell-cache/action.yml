@@ -1,0 +1,23 @@
+name: Dev shell cache
+description: >
+  Keeps the Nix store of the dev shell in the GitHub Actions cache, so a job
+  downloads the dev shell only after a dependency change. Use it after
+  setup-nix and before the first nix develop. The key is a hash of the files
+  that define the dev shell. A job with a new key restores the newest cache
+  of the same system and downloads only the paths that changed. A job with
+  a cache for its key saves nothing; GitHub removes the caches that no job
+  used for 7 days.
+inputs:
+  system:
+    description: The Nix system of the runner, for example aarch64-linux.
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: nix-community/cache-nix-action@v7
+      with:
+        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        restore-prefixes-first-match: dev-shell-${{ inputs.system }}-
+        # Before the save, remove what the job built and the dev shell does
+        # not need (the GC root of "Build dev shell" keeps the dev shell).
+        gc-max-store-size-linux: 3G
