@@ -337,6 +337,7 @@ def _slewing_mount(target):
     mount = _mount(FakeClient({}), "usb")
     mount._slewing = True
     mount._slew_busy_seen = True
+    mount._slew_start = time.monotonic()
     mount._slew_target = target
     return mount
 
@@ -355,8 +356,33 @@ def test_slew_end_far_from_target_is_interrupted():
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
     mount._mount_current_position(325.8, 22.0, "Ok")
     assert not mount.target_reached
+    # The reader thread only stores the failure: the goto stays active and
+    # the mount loop sets the phase.
+    assert mount.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    assert mount.is_mount_moving()
+    assert mount.console_queue.empty()
+    mount.check_slew_end()
+    assert not mount.is_mount_moving()
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto interrupted"]
+    # The failure is used once.
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.check_slew_end()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+    assert mount.console_queue.empty()
+
+
+def test_a_stop_drops_the_failure_of_its_goto():
+    """A stop that comes between the failure and the next pass of the
+    mount loop ends the goto: no warning follows the stop."""
+    mount = _slewing_mount((84.0, 22.0))
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._mount_current_position(325.8, 22.0, "Ok")
+    # The state after stop_mount().
+    mount._slewing = False
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount.check_slew_end()
+    assert mount.console_queue.empty()
 
 
 def test_an_alert_right_after_the_goto_ends_it():
@@ -372,6 +398,7 @@ def test_an_alert_right_after_the_goto_ends_it():
     mount._mount_current_position(10.0, 0.0, "Ok")
     assert mount._slewing
     mount._mount_current_position(10.0, 0.0, "Alert")
+    mount.check_slew_end()
     assert not mount._slewing
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto failed!"]

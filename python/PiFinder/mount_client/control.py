@@ -1067,6 +1067,11 @@ class MountControlBase:
         subclasses."""
         pass
 
+    def check_slew_end(self) -> None:
+        """Called by the main loop: handle the end of a goto that another
+        thread saw. Override in subclasses."""
+        pass
+
     def can_park(self) -> bool:
         """True if the mount has a park position. Override in subclasses."""
         return True
@@ -3538,6 +3543,7 @@ class MountControlBase:
             urgent_running = False
             while True:
                 self.check_connection()
+                self.check_slew_end()
                 self.check_follow_phase()
                 self.periodic_mount_task()
                 self.refresh_track_rate()

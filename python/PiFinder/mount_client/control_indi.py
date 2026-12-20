@@ -256,6 +256,9 @@ class MountControlIndi(MountControlBase):
         self._slew_busy_seen = False
         self._slew_start = 0.0
         self._slew_target: Optional[Tuple[float, float]] = None
+        # The warning of a goto that ended without its target, from the
+        # reader thread. The mount loop ends that goto (check_slew_end).
+        self._slew_failed: Optional[str] = None
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
         # True when the driver got custom rates from PiFinder in this custom
@@ -440,7 +443,7 @@ class MountControlIndi(MountControlBase):
         self.current_dec = dec_deg
         self.current_time = time.time()
         self.mount_current_position(ra_deg, dec_deg)
-        if not self._slewing:
+        if not self._slewing or self._slew_failed is not None:
             return
         if state == "Busy":
             self._slew_busy_seen = True
@@ -453,19 +456,17 @@ class MountControlIndi(MountControlBase):
             # Not this goto's end yet, for example the reply to a sync. An
             # Alert is the driver's refusal of the goto: it ends at once.
             return
-        self._slewing = False
-        if self._slew_target is not None and state != "Alert":
+        if state == "Alert":
+            logger.warning("Goto failed: the mount reports Alert")
+            self._slew_failed = _("Goto failed!")
+            return
+        if self._slew_target is not None:
             off = angular_distance(ra_deg, dec_deg, *self._slew_target)
             if off > GOTO_END_TOLERANCE_DEG:
                 logger.warning("Slew ended %.2f° from its target: interrupted", off)
-                self.warn(_("Goto interrupted"))
-                self.mount_stopped()
+                self._slew_failed = _("Goto interrupted")
                 return
-        if state == "Alert":
-            logger.warning("Goto failed: the mount reports Alert")
-            self.warn(_("Goto failed!"))
-            self.mount_stopped()
-            return
+        self._slewing = False
         logger.info(
             "Target reached: RA=%.4f°, Dec=%.4f° (target RA=%s, Dec=%s)",
             ra_deg,
@@ -932,6 +933,17 @@ class MountControlIndi(MountControlBase):
         self._auto_reconnect = True
         self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
 
+    def check_slew_end(self) -> None:
+        """End a goto that failed. The reader thread only stores the
+        failure, and the goto stays active until this runs: the phase
+        changes in the thread of the mount loop only."""
+        warning, self._slew_failed = self._slew_failed, None
+        if warning is None or not self._slewing:
+            return
+        self._slewing = False
+        self.warn(warning)
+        self.mount_stopped()
+
     def on_manual_init(self) -> None:
         self._auto_reconnect = False
 
@@ -946,6 +958,7 @@ class MountControlIndi(MountControlBase):
         self._slew_busy_seen = False
         self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
+        self._slew_failed = None
         self._slewing = True
         if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
             self._slewing = False
