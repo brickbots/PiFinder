@@ -4828,6 +4828,16 @@ msgstr ""
 "电池故障\n"
 "检查状态"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:168 PiFinder/ui/log.py:330
+msgid "No Time Yet"
+msgstr "尚无时间"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:330
+msgid "Not Logged"
+msgstr "未记录"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

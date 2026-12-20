@@ -4664,6 +4664,16 @@ msgstr ""
 "Akku-Fehler\n"
 "Status checken"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:168 PiFinder/ui/log.py:330
+msgid "No Time Yet"
+msgstr "Keine Zeit"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:330
+msgid "Not Logged"
+msgstr "Nicht geloggt"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

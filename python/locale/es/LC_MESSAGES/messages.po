@@ -4742,6 +4742,16 @@ msgstr ""
 "Fallo batería\n"
 "Ver Estado"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:168 PiFinder/ui/log.py:330
+msgid "No Time Yet"
+msgstr "Sin Hora Aún"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:330
+msgid "Not Logged"
+msgstr "No Registrado"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

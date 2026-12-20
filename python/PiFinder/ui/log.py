@@ -162,9 +162,16 @@ class UILog(UIModule):
         )
 
         if not self.snapshot.solve_state():
+            notice = _("No Solve Yet")
+        elif not self._can_log():
+            # A log entry needs the time and the location of the session.
+            notice = _("No Time Yet")
+        else:
+            notice = None
+        if notice:
             self.draw.text(
                 (0, self.display_class.titlebar_height + 3),
-                _("No Solve Yet"),
+                notice,
                 font=self.fonts.large.font,
                 fill=self.colors.get(255),
             )
@@ -244,15 +251,25 @@ class UILog(UIModule):
             fill=self.colors.get(255),
         )
 
-    def record_object(self):
+    def _can_log(self) -> bool:
+        """An observing session needs the local time and the location."""
+        return (
+            self.snapshot.local_datetime() is not None
+            and self.snapshot.location() is not None
+        )
+
+    def record_object(self) -> bool:
         """
         Creates a session if needed
         then records the current target
 
         _object should be a target like CompositeObject
 
-        These will be jsonified when logging
+        These will be jsonified when logging. Returns False, and logs
+        nothing, while the time or the location is not known.
         """
+        if not self._can_log():
+            return False
         # build notes
         log_eyepiece = self.config_object.equipment.active_eyepiece
         if log_eyepiece is None:
@@ -280,14 +297,17 @@ class UILog(UIModule):
             self.shared_state, self.__uuid__
         )
 
-        self._observing_session.log_object(
+        logged = self._observing_session.log_object(
             catalog=self.object.catalog_code,
             sequence=self.object.sequence,
             solution=self.snapshot.solution(),
             notes=notes,
         )
+        if not logged:
+            return False
         self.catalogs.mark_logged(self.object)
         self.reset_config()
+        return True
 
     def key_number(self, number: int):
         """
@@ -305,7 +325,11 @@ class UILog(UIModule):
         Log the logging
         """
         if self.menu_index == 0:
-            self.record_object()
+            if not self.record_object():
+                self.message(
+                    _("No Time Yet") if not self._can_log() else _("Not Logged")
+                )
+                return
             self.message(_("Logged!"))
             self.remove_from_stack()
             return
