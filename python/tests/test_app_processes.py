@@ -421,6 +421,8 @@ def test_the_shutdown_order_and_style(rig, caplog):
     caplog.set_level("INFO", logger="main")
     supervisor.stop_all()
     assert stops(rig.recorder) == [
+        ("terminate", "Script"),
+        ("join", "Script", None),
         ("join", "Keyboard", None),
         ("join", "Webserver", None),
         ("join", "SkySafariServer", None),
@@ -430,12 +432,15 @@ def test_the_shutdown_order_and_style(rig, caplog):
         ("terminate", "GPS"),
         ("join", "Camera", None),
         ("join", "IMU", None),
+        ("terminate", "Battery"),
+        ("join", "Battery", None),
         ("join", "Integrator", None),
         ("join", "Solver", None),
         ("terminate", "Sound"),
         ("join", "Sound", None),
     ]
     assert [r.getMessage() for r in caplog.records if r.name == "main"] == [
+        "\tScript...",
         "\tKeyboard...",
         "\tServer...",
         "\tPos Server...",
@@ -444,6 +449,7 @@ def test_the_shutdown_order_and_style(rig, caplog):
         "\tGPS...",
         "\tImaging...",
         "\tIMU...",
+        "\tBattery...",
         "\tIntegrator...",
         "\tSolver...",
         "\tSound...",
@@ -467,15 +473,6 @@ def test_a_mount_process_that_does_not_exit_is_terminated(rig):
         ("terminate", "MountControl"),
         ("join", "MountControl", None),
     ]
-
-
-def test_the_script_and_battery_processes_are_not_stopped(rig):
-    supervisor = rig.build(script_name="test")
-    supervisor.start_all(rig.console)
-    supervisor.stop_all()
-    stopped = {event[1] for event in stops(rig.recorder)}
-    assert "Script" not in stopped
-    assert "Battery" not in stopped
 
 
 def test_without_sound_the_shutdown_skips_it(rig, caplog):

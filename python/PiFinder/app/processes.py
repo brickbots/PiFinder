@@ -50,9 +50,10 @@ run_indi_device = lazy_import.lazy_function(
     "PiFinder.telescope_server.indi_device", "run"
 )
 
-# The order in which stop_all() stops the processes. The Script and Battery
-# processes are not in this list: stop_all() does not stop them.
+# The order in which stop_all() stops the processes. The Script process
+# puts keys on the keyboard queue, so it stops before the Keyboard process.
 STOP_ORDER = (
+    "Script",
     "Keyboard",
     "Webserver",
     "SkySafariServer",
@@ -61,6 +62,7 @@ STOP_ORDER = (
     "GPS",
     "Camera",
     "IMU",
+    "Battery",
     "Integrator",
     "Solver",
     "Sound",
@@ -304,6 +306,9 @@ def build_process_specs(
             target=KeyboardInterface.run_script,
             args=script_args,
             enabled=bool(script_name),
+            # The script can wait in a sleep; it has no stop message.
+            stop=Stop.TERMINATE_JOIN,
+            stop_label="\tScript...",
         ),
         ProcessSpec(
             name="Webserver",
@@ -353,6 +358,9 @@ def build_process_specs(
             target=getattr(profile.battery, "battery_monitor", None),
             args=(shared_state, queues.console, queues.ui, queues.battery_log),
             enabled=capabilities.has_bq25895,
+            # Read-only telemetry in a sleep loop: SIGTERM is safe.
+            stop=Stop.TERMINATE_JOIN,
+            stop_label="\tBattery...",
         ),
         # Sound / earcons (rev4 buzzer only; real hardware only: there is no
         # PWM to drive under -fh, so dev stays silent and the sound queue is
