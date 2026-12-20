@@ -731,6 +731,11 @@ feel for the object's full extent.  You can switch both overlays off under Image
 The bottom left of the screen shows the source of the current image, and the left side
 shows the current FOV information.
 
+With the star data of a data pack, the PiFinder can also draw a star chart of the same
+field.  An object without an image shows this chart.  For an object that has the two,
+press and hold **SQUARE** on the image and select CHART from the
+:ref:`user_guide:quick menu` to see the chart.  Select IMAGE there to go back to the image.
+
 Logging Observations
 -----------------------
 
@@ -759,6 +764,20 @@ through the stars.
 When you're done, use the **UP/DOWN** arrows to select **SAVE LOG** and record your
 observation.  You can also save straight away, with no context, just to note that you
 observed an object.
+
+Logging without a time
+^^^^^^^^^^^^^^^^^^^^^^
+
+The PiFinder gets the time from the GPS, or from you in Place & Time.  If you log an object
+before it has a time, it still saves the observation.  It shows **Logged! Time uncertain**
+and uses the time of its own clock.  The PiFinder keeps no time while it is off, so that
+time can be wrong.
+
+To correct the time, open Observations in the web interface.  An observation with the
+uncertain time has an orange **time uncertain** mark.  Select the **uncertain times** mark at
+the top of the page to see only these observations.  Enter the correct date and time of
+each one, in the timezone that the page shows, and select **Save**.  The observation then
+moves to the correct night and has the mark **time corrected**.
 
 
 Observing Projects
@@ -1061,6 +1080,25 @@ Some of the key information shown:
   arrived.  On a healthy link the names change constantly and the age stays under a
   second.  A frozen name with a climbing age, or names starting with ``?``, point to a
   GPS problem.  See :ref:`troubleshooting:the gps never locks`.
+- IMU and BATT, the check of the IMU and of the battery charger at startup.  If the IMU
+  does not answer correctly, IMU shows ``FAULT`` or ``ABSENT``, and the PiFinder shows
+  "IMU fault" after the start.  Plate solving still works, but the position changes only
+  after each solve, not while you move the telescope.  BATT shows ``OK``, ``FAULT``, or
+  ``--`` on a PiFinder without a battery.  After a fault, contact support.
+- The CARD rows at the end of the list.  They show the health of the SD card.
+
+  - CARD is ``OK``, ``WARN`` or ``FAULT``.  ``WARN`` means that a read or a write of the
+    card failed, or that the card is almost full.  ``FAULT`` means that the card has
+    damaged data, or that it is read-only (``RO``).  After a ``FAULT``, make a backup of
+    your data in the web interface.  Then write the release to the card again or use a new
+    card.  See :doc:`sd_card`.
+  - CARD ERR is ``0`` on a good card.  If not, it shows each type of error with its count:
+    ``w`` write, ``r`` read, ``f`` flush, ``c`` corruption, ``g`` generation.  The counts
+    stay after a restart.
+  - CARD FREE is the free space.
+
+  The PiFinder does not read the full card for this check.  ``OK`` means that it found no
+  error during normal use.  A card with the ext4 layout of an older release shows ``--``.
 
 Place & Time
 ----------------------------------

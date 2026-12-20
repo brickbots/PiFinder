@@ -839,8 +839,9 @@ class MountControlIndi(MountControlBase):
     def sync_mount(
         self, current_position_ra_deg: float, current_position_dec_deg: float
     ) -> bool:
-        """Sync the mount to the position (JNow degrees). The tracking
-        stays as the tracking setting says."""
+        """Sync the mount to the position (JNow degrees). A sync never
+        starts the tracking. With the tracking setting off, the tracking
+        stops again: some drivers start it at a sync."""
         if self.device is None:
             logger.error("Telescope device not available for sync")
             return False
@@ -854,7 +855,8 @@ class MountControlIndi(MountControlBase):
         self._set_switch("ON_COORD_SET", "TRACK")
         if not ok:
             return False
-        self.set_tracking(self.settings.tracking)
+        if not self.settings.tracking:
+            self.set_tracking(False)
         self.mount_synced()
         logger.info(
             "Mount synced to RA=%.4f°, Dec=%.4f°",
@@ -893,11 +895,21 @@ class MountControlIndi(MountControlBase):
             and self._switch_on("CONNECTION", "CONNECT")
         )
 
+    def _driver_disconnected(self) -> bool:
+        """True when the driver reports that it has no connection to the
+        mount (CONNECTION.CONNECT is off), for example after a pulled cable
+        or a mount without power. indiserver and the device stay."""
+        return (
+            self.device is not None
+            and self.client.is_connected()
+            and self.client.get_value(self.device, "CONNECTION", "CONNECT") is False
+        )
+
     def check_connection(self) -> None:
-        """After a lost connection (indiserver or the driver restarted),
-        connect again without starting tracking. The status does
-        not show the old phase."""
-        if not self._connection_lost:
+        """After a lost connection (indiserver or the driver restarted, or
+        the driver lost the mount), connect again without starting
+        tracking. The status does not show the old phase."""
+        if not self._connection_lost and not self._driver_disconnected():
             return
         self._connection_lost = False
         if self.state in (
@@ -958,11 +970,14 @@ class MountControlIndi(MountControlBase):
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
     def is_altaz(self) -> bool:
-        """True when the driver reports an alt-az mount. A driver without
-        a mount type property gives False: the type is then unknown."""
-        if self.device is None:
-            return False
-        return any(self._switch_on(name, element) for name, element in ALTAZ_SWITCHES)
+        """True for an alt-az mount: the driver reports it (ALTAZ_SWITCHES),
+        or the model label says so, for a driver without a mount type
+        property."""
+        if self.device is not None and any(
+            self._switch_on(name, element) for name, element in ALTAZ_SWITCHES
+        ):
+            return True
+        return bool(ALTAZ_LABEL.search(self.model_label))
 
     def pier_side(self) -> str:
         """The element that is on in TELESCOPE_PIER_SIDE, or empty for a
@@ -1481,24 +1496,15 @@ class MountControlIndi(MountControlBase):
         """INDI drivers move an alt-az mount with TELESCOPE_MOTION_NS/WE in
         altitude and azimuth, not in sky directions, so a held arrow makes
         one step there."""
-        return not self._is_altaz()
-
-    def _is_altaz(self) -> bool:
-        if (
-            self.device is not None
-            and self.client.get_value(self.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
-            is True
-        ):
-            return True
-        return bool(ALTAZ_LABEL.search(self.model_label))
+        return not self.is_altaz()
 
     def mount_type(self) -> str:
-        """ALTAZ for an alt-az mount (is_altaz or _is_altaz), EQ_FORK when
+        """ALTAZ for an alt-az mount (is_altaz), EQ_FORK when
         the driver reports a fork, else EQ_GEM, the INDI default. Empty
         without a driver device."""
         if self.device is None:
             return ""
-        if self.is_altaz() or self._is_altaz():
+        if self.is_altaz():
             return "ALTAZ"
         if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
             return "EQ_FORK"

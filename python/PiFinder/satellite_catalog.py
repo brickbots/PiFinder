@@ -44,6 +44,7 @@ from PiFinder.calc_utils import sf_utils
 from PiFinder.catalog_base import CatalogState, CatalogStatus
 from PiFinder.catalogs import Catalog, ObjectLabel
 from PiFinder.composite_object import CompositeObject, MagnitudeObject
+from PiFinder.i18n import N_
 from PiFinder.observing_nights import zone_for
 from PiFinder.state import SharedStateObj
 from PiFinder.utils import Timer, satellite_data_dir
@@ -385,7 +386,8 @@ class SatelliteCatalog(Catalog):
         """The left column of the satellite list: the name (the default),
         the NORAD number or the COSPAR id."""
         return [
-            ObjectLabel("name", "Name", name_label),
+            # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
+            ObjectLabel("name", N_("Name"), name_label),
             ObjectLabel("norad", "NORAD", norad_label),
             ObjectLabel("cospar", "COSPAR", self.cospar_label),
         ]

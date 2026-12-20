@@ -192,6 +192,7 @@ MOVING_COMMANDS = (
     "sync",
     "init",
     "park",
+    "unpark",
     "follow_target",
     "rotate_ra",
 )
@@ -2899,6 +2900,9 @@ class MountControlBase:
 
         elif command["type"] == "stop_movement":
             logger.debug("Mount: stop command received")
+            # After a STOP only a user command reaches the mount: no sync
+            # of the first solve.
+            self._sync_after_init = None
             if self.state == MountControlPhases.MOUNT_INIT_TELESCOPE:
                 # STOP also ends a connect, also between its attempts: run()
                 # closed the INIT step, and it must not start again.

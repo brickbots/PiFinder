@@ -5,11 +5,14 @@ This module is for IMU related functions
 
 """
 
+from dataclasses import replace
 import time
 from PiFinder import config
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.types.hardware import CHECK_FAULT
 from PiFinder.types.positioning import ImuSample
 from PiFinder.i2c_bus import get_i2c
+from PiFinder.imu_fake import Imu as ImuFake
 import adafruit_bno055
 import logging
 import quaternion  # Numpy quaternion
@@ -166,19 +169,39 @@ class Imu:
         )
 
 
-def imu_monitor(shared_state, console_queue, log_queue):
+def _mark_imu_fault(shared_state) -> None:
+    """Record a runtime IMU startup failure so the Status screen shows FAULT
+    instead of '--' when the startup I2C check passed but Imu() failed."""
+    if shared_state is None:
+        return
+    try:
+        hardware = shared_state.hardware()
+        if hardware is not None and hardware.imu_usable:
+            shared_state.set_hardware(replace(hardware, imu_check=CHECK_FAULT))
+    except Exception:
+        logger.debug(
+            "Could not update hardware capabilities with IMU fault", exc_info=True
+        )
+
+
+def imu_monitor(shared_state, console_queue, log_queue, use_sensor=True):
+    """Publish IMU samples. With ``use_sensor`` False (the startup check
+    found no IMU or a bad one), never touch the sensor: the stand-in IMU
+    publishes no readings, and main has already sent the warning."""
     MultiprocLogging.configurer(log_queue)
     logger.debug("Starting IMU")
-    imu = None
-    try:
-        imu = Imu()
-    except Exception as e:
-        logger.error(f"Error starting phyiscal IMU : {e}")
-        logger.error("Falling back to fake IMU")
-        console_queue.put("IMU: Error starting physical IMU, using fake IMU")
-        console_queue.put("DEGRADED_OPS IMU")
-        from PiFinder.imu_fake import Imu as ImuFake
-
+    if use_sensor:
+        try:
+            imu = Imu()
+        except Exception as e:
+            logger.error(f"Error starting phyiscal IMU : {e}")
+            logger.error("Falling back to fake IMU")
+            console_queue.put("IMU: Error starting physical IMU, using fake IMU")
+            console_queue.put("DEGRADED_OPS IMU")
+            _mark_imu_fault(shared_state)
+            imu = ImuFake()
+    else:
+        logger.warning("IMU not used: the startup check found no good IMU")
         imu = ImuFake()
 
     imu_calibrated = False

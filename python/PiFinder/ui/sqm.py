@@ -42,12 +42,14 @@ class UISQM(UIModule):
 
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_(
                     "CALIB"
                 ),  # TRANSLATORS: Marking menu option to launch SQM calibration wizard
                 callback=self._launch_calibration,
             ),
             down=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_(
                     "SWEEP"
                 ),  # TRANSLATORS: Marking menu option to launch SQM diagnostic exposure sweep

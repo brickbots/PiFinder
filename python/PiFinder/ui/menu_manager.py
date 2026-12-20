@@ -198,6 +198,11 @@ class MenuManager:
         in all the required UI Module arguments + the
         item dict
         """
+        if self.stack:
+            # The release of a held arrow goes to the top screen, which is
+            # the new one after this call. The screen that got the hold
+            # ends it now: a mount that it moves stops.
+            self.stack[-1].arrow_hold_end()
         if item.get("state") is not None:
             self.stack[-1].inactive()
             self.stack.append(item["state"])
