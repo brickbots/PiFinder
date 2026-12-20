@@ -158,6 +158,7 @@ def _form(**values):
         "baud": "9600",
         "address": " 192.168.0.1:9999 ",
         "tracking": "on",
+        "sync": "on",
     }
     form.update(values)
     return {k: v for k, v in form.items() if v is not None}

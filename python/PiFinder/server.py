@@ -1513,6 +1513,7 @@ class Server:
                 values["limit_override"] = form.get("limit_override") == "on"
                 values["recenter"] = form.get("recenter") == "on"
                 values["tracking"] = form.get("tracking") == "on"
+                values["sync"] = form.get("sync") == "on"
             manufacturers: dict[str, list[str]] = {}
             for model in indi_drivers.mount_models():
                 manufacturers.setdefault(model.manufacturer, []).append(model.label)
