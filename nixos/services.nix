@@ -220,6 +220,10 @@ in {
     # cache server's connection limit or exhaust Pi 4 RAM / SD card I/O.
     max-substitution-jobs = 4;
     http-connections = 8;
+    # Nix adds this text to the User-Agent of each cache request, so the
+    # cache logs can tell a device from a CI runner. The upgrade replaces it
+    # with "PiFinder/<version>" (nixos_upgrade.identify_requests).
+    user-agent-suffix = "PiFinder";
     substituters = [
       "https://cache.pifinder.io/pifinder-release"
       "https://cache.pifinder.io/pifinder"

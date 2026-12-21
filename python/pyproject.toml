@@ -115,7 +115,8 @@ package = false
 environments = ["sys_platform == 'linux'", "sys_platform == 'darwin'"]
 
 # Plate solver source: pinned cedar-solve rev (smroid upstream for now; point this
-# at our fork here when we need to carry patches).
+# at our fork here when we need to carry patches). A new rev or URL also needs
+# `uv lock` and a new hash in nixos/pkgs/cedar-solve-src.nix.
 [tool.uv.sources]
 cedar-solve = { git = "https://github.com/smroid/cedar-solve", rev = "d8ff1d857a363c88917fd8e126ab90e24b1cfbcc" }
 
