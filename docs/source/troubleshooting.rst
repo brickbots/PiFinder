@@ -6,8 +6,7 @@ Troubleshooting & FAQ
    you're on older software, updating is often the fix in itself.  See
    :ref:`user_guide:update software`.
 
-   Not sure which you have?  See
-   :ref:`Which PiFinder do I have? <quick_start:which pifinder do i have?>` in the Quick Start.
+   Not sure which you have?  See :ref:`troubleshooting:which pifinder do i have?` below.
 
 Most PiFinder problems have a quick fix.  The cause is usually something simple, such as focus
 or a settings mismatch, rather than a fault.  This page is organised by *symptom*.  Find the
@@ -20,24 +19,27 @@ The PiFinder won't turn on
 --------------------------
 
 Power is the button marked **PWR**, on the front below the keypad.  Press and hold it for
-about two seconds to turn the PiFinder on.  The **PWR** label lights while it boots.  Press
-and hold it while the PiFinder is running to bring up the shutdown confirmation.  The
-**SQUARE** key never controls power.
+about two seconds to turn the PiFinder on.  The **PWR** label gives two short flashes, then
+stays on.  It goes out after the welcome screen appears.  Press and hold the button while the
+PiFinder is running to bring up the shutdown confirmation.  The **SQUARE** key never controls
+power.
 
 Things to check:
 
-- **Is the battery charged?**  Plug a USB-C cable into the **POWER** port.  The **CHG** light
-  comes on while the battery charges.  Once the PiFinder is running, the title bar shows
+- **Is the battery charged?**  Plug a USB-C cable into the **POWER** port and charge for a
+  few minutes.  The printed letters **CHG** glow red while the battery charges.  Then press
+  and hold **PWR** for about two seconds.  Once the PiFinder is running, the title bar shows
   roughly how much longer it will run.  See :ref:`user_guide:the battery indicator`.
 - **Try a different cable and supply.**  Some USB-C cables cannot reliably carry the current
   the PiFinder draws.  If the PiFinder runs on external power but not on battery, the fault
   is in the battery, not the computer.
 
-If none of that helps, press and hold the **PWR** button for more than **14 seconds**.  This
-resets the power system itself rather than the software.  It cuts power to a PiFinder whose
-software has hung and will not shut down.  It also lets a PiFinder turn on again when
-something is stopping it from starting normally.  This is a hard cut rather than a clean
-shutdown, so keep it for when the PiFinder is genuinely unresponsive.
+If the **CHG** letters do not light, or none of that helps, press and hold the **PWR** button
+for more than **14 seconds**, let go, then try again to turn it on.  This resets the power
+system itself rather than the software.  It cuts power to a PiFinder whose software has hung
+and will not shut down.  It also lets a PiFinder turn on again when something is stopping it
+from starting normally.  This is a hard cut rather than a clean shutdown, so keep it for when
+the PiFinder is genuinely unresponsive.
 
 .. note::
    On v3 and v2.5 PiFinders, power is a small white **slide switch**.  It slides side to side
@@ -110,7 +112,7 @@ It won't plate solve ("can't find stars")
 ------------------------------------------
 
 Plate solving is how the PiFinder works out where it points.  See
-:ref:`quick_start:setting focus & first solve`.  When it won't solve, **focus is the cause far
+:ref:`user_guide:focus`.  When it won't solve, **focus is the cause far
 more often than anything else**.  Stars that look fine at normal zoom are often not tight
 enough.
 
@@ -122,8 +124,8 @@ Work through these in order:
   quarter of a turn, and pause after each step for vibration to settle.  Judge by the HFD
   rather than the camera icon, which lags a second or so behind each change of the lens.
   Tight focus matters *even more* under bright, light-polluted skies, where slightly soft dim
-  stars vanish into the background.  If you're starting from far off, set the lens so about
-  6 mm of thread shows, roughly a pencil's width.  That is close to in focus.
+  stars vanish into the background.  If you start from far off, set the lens to the starting
+  point in :ref:`user_guide:focus`.
 - **Lens cap off, and hold still.**  The PiFinder can only solve a sharp, stationary
   image.
 - **Exposure.**  The PiFinder defaults to **AUTO** and sets the exposure itself from each
@@ -219,7 +221,7 @@ somewhere else.  One setting drives both.
 On rev4, suspect this first.  The body rotates between the Left, Right and Straight positions
 without tools, so it's easy to reposition the PiFinder for a different telescope and leave the
 setting describing where the screen used to face.  Set it to match under Settings, as
-described in :ref:`Configuration Setup <quick_start:configuration setup>`.
+described in :ref:`user_guide:positions and pifinder type`.
 
 .. note::
    You can also configure the clockwise / counter-clockwise Push-To arrows to suit how you
@@ -235,7 +237,7 @@ all expected:
 
 - **The alignment reticle isn't centred.**  The Telrad-style reticle on the Align screen shows
   where your telescope points *within* the camera's wide 10° view.  It is not meant to sit in
-  the middle, and a reticle off to one side is normal.  See :ref:`quick_start:alignment`.
+  the middle, and a reticle off to one side is normal.  See :ref:`user_guide:alignment`.
 - **The star chart is "zenith up", not eyepiece-matched.**  The on-screen chart is a naked-eye
   view, oriented as you'd see the sky looking up, so it won't match the flipped or rotated
   view through your eyepiece.  The object *image* previews, by contrast, are rotated to match
@@ -244,8 +246,53 @@ all expected:
   estimates position from its motion sensor and dims the numbers to say so.  The instant you
   stop, it takes a fresh photo, the numbers brighten, and the position is exact again.  This
   is separate from the whole screen dimming in power-save mode.
-- **The charging light is slow to turn green.**  Near a full charge the current tapers off, so
-  the final stretch from blue to green takes a while.  That's normal, not a fault.
+- **The CHG letters stay lit near the end of a charge.**  Near a full charge the current
+  tapers off, so the **CHG** letters can stay lit for a while after the battery is nearly
+  full.  That's normal, not a fault.  On a v3 or v2.5 PiFinder the charging light takes a
+  while to go from blue to green for the same reason.
+
+
+Which PiFinder do I have?
+-------------------------
+
+Some fixes on this page differ between rev4, v3 and v2.5 PiFinders.  You can tell them apart
+without opening anything.  In the photo below, a v3 is on the left and a rev4 is on the
+right.
+
+.. image:: images/quick_start/v3_vs_rev4_front.jpeg
+   :alt: A v3 PiFinder on the left and a rev4 PiFinder on the right, seen from the front.
+
+**The directional control.**  rev4 has one joystick that you move up, down, left and right.
+v3 and v2.5 have four separate arrow buttons in a row along the bottom of the keypad.  This
+is the quickest way to tell them apart.
+
+**The screen.**  The rev4 screen is 1.91" across and 176 pixels square.  The v3 and v2.5
+screen is 1.5" across and 128 pixels square.  Below is the same main menu on each, in the
+same order as the photo above.
+
+.. list-table::
+
+   * - .. figure:: images/quick_start/main_menu_v3_docs.png
+          :alt: The main menu on the 128 pixel screen of a v3.
+
+          v3 / v2.5: 1.5", 128 px
+
+     - .. figure:: images/quick_start/main_menu_rev4_docs.png
+          :alt: The same main menu on the 176 pixel screen of a rev4.
+
+          rev4: 1.91", 176 px
+
+**The SD card slot.**  rev4 has a spring-loaded card slot in the left side of the case as you
+face the screen.  You reach it from the outside.  On v3 and v2.5 the card sits inside, behind
+three screws.
+
+Other differences follow from these.  rev4 turns on and off with a power button, not a slide
+switch.  It charges from an on-board charger and shows a battery indicator in the title bar.
+It has a small buzzer with its own Volume setting.  Where the revisions differ, this manual
+describes rev4 and gives the v3 and v2.5 differences in a note.
+
+The :doc:`quick_start` covers rev4 only.  If you have a v3 or v2.5 PiFinder, use the
+`v3 Quick Start <https://pifinder.readthedocs.io/en/v3_hardware/quick_start.html>`_.
 
 
 Frequently Asked Questions
@@ -314,7 +361,7 @@ Frequently Asked Questions
    Right and Straight, and the software has to know which one you moved it to.  Skip that step
    and the **Push-To directions come out reversed**.  You push the telescope the way the
    arrows point, and the object moves further away.  Set **PiFinder Type** under Settings to
-   match, as described in :ref:`Configuration Setup <quick_start:configuration setup>`.
+   match, as described in :ref:`user_guide:positions and pifinder type`.
 
 **Can I use the PiFinder on an EQ mount?**
    Yes.  The PiFinder works with any mount, and plate solving behaves the same whatever the

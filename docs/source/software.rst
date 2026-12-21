@@ -69,8 +69,8 @@ correct these settings after the first boot.  From the main menu, select Setting
 down to Advanced, then:
 
 * Select PiFinder Type and select the entry that matches your PiFinder and its position.
-  A wrong type reverses the Push-To directions.  See :ref:`quick_start:configuration setup`
-  for what each entry means.
+  A wrong type reverses the Push-To directions.  See
+  :ref:`user_guide:positions and pifinder type` for what each entry means.
 * On a v3 or v2.5 PiFinder, select GPS Settings, then GPS Baud Rate, and set it to
   ``9600 (standard)``.  These PiFinders have an older GPS receiver.  At the wrong baud
   rate the GPS never locks.
