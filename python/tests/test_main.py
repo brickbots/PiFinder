@@ -62,3 +62,17 @@ def test_the_camera_and_keyboard_options():
     assert (parse([]).camera, parse([]).keyboard) == (None, "pi")
     args = parse(["--camera", "Debug", "--keyboard", "NONE"])
     assert (args.camera, args.keyboard) == ("debug", "none")
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("console_only", [False, True])
+def test_a_missing_log_configuration_stops_with_a_clear_message(
+    monkeypatch, tmp_path, console_only
+):
+    # Each process reads the log configuration, so PiFinder cannot run
+    # without it.
+    missing = tmp_path / "logconf_default.json"
+    monkeypatch.setattr(main_module.utils, "active_logconf_path", lambda: missing)
+    with pytest.raises(SystemExit) as stop:
+        main_module.make_log_helper(console_only)
+    assert str(missing) in str(stop.value.code)
