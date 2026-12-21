@@ -1163,11 +1163,37 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
         indi_drivers.stop_driver()
 
 
+def _set_simulator_longitude(
+    mount: MountControlIndi, location: Location, shift: float
+) -> None:
+    """Move the site of the simulator in longitude, so that its sidereal
+    time (from the system clock) is the sidereal time at the location for
+    a follow clock that is shift seconds after the system clock."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    lon = (
+        location.lon
+        + local_sidereal_deg(now + datetime.timedelta(seconds=shift), 0.0)
+        - local_sidereal_deg(now, 0.0)
+    ) % 360.0
+    assert mount.client.set_number(
+        mount.device,
+        "GEOGRAPHIC_COORD",
+        {"LAT": location.lat, "LONG": lon, "ELEV": location.altitude},
+    )
+
+    def applied() -> bool:
+        value = mount.client.get_value(mount.device, "GEOGRAPHIC_COORD", "LONG")
+        return value is not None and abs(wrap180(value - lon)) < 0.01
+
+    assert _wait(applied, 5)
+
+
 def test_follow_waits_at_the_meet_point_then_tracks(indi: int) -> None:
     """The ISS of the fixture elements, low and rising at the press: the
     mount slews to the meet point, waits there with the sidereal tracking,
     and tracks at the meet time. The follow clock is some seconds before
-    the meet time of a known pass."""
+    the meet time of a known pass, and the simulator site moves in
+    longitude to the sidereal time of that clock."""
     element = satellites.parse_elements(
         (Path(__file__).parents[1] / "data" / "satellites" / "25544.3le").read_text()
     )[0][0]
@@ -1184,6 +1210,10 @@ def test_follow_waits_at_the_meet_point_then_tracks(indi: int) -> None:
         mount.state = MountControlPhases.MOUNT_TRACKING
         mount.clock = lambda: time.time() + shift
         assert 0.0 < target.point(mount.clock()).alt < 15.0
+        # The meet point must have the same hour angle in the simulator as
+        # in PiFinder, else the pier side and the Dec direction of the
+        # simulator depend on the time of the run.
+        _set_simulator_longitude(mount, location, shift)
         for _step in mount._process_command(
             {
                 "type": "follow_target",
