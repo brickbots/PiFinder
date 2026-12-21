@@ -7,7 +7,11 @@ description: >
   scripts/check.sh reads it from PIFINDER_DEV_ENV. With a new key, the job
   restores the newest cache of the same system, builds the dev shell,
   downloads only the paths that changed, and saves a new cache before the
-  tests run. GitHub removes the caches that no job used for 7 days.
+  tests run. After a save, the job deletes the older dev shell caches of the
+  same system on the ref of the run, so each branch and each pull request
+  keeps one cache per system. For this, the job needs the permission
+  `actions: write`; without it, the older caches stay until GitHub removes
+  them. GitHub removes the caches that no job used for 7 days.
 inputs:
   system:
     description: The Nix system of the runner, for example aarch64-linux.
@@ -68,3 +72,9 @@ runs:
         # Remove what the dev shell does not need. build_dev_shell.sh makes
         # the GC roots that keep the dev shell and the flake inputs.
         gc-max-store-size-linux: 3G
+        # Delete the older caches of this system on the ref of the run. The
+        # cache with the key of this run stays.
+        purge: true
+        purge-prefixes: dev-shell-${{ inputs.system }}-
+        purge-created: 0
+        purge-primary-key: never
