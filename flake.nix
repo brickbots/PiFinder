@@ -538,6 +538,8 @@
       }).config.system.build.sdImage;
     };
     packages.aarch64-linux = {
+      # The device's INDI, for the mount tests: nix shell .#indi
+      indi = import ./nixos/pkgs/indi.nix { pkgs = pkgsAarch64; };
       migration-tarball = migrationTarball;
       uboot-sd = ubootSD;
       uboot-netboot = ubootNetboot;
@@ -568,7 +570,7 @@
     };
 
     packages.x86_64-linux.pifinder-kernel-cross = pifinderCrossKernel;
-    # The device's INDI, for the mount tests: nix shell .#indi
+    # The same INDI for a developer desktop.
     packages.x86_64-linux.indi = import ./nixos/pkgs/indi.nix {
       pkgs = nixpkgs.legacyPackages.x86_64-linux;
     };

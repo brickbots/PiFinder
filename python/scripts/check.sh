@@ -6,7 +6,7 @@
 # Usage: scripts/check.sh [lint|format|types|smoke|unit|integration|fuzz|indi|all]...
 # With no stage it runs all of them except indi. "format" reformats the code;
 # "lint" only reports format faults. "indi" runs the mount tests with the
-# device's INDI. It needs x86_64 and takes about a minute.
+# device's INDI, on aarch64 and on x86_64. It takes about a minute.
 set -euo pipefail
 
 python_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -65,14 +65,16 @@ run_stage() {
                 tests/test_ui_fuzz.py -k test_fuzz_campaign
             ;;
         # The integration stage skips these tests when indiserver is not on
-        # PATH. This stage puts the device's INDI on PATH.
+        # PATH. This stage puts the device's INDI on PATH: the flake has the
+        # package for aarch64 (the device, CI) and for x86_64 (a desktop), and
+        # nix build takes the one of this computer.
         # The INDI telescope simulator moves in real time, so these tests
         # run with a fast clock (libfaketime): the tests, indiserver and the
         # simulator all see time pass INDI_CLOCK_SPEED times faster.
         # INDI_CLOCK_SPEED=1 runs them in real time. Each worker has its own
         # indiserver, so the tests of one file also run in parallel.
         indi)
-            indi="$(nix build --no-link --print-out-paths "$repo_dir#packages.x86_64-linux.indi")"
+            indi="$(nix build --no-link --print-out-paths "$repo_dir#indi")"
             faketime="$(nix build --no-link --print-out-paths --inputs-from "$repo_dir" nixpkgs#libfaketime)"
             speed="${INDI_CLOCK_SPEED:-10}"
             clock=()

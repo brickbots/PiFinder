@@ -485,7 +485,7 @@ before you open a pull request. From ``python/``:
 
     scripts/check.sh          # lint, types, smoke, unit and integration
     scripts/check.sh lint     # one stage: lint, format, types, smoke, unit, integration
-    scripts/check.sh indi     # the mount tests with the device's INDI (x86_64 only)
+    scripts/check.sh indi     # the mount tests with the device's INDI
 
 The unit and integration stages run in parallel, one worker for each CPU. Set
 ``PYTEST_WORKERS=0`` to run them in one process, for example to debug a test.
