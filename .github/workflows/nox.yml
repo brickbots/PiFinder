@@ -21,6 +21,8 @@ on:
   pull_request:
 permissions:
   contents: read
+  # The dev shell cache deletes the older caches of the ref after a save.
+  actions: write
 jobs:
   # On a cache miss, this job builds the dev shell once and saves the cache,
   # so the parts below do not each download it from cache.pifinder.io. With
