@@ -115,7 +115,9 @@ PORT_BUSY_TEXT = "is already used by another driver or process"
 # more attempts. A tester's port was busy for 11 to 20 s after the driver
 # started, for a reason that is not known yet.
 PORT_BUSY_WAIT_S = 120.0
-PORT_BUSY_RETRY_S = 2.0
+# The driver needs about 3 s for a busy reply (three opens, 1 s apart),
+# so a CONNECT goes to the driver about every 8 s.
+PORT_BUSY_RETRY_S = 5.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of the OnStep driver.
 ALTAZ_SWITCHES = (
