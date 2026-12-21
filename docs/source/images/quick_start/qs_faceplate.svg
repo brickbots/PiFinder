@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="560" height="377" viewBox="0 0 780 525" role="img" aria-labelledby="fp-title fp-desc" font-family="Helvetica, Arial, sans-serif">
+  <title id="fp-title">The front of the rev4 PiFinder, with its ports, keys, lights and the PWR button named</title>
+  <desc id="fp-desc">The POWER port and the DATA port are openings in the top of the case, POWER on the left. All the openings are flush with the case. Charge through the POWER port. The DATA port is for accessories. The SD card slot is an opening low in the left side of the case. The screen is on the left of the faceplate and the keypad is on the right. The SQUARE key is at the right end of the third row of keys. The joystick is below it, to the right of the 0 key. CHG and PWR are printed at the bottom, with the PWR button to the right of PWR. Press and hold the PWR button. The printed letters CHG light up red while the battery charges and go out when the battery is full.</desc>
+  <rect x="0" y="0" width="780" height="525" fill="#ffffff"/>
+
+  <!-- The device, drawn in units measured from a head-on photo, scaled to fit. -->
+  <g transform="translate(72,33) scale(0.86)">
+  <!-- Case and faceplate. Proportions measured from a head-on photo of a rev4. -->
+  <!-- The top and the left side of the case, drawn as if seen a little from above and from the left,
+       so that the openings in those edges show. All three openings are flush: nothing sticks out.
+       The two USB-C ports are in the top of the case, POWER on the left as you face the screen.
+       The SD card slot is low in the left side. Its exact height is a judgment from oblique photos. -->
+  <!-- The rounded outline of the case swept back by (-16,-16): the left side in the darker grey, the top in the lighter one. -->
+  <rect x="94" y="84" width="436" height="333" rx="22" fill="#4a4a4a"/>
+  <path d="M539.6 106.4 L523.6 90.4 L100.4 410.6 L116.4 426.6 Z" fill="#4a4a4a"/>
+  <path d="M116 84 L508 84 A22 22 0 0 1 523.6 90.4 L539.6 106.4 A22 22 0 0 0 524 100 L132 100 Z" fill="#6a6a6a"/>
+  <rect x="110" y="100" width="436" height="333" rx="22" fill="#3a3a3a"/>
+  <g id="fp-openings" fill="#050505" stroke="none">
+    <path d="M178 96 L218 96 L213 89 L173 89 Z"/>
+    <path d="M251 96 L291 96 L286 89 L246 89 Z"/>
+    <path id="fp-sd" d="M99 317 L105 323 L105 383 L99 377 Z"/>
+  </g>
+  <rect x="123" y="112" width="410" height="309" rx="8" fill="#141414"/>
+
+
+  <!-- Four corner screws -->
+  <g fill="#a8a8a8">
+    <circle cx="140" cy="127" r="6"/><circle cx="516" cy="127" r="6"/>
+    <circle cx="140" cy="406" r="6"/><circle cx="516" cy="406" r="6"/>
+  </g>
+
+  <!-- Printing on the faceplate -->
+  <g fill="#e6e6e6" font-size="11" text-anchor="middle" letter-spacing="0.5">
+    <text x="200" y="131">POWER</text>
+    <text x="273" y="131">DATA</text>
+  </g>
+  <text x="229" y="410" fill="#e6e6e6" font-size="13" text-anchor="middle">PiFinder by BBLabs</text>
+  <g fill="#c9c48e" font-size="17" font-weight="700" text-anchor="middle">
+    <text x="381" y="380">CHG</text>
+    <text x="456" y="380">PWR</text>
+  </g>
+
+  <!-- Screen, showing the main menu -->
+  <g id="fp-screen">
+    <rect x="144" y="156" width="146" height="146" fill="#0c0c0c" stroke="#4a4a4a" stroke-width="1.5"/>
+    <rect x="145" y="157" width="144" height="17" fill="#b8431c"/>
+    <text x="150" y="170" font-size="11" font-weight="700" fill="#1a0a04">PiFinder</text>
+    <g fill="#f07a40" font-size="12">
+      <text x="156" y="208">Start</text>
+      <text x="156" y="226">Chart</text>
+      <text x="156" y="252" font-size="16" font-weight="700">Objects</text>
+      <text x="156" y="276">SQM</text>
+      <text x="156" y="293" opacity="0.7">Settings</text>
+    </g>
+    <g stroke="#f07a40" stroke-width="1"><line x1="145" y1="233" x2="289" y2="233"/><line x1="145" y1="260" x2="289" y2="260"/></g>
+  </g>
+
+  <!-- Keypad: rows 7 8 9 +, 4 5 6 -, 1 2 3 SQUARE. 0 under the 2. Each label is printed below its key. -->
+  <g id="fp-keys" fill="#050505" stroke="#7a7a7a" stroke-width="1.5">
+    <circle cx="333" cy="164" r="8"/><circle cx="380" cy="164" r="8"/><circle cx="427" cy="164" r="8"/><circle cx="486" cy="164" r="8"/>
+    <circle cx="333" cy="211" r="8"/><circle cx="380" cy="211" r="8"/><circle cx="427" cy="211" r="8"/><circle cx="486" cy="211" r="8"/>
+    <circle cx="333" cy="258" r="8"/><circle cx="380" cy="258" r="8"/><circle cx="427" cy="258" r="8"/><circle cx="486" cy="258" r="8"/>
+    <circle cx="380" cy="305" r="8"/>
+  </g>
+  <g fill="#f4601e" font-size="14" font-weight="700" text-anchor="middle">
+    <text x="333" y="188">7</text><text x="380" y="188">8</text><text x="427" y="188">9</text><text x="486" y="189" font-size="17">+</text>
+    <text x="333" y="235">4</text><text x="380" y="235">5</text><text x="427" y="235">6</text><text x="486" y="236" font-size="17">−</text>
+    <text x="333" y="282">1</text><text x="380" y="282">2</text><text x="427" y="282">3</text>
+    <text x="380" y="329">0</text>
+  </g>
+  <rect x="481" y="271" width="10" height="10" fill="#f4601e"/>
+
+  <!-- Joystick, to the right of 0, below the 3 and SQUARE columns -->
+  <circle cx="459" cy="316" r="20" fill="#0a0a0a" stroke="#7a7a7a" stroke-width="1.5"/>
+  <path transform="translate(459,316) scale(0.55)" fill="#5a5a5a" d="M0 -30 L8 -18 L3 -18 L3 -3 L18 -3 L18 -8 L30 0 L18 8 L18 3 L3 3 L3 18 L8 18 L0 30 L-8 18 L-3 18 L-3 3 L-18 3 L-18 8 L-30 0 L-18 -8 L-18 -3 L-3 -3 L-3 -18 L-8 -18 Z"/>
+
+  <!-- PWR button, directly to the right of the PWR label -->
+  <circle cx="494" cy="374" r="8" fill="#050505" stroke="#7a7a7a" stroke-width="1.5"/>
+
+  </g>
+
+  <!-- A frame round the SQUARE key and its printed symbol, so the callout reads as the key above the square -->
+  <rect x="478" y="244" width="25" height="36" rx="5" fill="none" stroke="#ffffff" stroke-width="1.5" stroke-dasharray="4 3"/>
+
+  <!-- Callouts. Each leader has a white casing so it shows on the dark faceplate. -->
+  <g fill="none" stroke-linecap="round">
+    <g stroke="#ffffff" stroke-width="5">
+      <polyline points="241,112 241,25 226,25"/>
+      <polyline points="304,112 304,25 325,25"/>
+      <line x1="159" y1="333" x2="148" y2="333"/>
+      <line x1="503" y1="262" x2="562" y2="262"/>
+      <line x1="484" y1="307" x2="562" y2="312"/>
+      <line x1="505" y1="356" x2="562" y2="370"/>
+      <line x1="400" y1="366" x2="400" y2="434"/>
+    </g>
+    <g stroke="#1a1a1a" stroke-width="1.6">
+      <polyline points="241,112 241,25 226,25"/>
+      <polyline points="304,112 304,25 325,25"/>
+      <line x1="159" y1="333" x2="148" y2="333"/>
+      <line x1="503" y1="262" x2="562" y2="262"/>
+      <line x1="484" y1="307" x2="562" y2="312"/>
+      <line x1="505" y1="356" x2="562" y2="370"/>
+      <line x1="400" y1="366" x2="400" y2="434"/>
+    </g>
+  </g>
+  <g fill="#1a1a1a" stroke="#ffffff" stroke-width="1.5">
+    <circle cx="241" cy="112" r="3.5"/><circle cx="304" cy="112" r="3.5"/><circle cx="159" cy="333" r="3.5"/>
+    <circle cx="503" cy="262" r="3.5"/><circle cx="484" cy="307" r="3.5"/><circle cx="505" cy="356" r="3.5"/><circle cx="400" cy="366" r="3.5"/>
+  </g>
+  <g fill="#1a1a1a" font-size="24">
+    <text x="220" y="32" text-anchor="end" font-weight="700">POWER port</text>
+    <text x="220" y="60" text-anchor="end" fill="#444444">charge here</text>
+    <text x="220" y="88" text-anchor="end" fill="#444444">top of the case</text>
+    <text x="331" y="32" font-weight="700">DATA port</text>
+    <text x="331" y="60" fill="#444444">accessories</text>
+    <text x="331" y="88" fill="#444444">top of the case</text>
+    <text x="142" y="316" text-anchor="end" font-weight="700">SD card</text>
+    <text x="142" y="342" text-anchor="end" font-weight="700">slot</text>
+    <text x="142" y="368" text-anchor="end" fill="#444444">left side</text>
+    <text x="568" y="270" font-weight="700">SQUARE key</text>
+    <text x="568" y="320" font-weight="700">Joystick</text>
+    <text x="568" y="378" font-weight="700">PWR button</text>
+    <text x="568" y="405" fill="#444444">press and hold</text>
+    <text x="400" y="460" text-anchor="middle" font-weight="700">CHG label</text>
+    <text x="400" y="487" text-anchor="middle" fill="#444444">lights red while charging,</text>
+    <text x="400" y="514" text-anchor="middle" fill="#444444">out when full</text>
+  </g>
+</svg>
