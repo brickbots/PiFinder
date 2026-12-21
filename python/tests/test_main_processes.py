@@ -99,3 +99,78 @@ def test_terminate_all_waits_for_all_processes_at_most_the_timeout(clock):
     main_module.terminate_all(processes, timeout=5.0)
     joins = [e for e in events if e[0] == "join" and e[2] is not None]
     assert joins == [("join", "A", 5.0), ("join", "B", 2.0), ("join", "C", 0.0)]
+
+
+class RecordingQueue:
+    def __init__(self, events: list, items: list) -> None:
+        self.events = events
+        self.items = items
+
+    def get(self, block=True):
+        if not self.items:
+            raise main_module.queue.Empty
+        self.events.append(("get", "keyboard queue"))
+        return self.items.pop(0)
+
+
+def test_the_shutdown_order_and_style(caplog):
+    caplog.set_level("INFO", logger="main")
+    events: list = []
+    # The start order of main().
+    names = [
+        "GPS",
+        "Keyboard",
+        "Script",
+        "Webserver",
+        "Camera",
+        "IMU",
+        "Battery",
+        "Sound",
+        "Solver",
+        "Integrator",
+        "SkySafariServer",
+    ]
+    processes = [FakeProcess(events, name) for name in names]
+    main_module.stop_child_processes(processes, RecordingQueue(events, [5]))
+    assert events == [
+        ("terminate", "Script"),
+        ("join", "Script", None),
+        ("get", "keyboard queue"),
+        ("join", "Keyboard", None),
+        ("join", "Webserver", None),
+        ("join", "SkySafariServer", None),
+        ("terminate", "GPS"),
+        ("join", "Camera", None),
+        ("join", "IMU", None),
+        ("terminate", "Battery"),
+        ("join", "Battery", None),
+        ("join", "Integrator", None),
+        ("join", "Solver", None),
+        ("terminate", "Sound"),
+        ("join", "Sound", None),
+    ]
+    assert [r.getMessage() for r in caplog.records if r.name == "main"] == [
+        "\tScript...",
+        "\tKeyboard...",
+        "\tServer...",
+        "\tPos Server...",
+        "\tGPS...",
+        "\tImaging...",
+        "\tIMU...",
+        "\tBattery...",
+        "\tIntegrator...",
+        "\tSolver...",
+        "\tSound...",
+    ]
+
+
+def test_a_process_that_did_not_start_is_skipped(caplog):
+    caplog.set_level("INFO", logger="main")
+    events: list = []
+    processes = [FakeProcess(events, "GPS"), FakeProcess(events, "Solver")]
+    main_module.stop_child_processes(processes, RecordingQueue(events, []))
+    assert events == [("terminate", "GPS"), ("join", "Solver", None)]
+    assert [r.getMessage() for r in caplog.records if r.name == "main"] == [
+        "\tGPS...",
+        "\tSolver...",
+    ]

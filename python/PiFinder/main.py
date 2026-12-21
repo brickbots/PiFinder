@@ -11,6 +11,7 @@ This module is the main entry point for PiFinder it:
 """
 
 import contextlib
+import enum
 import gettext
 
 import os
@@ -464,6 +465,66 @@ class PowerManager:
             set_keypad_brightness(2)
         else:
             set_keypad_brightness(0)
+
+
+class Stop(enum.Enum):
+    """How stop_child_processes() stops a process."""
+
+    # Wait until the process ends.
+    JOIN = "join"
+    # Send SIGTERM and do not wait.
+    TERMINATE = "terminate"
+    # Send SIGTERM, then wait until the process ends.
+    TERMINATE_JOIN = "terminate+join"
+    # Take every message from the keyboard queue, then wait until the
+    # process ends.
+    DRAIN_JOIN = "drain+join"
+
+
+# The order in which stop_child_processes() stops the processes at the
+# shutdown: the process name, the log line and how it stops. The Script
+# process puts keys on the keyboard queue, so it stops before the Keyboard
+# process.
+STOP_ORDER = (
+    # The script can wait in a sleep; it has no stop message.
+    ("Script", "\tScript...", Stop.TERMINATE_JOIN),
+    ("Keyboard", "\tKeyboard...", Stop.DRAIN_JOIN),
+    ("Webserver", "\tServer...", Stop.JOIN),
+    ("SkySafariServer", "\tPos Server...", Stop.JOIN),
+    ("GPS", "\tGPS...", Stop.TERMINATE),
+    ("Camera", "\tImaging...", Stop.JOIN),
+    ("IMU", "\tIMU...", Stop.JOIN),
+    # Read-only telemetry in a sleep loop: SIGTERM is safe.
+    ("Battery", "\tBattery...", Stop.TERMINATE_JOIN),
+    ("Integrator", "\tIntegrator...", Stop.JOIN),
+    ("Solver", "\tSolver...", Stop.JOIN),
+    # SIGTERM -> the player's finally silences/releases the buzzer.
+    ("Sound", "\tSound...", Stop.TERMINATE_JOIN),
+)
+
+
+def stop_child_processes(processes: List[Any], keyboard_queue: Any) -> None:
+    """Stop the started processes at the shutdown, in the order of
+    STOP_ORDER. A process that did not start is skipped."""
+    by_name = {process.name: process for process in processes}
+    for name, label, stop in STOP_ORDER:
+        process = by_name.get(name)
+        if process is None:
+            continue
+        logger.info(label)
+        if stop is Stop.JOIN:
+            process.join()
+        elif stop is Stop.TERMINATE:
+            process.terminate()
+        elif stop is Stop.TERMINATE_JOIN:
+            process.terminate()
+            process.join()
+        elif stop is Stop.DRAIN_JOIN:
+            try:
+                while True:
+                    keyboard_queue.get(block=False)
+            except queue.Empty:
+                process.join()
 
 
 def terminate_all(processes: List[Any], timeout: float = 5.0) -> None:
@@ -954,7 +1015,6 @@ def main(
         # PWM to drive under -fh, so dev stays silent and sound_queue is None).
         # request() no-ops on the None queue (see PiFinder.sound).
         sound_queue: Optional[Queue] = None
-        sound_process = None
         if capabilities.has_buzzer and hardware_platform == "Pi":
             console.write("   Sound")
             logger.info("   Sound")
@@ -1405,39 +1465,7 @@ def main(
             except queue.Empty:
                 pass
 
-            logger.info("\tKeyboard...")
-            try:
-                while True:
-                    keyboard_queue.get(block=False)
-            except queue.Empty:
-                keyboard_process.join()
-
-            logger.info("\tServer...")
-            server_process.join()
-
-            logger.info("\tPos Server...")
-            posserver_process.join()
-
-            logger.info("\tGPS...")
-            gps_process.terminate()
-
-            logger.info("\tImaging...")
-            image_process.join()
-
-            logger.info("\tIMU...")
-            imu_process.join()
-
-            logger.info("\tIntegrator...")
-            integrator_process.join()
-
-            logger.info("\tSolver...")
-            solver_process.join()
-
-            if sound_process is not None:
-                logger.info("\tSound...")
-                # SIGTERM -> the player's finally silences/releases the buzzer.
-                sound_process.terminate()
-                sound_process.join()
+            stop_child_processes(child_processes, keyboard_queue)
 
             state_reader.close()
             snapshot_block.close()
