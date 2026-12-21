@@ -188,27 +188,41 @@ def degraded_message(console_msg: str) -> str:
     return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
 
 
-def console_tick(console_queue, console, menu_manager) -> None:
+# Seconds on screen of a DEGRADED_OPS warning. console_tick reads no other
+# console message as long, so the next warning does not replace it. The
+# rest of the loop runs.
+DEGRADED_SECONDS = 5
+
+
+def console_tick(console_queue, console, menu_manager, hold_until=0.0) -> float:
     """Take one message from the console queue and show it.
 
-    "DEGRADED_OPS <part>" shows a warning and waits 5 seconds. Other text
-    goes to the console. A message of another type goes to the log only.
-    With an empty queue the pass waits for the frame rate.
+    "DEGRADED_OPS <part>" shows a warning, and the next message waits
+    DEGRADED_SECONDS. Other text goes to the console. A message of another
+    type goes to the log only. With an empty queue the pass waits for the
+    frame rate.
+
+    `hold_until` is the time.monotonic() at which the last DEGRADED_OPS
+    warning ends. The function gives the new value, for the next call.
     """
+    if time.monotonic() < hold_until:
+        sleep_for_framerate(UIModule.snapshot)
+        return hold_until
     try:
         console_msg = console_queue.get(block=False)
         if not isinstance(console_msg, str):
             # A fault in a child process must not stop the UI.
             logger.warning("Skipped a console message: %r", console_msg)
         elif console_msg.startswith("DEGRADED_OPS"):
-            menu_manager.message(degraded_message(console_msg), 5)
-            time.sleep(5)
+            menu_manager.message(degraded_message(console_msg), DEGRADED_SECONDS)
+            hold_until = time.monotonic() + DEGRADED_SECONDS
         else:
             console.write(console_msg)
     except queue.Empty:
         # Frame-rate-limit the main loop; sleep_for_framerate also
         # handles power-save by sleeping longer when asleep.
         sleep_for_framerate(UIModule.snapshot)
+    return hold_until
 
 
 # The most commands that one pass of the loop runs. While the PiFinder
@@ -1186,6 +1200,8 @@ def main(
         last_battery_watch = 0.0
 
         log_time = True
+        # The time.monotonic() at which a DEGRADED_OPS warning ends.
+        console_hold_until = 0.0
         # GPS messages waiting to go to the shared state (see the GPS block in
         # the loop), and when satellites and comms last went there.
         gps_pending: dict = {}
@@ -1214,7 +1230,9 @@ def main(
                             raise KeyboardInterrupt
 
                 # Console
-                console_tick(console_queue, console, menu_manager)
+                console_hold_until = console_tick(
+                    console_queue, console, menu_manager, console_hold_until
+                )
 
                 # One read of the shared state for this frame. Screens read
                 # it from UIModule.snapshot.
