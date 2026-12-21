@@ -26,6 +26,8 @@
         {% if sat['now']['alt'] < 0 %}{{ _('below the horizon') }}{% elif sat['now']['mag'] is not none %}{{ _('mag') }} {{ '%.1f' | format(sat['now']['mag']) }}{% else %}{{ _('in Earth shadow') }}{% endif %},
         {{ '%.1f' | format(sat['now']['rate_arcmin_s']) }}'/s
       </td></tr>
+      {% elif sat['no_position'] %}
+      <tr><td>{{ _('Now') }}</td><td id="satellite_no_position">{{ _('No position. The elements are not usable for this time.') }}</td></tr>
       {% else %}
       <tr><td>{{ _('Now') }}</td><td>{{ _('The PiFinder has no location yet.') }}</td></tr>
       {% endif %}

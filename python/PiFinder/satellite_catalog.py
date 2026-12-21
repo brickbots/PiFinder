@@ -648,10 +648,9 @@ class SatelliteCatalog(Catalog):
         zone: datetime.tzinfo,
         const: Optional[str],
     ) -> None:
-        if not (math.isfinite(now.ra) and math.isfinite(now.dec)):
-            # SGP4 cannot propagate this element set to the current time.
+        if not now.valid:
             obj.description = "No position\nElements not usable"
-            obj.alt = obj.az = None
+            obj.alt = obj.az = obj.next_pass_ts = None
             return
         next_pass = self._next_visible(sat.norad_id, now.time)
         obj.ra, obj.dec = now.ra, now.dec

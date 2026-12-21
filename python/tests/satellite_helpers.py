@@ -6,6 +6,9 @@ import os
 from pathlib import Path
 from typing import Iterable, Optional
 
+from sgp4 import exporter
+from sgp4.api import WGS72, Satrec
+
 import PiFinder.satellite_catalog as satellite_catalog
 import PiFinder.satellites as satellites
 from PiFinder.state import Location
@@ -29,6 +32,34 @@ def iss_elements() -> satellites.SatElements:
 
 # One day after the epoch of the fixture element set.
 NOW = iss_elements().epoch + datetime.timedelta(days=1)
+DECAYED_NORAD = 99999
+
+
+def decaying_elements(age_hours: float = 12.0) -> satellites.SatElements:
+    """A satellite at 200 km with a very high drag term. Its epoch is
+    ``age_hours`` before NOW. SGP4 gives its position for 20 hours after
+    the epoch. For the next 20 hours it reports that the satellite decayed,
+    with a position below the ground."""
+    satrec = Satrec()
+    epoch = NOW - datetime.timedelta(hours=age_hours)
+    days = epoch - datetime.datetime(1949, 12, 31, tzinfo=datetime.timezone.utc)
+    satrec.sgp4init(
+        WGS72,
+        "i",
+        DECAYED_NORAD,
+        days.total_seconds() / 86400.0,
+        0.5,
+        0.0,
+        0.0,
+        0.001,
+        0.0,
+        0.9,
+        0.0,
+        0.0675,
+        0.0,
+    )
+    line1, line2 = exporter.export_tle(satrec)
+    return satellites.SatElements("DECAYED", DECAYED_NORAD, line1, line2, "user")
 
 
 def system_now() -> datetime.datetime:

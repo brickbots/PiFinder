@@ -18,6 +18,7 @@ from PiFinder import main
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.calc_utils import FastAltAz
+from PiFinder.keypad import HOLD_START_S
 from PiFinder.mount_client.control import (
     MountControlBase,
     MountControlPhases,
@@ -92,6 +93,16 @@ def console_messages(mount: FakeMount) -> list:
     while not mount.console_queue.empty():
         messages.append(mount.console_queue.get_nowait())
     return messages
+
+
+def fast_samples(high: float) -> list:
+    """Samples of a fast target without elements. At ``high`` it is at RA
+    60 and Dec 30, the position of high_time(60.0, 30.0). It moves 0.2
+    degrees a second east and 0.05 south."""
+    return [
+        (high + seconds, 60.0 + 0.2 * seconds, 30.0 - 0.05 * seconds)
+        for seconds in range(-900, 901, 60)
+    ]
 
 
 def samples_command(name: str, samples: list) -> dict:
@@ -456,6 +467,89 @@ def test_arrow_during_a_follow_corrects_the_path_and_keeps_the_follow():
     mount.phase()
     still = follow.point(at)
     assert angular_distance(still.ra, still.dec, moved.ra, moved.dec) < 1e-6
+
+
+def client_press(north: float, east: float) -> dict:
+    """The start of an arrow press of a client, as the PiFinder INDI device
+    sends it."""
+    return {"type": "motion_start", "north": north, "east": east, "rate": 1.0}
+
+
+def stepping_follow() -> tuple[FakeMount, TargetFollow]:
+    """A follow of a fast target without elements, with a step size of 0.5
+    degrees: an arrow moves the north and east offsets."""
+    high = high_time(60.0, 30.0)
+    command = samples_command("FAST", fast_samples(high))
+    mount = start_follow(high - 60.0, command=command)
+    mount.start_motion = Mock(return_value=True)
+    mount.step_size = 0.5
+    mount.notify.reset_mock()
+    follow = mount._follow
+    assert follow is not None
+    return mount, follow
+
+
+def hold(mount: FakeMount, seconds: float) -> None:
+    """Run the phase loop for this time, 10 passes a second."""
+    for _pass in range(round(seconds * 10)):
+        mount.now += 0.1
+        mount.phase()
+
+
+def test_short_client_press_during_a_follow_is_one_step():
+    mount, follow = stepping_follow()
+    mount.command(client_press(1.0, 0.0))
+    hold(mount, HOLD_START_S - 0.1)
+    assert follow.offset_north == 0.0
+    mount.command({"type": "motion_stop"})
+    assert follow.offset_north == pytest.approx(0.5, abs=0.01)
+    assert follow.offset_east == 0.0
+    # The message of a step with an arrow key.
+    mount.notify.assert_called_once_with("N 30.0'")
+    mount.start_motion.assert_not_called()
+    # The press is over: the path stays.
+    hold(mount, 1.0)
+    assert follow.offset_north == pytest.approx(0.5, abs=0.01)
+
+
+def test_held_client_press_during_a_follow_moves_the_path_after_the_hold_start():
+    mount, follow = stepping_follow()
+    mount.command(client_press(0.0, -1.0))
+    hold(mount, HOLD_START_S + 2.0)
+    mount.command({"type": "motion_stop"})
+    # One step size for each second of the hold, and no step at its end.
+    assert follow.offset_east == pytest.approx(-1.0, abs=0.01)
+    assert follow.offset_north == 0.0
+    mount.notify.assert_not_called()
+    mount.start_motion.assert_not_called()
+
+
+def test_second_client_arrow_during_a_press_keeps_its_hold_start():
+    mount, follow = stepping_follow()
+    mount.command(client_press(1.0, 0.0))
+    hold(mount, 0.2)
+    # The second arrow: the device sends the two directions together.
+    mount.command(client_press(1.0, 1.0))
+    hold(mount, HOLD_START_S - 0.2 + 1.0)
+    assert follow.offset_north == pytest.approx(0.5, abs=0.01)
+    assert follow.offset_east == pytest.approx(0.5, abs=0.01)
+    # The release of one arrow: the hold continues with the other one.
+    mount.command(client_press(1.0, 0.0))
+    hold(mount, 0.2)
+    mount.command({"type": "motion_stop"})
+    assert follow.offset_north == pytest.approx(0.6, abs=0.01)
+    assert follow.offset_east == pytest.approx(0.5, abs=0.01)
+    mount.notify.assert_not_called()
+
+
+def test_held_arrow_key_during_a_follow_moves_the_path_from_its_start():
+    """The keypad sends motion_start when its hold starts."""
+    mount, follow = stepping_follow()
+    mount.command({"type": "motion_start", "north": 1.0, "east": 0.0})
+    hold(mount, 0.2)
+    mount.command({"type": "motion_stop"})
+    assert follow.offset_north == pytest.approx(0.1, abs=0.01)
+    mount.notify.assert_not_called()
 
 
 def start_tracking(now: float) -> FakeMount:
@@ -898,11 +992,7 @@ def test_tracking_on_applies_the_track_rate():
 def test_the_altitude_of_a_corrected_point_is_at_the_corrected_position():
     """The altitude limit is for the place where the mount points."""
     now = high_time(60.0, 30.0)
-    samples = [
-        (now + seconds, 60.0 + 0.2 * seconds, 30.0 - 0.05 * seconds)
-        for seconds in range(-900, 901, 60)
-    ]
-    target = SampledTarget("FAST", samples, LOCATION.lat, LOCATION.lon)
+    target = SampledTarget("FAST", fast_samples(now), LOCATION.lat, LOCATION.lon)
     follow = TargetFollow(target, now)
     plain = follow.point(now)
     # The target is on the meridian: 4° south is 4° lower.
@@ -937,6 +1027,22 @@ def test_a_follow_checks_the_rate_signs_at_each_step_of_its_track():
     mount.check_track_rate_signs.assert_called_once()
 
 
+def test_a_follow_far_off_its_satellite_checks_the_rate_signs_before_the_new_aim():
+    """A wrong rate sign moves the mount away from a fast satellite. The
+    new aim ends the custom tracking, so the check comes before it."""
+    mount = start_tracking(iss_pass().culmination.timestamp() - 90.0)
+    calls = Mock()
+    mount.check_track_rate_signs = calls.check
+    calls.attach_mock(mount.move_mount_to_target, "goto")
+    # The next rate update is due, and the mount is 2° off the satellite.
+    mount.now += 1.1
+    point = mount._follow.point(mount.now)
+    mount.current_ra, mount.current_dec = (point.ra + 2.0) % 360, point.dec
+    mount.phase()
+    assert mount._follow.stage == FollowStage.AIM
+    assert [name for name, _args, _kwargs in calls.mock_calls] == ["check", "goto"]
+
+
 def test_no_rate_sign_check_before_the_track():
     mount = start_follow(iss_pass().culmination.timestamp() - 90.0)
     mount.check_track_rate_signs = Mock()
@@ -952,6 +1058,16 @@ def test_the_end_of_the_process_ends_a_follow():
     mount.shutdown()
     assert mount._follow is None
     mount.restore_sidereal_tracking.assert_called_once()
+
+
+def test_the_end_of_the_process_stores_the_corrected_elements(tmp_path):
+    mount = start_tracking(iss_pass().culmination.timestamp() - 90.0)
+    mount._follow.nudge(0.5, 0.5, mount.now)
+    assert mount._follow.corrected_elements() is not None
+    mount.shutdown()
+    assert mount._follow is None
+    stored = satellites.load_corrected_elements(tmp_path)
+    assert [elements.norad_id for elements in stored] == [iss_elements().norad_id]
 
 
 def test_the_status_of_a_follow_does_not_say_tracking_off():
@@ -1434,13 +1550,16 @@ def test_max_wait_setting_decides_on_the_meet(monkeypatch):
 # -- meet altitude and the altitude limit -----------------------------------
 
 
-def limited_follow(limit: Optional[float], connected: bool = True) -> FakeMount:
-    """A mount with this altitude limit that starts a follow of the ISS
-    below the horizon, ten minutes before its high pass."""
+def limited_follow(
+    limit: Optional[float], connected: bool = True, now: Optional[float] = None
+) -> FakeMount:
+    """A mount with this altitude limit that starts a follow of the ISS at
+    ``now``. The default is ten minutes before its high pass: the ISS is
+    below the horizon."""
     mount = FakeMount(rates_ok=True)
     mount.altitude_limit = Mock(return_value=limit)
     mount.mount_connected = Mock(return_value=connected)
-    mount.now = meet_start()
+    mount.now = meet_start() if now is None else now
     mount.command(follow_command())
     return mount
 
@@ -1550,6 +1669,40 @@ def test_satellite_going_down_below_the_raised_meet_altitude_gets_no_follow():
     assert mount._follow is None
     mount.move_mount_to_target.assert_not_called()
     assert console_messages(mount) == [["WARNING", "Target too low"]]
+
+
+@pytest.mark.parametrize("before_s", [19.0, 10.0])
+def test_satellite_below_the_limit_close_to_the_meet_gets_its_meet_point(before_s):
+    limit = 30.0
+    assert before_s < target_follow.DEFAULT_LEAD_S
+    mount = limited_follow(
+        limit, now=limited_follow(limit)._follow.meet.time - before_s
+    )
+    follow = mount._follow
+    assert follow is not None and follow.meet is not None
+    assert follow.point(mount.now).alt < limit
+    # The pass search finds the meet time to 0.5 s.
+    meet_time = follow.meet.time
+    assert meet_time - mount.now == pytest.approx(before_s, abs=0.5)
+    assert follow.aim_time == meet_time
+    assert console_messages(mount) == [["CONFIRM", "Meet 31°\nAltitude limit"]]
+
+    # The satellite is below the limit until the meet time: the follow stays.
+    while mount.now + 1.1 < meet_time:
+        mount.now += 1.1
+        mount.phase()
+        assert mount._follow is follow
+
+    # The slew ends after the meet time. The satellite is past the meet
+    # point and above the limit: the next goto is ahead of it.
+    mount.now = meet_time + 6.0
+    mount.target_reached = True
+    mount.phase()
+    assert mount._follow is follow
+    assert mount.move_mount_to_target.call_count == 2
+    assert follow.aim_time == mount.now + follow.lead_s
+    assert follow.point(follow.aim_time).alt > limit
+    assert console_messages(mount) == []
 
 
 def test_meet_altitude_follows_the_connection_and_the_limit_now():

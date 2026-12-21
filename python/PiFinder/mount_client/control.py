@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils, satellites
+from PiFinder.keypad import HOLD_START_S
 from PiFinder.observing_nights import zone_for
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
@@ -45,6 +46,7 @@ from PiFinder.types.mount import (
     ROTATION_TURNING,
     MountInfo,
     MountStatus,
+    compass_letter,
     format_step,
 )
 
@@ -755,7 +757,9 @@ class MountControlBase:
         self._follow_offset_check = 0.0
         # System time since which the mount moves slowly, or None.
         self._follow_quiet_since: Optional[float] = None
-        # A held arrow during a follow: (north, east, last step, start).
+        # A pressed arrow during a follow: (north, east, moved to, start).
+        # The path has moved for the press up to the time "moved to". That
+        # time is later than now until the hold of the press starts.
         self._follow_motion: Optional[tuple[float, float, float, float]] = None
         # True while a follow keeps the tracking of the mount off.
         self._follow_tracking_off = False
@@ -1104,6 +1108,11 @@ class MountControlBase:
     def check_connection(self) -> None:
         """Called by the main loop: handle a lost connection. Override in
         subclasses."""
+        pass
+
+    def check_slew_end(self) -> None:
+        """Called by the main loop: handle the end of a goto that another
+        thread saw. Override in subclasses."""
         pass
 
     def can_park(self) -> bool:
@@ -2112,12 +2121,14 @@ class MountControlBase:
 
         A satellite at the meet altitude or higher is past its meet point.
         The meet point must be in ``max_wait_min``. A satellite that is
-        higher than MIN_ALT_DEG but has no meet point, or a meet point closer
-        than the lead, gets the follow without one. A lower satellite without
-        a meet point gets no follow: the PiFinder tells the next pass in
-        NEXT_PASS_HOURS. With a meet altitude above MEET_ALT_DEG (from the
-        altitude limit), a higher satellite without a meet point also gets
-        no follow: "Target too low".
+        higher than MIN_ALT_DEG but has no meet point gets the follow without
+        one. So does a satellite with a meet point closer than the lead, at
+        an altitude where a follow continues (``_follow_too_low``): the goto
+        ahead by the lead is past the meet point. A satellite below
+        MIN_ALT_DEG without a meet point gets no follow: the PiFinder tells
+        the next pass in NEXT_PASS_HOURS. With a meet altitude above
+        MEET_ALT_DEG (from the altitude limit), a higher satellite without a
+        meet point also gets no follow: "Target too low".
 
         The first search covers only the wait. The search of NEXT_PASS_HOURS
         comes only for the text of the next pass, or for a pass that is not
@@ -2151,7 +2162,7 @@ class MountControlBase:
                 self.warn(_("Target too low"))
                 return False
         if meet is not None and (
-            alt < target_follow.MIN_ALT_DEG or meet.time - now > follow.lead_s
+            self._follow_too_low(alt) or meet.time - now > follow.lead_s
         ):
             follow.set_meet(meet)
             logger.info(
@@ -2460,11 +2471,7 @@ class MountControlBase:
         """End the follow when the target is below MIN_ALT_DEG or below the
         altitude limit, and no meet point waits for it. True when the follow
         ended."""
-        limit = self.altitude_limit()
-        below_limit = limit is not None and point.alt < limit
-        if (
-            point.alt >= target_follow.MIN_ALT_DEG and not below_limit
-        ) or follow.meet_pending(now):
+        if not self._follow_too_low(point.alt) or follow.meet_pending(now):
             return False
         if point.alt < target_follow.MIN_ALT_DEG:
             # TRANSLATORS: the followed object is below the horizon now
@@ -2474,6 +2481,12 @@ class MountControlBase:
         self._end_follow()
         self._stop_mount()
         return True
+
+    def _follow_too_low(self, alt: float) -> bool:
+        """True for a target altitude where a follow ends without a meet
+        point: below MIN_ALT_DEG or below the altitude limit."""
+        limit = self.altitude_limit()
+        return alt < target_follow.MIN_ALT_DEG or (limit is not None and alt < limit)
 
     def _follow_meet_refresh(self, follow: TargetFollow, now: float) -> None:
         """Shortly before the meet time, goto the meet point again if a plate
@@ -2505,7 +2518,16 @@ class MountControlBase:
     def _follow_nudge_command(self, command: dict, now: Optional[float]) -> None:
         """An arrow during a follow moves the path, not only the mount: the
         follow then holds the target where the user put it. During the wait
-        at a meet point the first arrow says "I see it"."""
+        at a meet point the first arrow says "I see it".
+
+        A short press is one step and a hold moves the path
+        (_follow_held_arrow). The keypad measures the press: it sends
+        manual_movement for a short press and motion_start when the hold
+        starts. A client sends motion_start, with "rate", when the press
+        starts: its hold starts HOLD_START_S later, and a motion_stop before
+        that time makes the press one step. A motion_start during a press
+        changes only the direction. The end of a hold makes the target of
+        the time offset."""
         follow = self._follow
         if follow is None or now is None:
             return
@@ -2518,17 +2540,27 @@ class MountControlBase:
             self._follow_seen(follow, now)
             return
         if command["type"] == "motion_stop":
-            if self._follow_motion is not None:
+            press, self._follow_motion = self._follow_motion, None
+            if press is None:
+                return
+            north, east, moved_to, _started = press
+            if now >= moved_to:
                 follow.shift_now(now)
-            self._follow_motion = None
-            return
-        north, east, step_size = self._command_offset(command)
+                return
+            step_size, label = self.step_size, compass_letter(north, east)
+        else:
+            north, east, step_size = self._command_offset(command)
+            label = command.get("label", "")
         if command["type"] == "motion_start":
-            self._follow_motion = (north, east, now, now)
+            if self._follow_motion is not None:
+                moved_to = self._follow_motion[2]
+            else:
+                moved_to = now + (HOLD_START_S if "rate" in command else 0.0)
+            self._follow_motion = (north, east, moved_to, now)
             return
         follow.nudge(north * step_size, east * step_size, now)
         self._follow_nudged(follow)
-        self._notify_step(command, step_size)
+        self._notify_step(label, step_size)
 
     def _command_offset(self, command: dict) -> tuple[float, float, float]:
         """The sky direction (north, east) and the step size of a move
@@ -2540,21 +2572,22 @@ class MountControlBase:
             north, east = command["north"], command["east"]
         return north, east, command.get("step_size", self.step_size)
 
-    def _notify_step(self, command: dict, step_size: float) -> None:
-        """Show the move: the "label" of the command and the step size."""
-        label = command.get("label", "")
+    def _notify_step(self, label: str, step_size: float) -> None:
+        """Show the move: its name on the screen and the step size."""
         self.notify(f"{label} {format_step(step_size)}".strip())
 
     def _follow_held_arrow(self, follow: TargetFollow, now: float) -> None:
         """A held arrow moves the path one step size per second."""
         if self._follow_motion is None:
             return
-        north, east, last, started = self._follow_motion
+        north, east, moved_to, started = self._follow_motion
         if now - started > MAX_MOTION_S:
             self._follow_motion = None
             follow.shift_now(now)
             return
-        angle = self.step_size * (now - last)
+        if now <= moved_to:
+            return
+        angle = self.step_size * (now - moved_to)
         follow.nudge(north * angle, east * angle, now)
         self._follow_motion = (north, east, now, started)
 
@@ -3140,7 +3173,7 @@ class MountControlBase:
                 logger.warning("Mount: Manual movement failed")
                 self.warn(_("Mount did not move!"))
             else:
-                self._notify_step(command, step_size)
+                self._notify_step(command.get("label", ""), step_size)
 
         elif command["type"] == "manual_movement":
             logger.debug("Mount: manual_movement command received")
@@ -3723,6 +3756,7 @@ class MountControlBase:
             urgent_running = False
             while True:
                 self.check_connection()
+                self.check_slew_end()
                 self.check_follow_phase()
                 self.periodic_mount_task()
                 self.refresh_track_rate()
