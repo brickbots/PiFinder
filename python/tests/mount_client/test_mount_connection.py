@@ -1011,6 +1011,97 @@ def test_an_ok_after_a_new_alert_connects(monkeypatch):
     assert mount._connect_driver()
 
 
+BUSY = "2026-12-21T05:13:03: Port /dev/ttyUSB0 is already used by another driver or process."
+
+
+def _reply_per_connect(client, replies):
+    """Each CONNECT gets the next (state, CONNECT, message) reply of the
+    driver for CONNECTION, once."""
+    replies = iter(replies)
+    client.sent.clear()
+    answered = [0]
+
+    def wait_for(predicate, _timeout):
+        connects = client.sent.count(("switch", "CONNECTION", "CONNECT"))
+        if connects > answered[0]:
+            answered[0] = connects
+            reply = next(replies, None)
+            if reply is not None:
+                state, connected, message = reply
+                prop = client.props["CONNECTION"]
+                prop.state = state
+                prop.elements["CONNECT"] = connected
+                prop.elements["DISCONNECT"] = not connected
+                prop.updates += 1
+                client.driver_messages.append(message)
+        return predicate()
+
+    client.wait_for = wait_for
+
+
+def test_a_busy_port_connects_at_a_later_attempt(monkeypatch, caplog):
+    """The driver says that another process has the port: the connect
+    sends CONNECT again, and the log names the users of the port."""
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    monkeypatch.setattr(mountcontrol_indi, "PORT_BUSY_RETRY_S", 0.0)
+    monkeypatch.setattr(mountcontrol_indi, "port_users", lambda port: "USERS")
+    _reply_per_connect(
+        client, [("Alert", False, BUSY), ("Alert", False, BUSY), ("Ok", True, "Ok")]
+    )
+    assert mount._connect_driver()
+    assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 3
+    assert caplog.text.count("is busy") == 1
+    assert "USERS" in caplog.text
+
+
+def test_a_busy_port_fails_after_the_busy_wait(monkeypatch, caplog):
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    mount.port_busy_wait_s = 0.0
+    _reply_per_connect(client, [("Alert", False, BUSY), ("Ok", True, "Ok")])
+    assert not mount._connect_driver()
+    assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
+    assert "already used by another driver" in caplog.text
+    assert ["WARNING", "Mount not found"] in list(mount.console_queue.queue)
+
+
+def test_an_other_failure_is_not_tried_again(monkeypatch):
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    monkeypatch.setattr(mountcontrol_indi, "PORT_BUSY_RETRY_S", 0.0)
+    _reply_per_connect(
+        client,
+        [("Alert", False, "Failed to communicate with the mount"), ("Ok", True, "")],
+    )
+    assert not mount._connect_driver()
+    assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
+
+
+def test_port_users_names_the_holders_and_the_drivers(tmp_path):
+    def process(pid, command, fds=()):
+        pid_dir = tmp_path / str(pid)
+        (pid_dir / "fd").mkdir(parents=True)
+        (pid_dir / "cmdline").write_bytes(command.replace(" ", "\0").encode() + b"\0")
+        for number, target in enumerate(fds):
+            (pid_dir / "fd" / str(number)).symlink_to(target)
+
+    process(10, "/nix/store/x/bin/indiserver -p 7625")
+    process(11, "indi_lx200_OnStep -n LX200_OnStep", ["/dev/null", "/dev/ttyUSB0"])
+    process(12, "python -m PiFinder.main", ["/dev/ttyUSB1"])
+    process(13, "/nix/store/y/sbin/gpsd -n")
+    users = mountcontrol_indi.port_users("/dev/ttyUSB0", proc=tmp_path)
+    assert users == (
+        "Port open in: 11 indi_lx200_OnStep -n LX200_OnStep. INDI and gpsd "
+        "processes: 10 /nix/store/x/bin/indiserver -p 7625; "
+        "13 /nix/store/y/sbin/gpsd -n."
+    )
+
+
+def test_port_users_with_no_process(tmp_path):
+    assert mountcontrol_indi.port_users("/dev/ttyUSB0", proc=tmp_path) == (
+        "Port open in: no process that PiFinder can see. "
+        "INDI and gpsd processes: none."
+    )
+
+
 def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):
     """When reload_settings needs a USB replug, do not follow the warning
     with a routine MOUNT notice that immediately replaces it on screen."""
