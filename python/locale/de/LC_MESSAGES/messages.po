@@ -4516,6 +4516,219 @@ msgstr ""
 msgid "Do It"
 msgstr "Ausführen"
 
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:76 views/obs_object.html:94
+msgid "All nights"
+msgstr "Alle Nächte"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:26
+msgid "Download all observations"
+msgstr "Alle Beobachtungen herunterladen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:29
+msgid "Download this night"
+msgstr "Diese Nacht herunterladen"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:35
+msgid "Measured sky brightness"
+msgstr "Gemessene Himmelshelligkeit"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:24
+msgid "Median sky"
+msgstr "Median Himmel"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:15
+msgid "Nights"
+msgstr "Nächte"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:33
+msgid "Nothing logged yet."
+msgstr "Noch nichts protokolliert."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:75
+msgid "Observation history"
+msgstr "Beobachtungsverlauf"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:12
+msgid "Observations across the night"
+msgstr "Beobachtungen im Lauf der Nacht"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1171
+msgid "Observing Night"
+msgstr "Beobachtungsnacht"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:12
+msgid "Observing Nights"
+msgstr "Beobachtungsnächte"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:55
+msgid "PiFinder restarted"
+msgstr "PiFinder neu gestartet"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:25
+msgid "Sky survey"
+msgstr "Himmelsdurchmusterung"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:24
+msgid "Survey image of"
+msgstr "Himmelsdurchmusterungsbild von"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:56
+msgid "The PiFinder was restarted during this night"
+msgstr "Der PiFinder wurde in dieser Nacht neu gestartet"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:37 views/obs_nights.html:43
+msgid "UTC"
+msgstr "UTC"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:67 views/obs_object.html:86
+msgid "alt"
+msgstr "Höhe"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:43
+msgid "constellation"
+msgstr "Sternbild"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:53
+msgid "h"
+msgstr "h"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:85
+msgid "logged as"
+msgstr "protokolliert als"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:46
+msgid "magnitude"
+msgstr "Magnitude"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:47
+msgid "objects"
+msgstr "Objekte"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:45 views/obs_nights.html:57
+msgid "runs"
+msgstr "Läufe"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:49
+msgid "size"
+msgstr "Größe"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:53
+msgid "sky"
+msgstr "Himmel"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:40
+msgid "type"
+msgstr "Typ"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:176
+msgid ""
+"IMU fault\n"
+"Check Status"
+msgstr ""
+"IMU-Fehler\n"
+"Status checken"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:177
+msgid ""
+"Battery fault\n"
+"Check Status"
+msgstr ""
+"Akku-Fehler\n"
+"Status checken"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:314
+msgid "Not Logged"
+msgstr "Nicht geloggt"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:50
+msgid "Enter a valid date and time."
+msgstr "Gültiges Datum und gültige Uhrzeit eingeben."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65
+msgid "Logged without a time from the GPS. Correct the time."
+msgstr "Ohne Zeit vom GPS geloggt. Zeit korrigieren."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:318
+msgid ""
+"Logged!\n"
+"Time uncertain"
+msgstr ""
+"Geloggt!\n"
+"Zeit unsicher"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:24
+msgid "No observation has an uncertain time."
+msgstr "Keine Beobachtung hat eine unsichere Zeit."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "The time was corrected by hand."
+msgstr "Die Zeit wurde von Hand korrigiert."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:20
+msgid ""
+"These objects were logged before the PiFinder had a time from the GPS or "
+"from you. They have the time of the PiFinder clock, which can be wrong. "
+"Enter the correct date and time of each one."
+msgstr ""
+"Diese Objekte wurden geloggt, bevor der PiFinder eine Zeit vom GPS oder "
+"von dir hatte. Sie haben die Zeit der PiFinder-Uhr, die falsch sein kann."
+" Gib für jedes das richtige Datum und die richtige Uhrzeit ein."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1181 views/obs_uncertain.html:12
+msgid "Uncertain times"
+msgstr "Unsichere Zeiten"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "time corrected"
+msgstr "Zeit korrigiert"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65 views/obs_uncertain.html:35
+msgid "time uncertain"
+msgstr "Zeit unsicher"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:27 views/obs_nights.html:62
+msgid "uncertain times"
+msgstr "unsichere Zeiten"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

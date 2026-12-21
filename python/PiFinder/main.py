@@ -33,6 +33,7 @@ from multiprocessing import Process, Queue
 from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
+from PiFinder.i18n import N_
 from PiFinder import config
 from PiFinder import utils
 from PiFinder import timez
@@ -167,6 +168,20 @@ def apply_test_mode_gps(shared_state, location, console):
         location.lon,
         location.altitude,
     )
+
+
+# The warning after the start for each part that the startup check or a
+# process reports with "DEGRADED_OPS <part>".
+DEGRADED_MESSAGES = {
+    "IMU": N_("IMU fault\nCheck Status"),
+    "BATT": N_("Battery fault\nCheck Status"),
+}
+
+
+def degraded_message(console_msg: str) -> str:
+    """The translated warning for a "DEGRADED_OPS <part>" message."""
+    part = console_msg.removeprefix("DEGRADED_OPS").strip()
+    return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
 
 
 def rollback_cause(notice: Path) -> str:
@@ -717,12 +732,18 @@ def main(
         console.write("   IMU")
         logger.info("   IMU")
         console.update()
+        # A bad or absent IMU can hold the I2C bus, so the IMU process
+        # does not read it. The warning below names the part.
+        imu_kwargs = {} if capabilities.imu_usable else {"use_sensor": False}
         imu_process = Process(
             name="IMU",
             target=imu.imu_monitor,
             args=(shared_state, console_queue, imu_logqueue),
+            kwargs=imu_kwargs,
         )
         imu_process.start()
+        for part in capabilities.degraded_parts():
+            console_queue.put(f"DEGRADED_OPS {part}")
 
         # Battery monitor (rev4 BQ25895 only; read-only telemetry)
         if capabilities.has_bq25895:
@@ -924,7 +945,7 @@ def main(
                 try:
                     console_msg = console_queue.get(block=False)
                     if console_msg.startswith("DEGRADED_OPS"):
-                        menu_manager.message(_("Degraded\nCheck Status"), 5)
+                        menu_manager.message(degraded_message(console_msg), 5)
                         time.sleep(5)
                     else:
                         console.write(console_msg)

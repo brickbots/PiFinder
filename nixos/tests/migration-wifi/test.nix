@@ -18,7 +18,7 @@
 let
   repair = import ../../pkgs/wifi-repair.nix { inherit pkgs; };
 
-  # A keyfile as python/PiFinder/nixos_migration_wifi.py on Pi OS writes it.
+  # A keyfile as the converter of Pi OS 2.6.4 writes it.
   keyfile = { id, uuid, ssidBytes, psk }: ''
     [connection]
     id=${id}

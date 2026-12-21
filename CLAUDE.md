@@ -72,6 +72,14 @@ closing the window stops every process it started. Do not start PiFinder with
 `uv run` or with a cedar-detect binary from another folder: `bin/` holds only
 the license.
 
+**Merge conflicts in `python/locale`:** do not resolve the `.po` and `.mo`
+files by hand. Run `python scripts/merge_translations.py` from `python/` (in
+the dev shell). It keeps the messages of both sides and compiles the `.mo`
+files, and removes a message that a merge gave twice without a conflict.
+Run it after each merge that changes `python/locale`, also with no
+conflict. Then run the unit tests: `tests/test_i18n_catalogs.py` and
+`tests/test_merge_translations.py` check the catalogs.
+
 ## Reference Documentation
 
 Before working in an area of the codebase, check whether it has reference docs:

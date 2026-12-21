@@ -1212,8 +1212,8 @@ class ChargerProbe:
     **Strictly read-only.** ``read_state()``'s one-shot ADC trigger is the only
     sanctioned write (ADR 0006); ``apply_charging_config()`` is never called —
     setting charge current belongs to the monitor process (ADR 0017), not to a
-    diagnostic. The part-number register check is a stronger identity proof
-    than the bare bus ACK ``hardware_detect`` uses, and the right depth here.
+    diagnostic. ``hardware_detect`` reads the same part-number register at
+    startup; here the result is a finding to report.
     """
 
     def __init__(self) -> None:
