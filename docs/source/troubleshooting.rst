@@ -142,7 +142,8 @@ three ways to get it:
   It contains the 5 newest records.
 - **When the software runs.**  Use **Download All Logs** on the Logs page of the
   :ref:`web interface <connectivity:web interface>`.  The download contains the 5 newest
-  records.
+  records.  With mount control on, it also contains the journal of the mount INDI server
+  since the last boot (``indiserver-journal.txt``).
 
 In recovery mode, the second line of the screen shows the newest record as **Last fault**,
 with its time.

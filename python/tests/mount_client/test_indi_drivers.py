@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import subprocess
 import threading
 
 import pytest
@@ -196,3 +197,32 @@ def test_installed_indi_lists_the_simulator():
     if not models:
         pytest.skip("no INDI driver XML at the data directory")
     assert indi_drivers.find_model(indi_drivers.SIMULATOR) is not None
+
+
+def test_server_journal_reads_this_boot_of_the_service(monkeypatch):
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout="FIFO: start\n")
+
+    monkeypatch.setattr(indi_drivers.subprocess, "run", run)
+    assert indi_drivers.server_journal() == "FIFO: start\n"
+    assert calls[0][:4] == ["journalctl", "-b", "-u", "indiserver.service"]
+
+
+def test_server_journal_is_empty_without_journalctl(monkeypatch):
+    def run(command, **_kwargs):
+        raise FileNotFoundError(command[0])
+
+    monkeypatch.setattr(indi_drivers.subprocess, "run", run)
+    assert indi_drivers.server_journal() == ""
+
+
+def test_server_journal_is_empty_when_journalctl_fails(monkeypatch):
+    monkeypatch.setattr(
+        indi_drivers.subprocess,
+        "run",
+        lambda command, **_kwargs: subprocess.CompletedProcess(command, 1, stdout="x"),
+    )
+    assert indi_drivers.server_journal() == ""
