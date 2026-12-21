@@ -254,20 +254,20 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-21T09:02:40+00:00",
+        "built_at": "2026-12-21T09:19:21+00:00",
         "kind": "pr",
-        "label": "PR#362-e14922b",
+        "label": "PR#362-6b489e4",
         "notes": "Add a gaia achart view to all objects, down to mag 17 but with an auto limiting magnitude taking into account SQM and equipment. This auto limit is overridable.\r\n\r\nTODO:\r\n\r\n- [x] further performance optimisations\r\n- [x] fix missing tile bug\r\n- [x] get the data < 1Gb\r\n- [ ] choose how to get this data to the users\r\n- [x] 90 degree rotation bug?",
         "number": 362,
         "source_ref": "deepchart",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "e14922b891fa919ce382216468b811c37b105430",
-        "store_path": "/nix/store/zqdnrs84c64f9y3cdhzicvfh7ffhpv2v-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "source_sha": "6b489e42d1dddcc1025d34fc975523a64b640870",
+        "store_path": "/nix/store/rs3ci9qak2w8sr58nrqfk53m5cv0d5bz-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "Gaia charts",
-        "version": "PR#362-e14922b"
+        "version": "PR#362-6b489e4"
       }
     ]
   },
-  "generated_at": "2026-12-21T09:10:33+00:00",
+  "generated_at": "2026-12-21T09:19:22+00:00",
   "schema": 1
 }
