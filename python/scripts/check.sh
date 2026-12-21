@@ -73,13 +73,15 @@ run_stage() {
         # simulator all see time pass INDI_CLOCK_SPEED times faster.
         # INDI_CLOCK_SPEED=1 runs them in real time. Each worker has its own
         # indiserver, so the tests of one file also run in parallel.
+        # On arm, libfaketime does not change the monotonic clock unless
+        # FAKETIME_DONT_FAKE_MONOTONIC is 0. On x86_64, 0 is the default.
         indi)
             indi="$(nix build --no-link --print-out-paths "$repo_dir#indi")"
             faketime="$(nix build --no-link --print-out-paths --inputs-from "$repo_dir" nixpkgs#libfaketime)"
             speed="${INDI_CLOCK_SPEED:-10}"
             clock=()
             if [ "$speed" != 1 ]; then
-                clock=(env LD_PRELOAD="$faketime/lib/libfaketimeMT.so.1" FAKETIME="+0 x$speed")
+                clock=(env LD_PRELOAD="$faketime/lib/libfaketimeMT.so.1" FAKETIME="+0 x$speed" FAKETIME_DONT_FAKE_MONOTONIC=0)
             fi
             PATH="$indi/bin:$PATH" "${clock[@]}" env HOME="$test_home" PIFINDER_TEST_HOME="$test_home" \
                 pytest -n "${PYTEST_WORKERS:-4}" --dist load -m integration \
