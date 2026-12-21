@@ -23,12 +23,12 @@ import re
 import tempfile
 import threading
 import time
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from dataclasses import asdict, dataclass, field, fields, replace
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
 from pathlib import Path
-from typing import Any, Callable, Iterable, Iterator, Optional
+from typing import IO, Any, Callable, Iterable, Iterator, Optional
 
 import numpy as np
 import requests
@@ -98,11 +98,14 @@ STD_MAG_FILE = astro_data_dir / "satellite_std_mags.csv"
 DEFAULT_STD_MAG = 4.0
 # Element sets older than this give positions that are wrong by many degrees.
 MAX_ELEMENT_AGE_DAYS = 30.0
-# A geostationary orbit: one turn per sidereal day, almost circular. Such a
-# satellite stays at one place in the sky, so it has no passes.
+# A geostationary orbit: one turn per sidereal day, almost circular, near
+# the equator. Such a satellite stays at one place in the sky, so it has no
+# passes. With more inclination the satellite moves north and south by that
+# angle each day.
 GEO_REVS_PER_DAY = 1.0027
 GEO_REVS_TOLERANCE = 0.01
 GEO_MAX_ECCENTRICITY = 0.01
+GEO_MAX_INCLINATION_DEG = 5.0
 # CelesTrak updates the groups a few times a day. It blocks (HTTP 403) a
 # client that asks for the same data more often than every two hours.
 DOWNLOAD_INTERVAL_HOURS = 12.0
@@ -222,12 +225,18 @@ class SatElements:
     def eccentricity(self) -> float:
         return float("0." + self.line2[26:33].strip())
 
+    @property
+    def inclination(self) -> float:
+        """Degrees between the orbit and the equator."""
+        return float(self.line2[8:16])
+
     @cached_property
     def geostationary(self) -> bool:
         """True for a satellite that stays at one place in the sky."""
         return (
             abs(self.revs_per_day - GEO_REVS_PER_DAY) < GEO_REVS_TOLERANCE
             and self.eccentricity < GEO_MAX_ECCENTRICITY
+            and self.inclination < GEO_MAX_INCLINATION_DEG
         )
 
     def to_earth_satellite(self) -> EarthSatellite:
@@ -255,6 +264,12 @@ class SatLook:
     @property
     def visible(self) -> bool:
         return self.alt > 0 and self.sunlit and self.sun_alt < DARK_SUN_ALT_DEG
+
+    @property
+    def valid(self) -> bool:
+        """False when SGP4 cannot propagate the element set to this time:
+        the position is NaN."""
+        return math.isfinite(self.ra) and math.isfinite(self.dec)
 
 
 @dataclass
@@ -565,10 +580,10 @@ class GroupRefresh:
         return dict(self.errors).get(group, "")
 
 
+# One download at a time: this lock for the threads of this process, the lock
+# file for the other process (the device and the web server both download).
 _download_lock = threading.Lock()
-# The result of the last run of refresh_groups. A run that waited for the
-# lock reads it. Only the holder of _download_lock reads or writes it.
-_last_refresh: Optional[GroupRefresh] = None
+DOWNLOAD_LOCK_NAME = "download.lock"
 
 
 def forced_download_wait(
@@ -615,28 +630,25 @@ def refresh_groups(
     file age decides. With ``force`` each group downloads, except a group
     that ``forced_download_wait`` refuses.
 
-    When another download runs, the result is "busy". With ``wait`` the call
-    waits for that download instead. A group that the other download got or
-    failed to get counts as downloaded or failed in this result, so the
-    caller gets a real result and the group does not download again.
+    When another download runs, in this process or in the other one, the
+    result is "busy". With ``wait`` the call waits for that download instead.
+    A group that the other download got or failed to get counts as
+    downloaded or failed in this result, so the caller gets a real result
+    and the group does not download again.
     """
-    global _last_refresh
-    earlier: Optional[GroupRefresh] = None
-    if not _download_lock.acquire(blocking=False):
-        if not wait:
-            return GroupRefresh("busy")
-        started = time.monotonic()
-        _download_lock.acquire()
-        now += timedelta(seconds=time.monotonic() - started)
-        earlier = _last_refresh
-    try:
-        result = _refresh_groups_locked(
-            now, force, directory, progress_callback, on_start, groups, earlier
+    lock_file = directory / DOWNLOAD_LOCK_NAME
+    before: Optional[dict[str, GroupStatus]] = None
+    with ExitStack() as stack:
+        if not stack.enter_context(_file_lock(lock_file, _download_lock, wait=False)):
+            if not wait:
+                return GroupRefresh("busy")
+            before = load_download_status(directory)
+            started = time.monotonic()
+            stack.enter_context(_file_lock(lock_file, _download_lock))
+            now += timedelta(seconds=time.monotonic() - started)
+        return _refresh_groups_locked(
+            now, force, directory, progress_callback, on_start, groups, before
         )
-        _last_refresh = result
-        return result
-    finally:
-        _download_lock.release()
 
 
 def _refresh_groups_locked(
@@ -646,34 +658,40 @@ def _refresh_groups_locked(
     progress_callback: Optional[Callable[[Optional[int]], None]],
     on_start: Optional[Callable[[], None]],
     groups: Optional[Iterable[str]],
-    earlier: Optional[GroupRefresh],
+    before: Optional[dict[str, GroupStatus]],
 ) -> GroupRefresh:
-    """The work of ``refresh_groups``, with the lock held. ``earlier`` is
-    the result of the download that this call waited for, or None."""
+    """The work of ``refresh_groups``, with the lock held. After a wait for
+    another download, ``before`` is the download status from before the
+    wait: an entry that is different now has the result of that download."""
     if groups is None:
         groups = selected_groups(directory)
     groups = tuple(groups)
     if not groups:
         return GroupRefresh("no_groups")
     waits = forced_download_wait(now, directory, groups)
-    earlier_done = earlier.downloaded if earlier is not None else ()
-    earlier_errors = dict(earlier.errors) if earlier is not None else {}
-    earlier_failed = earlier.failed if earlier is not None else ()
+    other = {
+        group: entry
+        for group, entry in load_download_status(directory).items()
+        if before is not None and entry != before.get(group)
+    }
     wanted = []
     refused = []
     downloaded = []
     failed = []
     errors = []
     for group in groups:
+        other_result = other[group].result if group in other else None
         needed, reason = group_download_needed(group, now, directory)
-        if needed or (force and waits[group] <= 0):
+        if other_result == RESULT_OK:
+            # The other download got the group during the wait: no second
+            # request, also when the two clock readings are close.
+            downloaded.append(group)
+        elif needed or (force and waits[group] <= 0):
             logger.info("Satellite group %s: %s", group, reason)
             wanted.append(group)
-        elif group in earlier_done:
-            downloaded.append(group)
-        elif group in earlier_failed:
+        elif other_result == RESULT_FAILED:
             failed.append(group)
-            errors.append((group, earlier_errors.get(group, "")))
+            errors.append((group, other[group].error))
         elif force:
             refused.append((group, waits[group]))
     wait = min((seconds for _group, seconds in refused), default=0.0)
@@ -798,17 +816,38 @@ def retry_wait_seconds(failures: int, server_answered: bool = False) -> float:
     return wait
 
 
+def _flock(lock: IO, wait: bool) -> bool:
+    """Lock the open file. Without ``wait``, False when another open file
+    has the lock."""
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX if wait else fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
+
+
 @contextmanager
-def _file_lock(path: Path, thread_lock: threading.Lock) -> Iterator[None]:
+def _file_lock(
+    path: Path, thread_lock: threading.Lock, wait: bool = True
+) -> Iterator[bool]:
     """Keep the threads of this process apart with ``thread_lock``, and the
-    processes (the device and the web server) with the lock file ``path``."""
+    processes (the device and the web server) with the lock file ``path``.
+
+    The value is True when the caller has the lock. Without ``wait`` it is
+    False when a thread or a process has the lock.
+    """
     path.parent.mkdir(parents=True, exist_ok=True)
-    with thread_lock, open(path, "a") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(lock, fcntl.LOCK_UN)
+    with ExitStack() as held:
+        locked = thread_lock.acquire(blocking=wait)
+        if locked:
+            held.callback(thread_lock.release)
+            lock = held.enter_context(open(path, "a"))
+            locked = _flock(lock, wait)
+            if locked:
+                held.callback(fcntl.flock, lock, fcntl.LOCK_UN)
+            else:
+                held.close()
+        yield locked
 
 
 def _update_status(directory: Path, group: str, change: Callable) -> None:
@@ -981,7 +1020,7 @@ _user_file_lock = threading.Lock()
 USER_DATA_LOCK_NAME = "user_data.lock"
 
 
-def _user_data_lock(directory: Path) -> AbstractContextManager[None]:
+def _user_data_lock(directory: Path) -> AbstractContextManager[bool]:
     """Keep a read and a write of the user files apart."""
     return _file_lock(directory / USER_DATA_LOCK_NAME, _user_file_lock)
 
@@ -1216,31 +1255,32 @@ class _StoredSets:
         ``selection``, the groups that are not selected and the disabled
         sets are left out."""
         by_id: dict[int, SatElements] = {}
+
+        def add(element: SatElements) -> None:
+            existing = by_id.get(element.norad_id)
+            if existing is None or _replaces(element, existing):
+                by_id[element.norad_id] = element
+
         for group, elements in self.groups.items():
-            if selection is not None and not selection.group_enabled(group):
-                continue
-            for element in elements:
-                by_id.setdefault(element.norad_id, element)
+            if selection is None or selection.group_enabled(group):
+                for element in elements:
+                    add(element)
         for kind, elements in self.own.items():
             for element in elements:
-                if selection is not None and not selection.enabled(
-                    kind, element.norad_id
-                ):
-                    continue
-                existing = by_id.get(element.norad_id)
-                if existing is None or _replaces(kind, element, existing):
-                    by_id[element.norad_id] = element
+                if selection is None or selection.enabled(kind, element.norad_id):
+                    add(element)
         return [
             e for e in by_id.values() if abs(e.age_days(now)) <= MAX_ELEMENT_AGE_DAYS
         ]
 
 
-def _replaces(kind: str, element: SatElements, existing: SatElements) -> bool:
-    """A user set replaces a set of the same object only if it is newer, so
-    a pasted TLE does not stay in use after CelesTrak has a fresh one. A
+def _replaces(element: SatElements, existing: SatElements) -> bool:
+    """A set replaces a set of the same object only if it is newer. So the
+    newest download is used for a satellite that is in two groups, and a
+    pasted TLE does not stay in use after CelesTrak has a fresh one. A
     corrected set keeps the epoch of the set it corrects. It replaces a set
     of the same epoch or older, so a newer download replaces the correction."""
-    if kind == "corrected":
+    if element.source == "corrected":
         return element.epoch >= existing.epoch
     return element.epoch > existing.epoch
 
@@ -1515,7 +1555,9 @@ def _geometry_many(
     whole = np.floor(days)
     if array is None:
         array = satrec_array(sats)
-    _errors, teme_km, _velocity = array.sgp4(whole + UNIX_EPOCH_JD, days - whole)
+    errors, teme_km, _velocity = array.sgp4(whole + UNIX_EPOCH_JD, days - whole)
+    # SGP4 gives a position below the ground for a satellite that decayed.
+    teme_km[errors != 0] = np.nan
     # The rotation matrix goes from GCRS to TEME: use its transpose.
     sat_km = np.einsum("jim,nmj->inm", TEME.rotation_at(t), teme_km)
     relative_km = sat_km - topos.at(t).position.km[:, np.newaxis, :]
@@ -1676,10 +1718,16 @@ def seconds_until_set(
     return result
 
 
-def radec_at(sat: TrackedSatellite, topos, dt: datetime) -> tuple[float, float]:
-    """J2000 RA/Dec in degrees only: cheap enough for every UI frame."""
+def radec_at(
+    sat: TrackedSatellite, topos, dt: datetime
+) -> Optional[tuple[float, float]]:
+    """J2000 RA/Dec in degrees only: cheap enough for every UI frame. None
+    when SGP4 cannot propagate the element set to ``dt``."""
     t = sf_utils.ts.from_datetime(_as_utc(dt))
-    ra, dec, _ = (sat.satellite - topos).at(t).radec()
+    position = (sat.satellite - topos).at(t)
+    if position.message is not None:
+        return None
+    ra, dec, _ = position.radec()
     return float(ra._degrees), float(dec.degrees)
 
 
@@ -2200,4 +2248,7 @@ AZ_NAMES = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
 
 
 def compass(az: float) -> str:
+    """The compass point nearest to an azimuth. "" for NaN."""
+    if not math.isfinite(az):
+        return ""
     return AZ_NAMES[int(((az % 360.0) + 22.5) // 45.0) % 8]
