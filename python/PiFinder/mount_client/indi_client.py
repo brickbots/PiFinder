@@ -11,6 +11,7 @@ elements, updates the property store and calls the listeners.
 import collections
 import dataclasses
 import logging
+import math
 import re
 import socket
 import threading
@@ -52,23 +53,27 @@ def parse_number(text: str) -> float:
     """Parse an INDI number, which can be decimal or sexagesimal text.
 
     Sexagesimal examples: "12:30:15.5", "-5 30 0", "12:30", "-0:30".
-    Raise ValueError if the text is not a number.
+    Raise ValueError if the text is not a finite number: "nan" and "inf"
+    are not numbers of a position or a rate.
     """
     text = text.strip()
     if not text:
         raise ValueError("empty number")
     try:
-        return float(text)
+        value = float(text)
     except ValueError:
-        pass
-    negative = text.startswith("-")
-    parts = [p for p in _SEXAGESIMAL_SPLIT.split(text.lstrip("+-")) if p]
-    if not parts or len(parts) > 3:
-        raise ValueError(f"bad number {text!r}")
-    value = 0.0
-    for index, part in enumerate(parts):
-        value += abs(float(part)) / (60.0**index)
-    return -value if negative else value
+        negative = text.startswith("-")
+        parts = [p for p in _SEXAGESIMAL_SPLIT.split(text.lstrip("+-")) if p]
+        if not parts or len(parts) > 3:
+            raise ValueError(f"bad number {text!r}")
+        value = 0.0
+        for index, part in enumerate(parts):
+            value += abs(float(part)) / (60.0**index)
+        if negative:
+            value = -value
+    if not math.isfinite(value):
+        raise ValueError(f"number {text!r} is not finite")
+    return value
 
 
 def quoteattr(value: str) -> str:
@@ -97,6 +102,9 @@ class IndiProperty:
     number_limits: dict[str, tuple[float, float, float]] = dataclasses.field(
         default_factory=dict
     )
+    # The count of the messages of the driver for this property after its
+    # first definition. A change shows a reply to a command.
+    updates: int = 0
 
     def copy(self) -> "IndiProperty":
         return dataclasses.replace(
@@ -433,14 +441,18 @@ class IndiClient:
         except Exception:
             logger.exception("Failed to handle INDI element %s", tag)
 
-    def _parse_value(self, prop_type: str, text: str | None) -> IndiValue:
+    def _parse_value(
+        self, prop_type: str, text: str | None, bad_number: IndiValue = 0.0
+    ) -> IndiValue:
+        """The value of an element. A number that does not parse gives
+        ``bad_number``."""
         text = (text or "").strip()
         if prop_type == "number":
             try:
                 return parse_number(text)
             except ValueError:
                 logger.warning("Bad INDI number %r", text)
-                return 0.0
+                return bad_number
         if prop_type == "switch":
             return text == "On"
         if prop_type == "blob":
@@ -471,6 +483,9 @@ class IndiClient:
                     self._attr_number(child, "step"),
                 )
         with self._lock:
+            earlier = self._props.get((device, name))
+            if earlier is not None:
+                prop.updates = earlier.updates + 1
             self._props[(device, name)] = prop
             snapshot = prop.copy()
             first_blob = prop_type == "blob" and device not in self._blob_devices
@@ -501,7 +516,11 @@ class IndiClient:
             for child in elem:
                 elem_name = child.get("name", "")
                 if elem_name in prop.elements:
-                    prop.elements[elem_name] = self._parse_value(prop_type, child.text)
+                    # A number that does not parse keeps the last value.
+                    prop.elements[elem_name] = self._parse_value(
+                        prop_type, child.text, prop.elements[elem_name]
+                    )
+            prop.updates += 1
             snapshot = prop.copy()
             self._cond.notify_all()
         self._record_message(elem)

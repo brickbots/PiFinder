@@ -1206,6 +1206,35 @@ class Server:
                 objects=web_observations.decorate_logs(logs),
             )
 
+        @app.route("/observations/uncertain")
+        @auth_required
+        def obs_uncertain():
+            obs_db = ObservationsDatabase()
+            return app.jinja_env.get_template("obs_uncertain.html").render(
+                title=_("Uncertain times"),
+                objects=web_observations.decorate_logs(obs_db.get_uncertain_logs()),
+                date_format=web_observations.FORM_DATE_FORMAT,
+                time_format=web_observations.FORM_TIME_FORMAT,
+                error=request.args.get("error"),
+            )
+
+        @app.route("/observations/log/<int:observation_id>/time", methods=["POST"])
+        @auth_required
+        def obs_set_time(observation_id):
+            obs_db = ObservationsDatabase()
+            log = obs_db.get_log(observation_id)
+            if log is None:
+                return redirect("/observations/uncertain")
+            epoch = web_observations.form_epoch(
+                request.form.get("date", ""),
+                request.form.get("time", ""),
+                log["timezone"],
+            )
+            if epoch is None:
+                return redirect(f"/observations/uncertain?error={observation_id}")
+            obs_db.set_observation_time(observation_id, epoch)
+            return redirect("/observations/uncertain")
+
         @app.route("/observations/object/<catalog>/<int:sequence>")
         @auth_required
         def obs_object(catalog, sequence):
@@ -1484,6 +1513,7 @@ class Server:
                 values["limit_override"] = form.get("limit_override") == "on"
                 values["recenter"] = form.get("recenter") == "on"
                 values["tracking"] = form.get("tracking") == "on"
+                values["sync"] = form.get("sync") == "on"
             manufacturers: dict[str, list[str]] = {}
             for model in indi_drivers.mount_models():
                 manufacturers.setdefault(model.manufacturer, []).append(model.label)

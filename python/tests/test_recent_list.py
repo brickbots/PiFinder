@@ -63,6 +63,7 @@ def _details(ui_state: UIState, object_list: list, start: int) -> UIObjectDetail
     details.object_list = object_list
     details.object = object_list[start]
     details.object_index = start
+    details.eyepiece_input_display = False
     details.update_object_info = lambda: None
     details.update = lambda: None
     # Mount control off: the mount keys and the mount page do nothing.

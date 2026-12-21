@@ -157,7 +157,10 @@ position indices: `id_to_pos` and `sequence_to_pos`. Adding objects
 appends, then re-sorts (by `sequence` by default), then rebuilds the
 indices. `check_sequences()` asserts that no two objects in the catalog
 share a sequence number — that invariant is checked on every
-`add_object`/`add_objects` call.
+`add_object`/`add_objects` call. `find_name(key)` gives the first object
+with a name whose `designations.name_key` is `key`. It reads the names
+of the objects at each call, so it sees planets and comets that change
+at run time.
 
 `catalogs.Catalog` extends `CatalogBase` with:
 
@@ -192,6 +195,11 @@ holds a `CatalogColumns` and keeps no `CompositeObject` per listing.
   column. `get_object_by_id()` searches the `id` column.
 - `add_object`, `add_objects` and `clear_objects` raise `TypeError`: the
   catalog is read-only.
+- `find_name(key)` uses a name index: the hash of each name's
+  `designations.name_text` and its row, sorted by hash, about 12 bytes
+  per name. The first call builds it from `CatalogColumns.iter_names()`,
+  and the catalog keeps it. A row is only a candidate until its names
+  match by full `name_key`. Only the object of the found row is made.
 
 The runtime state per listing lives next to the read-only columns:
 
@@ -246,12 +254,11 @@ A container that holds a `List[Catalog]` plus the singleton
   `ObjectSequence` over the catalogs (`ObjectSequence.concat`).
 - `get_catalog_by_code(code)` / `get_object(code, sequence)` — direct
   lookup.
+- `find_name(key)` — the first object, in catalog order, with a name of
+  that `designations.name_key`; every catalog is searched, selected or
+  not. Name resolution of observing lists uses it.
 - `mark_logged(obj)` — see §4.1.
 - `search_by_text(s)` / `search_by_t9(digits)` — see §5.
-- `iter_names()` — `(name, resolve)` for every name of every object, for
-  the name index of observing lists (`obslist._build_name_index`).
-  `resolve()` makes the object, so only a name that an entry uses makes
-  an object.
 - `add(catalog)` / `remove(code)` / `set(catalogs)` — mutate the
   collection.
 - `__iter__` — yields only selected catalogs.

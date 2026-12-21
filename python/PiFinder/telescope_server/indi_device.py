@@ -84,11 +84,14 @@ _ON_CHANGE = (
     "TELESCOPE_MOUNT_TYPE",
 )
 
+MOTION_VECTORS = ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE")
 _UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
 _MOVING_PHASES = (
     "MOUNT_TARGET_ACQUISITION_MOVE",
     "MOUNT_TARGET_ACQUISITION_REFINE",
     "MOUNT_SPIRAL_SEARCH",
+    "MOUNT_RA_ROTATION",
+    "MOUNT_TARGET_FOLLOW",
 )
 
 
@@ -480,12 +483,17 @@ class IndiDevice:
         if name == "EQUATORIAL_EOD_COORD":
             return self._new_coordinates(values)
         if name == "TELESCOPE_ABORT_MOTION":
-            self._send_mount({"type": "stop_movement"})
-            self._goto_time = None
+            abort = bool(values.get("ABORT"))
             vector.values["ABORT"] = False
             vector.state = "Ok"
-            return [self.set_vector(vector)]
-        if name in ("TELESCOPE_MOTION_NS", "TELESCOPE_MOTION_WE"):
+            if not abort:
+                return [self.set_vector(vector)]
+            self._send_mount({"type": "stop_movement"})
+            self._goto_time = None
+            # The stop also ends a direction move: its switches go off, so
+            # the next direction button moves only its own axis.
+            return [self.set_vector(vector)] + self._clear_motion()
+        if name in MOTION_VECTORS:
             return self._new_motion(vector, values)
         if name == "TELESCOPE_TRACK_STATE":
             return self._new_tracking(vector, values)
@@ -501,11 +509,46 @@ class IndiDevice:
         return [self.set_vector(vector)]
 
     def _set_switches(self, vector: Vector, values: dict) -> None:
-        if vector.rule == "OneOfMany" and any(values.values()):
+        """Apply the switch values of a client with the rule of the vector.
+        A switch that goes on turns the other switches of a OneOfMany or
+        AtMostOne vector off: a client can send only the switch that
+        changes. A OneOfMany vector always has one switch on, so values
+        with no switch on do not change it."""
+        exclusive = vector.rule in ("OneOfMany", "AtMostOne")
+        on = next((e for e in vector.values if values.get(e)), None)
+        if exclusive and on is not None:
             for element in vector.values:
-                vector.values[element] = bool(values.get(element, False))
-        else:
+                vector.values[element] = element == on
+        elif vector.rule != "OneOfMany":
             vector.values.update(values)
+
+    def _motion_on(self) -> bool:
+        """True when a direction switch is on."""
+        return any(any(self.vectors[name].values.values()) for name in MOTION_VECTORS)
+
+    def _clear_motion(self) -> list[str]:
+        """Turn the direction switches off. Returns the messages for the
+        vectors that changed."""
+        out = []
+        for name in MOTION_VECTORS:
+            vector = self.vectors[name]
+            if vector.state != "Busy" and not any(vector.values.values()):
+                continue
+            for element in vector.values:
+                vector.values[element] = False
+            vector.state = "Ok"
+            out.append(self.set_vector(vector))
+        return out
+
+    def connection_closed(self) -> None:
+        """The relay connection ended: no client can send the stop of a
+        direction move or see a goto. Stop a direction move, so the next
+        connection starts with the direction switches off."""
+        if self._motion_on():
+            logger.info("Relay connection ended in a direction move: stop")
+            self._send_mount({"type": "motion_stop"})
+        self._clear_motion()
+        self._goto_time = None
 
     def _new_coordinates(self, values: dict) -> list[str]:
         vector = self.vectors["EQUATORIAL_EOD_COORD"]
@@ -513,8 +556,12 @@ class IndiDevice:
         if "RA" not in values or "DEC" not in values:
             vector.state = "Alert"
             return [self.set_vector(vector, "RA and DEC are both needed")]
-        ra_deg = float(values["RA"]) * 15.0
-        dec_deg = float(values["DEC"])
+        ra_hours, dec_deg = float(values["RA"]), float(values["DEC"])
+        # A comparison with NaN is False, so NaN is out of range too.
+        if not (0.0 <= ra_hours <= 24.0 and -90.0 <= dec_deg <= 90.0):
+            vector.state = "Alert"
+            return [self.set_vector(vector, "RA or DEC is out of range")]
+        ra_deg = ra_hours * 15.0
         if coord_set["SYNC"]:
             return self._align(ra_deg, dec_deg)
         # The PiFinder shows the target, with or without a mount. The client
@@ -1016,6 +1063,8 @@ def serve_connection(conn: socket.socket, device: IndiDevice) -> None:
     except (BrokenPipeError, ConnectionResetError):
         # The relay closed the socket: indiserver stopped or restarts it.
         return
+    finally:
+        device.connection_closed()
 
 
 def run(shared_state, mount_queue: Queue, ui_queue: Queue, log_queue) -> None:

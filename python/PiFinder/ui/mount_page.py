@@ -153,7 +153,9 @@ def step_reset_message() -> str:
 
 @dataclass
 class MountPageState:
-    """What the page remembers between frames."""
+    """What the page remembers between frames. Its times are from
+    time.monotonic(): a change of the system clock (GPS lock) does not
+    change how long a confirmation or a key flash shows."""
 
     pressed_key: Optional[int] = None
     pressed_at: float = 0.0
@@ -165,7 +167,7 @@ class MountPageState:
     slew_start_distance: Optional[float] = None
     last_phase: str = field(default="")
     # The command that the square key confirms ("park", "unpark" or
-    # "goto"), and until when (time.time()). For "goto": the name of the
+    # "goto"), and until when (time.monotonic()). For "goto": the name of the
     # object, True when the step went back in the list, and the altitude
     # of the object (degrees, None without the location or the time).
     confirm_command: Optional[str] = None
@@ -181,15 +183,16 @@ class MountPageState:
     long_key: Optional[int] = None
     long_at: float = 0.0
     long_held: bool = False
-    # An arrow held during a GOTO confirmation: it made one step in the
-    # list, and its repeats and release make none.
+    # An arrow held during a confirmation: it made one step in the list
+    # (GOTO) or cancelled the confirmation (park), and its repeats and
+    # release do nothing.
     step_held: bool = False
     # The selected item of the connection screen.
     connect_item: int = CONNECT_ITEM
 
     def press(self, key: int, now: Optional[float] = None) -> None:
         self.pressed_key = key
-        self.pressed_at = time.time() if now is None else now
+        self.pressed_at = time.monotonic() if now is None else now
 
     def flashing(self, key: int, now: float) -> bool:
         if self.held_key == key:
@@ -197,7 +200,7 @@ class MountPageState:
         return self.pressed_key == key and now - self.pressed_at < PRESS_FLASH_S
 
     def open(self, now: Optional[float] = None) -> None:
-        self.opened_at = time.time() if now is None else now
+        self.opened_at = time.monotonic() if now is None else now
         self.connect_item = CONNECT_ITEM
 
     def scroll_connect_menu(self, direction: int) -> None:
@@ -223,7 +226,7 @@ class MountPageState:
         object ``name`` at ``altitude`` degrees. ``follow``: the GOTO
         follows a moving object."""
         self.confirm_command = command
-        self.confirm_until = (time.time() if now is None else now) + PARK_CONFIRM_S
+        self.confirm_until = (time.monotonic() if now is None else now) + PARK_CONFIRM_S
         self.confirm_name = name
         self.confirm_back = back
         self.confirm_altitude = altitude
@@ -232,7 +235,7 @@ class MountPageState:
     def confirming(self, now: Optional[float] = None) -> Optional[str]:
         """The command that waits for the square key, or None. The
         confirmation ends after PARK_CONFIRM_S."""
-        now = time.time() if now is None else now
+        now = time.monotonic() if now is None else now
         if self.confirm_command is not None and now >= self.confirm_until:
             self.confirm_command = None
         return self.confirm_command
@@ -243,7 +246,7 @@ class MountPageState:
     def long_press(self, key: int, held: bool, now: Optional[float] = None) -> None:
         """A long press of key. ``held``: the key is still down."""
         self.long_key = key
-        self.long_at = time.time() if now is None else now
+        self.long_at = time.monotonic() if now is None else now
         self.long_held = held
 
     def release(self) -> None:
@@ -708,6 +711,8 @@ def draw_mount_page(
     now: Optional[float] = None,
     letters: Optional[dict[int, str]] = None,
 ) -> None:
+    # The mount status has wall clock times, the page state monotonic ones.
+    page_now = time.monotonic() if now is None else now
     now = time.time() if now is None else now
     width = display_class.resX
     top = display_class.titlebar_height + 2
@@ -722,7 +727,7 @@ def draw_mount_page(
     phase, distance, rest, detail, live, connected = band_texts(
         draw, fonts, width, status, now
     )
-    confirm = state.confirming(now)
+    confirm = state.confirming(page_now)
     draw.text((0, top), phase, font=fonts.bold.font, fill=bright if live else dim)
     if distance:
         distance_w = _distance_width(draw, fonts, distance)
@@ -755,7 +760,7 @@ def draw_mount_page(
     if not connected:
         # Key 1 is Connect, with no long press.
         del long_labels[NEXT_KEY]
-    numbers = state.showing_numbers(now)
+    numbers = state.showing_numbers(page_now)
     # The next step is the highlighted key: GOTO, or Connect without a mount.
     primary_key = GOTO_KEY if connected else NEXT_KEY
     # The key that a confirmation runs flashes: Park, or GOTO.
@@ -765,7 +770,7 @@ def draw_mount_page(
         key: int, box, primary: bool = False, outline: Optional[tuple] = None
     ) -> None:
         icon, label = labels[key]
-        flash = state.flashing(key, now) or key == confirm_key
+        flash = state.flashing(key, page_now) or key == confirm_key
         filled = primary or flash
         if filled:
             draw.rectangle(box, fill=bright if flash else mid)
@@ -777,7 +782,7 @@ def draw_mount_page(
         if key in long_labels and not numbers:
             # "Next" and "Prev", "Park" and "Track". The word of a long
             # press is bright.
-            long = state.showing_long(key, now)
+            long = state.showing_long(key, page_now)
             short_ink, long_ink = (dim, ink) if long else (ink, dim)
             if filled:
                 short_ink = long_ink = ink

@@ -222,10 +222,13 @@ def mount_settings_changed(ui_module: UIModule) -> None:
 
 
 def mount_track_rate_changed(ui_module: UIModule) -> None:
-    """A fixed track rate applies at once. Auto applies at the next goto."""
+    """A fixed track rate applies at once. Auto tracks at the sidereal rate
+    until the next goto selects the rate of its object."""
     rate = ui_module.config_object.get_option(track_rates.OPTION, track_rates.AUTO)
+    if rate not in track_rates.TRACK_RATES:
+        rate = track_rates.SIDEREAL
     mount_queue = ui_module.command_queues.get("mountcontrol")
-    if mount_queue is not None and rate in track_rates.TRACK_RATES:
+    if mount_queue is not None:
         mount_queue.put({"type": "set_track_rate", "rate": rate})
 
 

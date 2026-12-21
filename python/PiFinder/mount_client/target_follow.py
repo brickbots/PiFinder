@@ -167,6 +167,11 @@ class MovingTarget(Protocol):
 
     def point(self, unix_time: float) -> FollowPoint: ...
 
+    def altitude(self, ra: float, dec: float, unix_time: float) -> float:
+        """The altitude (degrees) of a JNow position at the site of the
+        target, at this time."""
+        ...
+
 
 def wrap_degrees(angle: float) -> float:
     """An angle difference in the range -180 to 180 degrees."""
@@ -179,6 +184,13 @@ def angular_distance(ra1: float, dec1: float, ra2: float, dec2: float) -> float:
         r1 - r2
     )
     return math.degrees(math.acos(max(-1.0, min(1.0, cos_d))))
+
+
+def _altitude(lat: float, lon: float, ra: float, dec: float, unix_time: float) -> float:
+    """The altitude (degrees) of a JNow position at a site and a time."""
+    dt = datetime.fromtimestamp(unix_time, tz=timezone.utc)
+    alt, _az = FastAltAz(lat, lon, dt).radec_to_altaz(ra, dec, alt_only=True)
+    return alt
 
 
 def _skyfield_point(apparent_at, unix_time: float, step_s: float) -> FollowPoint:
@@ -241,6 +253,10 @@ class SatelliteTarget:
 
     def point(self, unix_time: float) -> FollowPoint:
         return _skyfield_point(self._difference.at, unix_time, self.RATE_STEP_S)
+
+    def altitude(self, ra: float, dec: float, unix_time: float) -> float:
+        lat, lon, _altitude_m = self._site
+        return _altitude(lat, lon, ra, dec, unix_time)
 
     def shifted(self, seconds: float) -> "SatelliteTarget":
         return SatelliteTarget(shift_elements(self.elements, seconds), *self._site)
@@ -313,6 +329,7 @@ class BodyTarget:
         self.name = body.capitalize()
         self._body = bodies[body.upper()]
         self._observer = sf_utils.eph["earth"] + wgs84.latlon(lat, lon, altitude_m)
+        self._lat, self._lon = lat, lon
 
     def point(self, unix_time: float) -> FollowPoint:
         return _skyfield_point(
@@ -320,6 +337,9 @@ class BodyTarget:
             unix_time,
             self.RATE_STEP_S,
         )
+
+    def altitude(self, ra: float, dec: float, unix_time: float) -> float:
+        return _altitude(self._lat, self._lon, ra, dec, unix_time)
 
 
 class SampledTarget:
@@ -355,11 +375,11 @@ class SampledTarget:
         dec_rate = (dec1 - dec0) / (t1 - t0)
         ra = (ra0 + ra_rate * (unix_time - t0)) % 360.0
         dec = max(-90.0, min(90.0, dec0 + dec_rate * (unix_time - t0)))
-        dt = datetime.fromtimestamp(unix_time, tz=timezone.utc)
-        alt, _az = FastAltAz(self._lat, self._lon, dt).radec_to_altaz(
-            ra, dec, alt_only=True
-        )
+        alt = self.altitude(ra, dec, unix_time)
         return FollowPoint(ra, dec, ra_rate, dec_rate, alt)
+
+    def altitude(self, ra: float, dec: float, unix_time: float) -> float:
+        return _altitude(self._lat, self._lon, ra, dec, unix_time)
 
 
 def target_from_command(command: dict, location) -> MovingTarget:
@@ -472,7 +492,9 @@ class TargetFollow:
         return self._raw_point(now)
 
     def point(self, unix_time: float) -> FollowPoint:
-        """The target with the user correction."""
+        """The target with the user correction. The altitude is that of
+        the corrected position: the altitude limit applies to the place
+        where the mount points."""
         point = self._raw_point(unix_time)
         north, east = self.offset_north, self.offset_east
         if self.cross_deg and point.speed > 0.0:
@@ -484,7 +506,8 @@ class TargetFollow:
             return point
         dec = max(-89.9, min(89.9, point.dec + north))
         ra = (point.ra + east / math.cos(math.radians(dec))) % 360.0
-        return FollowPoint(ra, dec, point.ra_rate, point.dec_rate, point.alt)
+        alt = self._target.altitude(ra, dec, unix_time)
+        return FollowPoint(ra, dec, point.ra_rate, point.dec_rate, alt)
 
     def nudge(self, north_deg: float, east_deg: float, now: float) -> None:
         """Move the path by this angle on the sky: the target is north_deg

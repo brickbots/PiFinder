@@ -97,6 +97,14 @@ class TestSyncAfterInit:
         _run(mount._process_phase())
         mount.sync_mount.assert_not_called()
 
+    def test_a_stop_ends_the_wait_for_the_first_solve(self):
+        mount = _mount()
+        _connect(mount)
+        _run(mount._process_command({"type": "stop_movement"}))
+        mount.latest_solve.return_value = (10.0, 20.0, time.time() + 1)
+        _run(mount._process_phase())
+        mount.sync_mount.assert_not_called()
+
     def test_a_failed_sync_warns_and_does_not_repeat(self):
         mount = _mount()
         _connect(mount)
@@ -239,6 +247,48 @@ class TestAltitudeLimit:
         assert mount._motion_started is not None
         mount.stop_motion.assert_not_called()
 
+    def test_a_continuous_move_down_below_the_limit_does_not_start(self):
+        mount = _limited(10.0, {0: 12.0, -5: 7.0})
+        mount.step_size = 5.0
+        _run(mount._process_command({"type": "motion_start", "north": -1.0, "east": 0}))
+        mount.start_motion.assert_not_called()
+        assert mount._motion_started is None
+        assert _warnings(mount) == [["WARNING", "Altitude limit"]]
+
+    def test_the_turn_of_the_sky_does_not_stop_a_continuous_move(self):
+        """The mount reports no new position between two checks. The
+        altitude of the same position goes down with the time: that is
+        not a move down."""
+        altitudes = {0: 9.0}
+        mount = _limited(10.0, altitudes)
+        _run(mount._process_command({"type": "motion_start", "north": 1.0, "east": 0}))
+        mount.check_altitude_limit()
+        altitudes[0] = 8.0
+        mount.check_altitude_limit()
+        assert mount._motion_started is not None
+        mount.stop_motion.assert_not_called()
+
+    def test_a_move_along_the_horizon_below_the_limit_runs(self):
+        """A new position that is lower by less than the turn of the sky
+        gives is not a move down."""
+        mount = _limited(10.0, {})
+        mount.altitude_deg = Mock(side_effect=lambda ra, _dec: 9.0 - (ra - 100.0))
+        mount._motion_started = time.monotonic()
+        mount.check_altitude_limit()
+        position, at = mount._motion_position
+        mount._motion_position = (position, at - 10.0)
+        # 10 seconds later the position is 0.01° lower.
+        mount.current_ra = 100.01
+        mount.check_altitude_limit()
+        assert mount._motion_started is not None
+        # The next position is 1° lower in the same time: a move down.
+        position, at = mount._motion_position
+        mount._motion_position = (position, at - 10.0)
+        mount.current_ra = 101.01
+        mount.check_altitude_limit()
+        assert mount._motion_started is None
+        assert _warnings(mount) == [["WARNING", "Altitude limit"]]
+
     def test_no_check_without_a_location(self):
         mount = _mount()
         mount.altitude_limit = Mock(return_value=10.0)
@@ -338,6 +388,14 @@ class TestPark:
         _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 5.0}))
         mount.move_mount_to_target.assert_called_once()
 
+    def test_unpark_counts_as_a_move_for_the_settle_time(self):
+        mount = _mount()
+        _run(mount._process_command({"type": "park"}))
+        mount._last_motion = 0.0
+        before = time.time()
+        _run(mount._process_command({"type": "unpark"}))
+        assert mount._last_motion >= before
+
     def test_a_stop_during_the_park_aborts_it(self):
         mount = _mount()
         _run(mount._process_command({"type": "park"}))
@@ -349,6 +407,13 @@ class TestPark:
         assert "park" in MOVING_COMMANDS
         mount = _mount()
         mount.mount_queue.put({"type": "park"})
+        mount.mount_queue.put({"type": "stop_movement"})
+        assert mount._take_urgent() == {"type": "stop_movement"}
+        assert not mount._pending
+
+    def test_a_stop_drops_a_waiting_unpark(self):
+        mount = _mount()
+        mount.mount_queue.put({"type": "unpark"})
         mount.mount_queue.put({"type": "stop_movement"})
         assert mount._take_urgent() == {"type": "stop_movement"}
         assert not mount._pending

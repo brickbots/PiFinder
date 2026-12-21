@@ -244,7 +244,8 @@ User Pref...
    Sleep Time
       How long the PiFinder waits before power-save dims the screen.  Values:
       Off, 10s to 2m.  Only key presses reset the timer.  Moving the PiFinder
-      wakes it from sleep but does not keep it awake.
+      wakes it from sleep but does not keep it awake.  The Focus screen keeps
+      the PiFinder awake.
    Menu Anim
       Menu scrolling animation speed.  Values: Off, Fast, Medium, Slow.
    Scroll Speed
@@ -430,6 +431,9 @@ Experimental
       Tracking
          Values: Off, On (default).  Off: the mount does not track, also after
          a connect, an unpark or a goto.
+      Mount sync
+         Values: Off, On (default).  Off: the PiFinder never syncs the mount.
+         It adds the offset from the plate solves to each goto.
       Track Rate
          Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
          for the Moon, the solar rate for the Sun, the sidereal rate for all

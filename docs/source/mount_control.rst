@@ -79,6 +79,8 @@ On the PiFinder
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
    - **Tracking**: On (default) or Off (see **Tracking** below).
+   - **Mount sync**: On (default) or Off.  Off: the PiFinder never syncs the
+     mount (see **Mount sync** below).
    - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
      below).
    - **Max wait**: the longest wait for a satellite at its meet point.  Values: 15
@@ -98,7 +100,7 @@ On the PiFinder
      again when it drifts away after a goto (see **Keep centred** below).
 
 In the web interface
-   Open **Mount** in the menu of the web interface.  The page has the same settings
+   In the menu of the web interface, open **Observe**, then **Mount**.  The page has the same settings
    except **Arrows**.  It has no **Reset step** and no **Reconnect**.  The two limit
    settings are **Minimum altitude** and **PiFinder overrides mount limits**.  The
    page also has a free field for the USB port (for example a
@@ -148,6 +150,8 @@ mount does not move, and shows **Mount synced**.  Before each goto it syncs the 
 again to the last plate solve, if that solve is at most 5 seconds old.  You do not need
 to sync the mount yourself.  To sync it by hand, use **SYNC** in the Quick Menu of
 the mount page.
+With **Mount sync** Off, the PiFinder sends no sync.  It keeps an offset instead
+and shows **Offset set** (see **Mount sync** below).
 
 On an object's detail screen, the number keys control the mount:
 
@@ -174,6 +178,11 @@ The first step is 20% of the eyepiece field of view.  One press moves the telesc
 one step: with a step of 14.6', the object moves 14.6 arcminutes in the eyepiece.
 When you select another eyepiece with **+** or **-**, the step goes back to 20% of its
 field of view.
+
+The image page of the object is different.  There the keys **1** to **9** start the
+entry of an eyepiece focal length, and they do not control the mount.  **0** still stops
+the mount.  It is a digit only as the second key of a focal length: **2** then **0** is
+a 20 mm eyepiece.
 
 Directions
    By default the direction keys follow the eyepiece view: **8** moves the telescope
@@ -343,9 +352,11 @@ Mount status
      (sidereal, lunar, solar or a custom rate) and the pier side.
    - **Position**: the RA and Dec of the mount (of date), the altitude and the
      azimuth, the distance to the goto target, and the time and the age of the last
-     sync.
-   - **Settings**: the minimum altitude, the mount limit, keep centred and the slew
-     rate of a held arrow.
+     sync.  With **Mount sync** Off, the RA and Dec are the sky position (the mount
+     position minus the offset), and the offset shows as **Offset RA** and **Offset
+     Dec**.
+   - **Settings**: the minimum altitude, the mount limit, keep centred, mount sync
+     and the slew rate of a held arrow.
    - **Faults**: the last fault and its time.
 
    A value that the mount driver does not give has no line.  With mount control off,
@@ -375,7 +386,7 @@ Connection screen
 Messages
    The PiFinder shows short progress messages, for example **Mount connected**,
    **Slewing**, **Target reached**, **Refining 1/3**, **On target**, **Mount
-   synced**, **Re-centring**, **Mount stopped**, **Parking**, **Unparked**,
+   synced**, **Offset set**, **Re-centring**, **Mount stopped**, **Parking**, **Unparked**,
    **Tracking on** and **Tracking off**.  A step shows the direction and the step,
    for example **N 14.6'**.  A change of the step shows, for example, **Step
    7.3'**.  These messages show on every screen except the mount page.  A fault
@@ -384,7 +395,8 @@ Messages
 
 After a goto, the PiFinder waits for a plate solve that was taken after the mount
 stopped.  If the object is more than 0.01° from the center, the PiFinder syncs the
-mount and moves again, at most three times.  It then shows **On target** or
+mount (or sets the offset, with **Mount sync** Off) and moves again, at most three
+times.  It then shows **On target** or
 **Refine stopped**.  On target, the PiFinder corrects the drift of the mount with
 the plate solves (drift compensation).
 After a manual move the band shows **TRACKING** and the distance to the object,
@@ -431,6 +443,30 @@ Tracking
    during a follow applies at its end.  A mount whose INDI driver has no tracking
    switch keeps its own tracking.  The setting does nothing there.  The default is
    On.
+
+Mount sync
+   With **Mount sync** On (default), the PiFinder syncs the mount to the plate
+   solves: after the connect, before each goto and in each refine round.
+
+   With **Mount sync** Off (Mount Control settings, or the **Mount** page of the
+   web interface), the PiFinder never sends a sync to the mount.  It keeps the
+   difference between the position that the mount reports and the plate solve.
+   This difference is the **offset**.  The PiFinder adds the offset to each goto
+   and to each refine round.  **SYNC** in the Quick Menu sets the offset and
+   shows **Offset set**.  The **Mount** status page shows the offset as **Offset
+   RA** and **Offset Dec**.
+
+   Use **Mount sync** Off when:
+
+   - the mount has a pointing model that a sync can change, for example TPoint in
+     TheSkyX for a Paramount;
+   - the INDI driver of the mount does not sync correctly.
+
+   The offset is one shift in RA and Dec.  It is correct near the place of its
+   plate solve.  After a goto to a distant object, the refine rounds measure a
+   new offset.  When you change the setting, the offset goes back to zero and
+   the next plate solve syncs the mount or sets a new offset.  The mount stays
+   connected.
 
 Track rate
    Tracking on uses the stored track rate.  A GoTo stores the rate of its object.

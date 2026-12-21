@@ -42,6 +42,7 @@
     "mount_control_limit_override": false,
     "mount_control_recenter": false,
     "mount_control_tracking": true,
+    "mount_control_sync": true,
     "mount_network": false,
     "goto_name_lookup": true,
     "filter.selected_catalogs": [

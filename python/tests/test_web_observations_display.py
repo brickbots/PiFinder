@@ -187,7 +187,7 @@ def test_hour_marks_follow_the_clock_through_a_dst_change():
 @pytest.mark.unit
 def test_summary_totals_every_night():
     nights = [
-        {"observations": 6, "span_hours": 9.5},
+        {"observations": 6, "span_hours": 9.5, "uncertain": 2},
         {"observations": 1, "span_hours": 0.0},
     ]
 
@@ -195,4 +195,5 @@ def test_summary_totals_every_night():
         "night_count": 2,
         "object_count": 7,
         "total_hours": 9.5,
+        "uncertain_count": 2,
     }

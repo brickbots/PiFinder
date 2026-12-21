@@ -85,6 +85,7 @@
           {%- if log["catalog"] != object.catalog_code %}{{ _('logged as') }} {{ log["catalog"] }} {{ log["sequence"] }} · {% endif %}
           {%- if log["solution"]["altitude"] is defined %}{{ log["solution"]["altitude"] }}° {{ _('alt') }}{% endif %}
         </span>
+        {{ obs.time_badge(log) }}
       </div>
       {{ obs.note_block(log["notes"]) }}
     </li>

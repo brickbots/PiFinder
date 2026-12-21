@@ -232,6 +232,13 @@ also contain the compiled ``.mo`` files, which are binary representations of the
 When you edit the files, check for each entry that has a ``msgstr ""`` line, which means the string is not translated yet.
 You also need to check the translations of strings marked as "fuzzy". You need to remove the "fuzzy" line, once you have checked the translation.
 
+A label of the Quick Menu has a width limit, because it sits on one quarter of
+a ring.  The limit is 8 characters.  A Chinese character counts as two.  Each
+of these labels has a ``TRANSLATORS`` comment in the code, and the ``.po`` files
+show it as a ``#.`` line above the string.  The test
+``tests/test_marking_menu_labels.py`` fails for a label that is wider, and for
+a label without the comment.
+
 The Babel toolchain extracts the strings, updates the ``.po`` files, and compiles
 them into the ``.mo`` files the PiFinder reads. Run it from ``python/`` inside the
 dev shell (see `Step 3: Enter the dev shell`_):
@@ -251,6 +258,30 @@ to pick up the new ``.mo`` files. On a running device that is:
     sudo systemctl restart pifinder
 
 Please post the changed po files in the Discord channel "translation" and we will include it in the next release.
+
+Merge conflicts in the translations
+...................................
+
+Two branches that add strings put their translations at the same place in
+each ``.po`` file, so a merge of the two nearly always conflicts there. The
+``.mo`` files are binary and conflict too. After such a merge, run from
+``python/``:
+
+.. code-block::
+
+    python scripts/merge_translations.py
+
+For each ``messages.po`` with conflict markers, it keeps the messages of both
+sides. When both sides translate the same string differently, it keeps the
+first one and lists the string. Then it compiles every ``messages.po`` to its
+``messages.mo``. Check the result with ``git diff`` and mark the files as
+resolved.
+
+A merge can also give a string twice with no conflict, when the two branches
+added it at different places. The script removes each later copy in every
+``messages.po``, also when it found no conflict. Run it after each merge that
+changes ``python/locale``. The unit tests fail on a catalog that has a string
+twice.
 
 Setup the development environment
 ---------------------------------
@@ -462,6 +493,14 @@ before you open a pull request. From ``python/``:
     scripts/check.sh          # lint, types, smoke, unit and integration
     scripts/check.sh lint     # one stage: lint, format, types, smoke, unit, integration
     scripts/check.sh indi     # the mount tests with the device's INDI (x86_64 only)
+
+The unit and integration stages run in parallel, one worker for each CPU. Set
+``PYTEST_WORKERS=0`` to run them in one process, for example to debug a test.
+
+The INDI telescope simulator moves in real time. The ``indi`` stage therefore
+runs its tests with a clock that is 10 times faster (libfaketime), in 4 workers:
+about a minute instead of 20. Set ``INDI_CLOCK_SPEED=1`` for real time, for
+example when a test fails only with the fast clock.
 
 Do not use ``uv sync`` or ``uv run`` to make a separate ``.venv``. It installs
 manylinux wheels instead of the Nix environment, and on NixOS those wheels fail

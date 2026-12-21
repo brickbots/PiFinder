@@ -6,6 +6,8 @@ import math
 
 from PIL import Image, ImageDraw
 
+from PiFinder.designations import normalize
+
 
 class SpaceCalculatorFixed:
     """Calculates spaces for fixed-width fonts"""
@@ -385,13 +387,6 @@ def shadow(ri_draw, xy, text, align, font, fill, shadowcolor):
     ri_draw.text((x, y - 1), text, align=align, font=font.font, fill=shadowcolor)
     ri_draw.text((x, y + 1), text, align=align, font=font.font, fill=shadowcolor)
     ri_draw.text((x, y), text, align=align, font=font.font, fill=fill)
-
-
-def normalize(name):
-    """Helper function to normalize names"""
-    return (
-        name.lower().replace(" ", "").replace("the ", "", 1).replace("-", "")
-    )  # TODO I18N If we get local names, we need to change this, too.
 
 
 def name_deduplicate(names: List[str], exclude: List[str]):

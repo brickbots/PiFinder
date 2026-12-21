@@ -158,6 +158,7 @@ def _form(**values):
         "baud": "9600",
         "address": " 192.168.0.1:9999 ",
         "tracking": "on",
+        "sync": "on",
     }
     form.update(values)
     return {k: v for k, v in form.items() if v is not None}
@@ -392,6 +393,79 @@ def test_slew_end_far_from_target_is_interrupted():
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto interrupted"]
 
 
+def test_an_alert_right_after_the_goto_ends_it():
+    """The driver refuses the goto with an Alert and no Busy state. The
+    wait for the start of the slew does not hide it."""
+    mount = _mount(FakeClient({}), "usb")
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._slewing = True
+    mount._slew_busy_seen = False
+    mount._slew_start = time.monotonic()
+    mount._slew_target = (84.0, 22.0)
+    # An Ok before the slew starts is not its end, for example a sync reply.
+    mount._mount_current_position(10.0, 0.0, "Ok")
+    assert mount._slewing
+    mount._mount_current_position(10.0, 0.0, "Alert")
+    assert not mount._slewing
+    assert mount.state == MountControlPhases.MOUNT_STOPPED
+    assert mount.console_queue.get_nowait() == ["WARNING", "Goto failed!"]
+
+
+class SlewProbe(MountControlIndi):
+    """Records the goto values at the moment _slewing becomes True: the
+    reader thread can use them from then on."""
+
+    at_start: tuple = ()
+
+    @property
+    def _slewing(self):
+        return self.__dict__.get("slewing", False)
+
+    @_slewing.setter
+    def _slewing(self, value):
+        if value:
+            self.at_start = (self._slew_target, self._slew_busy_seen)
+        self.__dict__["slewing"] = value
+
+
+def test_the_goto_values_are_ready_when_the_slew_flag_goes_up():
+    shared_state = Mock(spec=SharedStateObj)
+    shared_state.location.return_value = None
+    shared_state.datetime.return_value = None
+    mount = SlewProbe(
+        Queue(), Queue(), shared_state, None, MountSettings(True, "SAL-33", "usb")
+    )
+    mount.client = FakeClient({})
+    mount.client.set_number = Mock(return_value=True)
+    mount.device = "Mount"
+    # The values of the goto before this one.
+    mount._slew_target = (1.0, 2.0)
+    mount._slew_busy_seen = True
+    assert mount._goto(84.0, 22.0)
+    assert mount.at_start == ((84.0, 22.0), False)
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        {"type": "goto_target", "ra": 1.0, "dec": 2.0},
+        {"type": "sync", "ra": 1.0, "dec": 2.0},
+    ],
+)
+def test_a_command_for_a_mount_without_connection_fails_at_once(command):
+    mount = _mount(MotionClient(MOTION_DRIVER), "usb")
+    mount.mount_connected = Mock(return_value=False)
+    mount.move_mount_to_target = Mock(return_value=False)
+    mount.sync_mount = Mock(return_value=False)
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    steps = sum(1 for _step in mount._process_command(command, 3, 5.0))
+    # No retries and no wait between them.
+    assert steps == 0
+    mount.move_mount_to_target.assert_not_called()
+    mount.sync_mount.assert_not_called()
+    assert ["WARNING", "Mount not connected"] in list(mount.console_queue.queue)
+
+
 def test_location_waits_while_the_mount_slews():
     mount = _mount(FakeClient({}), "usb")
     mount.sync_mount_location_and_time = Mock()
@@ -496,6 +570,7 @@ def _run(mount, command):
 
 def test_motion_commands_stop_and_time_out():
     mount = _mount(MotionClient(MOTION_DRIVER), "usb")
+    mount.mount_connected = Mock(return_value=True)
     mount.start_motion = Mock(return_value=True)
     mount.stop_motion = Mock(return_value=True)
     _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
@@ -567,6 +642,33 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
     mount = _mount(client, "usb")
     assert not mount.continuous_motion()
     client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
+    assert mount.continuous_motion()
+
+
+@pytest.mark.parametrize(
+    "props, label",
+    [
+        ({"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}, "SAL-33"),
+        ({"MOUNT_TYPE": {"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}}, "SAL-33"),
+        ({}, "AZ-GTi Alt-Az WiFi"),
+    ],
+)
+def test_each_alt_az_sign_counts_for_the_rotation_and_the_held_arrow(props, label):
+    """The RA rotation (is_altaz) and the held arrow (continuous_motion)
+    use one alt-az check: the INDI mount type, the OnStep mount type, or
+    the model label."""
+    mount = _mount(MotionClient({**MOTION_DRIVER, **props}), "usb")
+    mount.settings = MountSettings(True, label, "usb")
+    assert mount.is_altaz()
+    assert not mount.continuous_motion()
+
+
+def test_an_equatorial_mount_is_not_alt_az():
+    client = MotionClient(
+        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True}}
+    )
+    mount = _mount(client, "usb")
+    assert not mount.is_altaz()
     assert mount.continuous_motion()
 
 
@@ -660,6 +762,45 @@ def test_a_deleted_device_is_a_lost_connection():
     assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
 
 
+def test_a_driver_that_lost_the_mount_is_a_lost_connection():
+    """A pulled cable or a mount without power: indiserver and the device
+    stay, and the driver turns CONNECTION.CONNECT off."""
+    client = MotionClient({"CONNECTION": {"CONNECT": True, "DISCONNECT": False}})
+    client.is_connected = Mock(return_value=True)
+    client.disconnect = Mock()
+    mount = _mount(client, "usb")
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount._slewing = True
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+    client.props["CONNECTION"].elements = {"CONNECT": False, "DISCONNECT": True}
+    mount.check_connection()
+    assert mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+    assert mount.device is None
+    assert not mount._slewing
+    assert mount._auto_reconnect
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount connection lost"]
+    # Only once.
+    mount.check_connection()
+    assert mount.console_queue.empty()
+
+
+def test_a_driver_without_the_mount_is_no_lost_connection_before_a_connect():
+    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
+    client.is_connected = Mock(return_value=True)
+    client.disconnect = Mock()
+    mount = _mount(client, "usb")
+    for state in (
+        MountControlPhases.MOUNT_UNKNOWN,
+        MountControlPhases.MOUNT_INIT_TELESCOPE,
+    ):
+        mount.state = state
+        mount.check_connection()
+        assert mount.state == state
+    client.disconnect.assert_not_called()
+    assert mount.console_queue.empty()
+
+
 def test_an_own_disconnect_is_not_a_lost_connection():
     mount = _mount(MotionClient({}), "usb")
     client = Mock()
@@ -751,43 +892,77 @@ def test_port_choices_have_the_by_id_links(tmp_path):
     ]
 
 
-def test_connect_waits_past_stale_ok_disconnect(monkeypatch):
-    """After a clean DISCONNECT, CONNECTION is state=Ok with CONNECT=False.
-    _connect_driver must not accept that stale Ok as connected."""
-    client = MotionClient({"CONNECTION": {"CONNECT": False, "DISCONNECT": True}})
-    client.props["CONNECTION"].state = "Ok"
-    mount = _mount(client, "usb")
-    monkeypatch.setattr(mountcontrol_indi, "CONNECT_START_S", 0.05)
+def _connecting_mount(monkeypatch, state, connected=False):
+    """A mount whose CONNECTION has ``state`` before the connect, and
+    short waits."""
+    client = MotionClient(
+        {"CONNECTION": {"CONNECT": connected, "DISCONNECT": not connected}}
+    )
+    client.props["CONNECTION"].state = state
     monkeypatch.setattr(mountcontrol_indi, "CONNECT_TIMEOUT_S", 0.1)
     monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.02)
     monkeypatch.setattr(mountcontrol_indi, "CONNECTION_MODE_WAIT_S", 0.0)
+    return _mount(client, "usb"), client
+
+
+def _driver_replies(client, replies):
+    """After the CONNECT, each wait of the client gets the next (state,
+    CONNECT) message of the driver for CONNECTION."""
+    replies = iter(replies)
+    client.sent.clear()
+
+    def wait_for(predicate, _timeout):
+        if predicate():
+            return True
+        if ("switch", "CONNECTION", "CONNECT") not in client.sent:
+            return False
+        reply = next(replies, None)
+        if reply is None:
+            return False
+        state, connected = reply
+        prop = client.props["CONNECTION"]
+        prop.state = state
+        prop.elements["CONNECT"] = connected
+        prop.elements["DISCONNECT"] = not connected
+        prop.updates += 1
+        return predicate()
+
+    client.wait_for = wait_for
+
+
+def test_connect_waits_past_stale_ok_disconnect(monkeypatch):
+    """After a clean DISCONNECT, CONNECTION is state=Ok with CONNECT=False.
+    _connect_driver must not accept that stale Ok as connected."""
+    mount, client = _connecting_mount(monkeypatch, "Ok")
 
     # Stays disconnected (state=Ok, CONNECT=False): must fail, not pass.
     assert not mount._connect_driver()
 
     # Transitions from stale Ok+DISCONNECT -> Busy -> Ok+CONNECT: must pass.
-    transitions = iter(
-        [
-            ("Busy", False, True),
-            ("Ok", True, False),
-        ]
-    )
-
-    def wait_for(predicate, _timeout):
-        if predicate():
-            return True
-        nxt = next(transitions, None)
-        if nxt is not None:
-            state, conn, disc = nxt
-            prop = client.props["CONNECTION"]
-            prop.state = state
-            prop.elements["CONNECT"] = conn
-            prop.elements["DISCONNECT"] = disc
-            return predicate()
-        return False
-
-    client.wait_for = wait_for
+    _driver_replies(client, [("Busy", False), ("Ok", True)])
     assert mount._connect_driver()
+
+
+def test_connect_waits_past_a_stale_alert_without_a_busy_state(monkeypatch):
+    """A driver that opens the port without a Busy state leaves the Alert
+    of the last attempt until its reply. That Alert is no reply."""
+    mount, client = _connecting_mount(monkeypatch, "Alert")
+    # No message of the driver: the wait runs to its timeout.
+    assert not mount._connect_driver()
+    # The reply comes with no Busy state before it.
+    _driver_replies(client, [("Ok", True)])
+    assert mount._connect_driver()
+
+
+def test_connect_fails_at_a_new_alert(monkeypatch):
+    """An Alert that the driver sends after the CONNECT ends the wait at
+    once, also when CONNECTION was Alert before."""
+    mount, client = _connecting_mount(monkeypatch, "Alert")
+    _driver_replies(client, [("Alert", False), ("Ok", True)])
+    assert not mount._connect_driver()
+    # The wait ended at the Alert: the Ok never came.
+    assert client.props["CONNECTION"].state == "Alert"
+    assert ["WARNING", "Mount not found"] in list(mount.console_queue.queue)
 
 
 def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):

@@ -111,6 +111,12 @@ def _sqm_summary(readings: List[float]) -> Optional[Dict[str, float]]:
     }
 
 
+# Note keys of an observation logged without a known time: it has the
+# time of the system clock until the user corrects it on the web page.
+TIME_UNCERTAIN = "time_uncertain"
+TIME_CORRECTED = "time_corrected"
+
+
 def parse_notes(notes: Any) -> Dict[str, Any]:
     """An observation's notes as a dict, whatever shape they arrive in.
 
@@ -127,6 +133,12 @@ def parse_notes(notes: Any) -> Dict[str, Any]:
     except (TypeError, ValueError):
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def time_uncertain(notes: Any) -> bool:
+    """True for an observation logged with the system clock (no time
+    from the GPS or the user), until its time is corrected."""
+    return bool(parse_notes(notes).get(TIME_UNCERTAIN))
 
 
 def observation_sqm(notes: Any) -> Optional[float]:
@@ -176,12 +188,15 @@ def group_into_nights(rows: Sequence[Any]) -> List[Dict[str, Any]]:
                 "start_epoch": epoch,
                 "end_epoch": epoch,
                 "observations": 0,
+                "uncertain": 0,
                 "session_uids": [],
                 "sqm_readings": [],
             }
             nights[key] = night
 
         night["observations"] += 1
+        if time_uncertain(record.get("notes")):
+            night["uncertain"] += 1
         night["start_epoch"] = min(night["start_epoch"], epoch)
         night["end_epoch"] = max(night["end_epoch"], epoch)
 
