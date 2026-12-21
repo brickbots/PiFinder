@@ -207,6 +207,71 @@ def console_tick(console_queue, console, menu_manager) -> None:
         sleep_for_framerate(UIModule.snapshot)
 
 
+def save_debug_snapshot(
+    keycode, camera_image, menu_manager, shared_state, ui_state, console
+) -> None:
+    """Save the camera image to utils.debug_dump_dir. ALT_RIGHT also saves
+    the screen, the solution, the location, the time and the UI state."""
+    dump_dir = utils.debug_dump_dir
+    # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
+    uid = str(uuid.uuid1()).split("-")[0]
+
+    # wait two seconds for any vibration from
+    # pressing the button to pass.
+    menu_manager.message("Saving: 2", 1)
+    time.sleep(1)
+    menu_manager.message("Saving: 1", 1)
+    time.sleep(1)
+    menu_manager.message("Saving...", 1)
+    time.sleep(1)
+    debug_image = camera_image.copy()
+
+    # Always save images for both ALT_LEFT and ALT_RIGHT
+    debug_image.save(f"{dump_dir}/{uid}_raw.png")
+    debug_image = subtract_background(debug_image)
+    debug_image = debug_image.convert("RGB")
+    debug_image = ImageOps.autocontrast(debug_image)
+    debug_image.save(f"{dump_dir}/{uid}_sub.png")
+
+    if keycode == keyboard_interface.KeyboardInterface.ALT_RIGHT:
+        # Additional debug information only for ALT_RIGHT
+        # current screen
+        ss = menu_manager.stack[-1].screen.copy()
+        debug_solution = shared_state.solution()
+        debug_location = shared_state.location()
+        debug_dt = shared_state.datetime()
+
+        ss.save(f"{dump_dir}/{uid}_screenshot.png")
+
+        with open(f"{dump_dir}/{uid}_solution.dbg", "w") as f:
+            f.write(str(debug_solution))
+
+        with open(f"{dump_dir}/{uid}_location.dbg", "w") as f:
+            f.write(str(debug_location))
+
+        if debug_dt is not None:
+            with open(f"{dump_dir}/{uid}_datetime.json", "w") as f:
+                json.dump(debug_dt.isoformat(), f, indent=4)
+
+        # Dump shared state
+        # shared_state.serialize(
+        #    f"{utils.debug_dump_dir}/{uid}_sharedstate.pkl"
+        # )
+
+        # Dump UI State
+        with open(f"{dump_dir}/{uid}_uistate.pkl", "wb") as f:
+            pickle.dump(ui_state, f)
+
+        console.write(f"Debug dump: {uid}")
+        logger.info(f"Debug dump: {uid}")
+        menu_manager.message("Debug Info Saved", timeout=1)
+    else:
+        # ALT_LEFT - just image saved
+        console.write(f"Image saved: {uid}")
+        logger.info(f"Image saved: {uid}")
+        menu_manager.message("Image Saved", timeout=1)
+
+
 def rollback_cause(notice: Path) -> str:
     """The "by" field of the watchdog's rollback notice, or "" when the
     notice has none or cannot be read."""
@@ -1229,72 +1294,14 @@ def main(
                             keycode == keyboard_base.ALT_LEFT
                             or keycode == keyboard_base.ALT_RIGHT
                         ):
-                            # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
-                            uid = str(uuid.uuid1()).split("-")[0]
-
-                            # wait two seconds for any vibration from
-                            # pressing the button to pass.
-                            menu_manager.message("Saving: 2", 1)
-                            time.sleep(1)
-                            menu_manager.message("Saving: 1", 1)
-                            time.sleep(1)
-                            menu_manager.message("Saving...", 1)
-                            time.sleep(1)
-                            debug_image = camera_image.copy()
-
-                            # Always save images for both ALT_LEFT and ALT_RIGHT
-                            debug_image.save(f"{utils.debug_dump_dir}/{uid}_raw.png")
-                            debug_image = subtract_background(debug_image)
-                            debug_image = debug_image.convert("RGB")
-                            debug_image = ImageOps.autocontrast(debug_image)
-                            debug_image.save(f"{utils.debug_dump_dir}/{uid}_sub.png")
-
-                            if keycode == keyboard_base.ALT_RIGHT:
-                                # Additional debug information only for ALT_RIGHT
-                                # current screen
-                                ss = menu_manager.stack[-1].screen.copy()
-                                debug_solution = shared_state.solution()
-                                debug_location = shared_state.location()
-                                debug_dt = shared_state.datetime()
-
-                                ss.save(f"{utils.debug_dump_dir}/{uid}_screenshot.png")
-
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_solution.dbg", "w"
-                                ) as f:
-                                    f.write(str(debug_solution))
-
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_location.dgb", "w"
-                                ) as f:
-                                    f.write(str(debug_location))
-
-                                if debug_dt is not None:
-                                    with open(
-                                        f"{utils.debug_dump_dir}/{uid}_datetime.json",
-                                        "w",
-                                    ) as f:
-                                        json.dump(debug_dt.isoformat(), f, indent=4)
-
-                                # Dump shared state
-                                # shared_state.serialize(
-                                #    f"{utils.debug_dump_dir}/{uid}_sharedstate.pkl"
-                                # )
-
-                                # Dump UI State
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_uistate.pkl", "wb"
-                                ) as f:
-                                    pickle.dump(ui_state, f)
-
-                                console.write(f"Debug dump: {uid}")
-                                logger.info(f"Debug dump: {uid}")
-                                menu_manager.message("Debug Info Saved", timeout=1)
-                            else:
-                                # ALT_LEFT - just image saved
-                                console.write(f"Image saved: {uid}")
-                                logger.info(f"Image saved: {uid}")
-                                menu_manager.message("Image Saved", timeout=1)
+                            save_debug_snapshot(
+                                keycode,
+                                camera_image,
+                                menu_manager,
+                                shared_state,
+                                ui_state,
+                                console,
+                            )
 
                     else:
                         if keycode < 10:
