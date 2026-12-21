@@ -38,9 +38,13 @@ class FakeClient:
             for name, elements in props.items()
         }
         self.sent: list[tuple] = []
+        self.driver_messages: list[str] = []
 
     def get_property(self, device, name):
         return self.props.get(name)
+
+    def messages(self, device=""):
+        return list(self.driver_messages)
 
     def get_value(self, device, name, element):
         prop = self.props.get(name)
@@ -86,6 +90,36 @@ TCP_DRIVER = {
 
 def test_usb_sets_serial_mode_port_and_baud():
     client = FakeClient(TCP_DRIVER)
+    assert _mount(client, "usb")._configure_connection()
+    assert client.sent == [
+        ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
+        ("text", "DEVICE_PORT", {"PORT": "/dev/ttyACM0"}),
+        ("switch", "DEVICE_BAUD_RATE", "115200"),
+    ]
+
+
+def test_usb_waits_for_the_port_settings_of_a_new_driver(monkeypatch):
+    """A new driver defines DEVICE_PORT and DEVICE_BAUD_RATE a moment after
+    CONNECTION_MODE: the connect waits for them and sets both."""
+    client = FakeClient(
+        {"CONNECTION_MODE": {"CONNECTION_SERIAL": True, "CONNECTION_TCP": False}}
+    )
+    later = FakeClient(
+        {
+            "DEVICE_PORT": {"PORT": "/dev/ttyUSB1"},
+            "DEVICE_BAUD_RATE": {"9600": True, "115200": False},
+        }
+    ).props
+    waits = []
+
+    def wait_for(predicate, _timeout):
+        waits.append(1)
+        if len(waits) == 3:
+            client.props.update(later)
+        return predicate()
+
+    client.wait_for = wait_for
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
     assert _mount(client, "usb")._configure_connection()
     assert client.sent == [
         ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
@@ -902,6 +936,8 @@ def _connecting_mount(monkeypatch, state, connected=False):
     monkeypatch.setattr(mountcontrol_indi, "CONNECT_TIMEOUT_S", 0.1)
     monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.02)
     monkeypatch.setattr(mountcontrol_indi, "CONNECTION_MODE_WAIT_S", 0.0)
+    monkeypatch.setattr(mountcontrol_indi, "PORT_PROPERTY_WAIT_S", 0.0)
+    monkeypatch.setattr(mountcontrol_indi, "CONNECT_ALERT_GRACE_S", 0.1)
     return _mount(client, "usb"), client
 
 
@@ -954,15 +990,25 @@ def test_connect_waits_past_a_stale_alert_without_a_busy_state(monkeypatch):
     assert mount._connect_driver()
 
 
-def test_connect_fails_at_a_new_alert(monkeypatch):
-    """An Alert that the driver sends after the CONNECT ends the wait at
-    once, also when CONNECTION was Alert before."""
+def test_connect_fails_at_a_new_alert_without_an_ok(monkeypatch, caplog):
+    """An Alert that the driver sends after the CONNECT, and no Ok after
+    it, fails the connect, also when CONNECTION was Alert before. The log
+    has the last message of the driver."""
     mount, client = _connecting_mount(monkeypatch, "Alert")
-    _driver_replies(client, [("Alert", False), ("Ok", True)])
+    client.driver_messages = ["2026-12-21T04:03:57: Failed to connect to port"]
+    _driver_replies(client, [("Alert", False)])
     assert not mount._connect_driver()
-    # The wait ended at the Alert: the Ok never came.
     assert client.props["CONNECTION"].state == "Alert"
     assert ["WARNING", "Mount not found"] in list(mount.console_queue.queue)
+    assert "Failed to connect to port" in caplog.text
+
+
+def test_an_ok_after_a_new_alert_connects(monkeypatch):
+    """An Alert that is the late reply to an earlier command, then the Ok
+    of this CONNECT: the connect waits for the Ok."""
+    mount, client = _connecting_mount(monkeypatch, "Alert")
+    _driver_replies(client, [("Alert", False), ("Ok", True)])
+    assert mount._connect_driver()
 
 
 def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):

@@ -99,6 +99,13 @@ FIRMWARE_INFO = "Firmware Info"
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
+# Time for the driver to define DEVICE_PORT and DEVICE_BAUD_RATE. A new
+# driver defines them a moment after CONNECTION_MODE, and a driver defines
+# them again when it changes to its serial connection.
+PORT_PROPERTY_WAIT_S = 3.0
+# After an Alert, the connect waits this long for an Ok: the Alert can be
+# the late reply of the driver to an earlier command.
+CONNECT_ALERT_GRACE_S = 2.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of the OnStep driver.
 ALTAZ_SWITCHES = (
@@ -550,14 +557,23 @@ class MountControlIndi(MountControlBase):
                 return True
             return prop.state == "Alert" and prop.updates != updates_before
 
-        if (
-            not self._wait(finished, CONNECT_TIMEOUT_S)
-            or not self._is_driver_connected()
-        ):
-            logger.error("Mount did not connect on %s", self.where())
+        if self._wait(finished, CONNECT_TIMEOUT_S) and not self._is_driver_connected():
+            self._wait(self._is_driver_connected, CONNECT_ALERT_GRACE_S)
+        if not self._is_driver_connected():
+            logger.error(
+                "Mount did not connect on %s: %s",
+                self.where(),
+                self._last_driver_message(),
+            )
             self.warn(_("Mount not found"))
             return False
         return True
+
+    def _last_driver_message(self) -> str:
+        """The last message of the driver, for the log: the driver gives
+        the reason of a failed connect only as a message."""
+        messages = self.client.messages(self.device or "")
+        return messages[-1] if messages else "no message from the driver"
 
     def _has(self, name: str) -> bool:
         return self.device is not None and (
@@ -589,14 +605,21 @@ class MountControlIndi(MountControlBase):
         self._wait_property("CONNECTION_MODE", CONNECTION_MODE_WAIT_S)
         if self.connection == "wifi":
             return self._configure_network()
-        if (
+        serial = (
             self.client.get_value(self.device, "CONNECTION_MODE", "CONNECTION_SERIAL")
             is not None
-        ):
+        )
+        if serial:
             self._set_switch("CONNECTION_MODE", "CONNECTION_SERIAL")
         # The simulator has a port property but no real port: with "auto"
         # it keeps its own value.
         simulated = self.settings.usb_port is None
+        if serial or not simulated:
+            # Without the wait, a new driver can get the CONNECT before its
+            # port settings, and it then connects with the port and speed
+            # that it saved.
+            self._wait_property("DEVICE_PORT", PORT_PROPERTY_WAIT_S)
+            self._wait_property("DEVICE_BAUD_RATE", PORT_PROPERTY_WAIT_S)
         if self._has("DEVICE_PORT") and not (simulated and self.port == AUTO_PORT):
             port = self._wait_for_port()
             if port is None:
