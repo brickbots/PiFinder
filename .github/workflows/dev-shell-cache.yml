@@ -14,6 +14,8 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  # The dev shell cache deletes the older caches of the ref after a save.
+  actions: write
 concurrency:
   group: dev-shell-cache-${{ github.ref }}
   cancel-in-progress: true

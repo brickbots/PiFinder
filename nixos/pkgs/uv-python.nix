@@ -113,7 +113,9 @@ def load_source(name, path):
     # cedar-solve declares the setuptools.build_meta backend but ships no
     # setuptools in its build env, so the sdist build fails with "No module
     # named 'setuptools'" — provide the backend like the other legacy packages.
+    # The source has a hash, so an evaluation does not fetch it from GitHub.
     cedar-solve = prev.cedar-solve.overrideAttrs (old: {
+      src = import ./cedar-solve-src.nix { inherit pkgs lib; };
       nativeBuildInputs =
         (old.nativeBuildInputs or [])
         ++ final.resolveBuildSystem { setuptools = []; };
