@@ -1086,15 +1086,22 @@ def test_a_busy_port_connects_at_a_later_attempt(monkeypatch, caplog):
     assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 3
     assert caplog.text.count("is busy") == 1
     assert "USERS" in caplog.text
+    assert "was busy, connected after" in caplog.text
+    assert not mount.init_final
 
 
 def test_a_busy_port_fails_after_the_busy_wait(monkeypatch, caplog):
     mount, client = _connecting_mount(monkeypatch, "Idle")
     mount.port_busy_wait_s = 0.0
     _reply_per_connect(client, [("Alert", False, BUSY), ("Ok", True, "Ok")])
+    monkeypatch.setattr(mountcontrol_indi, "port_users", lambda port: "USERS")
     assert not mount._connect_driver()
     assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
     assert "already used by another driver" in caplog.text
+    assert "still busy after" in caplog.text
+    assert "USERS" in caplog.text
+    # More attempts of the connect cannot help.
+    assert mount.init_final
     assert ["WARNING", "Mount not found"] in list(mount.console_queue.queue)
 
 
@@ -1107,6 +1114,7 @@ def test_an_other_failure_is_not_tried_again(monkeypatch):
     )
     assert not mount._connect_driver()
     assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
+    assert not mount.init_final
 
 
 def test_a_failed_connect_logs_each_message_of_the_driver(monkeypatch, caplog):
