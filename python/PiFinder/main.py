@@ -1399,45 +1399,13 @@ def main(
             exit()
 
 
-if __name__ == "__main__":
-    import sys
+# The values of --camera and --keyboard. Each one has a module.
+CAMERA_CHOICES = ("pi", "debug", "none")
+KEYBOARD_CHOICES = ("pi", "local", "none")
 
-    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
-    if debug_no_file_logs:
-        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
 
-    print("Bootstrap logging configuration ...")
-    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
-    rlogger = logging.getLogger()
-    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
-
-    if debug_no_file_logs:
-        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
-        MultiprocLogging.configurer(log_helper.get_queue())
-    else:
-        log_path = utils.data_dir / "pifinder.log"
-        try:
-            log_helper = MultiprocLogging(
-                utils.active_logconf_path(),
-                log_path,
-            )
-            MultiprocLogging.configurer(log_helper.get_queue())
-        except FileNotFoundError:
-            rlogger.warning(
-                "Cannot find log configuration file, proceeding with basic configuration."
-            )
-            rlogger.warning("Logs will not be stored on disk, unless you use --log")
-            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
-            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
-            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
-
-    rlogger.info("Starting PiFinder ...")
-    # The device and the Nix dev shell both run Python from the Nix store.
-    if not sys.prefix.startswith("/nix/store/"):
-        rlogger.warning(
-            "Python does not come from the Nix dev shell. Start PiFinder with "
-            "./run-dev.sh (or run-dev.ps1 on Windows)."
-        )
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line options of PiFinder.main."""
     parser = argparse.ArgumentParser(description="eFinder")
     parser.add_argument(
         "-fh",
@@ -1459,7 +1427,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-c",
         "--camera",
-        help="Specify which camera to use: pi, asi, debug or none",
+        help="Specify which camera to use: pi, debug or none. "
+        "The default is pi, and debug with --fakehardware",
+        type=str.lower,
+        choices=CAMERA_CHOICES,
         default=None,
         required=False,
     )
@@ -1473,7 +1444,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-k",
         "--keyboard",
-        help="Specify which keyboard to use: pi, local or server",
+        help="Specify which keyboard to use: pi, local or none. With none "
+        "the keys come from the remote page of the web server only",
+        type=str.lower,
+        choices=KEYBOARD_CHOICES,
         default="pi",
         required=False,
     )
@@ -1543,6 +1517,49 @@ if __name__ == "__main__":
         action="store_true",
         required=False,
     )
+    return parser
+
+
+if __name__ == "__main__":
+    import sys
+
+    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
+    if debug_no_file_logs:
+        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
+
+    print("Bootstrap logging configuration ...")
+    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
+    rlogger = logging.getLogger()
+    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
+
+    if debug_no_file_logs:
+        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
+        MultiprocLogging.configurer(log_helper.get_queue())
+    else:
+        log_path = utils.data_dir / "pifinder.log"
+        try:
+            log_helper = MultiprocLogging(
+                utils.active_logconf_path(),
+                log_path,
+            )
+            MultiprocLogging.configurer(log_helper.get_queue())
+        except FileNotFoundError:
+            rlogger.warning(
+                "Cannot find log configuration file, proceeding with basic configuration."
+            )
+            rlogger.warning("Logs will not be stored on disk, unless you use --log")
+            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
+            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
+            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
+
+    rlogger.info("Starting PiFinder ...")
+    # The device and the Nix dev shell both run Python from the Nix store.
+    if not sys.prefix.startswith("/nix/store/"):
+        rlogger.warning(
+            "Python does not come from the Nix dev shell. Start PiFinder with "
+            "./run-dev.sh (or run-dev.ps1 on Windows)."
+        )
+    parser = build_parser()
     args = parser.parse_args()
     # add the handlers to the logger
     if args.verbose:
@@ -1612,7 +1629,7 @@ if __name__ == "__main__":
     if args.record and not display_hardware.startswith("pg_demo"):
         parser.error("--record needs --display pg_demo or pg_demo_176")
 
-    camera_type = args.camera.lower() if args.camera is not None else None
+    camera_type = args.camera
     if camera_type is None:
         camera_type = "debug" if args.fakehardware else "pi"
 
@@ -1622,17 +1639,15 @@ if __name__ == "__main__":
     elif camera_type == "debug":
         rlogger.info("using debug camera")
         from PiFinder import camera_debug as camera  # type: ignore[no-redef]
-    elif camera_type == "asi":
-        rlogger.info("using asi camera")
     else:
-        rlogger.warn("not using camera")
+        rlogger.warning("not using camera")
         from PiFinder import camera_none as camera  # type: ignore[no-redef]
 
-    if args.keyboard.lower() == "pi":
+    if args.keyboard == "pi":
         from PiFinder import keyboard_pi as keyboard
 
         rlogger.info("using pi keyboard hat")
-    elif args.keyboard.lower() == "local":
+    elif args.keyboard == "local":
         if display_hardware.startswith("pg_"):
             from PiFinder import keyboard_none as keyboard  # type: ignore[no-redef]
 
@@ -1641,7 +1656,8 @@ if __name__ == "__main__":
             from PiFinder import keyboard_local as keyboard  # type: ignore[no-redef]
 
             rlogger.info("using local keyboard")
-    elif args.keyboard.lower() == "none":
+    else:
+        # The web server always runs: its remote page gives the keys.
         from PiFinder import keyboard_none as keyboard  # type: ignore[no-redef]
 
         rlogger.warning("using no keyboard")

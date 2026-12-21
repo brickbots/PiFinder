@@ -725,8 +725,10 @@ are:
 -c CAMERA, --camera CAMERA
 ..........................
 
-Use the "fake" camera module, so the PiFinder camera is not physically necessary
-for testing purposes. Else specify which camera to use: pi, asi, debug or none.
+Specify which camera to use: pi, debug or none. ``debug`` plays sample
+images, so the PiFinder camera is not physically necessary for testing
+purposes. ``none`` runs with no camera. The default is ``pi``, and ``debug``
+with ``--fakehardware``. PiFinder does not start with another value.
 
 .. code-block::
 
@@ -757,13 +759,14 @@ rev4 battery indicator.
 -k KEYBOARD, --keyboard KEYBOARD
 ................................
 
-A switch between the pi keyboard (on a real device), the local keyboard
-(eg Mac with emulated screen) or via a webserver. That last one will probably
-be retired because the remote server is always started.
+Specify which keyboard to use: ``pi`` (the keypad of a real device),
+``local`` (the keyboard of the computer, eg a Mac with an emulated screen) or
+``none``. The web server always runs, so with ``none`` the keys come from its
+remote page only. PiFinder does not start with another value.
 
 .. code-block::
 
-    python3 -m PiFinder.main -fh -k server --camera debug -x
+    python3 -m PiFinder.main -fh -k none --camera debug -x
 
 Recording demo videos
 .....................
