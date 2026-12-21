@@ -82,6 +82,9 @@ class Client:
         prop = self.props.get(name)
         return None if prop is None else prop.elements.get(element)
 
+    def messages(self, device=""):
+        return []
+
     def wait_for(self, predicate, timeout):
         return predicate()
 

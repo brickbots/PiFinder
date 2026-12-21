@@ -188,6 +188,28 @@ class TestAltitudeLimit:
         _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 40.0}))
         mount.move_mount_to_target.assert_called_once_with(50.0, 40.0)
 
+    def test_goto_above_the_upper_limit_of_the_mount_is_refused(self):
+        mount = _limited(10.0, {80: 87.0})
+        mount.upper_altitude_limit = Mock(return_value=85.0)
+        _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 80.0}))
+        mount.move_mount_to_target.assert_not_called()
+        assert _warnings(mount) == [["WARNING", "Target too high"]]
+        assert mount.state == MountControlPhases.MOUNT_TRACKING
+
+    def test_goto_below_the_upper_limit_of_the_mount_runs(self):
+        mount = _limited(10.0, {70: 84.0})
+        mount.upper_altitude_limit = Mock(return_value=85.0)
+        _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 70.0}))
+        mount.move_mount_to_target.assert_called_once_with(50.0, 70.0)
+
+    def test_upper_limit_without_a_lower_limit(self):
+        mount = _limited(10.0, {80: 87.0})
+        mount.altitude_limit = Mock(return_value=None)
+        mount.upper_altitude_limit = Mock(return_value=85.0)
+        _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 80.0}))
+        mount.move_mount_to_target.assert_not_called()
+        assert _warnings(mount) == [["WARNING", "Target too high"]]
+
     def test_a_step_down_below_the_limit_is_refused(self):
         # Dec 0 is at 12°, Dec -5 at 7°: below the limit and lower.
         mount = _limited(10.0, {0: 12.0, -5: 7.0})
