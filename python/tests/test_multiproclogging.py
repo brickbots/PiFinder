@@ -5,6 +5,7 @@ import logging
 import PiFinder.multiproclogging as mpl
 
 from io import StringIO
+from types import SimpleNamespace
 from multiprocessing import Queue, Process
 
 pytestmark = pytest.mark.unit
@@ -211,3 +212,36 @@ def test_join_writes_the_last_main_process_records():
         text = open(log_file, "r").read()
         for i in range(100):
             assert f"record {i}\n" in text
+
+
+def test_stop_before_start_does_nothing():
+    mpl.MultiprocLogging().stop()
+
+
+def test_stop_writes_the_records_and_ends_the_sink():
+    with tempfile.TemporaryDirectory() as d:
+        log_file = os.path.join(d, "test.log")
+        Mpl = mpl.MultiprocLogging(out_file=log_file)
+        q = Mpl.get_queue()
+        mpl.MultiprocLogging.configurer(q)
+        Mpl.start()
+        logging.getLogger().setLevel(logging.DEBUG)
+        logging.getLogger("fault").error("the last record")
+        Mpl.stop(timeout=10)
+        assert Mpl._proc is not None and not Mpl._proc.is_alive()
+        assert "the last record" in open(log_file).read()
+
+
+def test_stop_terminates_a_sink_that_does_not_end(monkeypatch):
+    Mpl = mpl.MultiprocLogging()
+    proc = SimpleNamespace(
+        calls=[],
+        join=lambda timeout=None: proc.calls.append(("join", timeout)),
+        is_alive=lambda: True,
+        terminate=lambda: proc.calls.append(("terminate",)),
+    )
+    Mpl._proc = proc  # type: ignore[assignment]
+    Mpl._main_queue = Queue()
+    Mpl.stop(timeout=2)
+    assert Mpl._main_queue.get(timeout=1) is None
+    assert proc.calls == [("join", 2), ("terminate",), ("join", None)]

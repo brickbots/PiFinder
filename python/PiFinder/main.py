@@ -10,6 +10,7 @@ This module is the main entry point for PiFinder it:
 
 """
 
+import contextlib
 import gettext
 
 import os
@@ -64,7 +65,7 @@ from PiFinder.displays import DisplayBase, get_display
 
 import PiFinder.manager_patch as patch
 
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Iterator, List, Optional, TYPE_CHECKING
 
 # Mypy i8n fix
 if TYPE_CHECKING:
@@ -465,6 +466,37 @@ class PowerManager:
             set_keypad_brightness(0)
 
 
+def terminate_all(processes: List[Any], timeout: float = 5.0) -> None:
+    """Stop each started process that still runs: send SIGTERM to all of
+    them, wait at most `timeout` seconds in all, then send SIGKILL to the
+    processes that still run."""
+    running = [p for p in processes if p.is_alive()]
+    for process in running:
+        process.terminate()
+    deadline = time.monotonic() + timeout
+    for process in running:
+        process.join(timeout=max(0.0, deadline - time.monotonic()))
+    for process in running:
+        if process.is_alive():
+            process.kill()
+            process.join()
+
+
+@contextlib.contextmanager
+def terminate_on_error(processes: List[Any]) -> Iterator[None]:
+    """On an exception in the block, terminate the started processes in
+    `processes` (terminate_all), then raise the exception again. Without
+    this the child processes run on after the main process ends. A
+    KeyboardInterrupt or a SystemExit does not terminate them: the shutdown
+    of the main process stops them."""
+    try:
+        yield
+    except Exception:
+        logger.error("Fault in the main process: stopping the child processes")
+        terminate_all(processes)
+        raise
+
+
 def start_profiling():
     """Start profiling for performance analysis"""
     import cProfile
@@ -762,7 +794,10 @@ def main(
     snapshot_block = SnapshotBlock()
     manager = StateManager()
     manager.start(initializer=attach_writer, initargs=(snapshot_block.spec,))
-    with manager:
+    # The started child processes. A fault in the block stops them before
+    # the manager, so they do not run on after the main process ends.
+    child_processes: List[Process] = []
+    with manager, terminate_on_error(child_processes):
         shared_state = manager.SharedState()  # type: ignore[attr-defined]
         # BaseManager keeps its process in _process.
         state_reader = StateReader(
@@ -820,6 +855,7 @@ def main(
             ),
         )
         gps_process.start()
+        child_processes.append(gps_process)
         console.set_shared_state(shared_state)
 
         # spawn keyboard service....
@@ -832,6 +868,7 @@ def main(
             args=(keyboard_queue, shared_state, keyboard_logqueue),
         )
         keyboard_process.start()
+        child_processes.append(keyboard_process)
         if script_name:
             script_path = str(utils.pifinder_dir / "scripts" / f"{script_name}.pfs")
             p = Process(
@@ -840,6 +877,7 @@ def main(
                 args=(script_path, keyboard_queue, keyboard_logqueue),
             )
             p.start()
+            child_processes.append(p)
 
         # Web server
         console.write("   Webserver")
@@ -860,6 +898,7 @@ def main(
             ),
         )
         server_process.start()
+        child_processes.append(server_process)
 
         console.write("   Camera")
         logger.info("   Camera")
@@ -877,6 +916,7 @@ def main(
             ),
         )
         image_process.start()
+        child_processes.append(image_process)
         time.sleep(1)
 
         # IMU
@@ -893,6 +933,7 @@ def main(
             kwargs=imu_kwargs,
         )
         imu_process.start()
+        child_processes.append(imu_process)
         for part in capabilities.degraded_parts():
             console_queue.put(f"DEGRADED_OPS {part}")
 
@@ -907,6 +948,7 @@ def main(
                 args=(shared_state, console_queue, ui_queue, battery_logqueue),
             )
             battery_process.start()
+            child_processes.append(battery_process)
 
         # Sound / earcons (rev4 buzzer only; real hardware only — there is no
         # PWM to drive under -fh, so dev stays silent and sound_queue is None).
@@ -924,6 +966,7 @@ def main(
                 args=(sound_queue, shared_state, sound_logqueue),
             )
             sound_process.start()
+            child_processes.append(sound_process)
             # Push the configured level (applied silently), then the startup
             # cue. Restarts are intentionally not distinguished — every boot
             # plays STARTUP.
@@ -950,6 +993,7 @@ def main(
             ),
         )
         solver_process.start()
+        child_processes.append(solver_process)
 
         # Integrator
         console.write("   Integrator")
@@ -971,6 +1015,7 @@ def main(
             },
         )
         integrator_process.start()
+        child_processes.append(integrator_process)
 
         # Server
         console.write("  POS Server")
@@ -982,6 +1027,7 @@ def main(
             args=(shared_state, ui_queue, posserver_logqueue),
         )
         posserver_process.start()
+        child_processes.append(posserver_process)
 
         # Initialize Catalogs
         console.write("   Catalogs")
@@ -1686,5 +1732,8 @@ if __name__ == "__main__":
         # and flush every handler so the cause is never lost on a hard abort.
         traceback.print_exc()
         sys.stderr.flush()
+        # main() stopped the child processes that it started. The log sink
+        # writes the queued records, the traceback too, and ends.
+        log_helper.stop()
         logging.shutdown()
         os._exit(1)

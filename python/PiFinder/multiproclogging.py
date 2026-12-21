@@ -120,6 +120,19 @@ class MultiprocLogging:
         self._main_queue.put(None)
         self._proc.join()
 
+    def stop(self, timeout: float = 5.0) -> None:
+        """Stop the sink after a fault in the main process. The sink writes
+        the records that are in the queues, then ends. A sink that still
+        runs after `timeout` seconds gets SIGTERM. Before start() this does
+        nothing."""
+        if self._proc is None or self._main_queue is None:
+            return
+        self._main_queue.put(None)
+        self._proc.join(timeout)
+        if self._proc.is_alive():
+            self._proc.terminate()
+            self._proc.join()
+
     def _run_sink(self, output: Optional[Path], queues: List[Queue]):
         """
         This is the process that consumes every log message (sink)
