@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates, diagnostics, generations
+from PiFinder import delta_updates, diagnostics, generations, utils
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -75,6 +75,9 @@ CACHES = (DEV_CACHE, RELEASE_CACHE)
 UPSTREAM_CACHE = "https://cache.nixos.org"
 
 STORE_PATH_RE = re.compile(r"/nix/store/[a-z0-9]+-[A-Za-z0-9._+=?,-]+")
+# The characters that the version keeps in the User-Agent. A label such as
+# "PR#700-381c91f" has a "#", which starts a comment in a nix.conf value.
+_USER_AGENT_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._+-]+")
 
 # nix's --dry-run prints e.g. "(0.0 KiB download, 894.9 MiB unpacked)". Attic
 # narinfos carry no compressed FileSize, so the unpacked figure is the only
@@ -226,6 +229,32 @@ def command(
             f"{args[0]} failed rc={result.returncode}: {result.stderr.strip()}"
         )
     return result
+
+
+def user_agent() -> str:
+    """The User-Agent text of this device: "PiFinder/<version>", with the
+    version of the build that runs now. Never raises: the text is for the
+    statistics of the servers only."""
+    try:
+        version = utils.get_version()
+    except Exception as exc:
+        logger.warning("Could not read the version for the User-Agent: %s", exc)
+        version = ""
+    version = _USER_AGENT_UNSAFE_RE.sub("-", version).strip("-")
+    return f"PiFinder/{version or 'Unknown'}"
+
+
+def identify_requests() -> None:
+    """Put user_agent() on each HTTP request of this process and of the nix
+    commands that it starts. The cache and the delta server then log which
+    version a device upgrades from. The version is not in nix.conf, because a
+    build does not know its own label."""
+    agent = user_agent()
+    opener = urllib.request.build_opener()
+    opener.addheaders = [("User-Agent", agent)]
+    urllib.request.install_opener(opener)
+    settings = [os.environ.get("NIX_CONFIG", ""), f"user-agent-suffix = {agent}"]
+    os.environ["NIX_CONFIG"] = "\n".join(line for line in settings if line)
 
 
 def path_exists(path: str) -> bool:
@@ -1288,6 +1317,7 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser.add_argument("--default-camera", default="imx462")
     args = parser.parse_args(list(argv) if argv is not None else None)
     logging.basicConfig(level=logging.INFO)
+    identify_requests()
     return run_upgrade(args.ref_file, args.default_camera)
 
 
