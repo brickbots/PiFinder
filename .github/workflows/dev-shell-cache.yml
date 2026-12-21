@@ -34,10 +34,25 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-nix
+      # A branch gets a cache for a system only when one of its workflows
+      # uses the dev shell of that system. One cache is about 0.7 GB of the
+      # 10 GB cache limit of the repository.
+      - name: Find a job that uses this dev shell
+        id: used
+        env:
+          SYSTEM: ${{ matrix.system }}
+        run: |
+          if grep -rq --exclude=dev-shell-cache.yml "system: $SYSTEM" .github/workflows; then
+              echo "used=true" >> "$GITHUB_OUTPUT"
+          else
+              echo "No workflow of this branch uses the $SYSTEM dev shell. No cache is necessary."
+          fi
+      - if: steps.used.outputs.used == 'true'
+        uses: ./.github/actions/setup-nix
         with:
           optimise-store: "false"
       - name: Dev shell
+        if: steps.used.outputs.used == 'true'
         uses: ./.github/actions/dev-shell-cache
         with:
           system: ${{ matrix.system }}
