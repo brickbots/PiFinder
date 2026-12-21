@@ -251,8 +251,9 @@ def save_debug_snapshot(
     # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
     uid = str(uuid.uuid1()).split("-")[0]
 
-    # wait two seconds for any vibration from
-    # pressing the button to pass.
+    # Wait three seconds, so that the vibration of the key press can
+    # pass before the image. The loop waits too, on purpose: a key of
+    # the wait runs on the next pass.
     menu_manager.message("Saving: 2", 1)
     time.sleep(1)
     menu_manager.message("Saving: 1", 1)
