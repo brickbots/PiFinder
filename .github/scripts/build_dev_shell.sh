@@ -11,7 +11,22 @@ system="$1"
 roots="${RUNNER_TEMP:-/tmp}/dev-shell-roots"
 mkdir -p "$roots"
 
-nix build --out-link "$roots/dev-shell" ".#devShells.$system.default"
+# The build downloads from the binary caches and from GitHub. A server that
+# does not answer stops it; Nix keeps the paths it has, so a later try
+# downloads only the remainder.
+tries=3
+for try in $(seq "$tries"); do
+    if nix build --out-link "$roots/dev-shell" ".#devShells.$system.default"; then
+        break
+    fi
+    if [ "$try" = "$tries" ]; then
+        echo "The dev shell build failed $tries times." >&2
+        exit 1
+    fi
+    wait_s=$((try * 30))
+    echo "The dev shell build failed (try $try of $tries). The next try starts in $wait_s s." >&2
+    sleep "$wait_s"
+done
 nix flake archive --json . \
     | jq -r '.. | objects | .path? // empty' \
     | while read -r path; do

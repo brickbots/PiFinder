@@ -1,12 +1,14 @@
 import json
+import os
 import subprocess
 import urllib.error
+import urllib.request
 
 from pathlib import Path
 
 import pytest
 
-from PiFinder import nixos_upgrade
+from PiFinder import nixos_upgrade, utils
 
 
 STORE = "/nix/store/abc123-nixos-system-pifinder"
@@ -62,6 +64,59 @@ def _http_error(code):
     return urllib.error.HTTPError(
         url="https://cache/abc.narinfo", code=code, msg="x", hdrs=None, fp=None
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "version, agent",
+    [
+        ("v3.1.3-beta5", "PiFinder/v3.1.3-beta5"),
+        # "#" starts a comment in nix.conf.
+        ("PR#700-381c91f", "PiFinder/PR-700-381c91f"),
+        ("two words\nand a line", "PiFinder/two-words-and-a-line"),
+        ("", "PiFinder/Unknown"),
+    ],
+)
+def test_user_agent_has_the_running_version(monkeypatch, version, agent):
+    monkeypatch.setattr(utils, "get_version", lambda: version)
+    assert nixos_upgrade.user_agent() == agent
+
+
+@pytest.mark.unit
+def test_user_agent_without_a_readable_version(monkeypatch):
+    def boom():
+        raise TypeError("bad current-build.json")
+
+    monkeypatch.setattr(utils, "get_version", boom)
+    assert nixos_upgrade.user_agent() == "PiFinder/Unknown"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "before, after",
+    [
+        (None, "user-agent-suffix = PiFinder/v3.1.3"),
+        (
+            "http-connections = 2",
+            "http-connections = 2\nuser-agent-suffix = PiFinder/v3.1.3",
+        ),
+    ],
+)
+def test_identify_requests_sets_nix_and_urllib(monkeypatch, before, after):
+    """The nix commands get the text from NIX_CONFIG, and urllib from the
+    installed opener. A NIX_CONFIG of the service stays."""
+    if before is None:
+        monkeypatch.delenv("NIX_CONFIG", raising=False)
+    else:
+        monkeypatch.setenv("NIX_CONFIG", before)
+    monkeypatch.setattr(utils, "get_version", lambda: "v3.1.3")
+    installed = []
+    monkeypatch.setattr(urllib.request, "install_opener", installed.append)
+
+    nixos_upgrade.identify_requests()
+
+    assert os.environ["NIX_CONFIG"] == after
+    assert installed[0].addheaders == [("User-Agent", "PiFinder/v3.1.3")]
 
 
 @pytest.mark.unit
