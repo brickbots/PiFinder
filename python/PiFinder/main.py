@@ -11,6 +11,7 @@ This module is the main entry point for PiFinder it:
 """
 
 import contextlib
+import cProfile
 import enum
 import gettext
 
@@ -29,6 +30,7 @@ import logging
 import traceback
 import argparse
 import pickle
+import pstats
 from pathlib import Path
 from PIL import Image, ImageOps
 from multiprocessing import Process, Queue
@@ -66,7 +68,7 @@ from PiFinder.displays import DisplayBase, get_display
 
 import PiFinder.manager_patch as patch
 
-from typing import Any, Iterator, List, Optional, TYPE_CHECKING
+from typing import Any, Iterator, List, Optional, Tuple, TYPE_CHECKING
 
 # Mypy i8n fix
 if TYPE_CHECKING:
@@ -558,20 +560,16 @@ def terminate_on_error(processes: List[Any]) -> Iterator[None]:
         raise
 
 
-def start_profiling():
+def start_profiling() -> Tuple[cProfile.Profile, float]:
     """Start profiling for performance analysis"""
-    import cProfile
-
     profiler = cProfile.Profile()
     profiler.enable()
     startup_profile_start = time.time()
     return profiler, startup_profile_start
 
 
-def stop_profiling(profiler, startup_profile_start):
+def stop_profiling(profiler: cProfile.Profile, startup_profile_start: float) -> None:
     """Stop profiling and save results"""
-    import pstats
-
     profiler.disable()
     startup_profile_time = time.time() - startup_profile_start
     profile_path = utils.data_dir / "startup_profile.prof"
@@ -1094,8 +1092,8 @@ def main(
         logger.info("   Catalogs")
         console.update()
 
-        # Start profiling (uncomment to enable performance analysis)
-        # profiler, startup_profile_start = start_profiling()
+        # --profile-startup: profile the catalog and menu loading.
+        profiling = start_profiling() if profile_startup else None
 
         # The UI thread waits for a shared-state answer many times per frame.
         # After each wait it needs the GIL back, and a busy thread in this
@@ -1144,8 +1142,8 @@ def main(
         # before READY slows the catalog load, because both need the GIL.
         lazy_import.preload(UI_PRELOAD_MODULES)
 
-        # Stop profiling (uncomment to analyze startup performance)
-        # stop_profiling(profiler, startup_profile_start)
+        if profiling is not None:
+            stop_profiling(*profiling)
 
         # Pygame can only read keyboard events from the process that owns the
         # display window, and pynput/PyHotKey (keyboard_local) can't read the
@@ -1566,18 +1564,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
 
     parser.add_argument(
-        "-n",
-        "--notmp",
-        help="Don't use the /dev/shm temporary directory.\
-                (usefull if not on pi)",
-        default=False,
-        action="store_true",
-        required=False,
-    )
-    parser.add_argument(
         "-x", "--verbose", help="Set logging to debug mode", action="store_true"
     )
-    parser.add_argument("-l", "--log", help="Log to file", action="store_true")
     parser.add_argument(
         "--debug-no-file-logs",
         help="Debug: log everything at DEBUG level to console only, bypassing log configuration and file output",
@@ -1590,7 +1578,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--profile-startup",
-        help="Profile startup performance (catalog/menu loading)",
+        help="Profile the catalog and menu loading of the startup. The "
+        "results go to PiFinder_data/startup_profile.prof and .txt",
         default=False,
         action="store_true",
         required=False,
