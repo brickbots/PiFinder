@@ -21,11 +21,45 @@ on:
   pull_request:
 permissions:
   contents: read
+  # The dev shell cache deletes the older caches of the ref after a save.
+  actions: write
 jobs:
-  nox:
+  # On a cache miss, this job builds the dev shell once and saves the cache,
+  # so the parts below do not each download it from cache.pifinder.io. With
+  # a cache hit, it only looks up the key (no Nix, no download).
+  dev-shell:
+    name: nox (dev shell)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: lookup
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: aarch64-linux
+          lookup-only: "true"
+      - if: steps.lookup.outputs.hit != 'true'
+        uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
+      - if: steps.lookup.outputs.hit != 'true'
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: aarch64-linux
+
+  # The checks run in parallel jobs: each job sets up the dev shell from the
+  # cache (about 45 s) and runs one part. The job "nox" below waits for all
+  # parts and keeps the check name of upstream.
+  nox-part:
+    name: nox (${{ matrix.part }})
+    needs: dev-shell
     # aarch64, like the PiFinder.
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, unit, integration, fuzz]
     defaults:
       run:
         working-directory: ./python
@@ -33,23 +67,42 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-nix
         with:
-          attic-token: ${{ github.event_name == 'push' && secrets.ATTIC_TOKEN || '' }}
-      - name: Build dev shell
-        run: nix develop ..#default -c true
-      - name: Lint and format check
-        run: scripts/check.sh lint
-      - name: Type check
-        run: scripts/check.sh types
-      - name: Smoke tests
-        run: scripts/check.sh smoke
+          attic-token: ${{ github.event_name == 'push' && matrix.part == 'checks' && secrets.ATTIC_TOKEN || '' }}
+          optimise-store: "false"
+      - name: Dev shell
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: aarch64-linux
+      - name: Lint, types and smoke tests
+        if: matrix.part == 'checks'
+        run: scripts/check.sh lint types smoke
       - name: Unit tests
+        if: matrix.part == 'unit'
         run: scripts/check.sh unit
       - name: Integration tests
+        if: matrix.part == 'integration'
         run: scripts/check.sh integration
+      - name: UI fuzz campaign
+        if: matrix.part == 'fuzz'
+        run: scripts/check.sh fuzz
       - name: Push dev shell to the cache
-        if: github.event_name == 'push'
+        if: github.event_name == 'push' && matrix.part == 'checks'
         working-directory: .
         run: .github/scripts/push_dev_shell.sh aarch64-linux
+
+  nox:
+    needs: [dev-shell, nox-part]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All parts passed
+        env:
+          SHELL_RESULT: ${{ needs.dev-shell.result }}
+          RESULT: ${{ needs.nox-part.result }}
+        run: |
+          echo "The dev shell: $SHELL_RESULT, the parts: $RESULT"
+          [ "$SHELL_RESULT" = success ] && [ "$RESULT" = success ]
 
   # Developer desktops are x86. This job puts the x86 dev shells in the cache
   # after the checks pass, so a desktop downloads libcamera and the Python

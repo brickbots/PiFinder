@@ -21,6 +21,21 @@ STORE_PATH_RE = re.compile(r"^/nix/store/[a-z0-9]+-[A-Za-z0-9._+=?,-]+$")
 DEV_CACHE = "https://cache.pifinder.io/pifinder"
 RELEASE_CACHE = "https://cache.pifinder.io/pifinder-release"
 DEFAULT_CACHES = (DEV_CACHE, RELEASE_CACHE)
+
+# The keys of the migration tarball that the newest Pi OS release reads
+# (MIGRATION_URL_KEY in python/PiFinder/ui/software.py on main). An older
+# Pi OS release reads an older key pair. The manifest does not carry an
+# older pair, so that release finds no tarball and must update first.
+MIGRATION_URL_KEY = "migration_v3_url"
+MIGRATION_SHA256_URL_KEY = "migration_v3_sha256_url"
+# The key pairs of older Pi OS releases: 2.6.3 and older, then 2.6.4.
+# drop-keys accepts only these, so it cannot remove a key that is in use.
+DROPPABLE_KEYS = (
+    "migration_url",
+    "migration_sha256_url",
+    "migration_v2_url",
+    "migration_v2_sha256_url",
+)
 EMPTY_MANIFEST = {
     "schema": 1,
     "generated_at": None,
@@ -217,26 +232,58 @@ def prune_closed(args: argparse.Namespace) -> None:
     save_manifest(args.manifest, manifest)
 
 
-def newest_migration(manifest: dict) -> tuple[str, str]:
-    """The migration_v2 keys of the newest release entry that has them.
+def newest_migration(manifest: dict) -> tuple[str | None, str | None]:
+    """The migration tarball of the newest release entry that has one.
 
     One migration tarball serves many releases: at first boot it installs the
     newest system in the manifest, not the release it was built with. A
     release without its own tarball takes the newest one from stable or beta.
+
+    Only the current key pair counts. A tarball under an older pair is one
+    that the newest Pi OS release must not use. No tarball is not an error:
+    the release is published without one, and a Pi OS unit finds no
+    migration target until a release brings a tarball.
     """
     entries = [
         item
         for name in ("stable", "beta")
         for item in manifest["channels"][name]
-        if item.get("migration_v2_url") and item.get("migration_v2_sha256_url")
+        if isinstance(item, dict)
+        and item.get(MIGRATION_URL_KEY)
+        and item.get(MIGRATION_SHA256_URL_KEY)
     ]
     if not entries:
-        raise SystemExit(
-            "no release in the manifest has a migration tarball: "
-            "build one with this release"
+        print(
+            f"::warning::No release in the manifest has a {MIGRATION_URL_KEY}. "
+            "This release gets no migration tarball. Build one with a release."
         )
+        return None, None
     newest = max(entries, key=lambda item: item.get("built_at") or "")
-    return newest["migration_v2_url"], newest["migration_v2_sha256_url"]
+    return newest[MIGRATION_URL_KEY], newest[MIGRATION_SHA256_URL_KEY]
+
+
+def drop_keys(args: argparse.Namespace) -> None:
+    """Remove the named keys from each entry of each channel.
+
+    This is how an older Pi OS release stops finding a migration tarball:
+    its key pair leaves the manifest. A key that no entry has is not an
+    error.
+    """
+    manifest = load_manifest(args.manifest)
+    removed = 0
+    for entries in manifest["channels"].values():
+        if not isinstance(entries, list):
+            continue
+        for item in entries:
+            if not isinstance(item, dict):
+                continue
+            for key in args.key:
+                if key in item:
+                    del item[key]
+                    removed += 1
+    print(f"removed {removed} key(s)")
+    if removed:
+        save_manifest(args.manifest, manifest)
 
 
 def update_release(args: argparse.Namespace) -> None:
@@ -259,10 +306,8 @@ def update_release(args: argparse.Namespace) -> None:
         "source_sha": args.sha,
         "version": args.version,
         "store_path": args.store_path or None,
-        # 2.6.x reads "migration_url" and must not find a tarball: its
-        # migration writes an ext4 root, and these builds need btrfs.
-        "migration_v2_url": args.migration_url or None,
-        "migration_v2_sha256_url": args.migration_sha256_url or None,
+        MIGRATION_URL_KEY: args.migration_url or None,
+        MIGRATION_SHA256_URL_KEY: args.migration_sha256_url or None,
         "built_at": now_iso(),
     }
     set_available(entry, caches, verify)
@@ -343,6 +388,17 @@ def parser() -> argparse.ArgumentParser:
         help="no PR is open; remove all PR builds",
     )
     prune.set_defaults(func=prune_closed)
+
+    drop = sub.add_parser("drop-keys")
+    drop.add_argument("--manifest", type=Path, required=True)
+    drop.add_argument(
+        "--key",
+        action="append",
+        required=True,
+        choices=DROPPABLE_KEYS,
+        help="key to remove from each entry; repeat for each key",
+    )
+    drop.set_defaults(func=drop_keys)
 
     return root
 

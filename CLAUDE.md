@@ -24,7 +24,9 @@ git remote set-head origin main
 
 **No tetra3 submodule on this branch.** Unlike upstream `main`, the solver
 (`cedar-solve`/Tetra3) is an ordinary uv dependency (pinned git rev in
-`python/pyproject.toml`), so worktrees need no `git submodule` step.
+`python/pyproject.toml`), so worktrees need no `git submodule` step. A new
+rev needs `uv lock` and a new source hash in `nixos/pkgs/cedar-solve-src.nix`
+(that file gives the procedure).
 
 ## Development Commands
 
@@ -71,6 +73,14 @@ refuses to start when ports 50551, 80, 8080 or 4030 are in use, and Ctrl+C or
 closing the window stops every process it started. Do not start PiFinder with
 `uv run` or with a cedar-detect binary from another folder: `bin/` holds only
 the license.
+
+**Merge conflicts in `python/locale`:** do not resolve the `.po` and `.mo`
+files by hand. Run `python scripts/merge_translations.py` from `python/` (in
+the dev shell). It keeps the messages of both sides and compiles the `.mo`
+files, and removes a message that a merge gave twice without a conflict.
+Run it after each merge that changes `python/locale`, also with no
+conflict. Then run the unit tests: `tests/test_i18n_catalogs.py` and
+`tests/test_merge_translations.py` check the catalogs.
 
 ## Reference Documentation
 

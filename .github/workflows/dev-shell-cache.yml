@@ -1,0 +1,43 @@
+name: dev shell cache
+# A pull request can read only the caches of its own runs, of its base
+# branch and of the default branch. The nox workflow runs on a push to
+# nixos only, so the pull requests into the other base branches found no
+# dev shell cache and downloaded the dev shell (about 10 minutes). This
+# workflow fills the cache of each base branch after a push. It builds only
+# the dev shell; a branch that has the cache for its key saves nothing.
+on:
+  push:
+    branches:
+      - nixos
+      - feat/indi-mount-control
+      - deepchart
+  workflow_dispatch:
+permissions:
+  contents: read
+  # The dev shell cache deletes the older caches of the ref after a save.
+  actions: write
+concurrency:
+  group: dev-shell-cache-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  dev-shell:
+    strategy:
+      matrix:
+        include:
+          # The nox job (aarch64, like the PiFinder).
+          - runner: ubuntu-24.04-arm
+            system: aarch64-linux
+          # The indi job (the INDI package is x86_64 only).
+          - runner: ubuntu-24.04
+            system: x86_64-linux
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
+      - name: Dev shell
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: ${{ matrix.system }}
