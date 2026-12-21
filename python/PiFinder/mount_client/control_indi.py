@@ -111,11 +111,13 @@ CONNECT_ALERT_GRACE_S = 2.0
 # the port open in exclusive mode.
 PORT_BUSY_TEXT = "is already used by another driver or process"
 # A connect to a busy port is sent again PORT_BUSY_RETRY_S apart, until
-# PORT_BUSY_WAIT_S after the first attempt. The kernel can keep a USB
-# serial port busy for up to 30 s after the last process closes it, while
-# it sends the remaining output.
-PORT_BUSY_WAIT_S = 30.0
-PORT_BUSY_RETRY_S = 2.0
+# PORT_BUSY_WAIT_S after the first attempt. Then the connect fails with no
+# more attempts. A tester's port was busy for 11 to 20 s after the driver
+# started, for a reason that is not known yet.
+PORT_BUSY_WAIT_S = 120.0
+# The driver needs about 3 s for a busy reply (three opens, 1 s apart),
+# so a CONNECT goes to the driver about every 8 s.
+PORT_BUSY_RETRY_S = 5.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of the OnStep driver.
 ALTAZ_SWITCHES = (
@@ -601,27 +603,45 @@ class MountControlIndi(MountControlBase):
         """
         if not self._configure_connection():
             return False
-        busy_end = time.monotonic() + self.port_busy_wait_s
-        busy_logged = False
+        start = time.monotonic()
+        busy_end = start + self.port_busy_wait_s
+        busy_since: Optional[float] = None
+        port = self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
         messages_at_start = self.client.messages(self.device or "")
         while True:
             messages_before = self.client.messages(self.device or "")
             if self._send_connect():
+                if busy_since is not None:
+                    # ERROR, so that the default log keeps the time that
+                    # the port was busy.
+                    logger.error(
+                        "Mount port %s was busy, connected after %.0f s",
+                        port,
+                        time.monotonic() - start,
+                    )
                 return True
             message = self._last_driver_message()
             new_message = self.client.messages(self.device or "") != messages_before
             busy = new_message and PORT_BUSY_TEXT in message
-            if not busy or time.monotonic() >= busy_end:
+            if not busy:
                 break
-            if not busy_logged:
-                port = self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
+            if time.monotonic() >= busy_end:
                 logger.error(
-                    "Mount port %s is busy, connect again for %.0f s. %s",
+                    "Mount port %s still busy after %.0f s. %s",
+                    port,
+                    time.monotonic() - start,
+                    port_users(str(port)),
+                )
+                self.init_final = True
+                break
+            if busy_since is None:
+                busy_since = time.monotonic()
+                logger.error(
+                    "Mount port %s is busy, connect again for up to %.0f s. %s",
                     port,
                     self.port_busy_wait_s,
                     port_users(str(port)),
                 )
-                busy_logged = True
             self._pause(PORT_BUSY_RETRY_S)
         logger.error("Mount did not connect on %s: %s", self.where(), message)
         for line in new_messages(
