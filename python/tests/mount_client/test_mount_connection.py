@@ -72,6 +72,7 @@ def _mount(client, connection, address="", port="/dev/ttyACM0", baud=115200):
     )
     mount.client = client
     mount.device = "Mount"
+    mount.port_wait_s = 0.0
     return mount
 
 
@@ -1149,6 +1150,37 @@ def test_connect_without_an_auto_port_fails(monkeypatch):
     monkeypatch.setattr(mountcontrol_indi, "resolve_usb_port", lambda port: None)
     assert not mount._configure_connection()
     assert mount.console_queue.get_nowait() == ["WARNING", "Select USB port"]
+    assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
+
+
+def test_connect_waits_for_a_late_port(monkeypatch):
+    """A USB adapter that is ready only after PiFinder starts: the connect
+    waits for its port, then sets it."""
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="/dev/ttyUSB0")
+    mount.port_wait_s = 2.0
+    checks = []
+
+    def ready(path, mode):
+        checks.append(path)
+        return len(checks) >= 3
+
+    monkeypatch.setattr(mountcontrol_indi.os, "access", ready)
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
+    assert mount._configure_connection()
+    assert len(checks) == 3
+    assert ("text", "DEVICE_PORT", {"PORT": "/dev/ttyUSB0"}) in client.sent
+
+
+def test_a_stop_ends_the_wait_for_the_port(monkeypatch):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="/dev/ttyUSB0")
+    mount.port_wait_s = 5.0
+    monkeypatch.setattr(mountcontrol_indi.os, "access", lambda path, mode: False)
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
+    mount.interrupt_requested = Mock(return_value=True)
+    with pytest.raises(mountcontrol_indi.InitInterrupted):
+        mount._configure_connection()
     assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
 
 
