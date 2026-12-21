@@ -7015,6 +7015,17 @@ msgstr "heure incertaine"
 msgid "uncertain times"
 msgstr "heures incertaines"
 
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid "Target too high"
+msgstr "Cible trop haute"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid "Outside mount limits"
+msgstr "Hors limites"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

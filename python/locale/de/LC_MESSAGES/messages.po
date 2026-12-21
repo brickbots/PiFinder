@@ -6865,6 +6865,17 @@ msgstr "Zeit unsicher"
 msgid "uncertain times"
 msgstr "unsichere Zeiten"
 
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid "Target too high"
+msgstr "Ziel zu hoch"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid "Outside mount limits"
+msgstr "Außerhalb der Grenzen"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 
