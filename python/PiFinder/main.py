@@ -184,6 +184,29 @@ def degraded_message(console_msg: str) -> str:
     return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
 
 
+def console_tick(console_queue, console, menu_manager) -> None:
+    """Take one message from the console queue and show it.
+
+    "DEGRADED_OPS <part>" shows a warning and waits 5 seconds. Other text
+    goes to the console. A message of another type goes to the log only.
+    With an empty queue the pass waits for the frame rate.
+    """
+    try:
+        console_msg = console_queue.get(block=False)
+        if not isinstance(console_msg, str):
+            # A fault in a child process must not stop the UI.
+            logger.warning("Skipped a console message: %r", console_msg)
+        elif console_msg.startswith("DEGRADED_OPS"):
+            menu_manager.message(degraded_message(console_msg), 5)
+            time.sleep(5)
+        else:
+            console.write(console_msg)
+    except queue.Empty:
+        # Frame-rate-limit the main loop; sleep_for_framerate also
+        # handles power-save by sleeping longer when asleep.
+        sleep_for_framerate(UIModule.snapshot)
+
+
 def rollback_cause(notice: Path) -> str:
     """The "by" field of the watchdog's rollback notice, or "" when the
     notice has none or cannot be read."""
@@ -944,17 +967,7 @@ def main(
                             raise KeyboardInterrupt
 
                 # Console
-                try:
-                    console_msg = console_queue.get(block=False)
-                    if console_msg.startswith("DEGRADED_OPS"):
-                        menu_manager.message(degraded_message(console_msg), 5)
-                        time.sleep(5)
-                    else:
-                        console.write(console_msg)
-                except queue.Empty:
-                    # Frame-rate-limit the main loop; sleep_for_framerate also
-                    # handles power-save by sleeping longer when asleep.
-                    sleep_for_framerate(UIModule.snapshot)
+                console_tick(console_queue, console, menu_manager)
 
                 # One read of the shared state for this frame. Screens read
                 # it from UIModule.snapshot.
