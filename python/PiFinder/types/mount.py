@@ -167,6 +167,13 @@ def format_step(step_deg: float) -> str:
     return f'{step_deg * 3600:.0f}"'
 
 
+def compass_letter(north: float, east: float) -> str:
+    """The compass point nearest to a (north, east) move."""
+    if abs(north) >= abs(east):
+        return _("N") if north > 0 else _("S")
+    return _("E") if east > 0 else _("W")
+
+
 # A plate solve is good to about 20 arcseconds (the median solve RMSE in
 # field telemetry), and the camera alignment adds more. A distance to the
 # target therefore shows whole arcminutes at most.

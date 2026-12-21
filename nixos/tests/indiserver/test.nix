@@ -77,6 +77,10 @@ in
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("indiserver-public.service")
     machine.wait_for_open_port(7624)
+    # The two servers have the same protection options.
+    for unit in ("indiserver", "indiserver-public"):
+        machine.succeed(f"systemctl show -p NoNewPrivileges {unit} | grep -q yes")
+        machine.succeed(f"systemctl show -p ProtectSystem {unit} | grep -q full")
     # Mount control off: the condition keeps the mount server off.
     machine.succeed("systemctl show -p ConditionResult indiserver | grep -q no")
     machine.fail("systemctl is-active indiserver")
