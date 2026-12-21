@@ -602,6 +602,67 @@ def drain_gps_queue(gps_queue, pending: dict) -> list:
     return resets
 
 
+def apply_gps_fix(gps_content, location, shared_state, console):
+    """Update the location from a GPS fix, and with a lock send it to the
+    shared state and to skyfield. Returns the location that the main loop
+    keeps.
+
+    A fix without a lock changes only the own location. The next fix with a
+    position replaces the own location with the location of the shared
+    state, so a fix without a lock has no lasting effect.
+    """
+    # A fix at (0, 0) has no position: a u-blox receiver sends it before
+    # its first fix. Such a fix keeps the own location.
+    if gps_content["lat"] != 0 or gps_content["lon"] != 0:
+        location = shared_state.location()
+
+    # Only update GPS fixes, as soon as it's loaded or comes from the WEB it's untouchable
+    # "replay" is protected too: a telemetry replay owns the
+    # location until it ends and restores the original.
+    if (
+        not location.source == "WEB"
+        and not location.source.startswith("CONFIG:")
+        and not location.source == "MANUAL"
+        and not location.source == "replay"
+        and (
+            location.error_in_m == 0
+            or float(gps_content["error_in_m"])
+            < float(location.error_in_m)  # Only if new error is smaller
+        )
+    ):
+        logger.debug(
+            f"Updating GPS location: new content: {gps_content}, old content: {location}"
+        )
+        location.lat = gps_content["lat"]
+        location.lon = gps_content["lon"]
+        location.altitude = gps_content["altitude"]
+        location.source = gps_content["source"]
+        if "error_in_m" in gps_content:
+            location.error_in_m = gps_content["error_in_m"]
+        if "lock" in gps_content:
+            location.lock = gps_content["lock"]
+        if "lock_type" in gps_content:
+            location.lock_type = gps_content["lock_type"]
+
+        # Update last_gps_lock timestamp when lock is set
+        if "lock" in gps_content and gps_content["lock"]:
+            dt = shared_state.datetime()
+            if dt is None:
+                location.last_gps_lock = "--"
+            else:
+                location.last_gps_lock = dt.time().isoformat()[:8]
+            console.write(
+                f"GPS: Location {location.lat} {location.lon} {location.altitude} {location.error_in_m}"
+            )
+            shared_state.set_location(location)
+            sf_utils.set_location(
+                location.lat,
+                location.lon,
+                location.altitude,
+            )
+    return location
+
+
 def main(
     log_helper: MultiprocLogging,
     script_name=None,
@@ -1052,54 +1113,9 @@ def main(
                     else:
                         shared_state.reset_datetime()
                 if "fix" in gps_pending:
-                    gps_content = gps_pending.pop("fix")
-                    if gps_content["lat"] + gps_content["lon"] != 0:
-                        location = shared_state.location()
-
-                    # Only update GPS fixes, as soon as it's loaded or comes from the WEB it's untouchable
-                    # "replay" is protected too: a telemetry replay owns the
-                    # location until it ends and restores the original.
-                    if (
-                        not location.source == "WEB"
-                        and not location.source.startswith("CONFIG:")
-                        and not location.source == "MANUAL"
-                        and not location.source == "replay"
-                        and (
-                            location.error_in_m == 0
-                            or float(gps_content["error_in_m"])
-                            < float(location.error_in_m)  # Only if new error is smaller
-                        )
-                    ):
-                        logger.debug(
-                            f"Updating GPS location: new content: {gps_content}, old content: {location}"
-                        )
-                        location.lat = gps_content["lat"]
-                        location.lon = gps_content["lon"]
-                        location.altitude = gps_content["altitude"]
-                        location.source = gps_content["source"]
-                        if "error_in_m" in gps_content:
-                            location.error_in_m = gps_content["error_in_m"]
-                        if "lock" in gps_content:
-                            location.lock = gps_content["lock"]
-                        if "lock_type" in gps_content:
-                            location.lock_type = gps_content["lock_type"]
-
-                        # Update last_gps_lock timestamp when lock is set
-                        if "lock" in gps_content and gps_content["lock"]:
-                            dt = shared_state.datetime()
-                            if dt is None:
-                                location.last_gps_lock = "--"
-                            else:
-                                location.last_gps_lock = dt.time().isoformat()[:8]
-                            console.write(
-                                f"GPS: Location {location.lat} {location.lon} {location.altitude} {location.error_in_m}"
-                            )
-                            shared_state.set_location(location)
-                            sf_utils.set_location(
-                                location.lat,
-                                location.lon,
-                                location.altitude,
-                            )
+                    location = apply_gps_fix(
+                        gps_pending.pop("fix"), location, shared_state, console
+                    )
                 if "time" in gps_pending:
                     gps_content, gps_force = gps_pending.pop("time")
                     if isinstance(gps_content, datetime.datetime):
