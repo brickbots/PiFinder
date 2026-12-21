@@ -17,6 +17,7 @@ from PiFinder import server as server_module
 def logs_client(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(server_module.diagnostics, "records", lambda: [])
+    monkeypatch.setattr(server_module.indi_drivers, "server_journal", lambda: "")
 
     server = server_module.Server()
     server.app.testing = True
@@ -42,3 +43,19 @@ def test_log_zip_includes_rotated_logs(logs_client):
     with zipfile.ZipFile(io.BytesIO(response.data)) as zipf:
         assert sorted(zipf.namelist()) == names
         assert zipf.read("pifinder.log.5") == b"pifinder.log.5\n"
+
+
+@pytest.mark.unit
+def test_log_zip_includes_the_indiserver_journal(logs_client, monkeypatch):
+    client, data_dir = logs_client
+    data_dir.mkdir()
+    (data_dir / "pifinder.log").write_text("log\n")
+    monkeypatch.setattr(
+        server_module.indi_drivers, "server_journal", lambda: "FIFO: start\n"
+    )
+
+    response = client.get("/logs/download")
+
+    with zipfile.ZipFile(io.BytesIO(response.data)) as zipf:
+        assert sorted(zipf.namelist()) == ["indiserver-journal.txt", "pifinder.log"]
+        assert zipf.read("indiserver-journal.txt") == b"FIFO: start\n"

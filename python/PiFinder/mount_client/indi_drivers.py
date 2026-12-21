@@ -3,6 +3,7 @@ files (the "Telescopes" group), and the FIFO that starts them in indiserver."""
 
 import logging
 import os
+import subprocess
 import time
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass
@@ -24,6 +25,8 @@ FIFO_ATTEMPTS = 5
 FIFO_RETRY_S = 0.1
 
 SIMULATOR = "Telescope Simulator"
+# The systemd service of the mount indiserver (nixos/indi.nix).
+SERVER_SERVICE = "indiserver.service"
 
 
 @dataclass(frozen=True)
@@ -157,3 +160,32 @@ def stop_driver(fifo: Optional[Path] = None) -> None:
     running = _read_running(running_file)
     if running[0] and _fifo_command([_stop_command(*running)], fifo):
         running_file.unlink(missing_ok=True)
+
+
+def server_journal() -> str:
+    """The journal of the mount indiserver since the boot, for the log
+    download: the driver starts and stops with their process ids, and
+    the text that the drivers write to stderr. Empty where there is no
+    journal. On the device the journal is in memory, so a reboot clears
+    it."""
+    try:
+        result = subprocess.run(
+            [
+                "journalctl",
+                "-b",
+                "-u",
+                SERVER_SERVICE,
+                "-o",
+                "short-iso",
+                "--no-pager",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning("Cannot read the indiserver journal: %s", e)
+        return ""
+    if result.returncode != 0:
+        return ""
+    return result.stdout

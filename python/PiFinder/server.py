@@ -1706,6 +1706,9 @@ class Server:
                     notice = os.path.join(log_dir, "upgrade_failed.json")
                     if os.path.isfile(notice):
                         zipf.write(notice, "upgrade_failed.json")
+                    journal = indi_drivers.server_journal()
+                    if journal:
+                        zipf.writestr("indiserver-journal.txt", journal)
 
                 # Send the zip file
                 def remove_file(response):
