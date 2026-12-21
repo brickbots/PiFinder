@@ -43,6 +43,20 @@ let
       sleep 1
     done
   '';
+  # The protection options of the two indiservers. The mount drivers keep
+  # their config in ~/.indi, so the home stays writable. They need the
+  # serial devices, so /dev stays as it is.
+  serverProtection = {
+    NoNewPrivileges = true;
+    ProtectSystem = "full";
+    PrivateTmp = true;
+    ProtectKernelTunables = true;
+    ProtectKernelModules = true;
+    ProtectControlGroups = true;
+    RestrictSUIDSGID = true;
+    LockPersonality = true;
+    RestrictRealtime = true;
+  };
 in
 {
   config = {
@@ -134,7 +148,7 @@ in
       ];
       # indiserver runs a driver by its name from PATH.
       path = [ indi ];
-      serviceConfig = {
+      serviceConfig = serverProtection // {
         User = "pifinder";
         # Mount drivers open USB serial ports.
         SupplementaryGroups = [ "dialout" ];
@@ -143,17 +157,6 @@ in
         ExecStart = "${indi}/bin/indiserver -p 7625 -u /run/indi/mount -f /run/indi/fifo";
         Restart = "always";
         RestartSec = 5;
-        # The drivers keep their config in ~/.indi, so the home stays
-        # writable. They need the serial devices, so /dev stays as it is.
-        NoNewPrivileges = true;
-        ProtectSystem = "full";
-        PrivateTmp = true;
-        ProtectKernelTunables = true;
-        ProtectKernelModules = true;
-        ProtectControlGroups = true;
-        RestrictSUIDSGID = true;
-        LockPersonality = true;
-        RestrictRealtime = true;
       };
     };
 
@@ -164,7 +167,7 @@ in
       # Recovery mode has no INDI device.
       unitConfig.ConditionPathExists = "!/run/pifinder-recovery-mode";
       path = [ deviceRelay ];
-      serviceConfig = {
+      serviceConfig = serverProtection // {
         User = "pifinder";
         # Separate runtime directory so indiserver restarts cannot remove this
         # server's local socket and startup order does not race.

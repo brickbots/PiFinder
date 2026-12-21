@@ -337,15 +337,19 @@ def _slewing_mount(target):
     mount = _mount(FakeClient({}), "usb")
     mount._slewing = True
     mount._slew_busy_seen = True
+    mount._slew_start = time.monotonic()
     mount._slew_target = target
     return mount
 
 
 def test_slew_end_at_target_is_target_reached():
     mount = _slewing_mount((84.0, 22.0))
+    before = time.time()
     mount._mount_current_position(84.001, 22.0, "Ok")
     assert mount.target_reached
     assert mount.console_queue.empty()
+    # The position keeps the time of its report.
+    assert mount.current_time >= before
 
 
 def test_slew_end_far_from_target_is_interrupted():
@@ -355,8 +359,33 @@ def test_slew_end_far_from_target_is_interrupted():
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
     mount._mount_current_position(325.8, 22.0, "Ok")
     assert not mount.target_reached
+    # The reader thread only stores the failure: the goto stays active and
+    # the mount loop sets the phase.
+    assert mount.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    assert mount.is_mount_moving()
+    assert mount.console_queue.empty()
+    mount.check_slew_end()
+    assert not mount.is_mount_moving()
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto interrupted"]
+    # The failure is used once.
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.check_slew_end()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+    assert mount.console_queue.empty()
+
+
+def test_a_stop_drops_the_failure_of_its_goto():
+    """A stop that comes between the failure and the next pass of the
+    mount loop ends the goto: no warning follows the stop."""
+    mount = _slewing_mount((84.0, 22.0))
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._mount_current_position(325.8, 22.0, "Ok")
+    # The state after stop_mount().
+    mount._slewing = False
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount.check_slew_end()
+    assert mount.console_queue.empty()
 
 
 def test_an_alert_right_after_the_goto_ends_it():
@@ -372,6 +401,7 @@ def test_an_alert_right_after_the_goto_ends_it():
     mount._mount_current_position(10.0, 0.0, "Ok")
     assert mount._slewing
     mount._mount_current_position(10.0, 0.0, "Alert")
+    mount.check_slew_end()
     assert not mount._slewing
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto failed!"]
@@ -407,8 +437,11 @@ def test_the_goto_values_are_ready_when_the_slew_flag_goes_up():
     # The values of the goto before this one.
     mount._slew_target = (1.0, 2.0)
     mount._slew_busy_seen = True
+    mount.current_time = 1000.0
     assert mount._goto(84.0, 22.0)
     assert mount.at_start == ((84.0, 22.0), False)
+    # A goto is not a position report.
+    assert mount.current_time == 1000.0
 
 
 @pytest.mark.parametrize(
