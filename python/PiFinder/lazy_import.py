@@ -12,6 +12,7 @@ a thread holds an import lock can deadlock the child.
 
 import importlib
 import logging
+import sys
 import threading
 import time
 import types
@@ -20,11 +21,29 @@ from typing import Any, Callable, Iterable
 logger = logging.getLogger("LazyImport")
 
 
+def import_module(name: str) -> types.ModuleType:
+    """Load module ``name``, and keep the handlers and the level of the root
+    logger. pydeepskylog calls ``logging.basicConfig(force=True)`` at its
+    import: that removes the handler to the log sink, and the main process
+    then logs to stderr only."""
+    if name in sys.modules:
+        return importlib.import_module(name)
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    try:
+        return importlib.import_module(name)
+    finally:
+        if root.handlers != handlers:
+            root.handlers[:] = handlers
+        if root.level != level:
+            root.setLevel(level)
+
+
 class _LazyModule(types.ModuleType):
     """A module that loads on its first attribute access."""
 
     def _load(self) -> types.ModuleType:
-        return importlib.import_module(self.__name__)
+        return import_module(self.__name__)
 
     def __getattr__(self, attr: str) -> Any:
         return getattr(self._load(), attr)
@@ -76,7 +95,7 @@ def preload(names: Iterable[str]) -> threading.Thread:
         for name in names:
             start = time.monotonic()
             try:
-                importlib.import_module(name)
+                import_module(name)
             except Exception:
                 logger.exception("Preload of %s failed", name)
                 continue
