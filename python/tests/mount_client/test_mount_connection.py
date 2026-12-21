@@ -476,6 +476,53 @@ def test_an_alert_right_after_the_goto_ends_it():
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto failed!"]
 
 
+def test_a_refused_goto_shows_the_reason_of_the_driver(caplog):
+    """OnStep refuses a target above its overhead limit: the driver sends
+    the reason as a message, then the Alert."""
+    client = FakeClient({})
+    client.driver_messages = ["2026-12-21T20:00:00: an old message"]
+    mount = _mount(client, "usb")
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._slewing = True
+    mount._slew_busy_seen = False
+    mount._slew_start = time.monotonic()
+    mount._slew_target = (84.0, 22.0)
+    mount._slew_messages_before = client.messages()
+    client.driver_messages.append(
+        "2026-12-21T20:01:00: OnStep slew/syncError: Above Overhead limit"
+    )
+    mount._mount_current_position(10.0, 0.0, "Alert")
+    mount.check_slew_end()
+    assert mount.console_queue.get_nowait() == ["WARNING", "Target too high"]
+    assert "Above Overhead limit" in caplog.text
+    assert "an old message" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "message, warning",
+    [
+        ("OnStep slew/syncError: Above Overhead limit", "Target too high"),
+        ("OnStep slew/syncError: Below the horizon limit", "Target too low"),
+        ("Object below horizon.", "Target too low"),
+        ("Object below the minimum elevation limit.", "Target too low"),
+        (
+            "OnStep slew/syncError: Outside limits: Max/Min Dec, Under Pole Limit",
+            "Outside mount limits",
+        ),
+        ("OnStep slew/syncError: Mount is Parked", "Mount parked"),
+        ("OnStep slew/syncError: Hardware Fault", None),
+    ],
+)
+def test_goto_refusal(message, warning):
+    assert mountcontrol_indi.goto_refusal(["Slewing to RA", message]) == warning
+
+
+def test_the_upper_altitude_limit_comes_from_the_driver():
+    client = FakeClient({"Slew elevation Limit": {"minAlt": 0.0, "maxAlt": 85.0}})
+    assert _mount(client, "usb").upper_altitude_limit() == 85.0
+    assert _mount(FakeClient({}), "usb").upper_altitude_limit() is None
+
+
 class SlewProbe(MountControlIndi):
     """Records the goto values at the moment _slewing becomes True: the
     reader thread can use them from then on."""

@@ -1249,6 +1249,12 @@ class MountControlBase:
         None for no limit. Override in subclasses."""
         return None
 
+    def upper_altitude_limit(self) -> Optional[float]:
+        """The highest altitude (degrees) of a goto that the mount accepts,
+        or None if the mount does not report one. Override in
+        subclasses."""
+        return None
+
     def meet_altitude(self) -> float:
         """The meet altitude of a satellite follow (degrees), from the
         altitude limit now. Without a connected mount the limit does not
@@ -3122,16 +3128,28 @@ class MountControlBase:
                     command["ra"], command["dec"], dt
                 )
             limit = self.altitude_limit()
-            if limit is not None:
+            upper = self.upper_altitude_limit()
+            altitude = None
+            if limit is not None or upper is not None:
                 altitude = self.altitude_deg(target_ra, target_dec)
-                if altitude is not None and altitude < limit:
-                    logger.info(
-                        "Goto refused: target altitude %.1f° is below %.0f°",
-                        altitude,
-                        limit,
-                    )
-                    self.warn(_("Target too low"))
-                    return
+            if altitude is not None and limit is not None and altitude < limit:
+                logger.info(
+                    "Goto refused: target altitude %.1f° is below %.0f°",
+                    altitude,
+                    limit,
+                )
+                self.warn(_("Target too low"))
+                return
+            if altitude is not None and upper is not None and altitude > upper:
+                # ERROR, so that the default log keeps it.
+                logger.error(
+                    "Goto refused: target altitude %.1f° is above the mount "
+                    "limit %.0f°",
+                    altitude,
+                    upper,
+                )
+                self.warn(_("Target too high"))
+                return
             self.target_ra, self.target_dec = target_ra, target_dec
             logger.debug(
                 f"Mount: Goto target - RA={self.target_ra}, DEC={self.target_dec}"

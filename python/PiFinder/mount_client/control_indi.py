@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
 
 from PiFinder import config, utils
+from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
 
@@ -259,6 +260,35 @@ def port_users(port: str, proc: Path = Path("/proc")) -> str:
     )
 
 
+# The highest altitude of a goto, for the drivers that read it from the
+# mount: (property, element). OnStep (lx200_OnStep.cpp) reads it with :Go#
+# at the connect.
+UPPER_ALTITUDE_PROPERTIES = (("Slew elevation Limit", "maxAlt"),)
+
+# A part of the driver message of a refused goto, in lower case, and the
+# warning for it. The texts come from slewError in lx200_OnStep.cpp and
+# lx200telescope.cpp.
+GOTO_REFUSALS = (
+    ("above overhead", N_("Target too high")),
+    ("below the horizon", N_("Target too low")),
+    ("below horizon", N_("Target too low")),
+    ("minimum elevation", N_("Target too low")),
+    ("outside limits", N_("Outside mount limits")),
+    ("parked", N_("Mount parked")),
+)
+
+
+def goto_refusal(messages: list[str]) -> Optional[str]:
+    """The warning (not translated) for the newest driver message that
+    gives the reason of a refused goto, or None."""
+    for message in reversed(messages):
+        text = message.lower()
+        for part, warning in GOTO_REFUSALS:
+            if part in text:
+                return warning
+    return None
+
+
 class InitInterrupted(Exception):
     """A STOP, an exit or a settings change waits: the connect ends."""
 
@@ -331,6 +361,8 @@ class MountControlIndi(MountControlBase):
         # The warning of a goto that ended without its target, from the
         # reader thread. The mount loop ends that goto (check_slew_end).
         self._slew_failed: Optional[str] = None
+        # The driver messages before the last goto.
+        self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
         # True when the driver got custom rates from PiFinder in this custom
@@ -531,8 +563,16 @@ class MountControlIndi(MountControlBase):
             # Alert is the driver's refusal of the goto: it ends at once.
             return
         if state == "Alert":
-            logger.warning("Goto failed: the mount reports Alert")
-            self._slew_failed = _("Goto failed!")
+            # The driver gives the reason only as a message. ERROR, so that
+            # the default log keeps it.
+            messages = new_messages(
+                self._slew_messages_before, self.client.messages(self.device or "")
+            )
+            logger.error("Goto failed: the mount reports Alert")
+            for message in messages:
+                logger.error("Driver message: %s", message)
+            reason = goto_refusal(messages)
+            self._slew_failed = _(reason) if reason else _("Goto failed!")
             return
         if self._slew_target is not None:
             off = angular_distance(ra_deg, dec_deg, *self._slew_target)
@@ -937,6 +977,15 @@ class MountControlIndi(MountControlBase):
             return None
         return float(self.settings.min_alt)
 
+    def upper_altitude_limit(self) -> Optional[float]:
+        if self.device is None:
+            return None
+        for name, element in UPPER_ALTITUDE_PROPERTIES:
+            value = self.client.get_value(self.device, name, element)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+        return None
+
     def write_altitude_limit(self) -> bool:
         """Write the altitude limit to the minimum altitude of the driver
         (ALTITUDE_LIMIT_PROPERTIES), when the override is on. The value is
@@ -1121,6 +1170,7 @@ class MountControlIndi(MountControlBase):
         self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
         self._slew_failed = None
+        self._slew_messages_before = self.client.messages(self.device or "")
         self._slewing = True
         if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
             self._slewing = False
