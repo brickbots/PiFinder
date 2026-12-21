@@ -16,6 +16,7 @@ drives the mount with the standard INDI telescope properties.
 import datetime
 import logging
 import math
+import os
 import re
 import time
 from dataclasses import dataclass, replace
@@ -72,6 +73,9 @@ POSITION = "EQUATORIAL_EOD_COORD"
 DEVICE_TIMEOUT_S = 10.0
 # Time for the driver to open the port and talk to the mount.
 CONNECT_TIMEOUT_S = 20.0
+# Time for the USB serial port of the mount to appear and open for
+# PiFinder, for a USB adapter that is ready after PiFinder starts.
+PORT_WAIT_S = 15.0
 # The connect waits in slices of this length, and checks for a STOP, an
 # exit or a settings change after each slice.
 WAIT_SLICE_S = 0.25
@@ -248,6 +252,7 @@ class MountControlIndi(MountControlBase):
 
         self.client = self._new_client()
         self.device: Optional[str] = None
+        self.port_wait_s = PORT_WAIT_S
 
         self.current_time: float = 0.0  # Timestamp of last position update
 
@@ -599,7 +604,7 @@ class MountControlIndi(MountControlBase):
         # it keeps its own value.
         simulated = self.settings.usb_port is None
         if self._has("DEVICE_PORT") and not (simulated and self.port == AUTO_PORT):
-            port = resolve_usb_port(self.port)
+            port = self._wait_for_port()
             if port is None:
                 logger.error("No single USB serial device for the port %s", self.port)
                 self.warn(_("Select USB port"))
@@ -610,6 +615,26 @@ class MountControlIndi(MountControlBase):
         if self.client.get_value(self.device, "DEVICE_BAUD_RATE", baud) is not None:
             self._set_switch("DEVICE_BAUD_RATE", baud)
         return True
+
+    def _wait_for_port(self) -> Optional[str]:
+        """The serial port of this connect. Wait up to port_wait_s until the
+        port exists and PiFinder can open it. At the end of the wait, return
+        the port also when it cannot open: the driver then reports why.
+        None when "auto" finds no single port."""
+        end = time.monotonic() + self.port_wait_s
+        waiting = False
+        while True:
+            port = resolve_usb_port(self.port)
+            if port is not None and os.access(port, os.R_OK | os.W_OK):
+                return port
+            if time.monotonic() >= end:
+                return port
+            if not waiting:
+                logger.info("Waiting for the mount port %s", self.port)
+                waiting = True
+            time.sleep(WAIT_SLICE_S)
+            if self.interrupt_requested():
+                raise InitInterrupted
 
     def _configure_network(self) -> bool:
         assert self.device is not None

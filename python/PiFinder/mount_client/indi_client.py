@@ -8,6 +8,7 @@ One daemon thread reads the socket. It parses the stream of top-level XML
 elements, updates the property store and calls the listeners.
 """
 
+import codecs
 import collections
 import dataclasses
 import logging
@@ -567,12 +568,22 @@ class IndiClient:
         return True
 
 
+# Characters that XML 1.0 does not allow. A driver can pass them on from
+# the mount, for example in a firmware or status text.
+_XML_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
 class _ElementStream:
     """Parses a stream of top-level INDI elements and calls handle for each
-    one. feed raises ET.ParseError on bad XML."""
+    one. feed raises ET.ParseError on bad XML.
+
+    Bytes that are not UTF-8 (the LX200 degree sign 0xDF) and control
+    characters become U+FFFD before the parser gets them."""
 
     def __init__(self, handle: Callable[[ET.Element], None]) -> None:
         self._handle = handle
+        # The incremental decoder keeps a character that two recv calls split.
+        self._decoder = codecs.getincrementaldecoder("utf-8")(errors="replace")
         self._parser = ET.XMLPullParser(events=("start", "end"))
         self._parser.feed(b"<indi>")
         self._root: ET.Element | None = None
@@ -582,7 +593,8 @@ class _ElementStream:
         self._handle = handle
 
     def feed(self, data: bytes) -> None:
-        self._parser.feed(data)
+        text = _XML_ILLEGAL.sub("\ufffd", self._decoder.decode(data))
+        self._parser.feed(text.encode("utf-8"))
         events = cast(Iterator[tuple[str, object]], self._parser.read_events())
         for event, elem in events:
             if not isinstance(elem, ET.Element):
