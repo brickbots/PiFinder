@@ -154,7 +154,10 @@ in
         SupplementaryGroups = [ "dialout" ];
         RuntimeDirectory = "indi";
         ExecStartPre = "${pkgs.coreutils}/bin/mkfifo -m 0600 /run/indi/fifo";
-        ExecStart = "${indi}/bin/indiserver -p 7625 -u /run/indi/mount -f /run/indi/fifo";
+        # -v: the journal gets each FIFO command, each driver start with
+        # its process id, and each client connect, but no INDI traffic.
+        # The log download of the web Logs page includes this journal.
+        ExecStart = "${indi}/bin/indiserver -v -p 7625 -u /run/indi/mount -f /run/indi/fifo";
         Restart = "always";
         RestartSec = 5;
       };

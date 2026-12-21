@@ -212,6 +212,17 @@ ALTITUDE_LIMIT_PROPERTIES = (
 )
 
 
+def new_messages(before: list[str], after: list[str]) -> list[str]:
+    """The messages in after that came after the messages in before. The
+    client keeps only the last messages, so the start of before can be
+    gone from after."""
+    for start in range(len(before) + 1):
+        overlap = before[start:]
+        if after[: len(overlap)] == overlap:
+            return after[len(overlap) :]
+    return after
+
+
 # Processes that can open a mount port. port_users names them in the log.
 PORT_USER_NAMES = ("indi", "gpsd")
 
@@ -592,6 +603,7 @@ class MountControlIndi(MountControlBase):
             return False
         busy_end = time.monotonic() + self.port_busy_wait_s
         busy_logged = False
+        messages_at_start = self.client.messages(self.device or "")
         while True:
             messages_before = self.client.messages(self.device or "")
             if self._send_connect():
@@ -612,6 +624,10 @@ class MountControlIndi(MountControlBase):
                 busy_logged = True
             self._pause(PORT_BUSY_RETRY_S)
         logger.error("Mount did not connect on %s: %s", self.where(), message)
+        for line in new_messages(
+            messages_at_start, self.client.messages(self.device or "")
+        ):
+            logger.error("Driver message: %s", line)
         self.warn(_("Mount not found"))
         return False
 

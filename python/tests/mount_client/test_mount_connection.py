@@ -1075,6 +1075,31 @@ def test_an_other_failure_is_not_tried_again(monkeypatch):
     assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
 
 
+def test_a_failed_connect_logs_each_message_of_the_driver(monkeypatch, caplog):
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    client.driver_messages = ["old message"]
+    mount.port_busy_wait_s = 0.0
+    _reply_per_connect(client, [("Alert", False, BUSY)])
+    assert not mount._connect_driver()
+    assert "Driver message: old message" not in caplog.text
+    assert f"Driver message: {BUSY}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "before, after, new",
+    [
+        ([], ["a"], ["a"]),
+        (["a", "b"], ["a", "b", "c"], ["c"]),
+        (["a", "b"], ["a", "b"], []),
+        # The client keeps the last messages: "a" is gone.
+        (["a", "b", "c"], ["b", "c", "d"], ["d"]),
+        (["a", "b"], ["x", "y"], ["x", "y"]),
+    ],
+)
+def test_new_messages(before, after, new):
+    assert mountcontrol_indi.new_messages(before, after) == new
+
+
 def test_port_users_names_the_holders_and_the_drivers(tmp_path):
     def process(pid, command, fds=()):
         pid_dir = tmp_path / str(pid)
