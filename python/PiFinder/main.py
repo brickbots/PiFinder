@@ -556,12 +556,14 @@ def main(
     if not utils.acquire_single_instance_lock():
         return
 
-    # Start log consolidation process first.
+    # The log sink opens PiFinder_data/pifinder.log at its start, so the data
+    # folders come first. Then the log sink starts, before the other
+    # processes.
+    setup_dirs()
     log_helper.start()
 
     display_device = get_display(display_hardware)
     init_keypad_pwm()
-    setup_dirs()
 
     # Instantiate base keyboard class for keycode
     keyboard_base = keyboard_interface.KeyboardInterface()
