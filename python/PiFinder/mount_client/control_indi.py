@@ -21,6 +21,7 @@ import re
 import time
 from dataclasses import dataclass, replace
 from multiprocessing import Queue
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
 
 from PiFinder import config, utils
@@ -100,6 +101,22 @@ FIRMWARE_INFO = "Firmware Info"
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
+# Time for the driver to define DEVICE_PORT and DEVICE_BAUD_RATE. A new
+# driver defines them a moment after CONNECTION_MODE, and a driver defines
+# them again when it changes to its serial connection.
+PORT_PROPERTY_WAIT_S = 3.0
+# After an Alert, the connect waits this long for an Ok: the Alert can be
+# the late reply of the driver to an earlier command.
+CONNECT_ALERT_GRACE_S = 2.0
+# The INDI serial connection sends this message when another process has
+# the port open in exclusive mode.
+PORT_BUSY_TEXT = "is already used by another driver or process"
+# A connect to a busy port is sent again PORT_BUSY_RETRY_S apart, until
+# PORT_BUSY_WAIT_S after the first attempt. The kernel can keep a USB
+# serial port busy for up to 30 s after the last process closes it, while
+# it sends the remaining output.
+PORT_BUSY_WAIT_S = 30.0
+PORT_BUSY_RETRY_S = 2.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of the OnStep driver.
 ALTAZ_SWITCHES = (
@@ -196,6 +213,50 @@ ALTITUDE_LIMIT_PROPERTIES = (
 )
 
 
+def new_messages(before: list[str], after: list[str]) -> list[str]:
+    """The messages in after that came after the messages in before. The
+    client keeps only the last messages, so the start of before can be
+    gone from after."""
+    for start in range(len(before) + 1):
+        overlap = before[start:]
+        if after[: len(overlap)] == overlap:
+            return after[len(overlap) :]
+    return after
+
+
+# Processes that can open a mount port. port_users names them in the log.
+PORT_USER_NAMES = ("indi", "gpsd")
+
+
+def port_users(port: str, proc: Path = Path("/proc")) -> str:
+    """The processes that use the serial port, for the log: each process
+    with the port open, and each INDI or gpsd process. PiFinder sees the
+    open files only of processes of its own user, so a process of another
+    user shows only by its name."""
+    port = os.path.realpath(port)
+    holders = []
+    others = []
+    for pid_dir in sorted(proc.glob("[0-9]*"), key=lambda p: int(p.name)):
+        try:
+            cmdline = (pid_dir / "cmdline").read_bytes()
+        except OSError:
+            continue
+        command = cmdline.replace(b"\0", b" ").decode(errors="replace").strip()
+        try:
+            holds = any(os.readlink(fd) == port for fd in (pid_dir / "fd").iterdir())
+        except OSError:
+            holds = False
+        name = os.path.basename(command.split(" ", 1)[0]) if command else ""
+        if holds:
+            holders.append(f"{pid_dir.name} {command}")
+        elif name.startswith(PORT_USER_NAMES):
+            others.append(f"{pid_dir.name} {command}")
+    return "Port open in: %s. INDI and gpsd processes: %s." % (
+        "; ".join(holders) or "no process that PiFinder can see",
+        "; ".join(others) or "none",
+    )
+
+
 class InitInterrupted(Exception):
     """A STOP, an exit or a settings change waits: the connect ends."""
 
@@ -253,6 +314,7 @@ class MountControlIndi(MountControlBase):
         self.client = self._new_client()
         self.device: Optional[str] = None
         self.port_wait_s = PORT_WAIT_S
+        self.port_busy_wait_s = PORT_BUSY_WAIT_S
 
         self.current_time: float = 0.0  # Timestamp of last position update
 
@@ -539,10 +601,45 @@ class MountControlIndi(MountControlBase):
         or Ok with CONNECT=Off (previous clean disconnect). The wait ends at
         Ok+CONNECT=On, or at an Alert that the driver sent after the CONNECT
         of this attempt. A driver that opens the port without a Busy state
-        sends its reply only at the end.
+        sends its reply only at the end. When the driver says that another
+        process has the port, the CONNECT is sent again for up to
+        port_busy_wait_s.
         """
         if not self._configure_connection():
             return False
+        busy_end = time.monotonic() + self.port_busy_wait_s
+        busy_logged = False
+        messages_at_start = self.client.messages(self.device or "")
+        while True:
+            messages_before = self.client.messages(self.device or "")
+            if self._send_connect():
+                return True
+            message = self._last_driver_message()
+            new_message = self.client.messages(self.device or "") != messages_before
+            busy = new_message and PORT_BUSY_TEXT in message
+            if not busy or time.monotonic() >= busy_end:
+                break
+            if not busy_logged:
+                port = self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
+                logger.error(
+                    "Mount port %s is busy, connect again for %.0f s. %s",
+                    port,
+                    self.port_busy_wait_s,
+                    port_users(str(port)),
+                )
+                busy_logged = True
+            self._pause(PORT_BUSY_RETRY_S)
+        logger.error("Mount did not connect on %s: %s", self.where(), message)
+        for line in new_messages(
+            messages_at_start, self.client.messages(self.device or "")
+        ):
+            logger.error("Driver message: %s", line)
+        self.warn(_("Mount not found"))
+        return False
+
+    def _send_connect(self) -> bool:
+        """Send CONNECT and wait for the reply of the driver. True when the
+        driver is connected."""
         before = self.client.get_property(self.device or "", "CONNECTION")
         updates_before = before.updates if before is not None else 0
         if not self._set_switch("CONNECTION", "CONNECT"):
@@ -556,14 +653,24 @@ class MountControlIndi(MountControlBase):
                 return True
             return prop.state == "Alert" and prop.updates != updates_before
 
-        if (
-            not self._wait(finished, CONNECT_TIMEOUT_S)
-            or not self._is_driver_connected()
-        ):
-            logger.error("Mount did not connect on %s", self.where())
-            self.warn(_("Mount not found"))
-            return False
-        return True
+        if self._wait(finished, CONNECT_TIMEOUT_S) and not self._is_driver_connected():
+            self._wait(self._is_driver_connected, CONNECT_ALERT_GRACE_S)
+        return self._is_driver_connected()
+
+    def _pause(self, seconds: float) -> None:
+        """Wait in slices. Raise InitInterrupted when a STOP, an exit or a
+        settings change waits."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(min(WAIT_SLICE_S, max(0.0, end - time.monotonic())))
+            if self.interrupt_requested():
+                raise InitInterrupted
+
+    def _last_driver_message(self) -> str:
+        """The last message of the driver, for the log: the driver gives
+        the reason of a failed connect only as a message."""
+        messages = self.client.messages(self.device or "")
+        return messages[-1] if messages else "no message from the driver"
 
     def _has(self, name: str) -> bool:
         return self.device is not None and (
@@ -595,14 +702,21 @@ class MountControlIndi(MountControlBase):
         self._wait_property("CONNECTION_MODE", CONNECTION_MODE_WAIT_S)
         if self.connection == "wifi":
             return self._configure_network()
-        if (
+        serial = (
             self.client.get_value(self.device, "CONNECTION_MODE", "CONNECTION_SERIAL")
             is not None
-        ):
+        )
+        if serial:
             self._set_switch("CONNECTION_MODE", "CONNECTION_SERIAL")
         # The simulator has a port property but no real port: with "auto"
         # it keeps its own value.
         simulated = self.settings.usb_port is None
+        if serial or not simulated:
+            # Without the wait, a new driver can get the CONNECT before its
+            # port settings, and it then connects with the port and speed
+            # that it saved.
+            self._wait_property("DEVICE_PORT", PORT_PROPERTY_WAIT_S)
+            self._wait_property("DEVICE_BAUD_RATE", PORT_PROPERTY_WAIT_S)
         if self._has("DEVICE_PORT") and not (simulated and self.port == AUTO_PORT):
             port = self._wait_for_port()
             if port is None:
