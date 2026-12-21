@@ -177,6 +177,20 @@ class TestMountControlPhases:
         # Verify no warning messages since it eventually succeeded
         assert self.console_queue.empty()
 
+    def test_a_final_init_failure_is_not_tried_again(self):
+        """init_mount sets init_final when a new attempt cannot help, for
+        example after the busy port wait: the connect fails at once."""
+        self.mount_control.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+        def fail_final(**_kwargs):
+            self.mount_control.init_final = True
+            return False
+
+        self.mount_control.init_mount.side_effect = fail_final
+        self._execute_phase_generator(retry_count=3, delay=0.001, timeout=1.0)
+        assert self.mount_control.init_mount.call_count == 1
+        assert self.mount_control.state == MountControlPhases.MOUNT_UNKNOWN
+
     def test_mount_init_telescope_total_failure(self):
         """Test MOUNT_INIT_TELESCOPE phase that fails all retries."""
         self.mount_control.state = MountControlPhases.MOUNT_INIT_TELESCOPE

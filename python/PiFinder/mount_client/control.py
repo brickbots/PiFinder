@@ -635,6 +635,9 @@ class MountControlBase:
         self._pending: collections.deque = collections.deque()
         # Set by init_mount when a command ended the connect.
         self.init_interrupted = False
+        # Set by init_mount when a new attempt cannot help: the connect
+        # then fails with no more attempts.
+        self.init_final = False
         # The time.time() of the last good init while the first sync after
         # it waits, else None. The first plate solve after this time syncs
         # the mount.
@@ -3118,6 +3121,7 @@ class MountControlBase:
             # The connect applies the tracking setting.
             self._rotation_tracking = False
             self.init_interrupted = False
+            self.init_final = False
             # With the sync setting off, the connect sends no sync: the first
             # solve after it sets the pointing offset.
             syncs = self.sync_enabled()
@@ -3135,6 +3139,8 @@ class MountControlBase:
                     ):
                         self.state = MountControlPhases.MOUNT_UNKNOWN
                     return
+                if self.init_final:
+                    retry_count = 1
                 start_time = (
                     time.monotonic()
                 )  # Used for determining timeouts for retries.
