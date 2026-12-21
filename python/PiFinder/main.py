@@ -559,6 +559,24 @@ TOUR_SELECT_DEG = 0.5
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
 # ui_queue commands of the web server -> mount process command types.
 MOUNT_UI_COMMANDS = {"mount_park": "park", "mount_unpark": "unpark"}
+# The tuple commands of the ui queue that the main loop runs itself.
+UI_TUPLE_COMMANDS = ("load_obslist", "push_target", "align_on_radec")
+
+
+def ui_command_route(command: Any) -> Optional[str]:
+    """Where the main loop sends a ui queue command that is not a string:
+    its name if the name is in UI_TUPLE_COMMANDS, "dev" for another tuple
+    of two items (forward_dev_command), None for a command of a bad shape.
+    The loop logs and skips a bad command, so that a fault in another
+    process does not stop the main process."""
+    if not isinstance(command, tuple):
+        return None
+    name = command[0] if command else None
+    if isinstance(name, str) and name in UI_TUPLE_COMMANDS:
+        return name
+    if len(command) == 2:
+        return "dev"
+    return None
 
 
 def forward_dev_command(command, integrator_queue, mount_queue) -> None:
@@ -1245,11 +1263,12 @@ def main(
                     ui_command = ui_queue.get(block=False)
                 except queue.Empty:
                     ui_command = None
-                if isinstance(ui_command, tuple):
-                    # The commands of the sky simulator page. A tuple holds
-                    # a dict: test it before the "in" tests below, which
-                    # hash the command.
-                    if ui_command[0] == "load_obslist":
+                if ui_command is not None and not isinstance(ui_command, str):
+                    # The commands of the sky simulator page, the GoTo and
+                    # the Align. A tuple can hold a dict: route it before
+                    # the "in" tests below, which hash the command.
+                    ui_route = ui_command_route(ui_command)
+                    if ui_route == "load_obslist":
                         # A tour from an observing list: the PiFinder shows
                         # its objects, as the Obs Lists menu does.
                         open_observing_list(
@@ -1259,43 +1278,45 @@ def main(
                             menu_manager.message,
                             menu_manager.add_to_stack,
                         )
-                    else:
+                    elif ui_route == "push_target":
+                        # A GoTo from a planetarium app (pos_server,
+                        # indi_device): show the catalog object at the J2000
+                        # position.
+                        _command, push_ra, push_dec = ui_command
+                        push_sequence += 1
+                        pushed = goto_target.target_object(
+                            catalogs,
+                            push_ra,
+                            push_dec,
+                            push_sequence,
+                            lookup=cfg.get_option("goto_name_lookup"),
+                        )
+                        logger.info("GoTo target: %s", pushed.display_name)
+                        shared_state.ui_state().add_recent(pushed)
+                        shared_state.ui_state().set_new_pushto(True)
+                        menu_manager.jump_to_label("recent")
+                    elif ui_route == "align_on_radec":
+                        # An Align from an INDI client such as SkySafari
+                        # (indi_device).
+                        _command, align_ra, align_dec = ui_command
+                        if align_on_radec(
+                            align_ra, align_dec, command_queues, cfg, shared_state
+                        ):
+                            menu_manager.message(_("Aligned!"), 1)
+                        else:
+                            menu_manager.message(_("Alignment failed"), 2)
+                    elif ui_route == "dev":
                         forward_dev_command(
                             ui_command, integrator_command_queue, mountcontrol_queue
                         )
+                    else:
+                        logger.warning("Skipped a ui command: %r", ui_command)
                 elif ui_command == "set_brightness":
                     set_brightness(screen_brightness, cfg)
                 elif ui_command == "push_object":
                     # Another process put an object on the recent list (the
                     # satellite page of the web interface): show it.
                     menu_manager.jump_to_label("recent")
-                elif isinstance(ui_command, tuple) and ui_command[0] == "push_target":
-                    # A GoTo from a planetarium app (pos_server, indi_device):
-                    # show the catalog object at the J2000 position.
-                    _command, push_ra, push_dec = ui_command
-                    push_sequence += 1
-                    pushed = goto_target.target_object(
-                        catalogs,
-                        push_ra,
-                        push_dec,
-                        push_sequence,
-                        lookup=cfg.get_option("goto_name_lookup"),
-                    )
-                    logger.info("GoTo target: %s", pushed.display_name)
-                    shared_state.ui_state().add_recent(pushed)
-                    shared_state.ui_state().set_new_pushto(True)
-                    menu_manager.jump_to_label("recent")
-                elif (
-                    isinstance(ui_command, tuple) and ui_command[0] == "align_on_radec"
-                ):
-                    # An Align from an INDI client such as SkySafari (indi_device).
-                    _command, align_ra, align_dec = ui_command
-                    if align_on_radec(
-                        align_ra, align_dec, command_queues, cfg, shared_state
-                    ):
-                        menu_manager.message(_("Aligned!"), 1)
-                    else:
-                        menu_manager.message(_("Alignment failed"), 2)
                 elif ui_command in MOUNT_UI_COMMANDS:
                     # Park and unpark from the web page.
                     mountcontrol_queue.put({"type": MOUNT_UI_COMMANDS[ui_command]})
