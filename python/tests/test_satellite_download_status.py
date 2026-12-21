@@ -5,12 +5,14 @@ network.
 """
 
 import datetime
+import fcntl
 import json
 import multiprocessing
 import subprocess
 import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -678,9 +680,11 @@ def test_update_now_after_a_failed_automatic_download_gives_the_failure(
     answer of CelesTrak, is a failure in the result of the waiting call."""
     lock = SignalingLock()
     monkeypatch.setattr(satellites, "_download_lock", lock)
+    downloading = threading.Event()
     release = threading.Event()
 
     def refused_download(group, directory=None, progress_callback=None):
+        downloading.set()
         release.wait(5)
         return failed_like_404(group, directory, progress_callback)
 
@@ -691,6 +695,7 @@ def test_update_now_after_a_failed_automatic_download_gives_the_failure(
         target=lambda: satellites.refresh_groups(system_now(), False, tmp_path)
     )
     automatic.start()
+    assert downloading.wait(5)
     waiting = threading.Thread(
         target=lambda: results.append(
             satellites.refresh_groups(system_now(), True, tmp_path, wait=True)
@@ -741,6 +746,63 @@ def test_catalog_update_result_goes_to_the_listener(tmp_path, monkeypatch):
     assert [result.failed for result in results] == [("last-30-days",)]
     text = sat_groups.catalog_result_message(results[0])
     assert text == "Download failed\nLast 30 days\nGroup empty now"
+
+
+@contextmanager
+def other_process_downloads(directory: Path):
+    """Hold the lock file of the downloads, as the other process (the device
+    or the web server) does during a download. A lock on a second open file
+    keeps this process out too."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with open(directory / satellites.DOWNLOAD_LOCK_NAME, "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@pytest.mark.unit
+def test_download_of_the_other_process_gives_busy(tmp_path, monkeypatch):
+    downloads = FakeDownloads()
+    monkeypatch.setattr(satellites, "download_group", downloads)
+    seed_groups(tmp_path, [], ["visual"])
+    with other_process_downloads(tmp_path):
+        assert satellites.refresh_groups(system_now(), True, tmp_path).status == "busy"
+        assert downloads.groups == []
+    result = satellites.refresh_groups(system_now(), True, tmp_path)
+    assert result.status == "downloaded"
+    assert downloads.groups == ["visual"]
+
+
+@pytest.mark.unit
+def test_wait_for_the_other_process_gives_its_result(tmp_path, monkeypatch):
+    """A forced download that waited for a download of the other process
+    gets the result of that download and sends no request to CelesTrak."""
+    downloads = FakeDownloads()
+    monkeypatch.setattr(satellites, "download_group", downloads)
+    seed_groups(tmp_path, [], ["visual"])
+    waits = threading.Event()
+    real_flock = fcntl.flock
+
+    def flock(lock, operation):
+        if operation == fcntl.LOCK_EX:
+            waits.set()
+        return real_flock(lock, operation)
+
+    results = []
+    with other_process_downloads(tmp_path):
+        monkeypatch.setattr(fcntl, "flock", flock)
+        waiting = threading.Thread(
+            target=lambda: results.append(
+                satellites.refresh_groups(system_now(), True, tmp_path, wait=True)
+            )
+        )
+        waiting.start()
+        assert waits.wait(5)
+        other = FakeDownloads()("visual", tmp_path)
+        satellites.record_download_end("visual", system_now(), other, tmp_path)
+    waiting.join(5)
+    assert [result.status for result in results] == ["downloaded"]
+    assert results[0].downloaded == ("visual",)
+    assert downloads.groups == []
 
 
 def _toggle_groups(directory: str, groups: list, rounds: int) -> None:

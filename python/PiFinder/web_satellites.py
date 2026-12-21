@@ -609,6 +609,7 @@ def satellite_detail(
         "enabled": enabled,
         "geostationary": elements.geostationary,
         "now": None,
+        "no_position": False,
         "passes": [],
     }
     if not _has_location(location):
@@ -616,6 +617,9 @@ def satellite_detail(
     zone = zone_for(location.timezone)
     topos = wgs84.latlon(location.lat, location.lon, location.altitude)
     look = satellites.look(sat, topos, now)
+    if not look.valid:
+        result["no_position"] = True
+        return result
     result["now"] = {
         "alt": look.alt,
         "az": look.az,

@@ -7480,9 +7480,14 @@ msgid "in Earth shadow"
 msgstr "在地球阴影中"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/satellite.html:30 views/satellites.html:85
+#: views/satellite.html:32 views/satellites.html:85
 msgid "The PiFinder has no location yet."
 msgstr "PiFinder 尚无位置。"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/satellite.html:30
+msgid "No position. The elements are not usable for this time."
+msgstr "无位置。轨道根数不适用于此时间。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/satellite.html:37
