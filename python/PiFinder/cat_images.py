@@ -195,6 +195,10 @@ def get_display_image(
     roll:
         degrees
     """
+    # The POSS source image only covers 1 degree. A wider FOV (e.g. a wide
+    # eyepiece TFOV) would make the crop box larger than the source, and PIL
+    # would pad it into a multi-GB image. Clamp to the source extent.
+    fov = min(fov, 1.0)
     object_image_path = resolve_image_name(catalog_object, source="POSS")
     logger.debug("object_image_path = %s", object_image_path)
     if not os.path.exists(object_image_path):
