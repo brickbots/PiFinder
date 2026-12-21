@@ -211,6 +211,23 @@ def console_tick(console_queue, console, menu_manager) -> None:
         sleep_for_framerate(UIModule.snapshot)
 
 
+# The most commands that one pass of the loop runs. While the PiFinder
+# sleeps, the loop makes 1 to 5 passes a second.
+MAX_COMMANDS_EACH_PASS = 10
+
+
+def take_ui_commands(ui_queue) -> list:
+    """The commands in the ui queue, at most MAX_COMMANDS_EACH_PASS, for
+    one pass of the main loop."""
+    commands = []
+    for _ in range(MAX_COMMANDS_EACH_PASS):
+        try:
+            commands.append(ui_queue.get(block=False))
+        except queue.Empty:
+            break
+    return commands
+
+
 def save_debug_snapshot(
     keycode, camera_image, menu_manager, shared_state, ui_state, console
 ) -> None:
@@ -1246,70 +1263,71 @@ def main(
                     # this is the only clock it can safely subtract.
                     shared_state.set_gps_comms((gps_pending.pop("comms"), gps_now))
 
-                # ui queue
-                try:
-                    ui_command = ui_queue.get(block=False)
-                except queue.Empty:
-                    ui_command = None
-                if ui_command == "set_brightness":
-                    set_brightness(screen_brightness, cfg)
-                elif ui_command == "push_object":
-                    menu_manager.jump_to_label("recent")
-                elif ui_command == "reload_config":
-                    cfg.load_config()
-                    # The web page may have changed the active telescope,
-                    # and each telescope keeps its own alignment point.
-                    shared_state.set_target_pixel(cfg.active_target_pixel())
-                elif ui_command == "test_mode":
-                    # Toggle test mode (store in both shared_state and config).
-                    # The camera process follows shared_state.test_mode()
-                    # directly, so this is the single point of control.
-                    new_test_mode = not cfg.get_option("test_mode", False)
-                    shared_state.set_test_mode(new_test_mode)
-                    cfg.set_option("test_mode", new_test_mode)
-                    if new_test_mode:
-                        apply_test_mode_gps(shared_state, location, console)
-                        menu_manager.message(_("Test Mode ON\nfake cam+GPS"), 2)
-                    else:
-                        menu_manager.message(_("Test Mode\nOFF"), 2)
-                elif ui_command == "set_volume":
-                    # Master volume changed in the menu: re-push the level
-                    # (main owns both cfg and sound_queue). The player plays
-                    # VOLUME_SAMPLE at the new level as feedback.
-                    if sound_queue is not None:
-                        sound_queue.put(SetVolume(cfg.get_option("sound_volume")))
-                elif ui_command == "play_shutdown_sound":
-                    # Shutdown chokepoint. Best-effort delivery can't promise
-                    # the cue beats the GPIO14 power latch, so play SHUTDOWN and
-                    # wait its catalog duration + margin *before* the OS
-                    # shutdown takes the buzzer process down (ADR 0008 / 0007).
-                    # callbacks.shutdown routes here because it does not hold
-                    # sound_queue; doing the wait + shutdown here guarantees the
-                    # ordering. Shutdown still happens with no buzzer.
-                    if sound_queue is not None:
-                        sound.request(sound_queue, Earcon.SHUTDOWN)
-                        time.sleep(
-                            sound.total_duration_ms(Earcon.SHUTDOWN) / 1000.0 + 0.5
-                        )
-                    utils.get_sys_utils().shutdown()
-                elif ui_command == "low_battery_shutdown":
-                    # ADR 0021: the battery monitor saw sustained ADC-blind
-                    # reads on battery — the cell is below the blind floor and
-                    # the unwarned hard power cut is due within the hour. Show
-                    # the final warning, then route through the user-shutdown
-                    # chokepoint above (next loop pass picks it up) so the
-                    # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
-                    logger.warning("Low battery: shutting down (ADC blind floor)")
-                    console.write("Low battery: shutting down")
-                    menu_manager.message(_("Low battery\nShutting down"), 10)
-                    if hardware_platform == "Pi":
-                        ui_queue.put("play_shutdown_sound")
-                    else:
-                        # -fh: the request came from battery_fake's scripted
-                        # blind tail. Show the UX but never power off the
-                        # host — it may be a real Pi (docs screenshots over
-                        # SSH) or a dev box with a working sys_utils.
-                        logger.warning("Fake hardware platform: skipping OS shutdown")
+                # ui queue: the commands that are in the queue at the start
+                # of the pass. A command that a command puts runs on the
+                # next pass, after the display shows the first one.
+                for ui_command in take_ui_commands(ui_queue):
+                    if ui_command == "set_brightness":
+                        set_brightness(screen_brightness, cfg)
+                    elif ui_command == "push_object":
+                        menu_manager.jump_to_label("recent")
+                    elif ui_command == "reload_config":
+                        cfg.load_config()
+                        # The web page may have changed the active telescope,
+                        # and each telescope keeps its own alignment point.
+                        shared_state.set_target_pixel(cfg.active_target_pixel())
+                    elif ui_command == "test_mode":
+                        # Toggle test mode (store in both shared_state and config).
+                        # The camera process follows shared_state.test_mode()
+                        # directly, so this is the single point of control.
+                        new_test_mode = not cfg.get_option("test_mode", False)
+                        shared_state.set_test_mode(new_test_mode)
+                        cfg.set_option("test_mode", new_test_mode)
+                        if new_test_mode:
+                            apply_test_mode_gps(shared_state, location, console)
+                            menu_manager.message(_("Test Mode ON\nfake cam+GPS"), 2)
+                        else:
+                            menu_manager.message(_("Test Mode\nOFF"), 2)
+                    elif ui_command == "set_volume":
+                        # Master volume changed in the menu: re-push the level
+                        # (main owns both cfg and sound_queue). The player plays
+                        # VOLUME_SAMPLE at the new level as feedback.
+                        if sound_queue is not None:
+                            sound_queue.put(SetVolume(cfg.get_option("sound_volume")))
+                    elif ui_command == "play_shutdown_sound":
+                        # Shutdown chokepoint. Best-effort delivery can't promise
+                        # the cue beats the GPIO14 power latch, so play SHUTDOWN and
+                        # wait its catalog duration + margin *before* the OS
+                        # shutdown takes the buzzer process down (ADR 0008 / 0007).
+                        # callbacks.shutdown routes here because it does not hold
+                        # sound_queue; doing the wait + shutdown here guarantees the
+                        # ordering. Shutdown still happens with no buzzer.
+                        if sound_queue is not None:
+                            sound.request(sound_queue, Earcon.SHUTDOWN)
+                            time.sleep(
+                                sound.total_duration_ms(Earcon.SHUTDOWN) / 1000.0 + 0.5
+                            )
+                        utils.get_sys_utils().shutdown()
+                    elif ui_command == "low_battery_shutdown":
+                        # ADR 0021: the battery monitor saw sustained ADC-blind
+                        # reads on battery — the cell is below the blind floor and
+                        # the unwarned hard power cut is due within the hour. Show
+                        # the final warning, then route through the user-shutdown
+                        # chokepoint above (next loop pass picks it up) so the
+                        # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
+                        logger.warning("Low battery: shutting down (ADC blind floor)")
+                        console.write("Low battery: shutting down")
+                        menu_manager.message(_("Low battery\nShutting down"), 10)
+                        if hardware_platform == "Pi":
+                            ui_queue.put("play_shutdown_sound")
+                        else:
+                            # -fh: the request came from battery_fake's scripted
+                            # blind tail. Show the UX but never power off the
+                            # host — it may be a real Pi (docs screenshots over
+                            # SSH) or a dev box with a working sys_utils.
+                            logger.warning(
+                                "Fake hardware platform: skipping OS shutdown"
+                            )
 
                 # Low-battery warnings (ADR 0021): watch the estimated state
                 # of charge fall through the advisory thresholds. Sampled at
