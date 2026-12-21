@@ -207,9 +207,9 @@ STATUS_HEARTBEAT_S = 2.0
 # The mount process reads the mount details for MountInfo at most this
 # often, and writes them only when one changed.
 INFO_PERIOD_S = 1.0
-# A goto is on target when the solve is at most this angle (degrees, 36
-# arcsec) from it: the resolution that the UI shows.
-REFINE_ON_TARGET_DEG = 0.01
+# A goto is on target when the solve is at most this angle (degrees, 3
+# arcmin) from it. A goto of an OnStep alt-az mount ends about this close.
+REFINE_ON_TARGET_DEG = 0.05
 # Keep centred: the target is off centre when a solve is more than this part
 # of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
 # of view.
@@ -679,6 +679,8 @@ class MountControlBase:
         # this time (see _start_drift_window).
         self._drift_used_until: Optional[float] = None
 
+        # A failed connect tries again after this many seconds.
+        self.connect_retry_delay_s: float = 3.0
         # REFINE uses only a plate solve whose exposure ended this many
         # seconds after the mount reached the target, so the frame has no
         # slew blur.
@@ -3136,10 +3138,10 @@ class MountControlBase:
                 start_time = (
                     time.monotonic()
                 )  # Used for determining timeouts for retries.
-                # Wait for delay before retrying. A command can end the
-                # connect during the wait.
+                # Wait before retrying. A command can end the connect
+                # during the wait.
                 init = MountControlPhases.MOUNT_INIT_TELESCOPE
-                while time.monotonic() - start_time <= delay:
+                while time.monotonic() - start_time <= self.connect_retry_delay_s:
                     yield
                     if self.state != init:
                         return
@@ -3244,8 +3246,16 @@ class MountControlBase:
                     )
                     return
                 if time.monotonic() - wait_start > self.refine_solve_timeout_s:
-                    logger.error("Phase REFINE: no solve after the move.")
-                    self.warn(_("Solve failed!"))
+                    logger.error(
+                        "Phase REFINE: no solve after the move (round %d).",
+                        self._refine_count,
+                    )
+                    if self._refine_count > 0 and not self._sync_stale:
+                        # An earlier round synced the mount to a solve: the
+                        # mount points near the target.
+                        self.warn(_("Refine stopped"))
+                    else:
+                        self.warn(_("Solve failed!"))
                     self.state = MountControlPhases.MOUNT_TRACKING
                     logger.debug("Phase: -> MOUNT_TRACKING")
                     return
