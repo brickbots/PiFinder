@@ -572,6 +572,10 @@ What the PiFinder does to keep the mount safe
      **Connect** on the connection screen.
    - When a goto fails three times, the PiFinder shows **Goto failed!** and stops
      the mount.
+   - When the mount refuses a goto, the PiFinder shows the reason that the mount
+     gives: **Target too low**, **Target too high**, **Outside mount limits** or
+     **Mount parked**.  For another reason it shows **Goto failed!**.  The log keeps
+     the message of the mount.
 
 
 SkySafari and other INDI clients
@@ -613,6 +617,17 @@ Troubleshooting
 
 **Target too low**, **Altitude limit**
    The goto or the move goes below the **Min altitude**.  See **Altitude limit** above.
+   The mount itself can also refuse a goto below its horizon limit.
+
+**Target too high**
+   The object is above the highest altitude of the mount, for example the overhead
+   limit (Elev Max) of an OnStep mount.  The PiFinder reads this limit from the mount
+   and does not send the goto.  The mount can also refuse the goto itself.  Wait until
+   the object is lower, or set a higher limit in the mount.
+
+**Outside mount limits**
+   The mount refused the goto because of one of its own limits, for example a Dec
+   limit, the meridian limit or the limit under the pole.
 
 **Mount connection lost**
    The mount software restarted, for example after a driver fault.  The PiFinder
