@@ -8,6 +8,8 @@ the approach implemented here: A single process that is fed log records using `Q
 """
 
 import multiprocessing.queues
+import os
+import signal
 from pathlib import Path
 from multiprocessing import Queue, Process
 from queue import Empty
@@ -141,6 +143,12 @@ class MultiprocLogging:
         This is started in start().
         """
 
+        # A Ctrl+C reaches the whole process group. The sink ignores it and
+        # writes the shutdown records of the other processes until the end
+        # marker of join() or stop(). It ends too when its parent ends.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        parent = os.getppid()
+
         # To avoid an endless loop, remove handlers from root logger.
         # e.g. if a QueueHandler was inherited from the main process,
         rLogger = logging.getLogger()
@@ -183,6 +191,9 @@ class MultiprocLogging:
                 except Empty:
                     empties += 1
             if empties == nqueues:
+                if os.getppid() != parent:
+                    self._drain(queues)
+                    return
                 sleep(0.1)  # No log messages in any queue, so sleep 100 ms.
 
     @staticmethod
