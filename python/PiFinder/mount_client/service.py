@@ -122,7 +122,8 @@ def apply(
     mount port with a USB connection, else None. Does nothing where the
     marker directory does not exist (not the NixOS image).
 
-    With a USB connection, tell gpsd to close the mount port. Return True
+    With a USB connection, tell gpsd to close the mount port, but not if
+    the auto port has more than one device. Return True
     if a port that exists now goes back to gpsd: that device needs a
     replug. ``candidates`` gives the devices of the auto port
     (mount_settings.auto_port_candidates)."""
@@ -134,6 +135,9 @@ def apply(
     _set_marker(marker_dir / ENABLED_FILE, "" if enabled else None)
     changed = _set_marker(usb_file, new_port)
     new_devices = _devices(new_port, candidates)
-    _release_from_gpsd(new_devices, run)
+    # With more than one device, the auto port does not find the mount
+    # (resolve_usb_port). One of them can be a GPS, so gpsd keeps them.
+    if len(new_devices) == 1:
+        _release_from_gpsd(new_devices, run)
     _systemctl("start" if enabled else "stop", run)
     return changed and bool(_devices(old_port, candidates) - new_devices)

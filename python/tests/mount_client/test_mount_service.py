@@ -116,15 +116,30 @@ def test_gpsd_closes_the_mount_port(tmp_path):
     assert run.removed == [str(device)] * 2
 
 
-def test_gpsd_closes_each_device_of_the_auto_port(tmp_path):
+def test_gpsd_closes_the_only_device_of_the_auto_port(tmp_path):
     markers = tmp_path / "markers"
     markers.mkdir()
-    devices = [str(tmp_path / name) for name in ("ttyACM0", "ttyUSB0")]
-    for device in devices:
+    device = tmp_path / "ttyUSB0"
+    device.touch()
+    run = FakeRun()
+    mount_service.apply(True, "auto", markers, run, lambda: [str(device)])
+    assert run.removed == [str(device)]
+
+
+def test_gpsd_keeps_a_usb_gps_next_to_the_mount(tmp_path):
+    """A mount and a USB GPS without a GPS name are both plugged in."""
+    markers = tmp_path / "markers"
+    markers.mkdir()
+    mount, gps = str(tmp_path / "ttyUSB0"), str(tmp_path / "ttyUSB1")
+    for device in (mount, gps):
         Path(device).touch()
     run = FakeRun()
-    mount_service.apply(True, "auto", markers, run, lambda: devices)
-    assert run.removed == devices
+    # Auto does not know which one is the mount: gpsd keeps both.
+    mount_service.apply(True, "auto", markers, run, lambda: [mount, gps])
+    assert run.removed == []
+    # The user selects the mount port: gpsd closes only that port.
+    mount_service.apply(True, mount, markers, run, lambda: [mount, gps])
+    assert run.removed == [mount]
 
 
 def test_no_gpsd_command_for_a_missing_port(tmp_path):
