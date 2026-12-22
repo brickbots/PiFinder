@@ -439,15 +439,15 @@ def _indi(**changes) -> MountControlIndi:
 
 
 def test_the_setting_is_off_by_default():
-    assert MountSettings().pointing_model == pm.OFF
+    assert MountSettings().pointing_model == mount_settings.MODEL_OFF
     defaults = json.loads((ROOT / "default_config.json").read_text())
-    assert defaults["mount_control_pointing_model"] == pm.OFF
+    assert defaults["mount_control_pointing_model"] == mount_settings.MODEL_OFF
     assert not MountControlBase(Queue(), Queue(), Mock()).pointing_model_enabled()
 
 
 def test_the_model_turns_the_sync_off():
     assert _indi().sync_enabled()
-    mount = _indi(pointing_model=pm.PIFINDER)
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
     assert mount.settings.sync
     assert not mount.sync_enabled()
     _run(mount._process_command({"type": "sync", "ra": 98.0, "dec": 31.0}))
@@ -455,7 +455,7 @@ def test_the_model_turns_the_sync_off():
 
 
 def test_a_change_keeps_the_connection_and_ends_a_build():
-    mount = _indi(pointing_model=pm.PIFINDER)
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
     mount.disconnect_mount = Mock()
     mount.state = PHASES.MOUNT_MODEL_BUILD
     new = MountSettings(True, "Telescope Simulator")
@@ -467,7 +467,7 @@ def test_a_change_keeps_the_connection_and_ends_a_build():
 
 
 def test_a_refused_goto_skips_the_point_only():
-    mount = _indi(pointing_model=pm.PIFINDER)
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
     mount.state = PHASES.MOUNT_MODEL_BUILD
     mount._slewing = True
     mount._slew_failed = "Goto failed!"
@@ -479,9 +479,12 @@ def test_a_refused_goto_skips_the_point_only():
 
 def test_the_web_form():
     form = {"connection": "usb", "baud": "9600"}
-    assert mount_settings.settings_from_form(form).pointing_model == pm.OFF
+    assert (
+        mount_settings.settings_from_form(form).pointing_model
+        == mount_settings.MODEL_OFF
+    )
     on = mount_settings.settings_from_form({**form, "pointing_model": "pifinder"})
-    assert on.pointing_model == pm.PIFINDER
+    assert on.pointing_model == mount_settings.MODEL_PIFINDER
     with pytest.raises(ValueError):
         mount_settings.settings_from_form({**form, "pointing_model": "x"})
 
@@ -490,7 +493,7 @@ def test_the_menu_opens_the_page_that_asks():
     items = {i["name"]: i for i in menu_structure._mount_control_menu["items"]}
     entry = items["Point model"]
     assert entry["config_option"] == "mount_control_pointing_model"
-    assert [i["value"] for i in entry["items"]] == list(pm.CHOICES)
+    assert [i["value"] for i in entry["items"]] == list(mount_settings.MODEL_CHOICES)
     assert items["Build model"]["class"] is UIPointModel
 
 
@@ -529,7 +532,9 @@ def test_a_stopped_build_is_not_a_failed_one():
 
 def test_the_status_page_shows_the_model():
     mount = FakeMount()
-    settings = MountSettings(True, "SAL-33", pointing_model=pm.PIFINDER)
+    settings = MountSettings(
+        True, "SAL-33", pointing_model=mount_settings.MODEL_PIFINDER
+    )
 
     def rows():
         now = time.time()

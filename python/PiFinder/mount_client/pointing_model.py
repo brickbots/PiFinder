@@ -31,12 +31,6 @@ import numpy as np
 logger = logging.getLogger("MountControl")
 
 FILE_NAME = "pointing_model.json"
-# The values of the setting (mount_control_pointing_model).
-OFF = "off"
-PIFINDER = "pifinder"
-MOUNT = "mount"
-CHOICES = (OFF, PIFINDER, MOUNT)
-
 # A build uses at least this many points.
 MIN_POINTS = 4
 # A point with a larger residual than this can be a wrong solve. The fit

@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from PiFinder.mount_client import control_indi, mount_model
-from PiFinder.mount_client import pointing_model as pm
+from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.control import MountControlPhases
 from PiFinder.mount_client.control_indi import MountControlIndi
 from PiFinder.mount_client.settings import MountSettings
@@ -86,7 +86,7 @@ class OnStepClient(Client):
         return True
 
 
-def _mount(client=None, choice=pm.MOUNT) -> MountControlIndi:
+def _mount(client=None, choice=mount_settings.MODEL_MOUNT) -> MountControlIndi:
     shared_state = Mock(spec=SharedStateObj)
     shared_state.location.return_value = Mock(
         lock=True, lat=51.0, lon=4.0, altitude=0.0

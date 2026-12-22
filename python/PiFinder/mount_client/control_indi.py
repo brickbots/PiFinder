@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, List, Optional, Set, Tuple
 
 from PiFinder import config, utils
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
 from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
@@ -1060,13 +1061,13 @@ class MountControlIndi(MountControlBase):
     def sync_enabled(self) -> bool:
         # A sync changes the zero points of the mount: a point model works
         # without syncs.
-        return self.settings.sync and self.settings.pointing_model == pointing_model.OFF
+        return self.settings.sync and self.settings.pointing_model == MODEL_OFF
 
     def pointing_model_enabled(self) -> bool:
-        return self.settings.pointing_model == pointing_model.PIFINDER
+        return self.settings.pointing_model == MODEL_PIFINDER
 
     def model_build_fault(self) -> str:
-        if self.settings.pointing_model != pointing_model.MOUNT:
+        if self.settings.pointing_model != MODEL_MOUNT:
             return super().model_build_fault()
         if mount_model.find_adapter(self.client, self.device) is None:
             return _("Mount has no model")
@@ -1076,7 +1077,7 @@ class MountControlIndi(MountControlBase):
         return self.settings.model
 
     def _build_model(self) -> Generator[None, None, None]:
-        if self.settings.pointing_model != pointing_model.MOUNT:
+        if self.settings.pointing_model != MODEL_MOUNT:
             yield from super()._build_model()
             return
         ready = yield from self._build_mount_model()

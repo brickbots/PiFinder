@@ -19,6 +19,7 @@ import numpy as np
 import pytest
 
 from PiFinder import calc_utils
+from PiFinder.mount_client.settings import MODEL_PIFINDER
 from PiFinder.mount_client import control_indi as mountcontrol_indi
 from PiFinder.mount_client import indi_drivers, pointing_model, track_rates
 from PiFinder.calc_utils import FastAltAz
@@ -1752,7 +1753,7 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
         Queue(),
         shared_state,
         None,
-        replace(SIMULATOR_SETTINGS, pointing_model=pointing_model.PIFINDER),
+        replace(SIMULATOR_SETTINGS, pointing_model=MODEL_PIFINDER),
         indi_port=indi,
     )
     sim = SkySimulator(

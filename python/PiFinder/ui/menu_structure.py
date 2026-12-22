@@ -1,4 +1,5 @@
 from typing import Any
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.catalog_names import catalog_menu_items
 from PiFinder.ui.timeentry import UITimeEntry
@@ -25,7 +26,6 @@ from PiFinder.ui.locationentry import UILocationEntry
 from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
 import PiFinder.ui.callbacks as callbacks
-from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
@@ -145,9 +145,9 @@ _mount_control_menu = {
             "config_option": "mount_control_pointing_model",
             "post_callback": callbacks.mount_settings_changed,
             "items": [
-                {"name": _("Off"), "value": pointing_model.OFF},
-                {"name": "PiFinder", "value": pointing_model.PIFINDER},
-                {"name": _("Mount"), "value": pointing_model.MOUNT},
+                {"name": _("Off"), "value": MODEL_OFF},
+                {"name": "PiFinder", "value": MODEL_PIFINDER},
+                {"name": _("Mount"), "value": MODEL_MOUNT},
             ],
         },
         {

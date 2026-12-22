@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
-from PiFinder.mount_client import pointing_model
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
     UNCONNECTED_PHASES,
@@ -180,7 +180,7 @@ def _pointing_model(info: MountInfo, settings: MountSettings) -> Section:
             (_("Tilt"), f"{model.tilt_deg:.2f}°"),
             (_("Cone"), f"{model.cone_deg:+.2f}°"),
         ]
-    elif settings.pointing_model == pointing_model.PIFINDER:
+    elif settings.pointing_model == MODEL_PIFINDER:
         rows = [(_("Not built"), "")]
     return _("Point model"), rows
 
@@ -195,8 +195,8 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
         (
             _("Point model"),
             {
-                pointing_model.PIFINDER: "PiFinder",
-                pointing_model.MOUNT: _("Mount"),
+                MODEL_PIFINDER: "PiFinder",
+                MODEL_MOUNT: _("Mount"),
             }.get(settings.pointing_model, _("Off")),
         ),
     ]
