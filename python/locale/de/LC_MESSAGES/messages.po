@@ -6930,14 +6930,91 @@ msgid "Build model"
 msgstr "Modell erstellen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:158
-msgid "Start: scope moves"
-msgstr "Start: Teleskop fährt"
+#: PiFinder/mount_client/control_indi.py:1072
+msgid "Mount has no model"
+msgstr "Montierung ohne Modell"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1119
+msgid "Going home"
+msgstr "Fährt zu Home"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:41
+msgid "BUILD MODEL"
+msgstr "MODELL"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:101
+msgid "SCOPE WILL MOVE"
+msgstr "TELESKOP FÄHRT"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:103
+msgid "To {n} places"
+msgstr "An {n} Orte"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:104
+msgid "around the sky"
+msgstr "rund am Himmel"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:105
+msgid "About {n} min"
+msgstr "Etwa {n} min"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:106
+msgid "Check cables"
+msgstr "Kabel prüfen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:110
+msgid "{icon} START  0 CANCEL"
+msgstr "{icon} START  0 ABBR."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:115
+msgid "Point {n}/{total}"
+msgstr "Punkt {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:120
+#: PiFinder/ui/point_model.py:158
+msgid "Please wait"
+msgstr "Bitte warten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:122
+msgid "Moving {angle}"
+msgstr "Fährt {angle}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:124
+msgid "Plate solve"
+msgstr "Plate-Solve"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:126
+msgid "{n} min left"
+msgstr "Noch {n} min"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:136
+#: PiFinder/ui/point_model.py:159
+msgid "0 STOP"
+msgstr "0 STOPP"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:149
+msgid "No new model"
+msgstr "Kein neues Modell"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
-msgid "PiFinder: each goto gets a correction for the tilt and the cone error of the mount. Start Build model in the Mount Control menu of the PiFinder to measure them. PiFinder does not sync the mount in this mode."
-msgstr "PiFinder: Jedes GoTo erhält eine Korrektur für die Neigung und den Konusfehler der Montierung. Starten Sie Modell erstellen im Menü Teleskopsteuerung des PiFinder, um sie zu messen. PiFinder synchronisiert die Montierung in diesem Modus nicht."
+msgid "PiFinder: PiFinder corrects each goto for the tilt and the cone error of the mount. Mount: the mount does this with its own model (OnStep). Start Build model in the Mount Control menu of the PiFinder to measure the errors. With a point model, PiFinder does not sync the mount."
+msgstr "PiFinder: PiFinder korrigiert jedes GoTo für die Neigung und den Konusfehler der Montierung. Montierung: Die Montierung macht das mit ihrem eigenen Modell (OnStep). Starten Sie Modell erstellen im Menü Teleskopsteuerung des PiFinder, um die Fehler zu messen. Mit einem Pointing-Modell synchronisiert PiFinder die Montierung nicht."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py

@@ -180,7 +180,7 @@ def _pointing_model(info: MountInfo, settings: MountSettings) -> Section:
             (_("Tilt"), f"{model.tilt_deg:.2f}°"),
             (_("Cone"), f"{model.cone_deg:+.2f}°"),
         ]
-    elif settings.pointing_model != pointing_model.OFF:
+    elif settings.pointing_model == pointing_model.PIFINDER:
         rows = [(_("Not built"), "")]
     return _("Point model"), rows
 
@@ -194,7 +194,10 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
         (_("Mount sync"), _on_off(settings.sync)),
         (
             _("Point model"),
-            _("Off") if settings.pointing_model == pointing_model.OFF else "PiFinder",
+            {
+                pointing_model.PIFINDER: "PiFinder",
+                pointing_model.MOUNT: _("Mount"),
+            }.get(settings.pointing_model, _("Off")),
         ),
     ]
     if status is not None and status.slew_rate:

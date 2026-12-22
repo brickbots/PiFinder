@@ -81,9 +81,8 @@ On the PiFinder
    - **Tracking**: On (default) or Off (see **Tracking** below).
    - **Mount sync**: On (default) or Off.  Off: the PiFinder never syncs the
      mount (see **Mount sync** below).
-   - **Point model**: Off (default) or PiFinder.  PiFinder: each goto gets a
-     correction for the tilt and the cone error of the mount (see **Point model**
-     below).
+   - **Point model**: Off (default), PiFinder or Mount.  A correction of each goto
+     for the tilt and the cone error of the mount (see **Point model** below).
    - **Build model**: measure the errors of the mount for the point model.
    - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
      below).
@@ -482,16 +481,20 @@ Point model
    To build the model:
 
    #. Put the mount in its place for the night.  Do the polar alignment first.
-   #. Set **Point model** to **PiFinder**.
+   #. Set **Point model** to **PiFinder** or **Mount**.
    #. Point the telescope at the open sky and wait for a plate solve.
-   #. Select **Build model**, then **Start: scope moves**.
+   #. Select **Build model**.  The page tells how many places the telescope goes to
+      and how long it takes.
+   #. Press **SQUARE** to start.  The telescope does not move before that.
 
    .. warning::
       The telescope goes one time around the sky.  Make sure that it can move
       freely and that the cables are long enough.  Press **0** to stop the mount.
 
    The mount goes to six places between 35° and 65° altitude, and the PiFinder
-   takes a plate solve at each one.  The band shows **MODEL 3/6**.  A place without
+   takes a plate solve at each one.  The page shows the place (**Point 3/6**), the
+   distance to it and the minutes left.  When you leave the page, the build goes on,
+   and the band of the mount page shows **MODEL 3/6**.  A place without
    a plate solve, for example behind a tree, gets a second try 15° higher.  At the
    end the PiFinder shows **Model ready**.  With fewer than four good points, or
    when the points do not agree, it shows **Model failed** and keeps the last
@@ -499,6 +502,22 @@ Point model
 
    The **Mount** status page shows the number of points, the mean error, the tilt
    and the cone error.
+
+   With **Point model** at **Mount**, the mount calculates and keeps the model.  This
+   works with OnStep and OnStepX.  With another mount, the PiFinder shows **Mount
+   has no model**.  The build differs in these points:
+
+   - The mount first goes to its home position, because OnStep starts its model
+     there.  Set the home position correctly before you build.
+   - The start removes the old model of the mount.
+   - The mount needs all its points.  When a place has no plate solve, the PiFinder
+     gives the last place a second time.
+   - One minute after the build, the PiFinder stores the model in the mount.  OnStep
+     loads a stored model at an unpark.  Park the mount before you switch it off.
+   - After a stop or **Model failed**, the mount can wait for more points.  Build the
+     model again.
+
+   These rules apply to the model of the PiFinder:
 
    - The model stays for 12 hours, also after a restart of the PiFinder or of the
      mount.  Build a new model when you move the mount.

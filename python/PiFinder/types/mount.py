@@ -31,6 +31,24 @@ ROTATION_FAILED = "failed"
 PIER_EAST = "PIER_EAST"
 PIER_WEST = "PIER_WEST"
 
+# The state of the last build of a point model (ModelBuild.state).
+BUILD_RUNNING = "running"
+BUILD_DONE = "done"
+BUILD_FAILED = "failed"
+BUILD_STOPPED = "stopped"
+
+
+@dataclass(frozen=True)
+class ModelBuild:
+    """The last build of a point model. ``point`` counts from 1 to
+    ``total``, and is 0 before the first goto. ``ends_at`` is the estimated
+    time.time() of the end."""
+
+    state: str
+    point: int = 0
+    total: int = 0
+    ends_at: float = 0.0
+
 
 @dataclass(frozen=True)
 class MountStatus:
@@ -60,7 +78,8 @@ class MountStatus:
     ``rotation`` is its state (ROTATION_*), empty before the first one.
     ``altaz`` is True when the driver reports an alt-az mount.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
-    not report it.
+    not report it. ``build`` is the last build of a point model, None
+    before the first one.
     """
 
     phase: str
@@ -84,6 +103,7 @@ class MountStatus:
     rotation: str = ""
     altaz: bool = False
     pier_side: str = ""
+    build: Optional[ModelBuild] = None
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now

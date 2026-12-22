@@ -6,6 +6,7 @@ from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.mount_status import UIMountStatus
+from PiFinder.ui.point_model import UIPointModel
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
 from PiFinder.ui.data_packs import UIDataPacks
@@ -136,7 +137,8 @@ _mount_control_menu = {
         },
         {
             # PiFinder: each goto gets a correction for the tilt and the
-            # cone error of the mount. "Build model" measures them.
+            # cone error of the mount. Mount: the mount has its own model.
+            # "Build model" measures the points of both.
             "name": _("Point model"),
             "class": UITextMenu,
             "select": "single",
@@ -145,20 +147,14 @@ _mount_control_menu = {
             "items": [
                 {"name": _("Off"), "value": pointing_model.OFF},
                 {"name": "PiFinder", "value": pointing_model.PIFINDER},
+                {"name": _("Mount"), "value": pointing_model.MOUNT},
             ],
         },
         {
-            # The telescope moves around the whole sky, so a second menu
-            # asks first.
+            # The telescope moves around the whole sky, so the page asks
+            # first.
             "name": _("Build model"),
-            "class": UITextMenu,
-            "select": "single",
-            "items": [
-                {
-                    "name": _("Start: scope moves"),
-                    "callback": callbacks.mount_build_model,
-                },
-            ],
+            "class": UIPointModel,
         },
         {
             # Auto: the lunar rate for the Moon, sidereal for the rest.

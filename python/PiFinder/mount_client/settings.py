@@ -78,7 +78,8 @@ class MountSettings:
     off: PiFinder never syncs the mount. It keeps a pointing offset from
     the plate solves and adds it to each goto, so a pointing model in the
     mount (for example TPoint) does not change. ``pointing_model`` is
-    pointing_model.OFF or PIFINDER. With PIFINDER, PiFinder corrects each
+    pointing_model.OFF, PIFINDER or MOUNT. With MOUNT, PiFinder builds the
+    model inside the mount, and then does not sync it. With PIFINDER, PiFinder corrects each
     goto for the tilt and the cone error of the mount, and never syncs the
     mount.
     """

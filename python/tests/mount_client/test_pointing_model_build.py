@@ -10,6 +10,14 @@ from unittest.mock import Mock
 
 import pytest
 
+from PiFinder.ui import menu_structure
+from PiFinder.ui.point_model import UIPointModel
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ModelBuild,
+)
 from PiFinder.mount_client import pointing_model as pm
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.control import MountControlBase, MountControlPhases
@@ -380,18 +388,45 @@ def test_the_web_form():
         mount_settings.settings_from_form({**form, "pointing_model": "x"})
 
 
-def test_the_menu_and_its_command():
-    from PiFinder.ui import callbacks, menu_structure
-
+def test_the_menu_opens_the_page_that_asks():
     items = {i["name"]: i for i in menu_structure._mount_control_menu["items"]}
     entry = items["Point model"]
     assert entry["config_option"] == "mount_control_pointing_model"
     assert [i["value"] for i in entry["items"]] == list(pm.CHOICES)
-    start = items["Build model"]["items"][0]
-    module = Mock(command_queues={"mountcontrol": Queue()})
-    start["callback"](module)
-    assert start["callback"] is callbacks.mount_build_model
-    assert module.command_queues["mountcontrol"].get_nowait() == {"type": "build_model"}
+    assert items["Build model"]["class"] is UIPointModel
+
+
+def test_the_status_tells_the_place_and_the_time_left():
+    assert len(pm._PLAN) == pm.PLAN_POINTS
+    mount = FakeMount()
+    assert mount.mount_status(time.time()).build is None
+    seen = []
+    show = mount._show_build_point
+
+    def record(number, total):
+        show(number, total)
+        seen.append(mount.mount_status(time.time()).build)
+
+    mount._show_build_point = record
+    _build(mount)
+    assert [(b.state, b.point, b.total) for b in seen] == [
+        (BUILD_RUNNING, n, 6) for n in range(1, 7)
+    ]
+    assert seen[0].ends_at - time.time() == pytest.approx(6 * pm.PLACE_SECS, abs=20)
+    # The places so far were quick, so the time left becomes short.
+    assert seen[-1].ends_at < seen[0].ends_at
+    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE)
+
+
+def test_a_stopped_build_is_not_a_failed_one():
+    mount = FakeMount()
+    # As the INDI driver does: a stop that was sent calls mount_stopped().
+    mount.stop_mount = Mock(side_effect=lambda: mount.mount_stopped() or True)
+    _run(mount._process_command({"type": "build_model"}))
+    assert mount.mount_status(time.time()).build.state == BUILD_RUNNING
+    _run(mount._process_command({"type": "stop_movement"}))
+    mount.stop_mount.assert_called()
+    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_STOPPED)
 
 
 def test_the_status_page_shows_the_model():

@@ -238,14 +238,6 @@ def mount_reconnect(ui_module: UIModule) -> None:
     ui_module.message(_("Reconnecting"), 1)
 
 
-def mount_build_model(ui_module: UIModule) -> None:
-    """Measure the points of the pointing model. The mount process checks if
-    it can start, and shows the progress."""
-    mount_queue = ui_module.command_queues.get("mountcontrol")
-    if mount_queue is not None:
-        mount_queue.put({"type": "build_model"})
-
-
 def mount_reset_step(ui_module: UIModule) -> None:
     """Set the manual move step of the mount to 20 % of the true field of
     view of the eyepiece, as the mount page does when it opens."""

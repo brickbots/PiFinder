@@ -6,7 +6,7 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 
 ## Decision
 
-- **PiFinder calculates the model, and the setting "Point model" selects it.** The values are `off` (default) and `pifinder`. The model needs only a goto and the position that the mount reports, so it works with each driver.
+- **PiFinder calculates the model, and the setting "Point model" selects it.** The values are `off` (default), `pifinder` and `mount`. The PiFinder model needs only a goto and the position that the mount reports, so it works with each driver.
 - **With the PiFinder model, PiFinder never syncs the mount.** A sync changes the zero points that the model measured.
 - **The model has the terms of the mount geometry**: two index errors, two tilt angles, the cone error, the error between the axes, and a fixed declination shift. Some drivers keep a sync as a fixed shift, which does not change its sign at a pier flip.
 - **Each term has a usual size in the fit.** With few points, a term that the points do not show stays near zero. The fit does not become unstable.
@@ -14,9 +14,12 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 - **The fit drops at most one wrong point.** A model with fewer than four points or an RMS above 0.5° is not used.
 - **A later solve changes only the index errors.** Above 0.5° the change is permanent: the mount restarted, or another program did a sync. Below it, the change applies near that solve only.
 - **A stored model is valid for 12 hours, and an RA rotation of the polar alignment removes it.** PiFinder cannot see that the tripod moved.
+- **`mount` builds the model inside the mount, only when the user asks for it.** An adapter for each driver type does this. OnStep is the first one. PiFinder finds the control from the INDI properties of the driver, not from a list of mounts.
+- **The telescope does not move before the user presses SQUARE.** The page tells how many places there are and how long it takes. During the build it shows the place and the time left.
 
 ## Considered options
 
+- **Hide the value `mount` for other drivers (rejected).** The menu is fixed, and the driver is not known without a connection. The build says that the mount has no model.
 - **Only the model of the mount controller (rejected).** It works with a few drivers only.
 - **The INDI alignment subsystem (rejected).** Few drivers use it, and it has no control over which syncs become points.
 - **Learn the model from the normal gotos (postponed).** It needs no build, but the points are often in one part of the sky.

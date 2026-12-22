@@ -34,6 +34,11 @@ from PiFinder.mount_client.target_follow import (
 )
 from PiFinder.state import SharedStateObj
 from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ModelBuild,
     PIER_EAST,
     PIER_WEST,
     ROTATION_DONE,
@@ -747,6 +752,10 @@ class MountControlBase:
         # The last exact sidereal time: (time, longitude, degrees).
         self._sidereal: Optional[tuple[datetime.datetime, float, float]] = None
         # The point of a running build (from 1), and how many there are.
+        self._build_started = 0.0
+        self._build_ends_at = 0.0
+        # BUILD_*, or empty before the first build.
+        self._build_result = ""
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -939,6 +948,11 @@ class MountControlBase:
         subclasses."""
         return False
 
+    def model_build_fault(self) -> str:
+        """Why no model build is possible with this setting and this mount,
+        or "" if it is possible. Override in subclasses."""
+        return "" if self.pointing_model_enabled() else _("Model is off")
+
     def model_key(self) -> str:
         """The mount that a stored model belongs to. Override in
         subclasses."""
@@ -1086,8 +1100,9 @@ class MountControlBase:
 
     def _start_model_build(self) -> None:
         """Check that a build is possible, and start it."""
-        if not self.pointing_model_enabled():
-            self.warn(_("Model is off"))
+        fault = self.model_build_fault()
+        if fault:
+            self.warn(fault)
             return
         location = self.shared_state.location()
         if location is None or not location.lock:
@@ -1112,6 +1127,12 @@ class MountControlBase:
         self._set_track_rate(track_rates.SIDEREAL)
         self._build_point_number = 0
         self._build_point_count = 0
+        self._build_started = time.time()
+        self._build_ends_at = (
+            self._build_started + pointing_model.PLAN_POINTS * pointing_model.PLACE_SECS
+        )
+        # A build that does not get to its end is a stopped one.
+        self._build_result = BUILD_STOPPED
         # The first point uses a solve from after a new location or time of
         # the mount.
         self._refine_after = time.time()
@@ -1120,40 +1141,42 @@ class MountControlBase:
 
     def _wait_build_solve(
         self,
-    ) -> Generator[None, None, Optional[pointing_model.Point]]:
+    ) -> Generator[None, None, Optional[tuple[float, float]]]:
         """Wait for a plate solve from after _refine_after, with the mount
-        settled after its last move. Return the point, or None when no solve
-        comes in time."""
+        settled after its last move. Return its RA and Dec, or None when no
+        solve comes in time."""
         deadline = time.monotonic() + self.refine_solve_timeout_s
         while True:
             solve = self.latest_solve()
-            frame = self._mount_frame()
             if (
                 solve is not None
                 and solve[2]
                 >= max(self._refine_after, self._last_motion + self.refine_settle_s)
-                and frame is not None
                 and not self.is_mount_moving()
             ):
-                self.align(solve[0], solve[1])
-                return self._model_point(frame, solve[0], solve[1])
+                return solve[0], solve[1]
             if time.monotonic() > deadline:
                 return None
             yield
 
-    def _build_point(
-        self, points: list[pointing_model.Point], az: float, alt: float
-    ) -> Generator[None, None, Optional[pointing_model.Point]]:
-        """Go to one place in the sky and measure there. The model of the
-        points up to now aims the goto. Return None when the mount does not
-        reach the place, or without a solve."""
+    def _build_visit(
+        self,
+        az: float,
+        alt: float,
+        points: Optional[list[pointing_model.Point]] = None,
+    ) -> Generator[None, None, Optional[tuple[float, float]]]:
+        """Go to one place in the sky and wait for a solve there. Return its
+        RA and Dec, or None when the mount does not reach the place, or
+        without a solve. With points, their model aims the goto."""
         frame = self._mount_frame()
         if frame is None:
             return None
         horizon = pointing_model.Frame(True, frame.lat, frame.lst)
         self.target_ra, self.target_dec = horizon.to_radec(az, alt)
-        model = pointing_model.fit(points, frame.altaz)
-        target = self._model_to_mount(model, frame, self.target_ra, self.target_dec)
+        target = (self.target_ra, self.target_dec)
+        if points:
+            model = pointing_model.fit(points, frame.altaz)
+            target = self._model_to_mount(model, frame, *target)
         logger.info("Pointing model: goto azimuth %.0f°, altitude %.0f°", az, alt)
         self._build_goto_failed = False
         self.target_reached = False
@@ -1169,6 +1192,38 @@ class MountControlBase:
         self.target_reached = False
         self._refine_after = time.time() + self.refine_settle_s
         return (yield from self._wait_build_solve())
+
+    def _build_place(
+        self,
+        az: float,
+        alt: float,
+        high: float,
+        points: Optional[list[pointing_model.Point]] = None,
+    ) -> Generator[None, None, Optional[tuple[float, float]]]:
+        """The solve at one place of the plan (_build_visit), with a second
+        try at a higher altitude, up to ``high``."""
+        for try_alt in sorted({alt, min(alt + MODEL_RETRY_UP_DEG, high)}):
+            solve = yield from self._build_visit(az, try_alt, points)
+            if solve is not None:
+                return solve
+            logger.warning(
+                "Pointing model: no point at azimuth %.0f°, altitude %.0f°",
+                az,
+                try_alt,
+            )
+        return None
+
+    def _show_build_point(self, number: int, total: int) -> None:
+        self._build_point_number, self._build_point_count = number, total
+        # The places up to now tell how long the next ones take.
+        now = time.time()
+        place_s = pointing_model.PLACE_SECS
+        if number == 1:
+            self._build_started = now
+        else:
+            place_s = (now - self._build_started) / (number - 1)
+        self._build_ends_at = now + place_s * (total - number + 1)
+        self.notify(_("Model point {n}/{total}").format(n=number, total=total))
 
     def _build_altitudes(self) -> tuple[float, float]:
         """The lowest and the highest altitude of the build points."""
@@ -1186,31 +1241,24 @@ class MountControlBase:
         first = yield from self._wait_build_solve()
         frame = self._mount_frame()
         if first is None or frame is None:
+            self._build_result = BUILD_FAILED
             self.warn(_("No solve"))
             self.state = MountControlPhases.MOUNT_TRACKING
             return
-        points = [first]
-        start_az = first.a
-        if not frame.altaz:
-            horizon = pointing_model.Frame(True, frame.lat, frame.lst)
-            start_az = horizon.from_radec(*frame.to_radec(first.a, first.b))[0]
+        self.align(*first)
+        points = [self._model_point(frame, *first)]
+        horizon = pointing_model.Frame(True, frame.lat, frame.lst)
+        start_az, _alt = horizon.from_radec(*first)
         low, high = self._build_altitudes()
         german = self.mount_type() == "EQ_GEM"
         plan = pointing_model.plan(start_az, frame, low, high, german)
-        self._build_point_count = len(plan)
         for number, (az, alt) in enumerate(plan, start=1):
-            self._build_point_number = number
-            self.notify(_("Model point {n}/{total}").format(n=number, total=len(plan)))
-            for try_alt in sorted({alt, min(alt + MODEL_RETRY_UP_DEG, high)}):
-                point = yield from self._build_point(points, az, try_alt)
-                if point is not None:
-                    points.append(point)
-                    break
-                logger.warning(
-                    "Pointing model: no point at azimuth %.0f°, altitude %.0f°",
-                    az,
-                    try_alt,
-                )
+            self._show_build_point(number, len(plan))
+            solve = yield from self._build_place(az, alt, high, points)
+            now = self._mount_frame()
+            if solve is not None and now is not None:
+                self.align(*solve)
+                points.append(self._model_point(now, *solve))
         model = pointing_model.fit(points, frame.altaz)
         logger.info(
             "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°",
@@ -1222,12 +1270,14 @@ class MountControlBase:
         self.state = MountControlPhases.MOUNT_TRACKING
         dt = self.shared_state.datetime()
         if not pointing_model.usable(model) or dt is None:
+            self._build_result = BUILD_FAILED
             self.warn(_("Model failed"))
             return
         self._model = dataclasses.replace(model, created=dt.timestamp())
         self._model_age_unknown = False
         self._model_shift = (0.0, 0.0)
         self.model_store.save(self.model_key(), self._model)
+        self._build_result = BUILD_DONE
         self.notify(_("Model ready"))
 
     def sync_setting_changed(self) -> None:
@@ -2149,7 +2199,19 @@ class MountControlBase:
             ),
             altaz=self.is_altaz(),
             pier_side=self.pier_side(),
+            build=self._model_build(),
         )
+
+    def _model_build(self) -> Optional[ModelBuild]:
+        """The last build of a point model, for the status."""
+        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            return ModelBuild(
+                BUILD_RUNNING,
+                self._build_point_number,
+                self._build_point_count,
+                self._build_ends_at,
+            )
+        return ModelBuild(self._build_result) if self._build_result else None
 
     def publish_status(self) -> None:
         """Write the status to the shared state when it changed (see
@@ -2175,6 +2237,7 @@ class MountControlBase:
             status.rotation,
             status.altaz,
             status.pier_side,
+            status.build,
         )
         age = now - self._status_written
         # The distance changes at each position update.

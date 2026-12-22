@@ -34,7 +34,8 @@ FILE_NAME = "pointing_model.json"
 # The values of the setting (mount_control_pointing_model).
 OFF = "off"
 PIFINDER = "pifinder"
-CHOICES = (OFF, PIFINDER)
+MOUNT = "mount"
+CHOICES = (OFF, PIFINDER, MOUNT)
 
 # A build uses at least this many points.
 MIN_POINTS = 4
@@ -61,6 +62,10 @@ _USUAL_DEG = np.array([1000.0, 90.0, 5.0, 5.0, 2.0, 0.3, 2.0])
 _PLAN = ((30, 0.0), (90, 1.0), (150, 0.5), (210, 0.0), (270, 1.0), (330, 0.5))
 PLAN_LOW_DEG = 35.0
 PLAN_HIGH_DEG = 65.0
+# The number of points, and the usual time for one: the goto, the settle time
+# and the plate solve.
+PLAN_POINTS = 6
+PLACE_SECS = 40.0
 # An equatorial mount gets no point nearer than this to the pole or to the
 # meridian (degrees of declination and of hour angle).
 _POLE_GAP_DEG = 10.0
