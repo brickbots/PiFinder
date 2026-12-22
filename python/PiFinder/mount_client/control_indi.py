@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, List, Optional, Set, Tuple
 
 from PiFinder import config, utils
-from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
 from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
@@ -1080,7 +1080,7 @@ class MountControlIndi(MountControlBase):
         return self._syncs_wanted() and not self._alignment_open
 
     def _syncs_wanted(self) -> bool:
-        return self.settings.sync and self.settings.pointing_model == MODEL_OFF
+        return self.settings.sync and self.settings.sync_used
 
     def _check_alignment(self) -> None:
         """Note if the mount has an open alignment. PiFinder then uses its

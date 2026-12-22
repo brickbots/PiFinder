@@ -241,6 +241,14 @@ def test_the_report_shows_the_offset_and_the_setting():
     assert rows["Settings"]["Mount sync"] == "Off"
 
 
+@pytest.mark.parametrize("model", ["pifinder", "mount"])
+def test_the_report_tells_that_a_point_model_does_not_use_the_sync(model):
+    settings = MountSettings(True, "SAL-33", sync=True, pointing_model=model)
+    sections = report_sections(None, None, settings)
+    rows = {section.header: dict(section.rows) for section in sections}
+    assert rows["Settings"]["Mount sync"] == "Not used"
+
+
 def test_a_follow_starts_with_the_offset(monkeypatch):
     mount = _mount()
     mount._pointing_offset = ERROR

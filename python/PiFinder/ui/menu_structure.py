@@ -175,6 +175,7 @@ _mount_control_menu = {
             "class": UITextMenu,
             "select": "single",
             "config_option": "mount_control_sync",
+            "not_used_callback": callbacks.mount_sync_not_used,
             "post_callback": callbacks.mount_settings_changed,
             "items": [
                 {"name": _("Off"), "value": False},

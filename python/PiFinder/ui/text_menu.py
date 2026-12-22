@@ -170,6 +170,10 @@ class UITextMenu(UIModule):
                     fill=color,
                     width=max(1, half // 3),
                 )
+        elif mark.kind is menu_marks.Kind.NOT_USED:
+            self.draw.line(
+                (left, middle, right, middle), fill=color, width=max(1, half // 3)
+            )
         else:
             # Two triangles: up and down.
             centre = left + half
@@ -239,6 +243,8 @@ class UITextMenu(UIModule):
             # I18N: translate item for display, add suffix
             text = _(item_text) + suffix
             mark = self._mark(item_def)
+            if mark == menu_marks.NOT_USED:
+                row = replace(row, brightness=row.brightness // 2)
             font = row.font
             if mark is not None:
                 if mark.kind is menu_marks.Kind.VALUE and (
@@ -315,6 +321,10 @@ class UITextMenu(UIModule):
         """
         selected_item = self._menu_items[self._current_item_index]
         selected_item_definition = self.get_item(selected_item)
+
+        if reason := menu_marks.not_used_reason(selected_item_definition, self):
+            self.message(reason, 2)
+            return
 
         # Is there a callback?
         if selected_item_definition is not None and selected_item_definition.get(
