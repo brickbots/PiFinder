@@ -99,8 +99,21 @@ _NIGHT_CONE_DEG = 0.3
 # A solve nearer than this to the last point, and sooner, is no new point.
 _NEAR_DEG = 2.0
 _NEAR_S = 600.0
+# Nearer than this to a pole of the axes (the zenith of an alt-az mount), a small
+# tilt changes the angle a by any amount. A solve there is no point.
+_POLE_DEG = 5.0
 # The last points, for the RMS distance.
 _KEPT_POINTS = 20
+# The first points of a setup are fitted together. The slopes of the terms
+# depend on the terms, and the first guess can be some degrees off. After this
+# many points the slopes are good, and each new point is a single update.
+_EARLY_POINTS = 12
+_FIT_ROUNDS = 12
+# With this many early points, one wrong point shows. It goes when the squared
+# error of the fit is large, and is this many times smaller without the point.
+_CHECK_POINTS = 5
+_WRONG_COST = 100.0
+_WRONG_RATIO = 4.0
 # The places for the expected error: a and b in degrees.
 _GRID_ALTAZ = [(a, b) for a in (-180, -90, 0, 90) for b in (30.0, 50.0, 68.0)]
 # For a site north of the equator. The declinations change their sign south.
@@ -121,6 +134,11 @@ class ModelLearner:
         # The unix time of the last point.
         self.learned = 0.0
         self._last: list[Point] = []
+        # The terms and the covariance before the early points, and these
+        # points. None after a load or after the last early point.
+        self._before: Optional[tuple[np.ndarray, np.ndarray]] = None
+        self._early: list[Point] = []
+        self._start_early()
         self._expected: Optional[float] = None
 
     def copy(self) -> "ModelLearner":
@@ -174,7 +192,18 @@ class ModelLearner:
         self._x[_SETUP] = 0.0
         self.points = 0
         self._last = []
+        self._start_early()
         self._expected = None
+
+    def forget_early(self) -> None:
+        """Go back to the terms before the early points."""
+        if self._before is not None:
+            self._x, self._cov = self._before[0].copy(), self._before[1].copy()
+
+    def _start_early(self) -> None:
+        """The next points are early points: fit them together."""
+        self._before = (self._x.copy(), self._cov.copy())
+        self._early = []
 
     def _reopen(self, terms: list[int], size: np.ndarray) -> None:
         """Make terms unsure by ``size``, without a link to other terms."""
@@ -201,9 +230,12 @@ class ModelLearner:
 
     def learn(self, point: Point, now: float) -> bool:
         """Learn from a point at the unix time ``now``. False when it is at
-        the place of the last point and tells nothing new."""
+        the place of the last point and tells nothing new, or near a pole of
+        the axes."""
         values = (point.a, point.b, point.mount_a, point.mount_b)
         if not all(math.isfinite(v) for v in values):
+            return False
+        if abs(point.b) > 90.0 - _POLE_DEG:
             return False
         if self.stale(now):
             self._new_night(point)
@@ -225,7 +257,9 @@ class ModelLearner:
         elif distance > _DOUBT and self._is_unusual(off):
             self._cov[_SETUP, _SETUP] += _DOUBT_SETUP_DEG**2
             self._cov[_CONE, _CONE] += _DOUBT_CONE_DEG**2
+            self._start_early()
         self._update(point, noise)
+        self._fit_early(point)
         self.points += 1
         self.learned = now
         self._last = [*self._last, point][-_KEPT_POINTS:]
@@ -257,12 +291,24 @@ class ModelLearner:
         self._cov[_CONE, _CONE] += _NIGHT_CONE_DEG**2
         self.points = 0
         self._last = []
+        self._start_early()
         self._expected = None
 
     def _moved(self, point: Point) -> None:
         """The mount moved or restarted, or the solve is wrong. Move only the
         zero points to the point. The tilt is less sure: the next points
-        tell if it changed. The next solve corrects a wrong one."""
+        tell if it changed. The next solve corrects a wrong one.
+
+        With only some early points, one of them can be wrong, and it can have
+        spoiled each term. The model then starts again from the terms before
+        them. More points confirm each other (_fit_early)."""
+        if self._before is not None and len(self._early) < _CHECK_POINTS:
+            logger.info("Pointing model: the early points do not fit, new start")
+            self.forget_early()
+            self.new_setup()
+            self._x[_ZEROS] += self.model.shift_at(point)
+            self._x[_ZEROS[0]] = wrap180(self._x[_ZEROS[0]])
+            return
         shift = self.model.shift_at(point)
         logger.info("Pointing model: the mount moved, %.2f° %.2f°", *shift)
         self._x[_ZEROS] += shift
@@ -271,6 +317,7 @@ class ModelLearner:
         self._reopen(_ZEROS, _USUAL[_ZEROS])
         self._reopen(_TILTS, tilt)
         self._last = []
+        self._start_early()
 
     def _update(self, point: Point, noise: np.ndarray) -> None:
         start = self._x.copy()
@@ -287,6 +334,76 @@ class ModelLearner:
         rest = np.eye(len(x)) - gain @ slope
         self._x = x
         self._cov = rest @ self._cov @ rest.T + gain @ noise @ gain.T
+
+    def _fit_early(self, point: Point) -> None:
+        """Fit the early points together, with the terms before them. The
+        slopes are then those of the result, not those of each first guess."""
+        if self._before is None:
+            return
+        self._early.append(point)
+        if len(self._early) > _EARLY_POINTS:
+            self._before = None
+            self._early = []
+            return
+        if len(self._early) < 2:
+            return
+        cost, x, normal = self._fit_points(self._early)
+        if cost > _WRONG_COST and len(self._early) >= _CHECK_POINTS:
+            trials = []
+            for wrong in self._early:
+                rest = [p for p in self._early if p is not wrong]
+                trials.append((*self._fit_points(rest), wrong))
+            trial = min(trials, key=lambda t: t[0])
+            if trial[0] < cost / _WRONG_RATIO:
+                _cost, x, normal, wrong = trial
+                logger.info("Pointing model: a wrong early point is out")
+                self._early = [p for p in self._early if p is not wrong]
+                self._last = [p for p in self._last if p is not wrong]
+                self.points -= 1
+        self._x = x
+        self._x[_ZEROS[0]] = wrap180(self._x[_ZEROS[0]])
+        self._cov = np.linalg.inv(normal)
+
+    def _fit_points(self, points: list[Point]) -> tuple[float, np.ndarray, np.ndarray]:
+        """The best fit of these points with the terms before them: the cost,
+        the terms and the normal matrix."""
+        assert self._before is not None
+        start, cov = self._before
+        weight = np.linalg.inv(cov)
+        # A first point near a pole of the axes can give a wrong azimuth: the
+        # second start uses the point that is the farthest from a pole.
+        sure = min(points, key=lambda p: abs(p.b))
+        guess = start.copy()
+        guess[_ZEROS] += self._model(guess).shift_at(sure)
+        starts = (self._x, guess)
+        fits = [self._fit(points, x, start, weight) for x in starts]
+        return min(fits, key=lambda fit: fit[0])
+
+    def _fit(
+        self,
+        points: list[Point],
+        x: np.ndarray,
+        start: np.ndarray,
+        weight: np.ndarray,
+    ) -> tuple[float, np.ndarray, np.ndarray]:
+        """Least squares from the guess ``x``: the cost, the terms and the
+        normal matrix."""
+        for _round in range(_FIT_ROUNDS):
+            normal = weight.copy()
+            away = x - start
+            away[_ZEROS[0]] = wrap180(away[_ZEROS[0]])
+            side = -weight @ away
+            cost = float(away @ weight @ away)
+            for point in points:
+                off, slope = self._compare(x, point)
+                normal += slope.T @ slope / _NOISE_DEG**2
+                side += slope.T @ off / _NOISE_DEG**2
+                cost += float(off @ off) / _NOISE_DEG**2
+            step = np.linalg.solve(normal, side)
+            if float(np.max(np.abs(step))) < _STEP_DEG:
+                break
+            x = x + step
+        return cost, x, normal
 
     def to_dict(self) -> dict:
         return {
@@ -317,6 +434,10 @@ class ModelLearner:
         ):
             raise ValueError("values are not finite")
         learner._cov = cov
+        if learner.points:
+            learner._before = None
+        else:
+            learner._start_early()
         return learner
 
 
@@ -324,8 +445,10 @@ def learner_of(
     points: Sequence[Point], known: ModelLearner, now: float
 ) -> ModelLearner:
     """The learner after a build: a new setup of a mount whose other terms
-    are known, with these points."""
+    are known, with these points. The points of a build are better than the
+    first points of the setup before it, so those do not count."""
     learner = known.copy()
+    learner.forget_early()
     learner.new_setup()
     for point in points:
         learner.learn(point, now)
