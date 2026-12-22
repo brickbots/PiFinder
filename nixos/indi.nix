@@ -5,7 +5,10 @@ let
   # in the file. The first argument is "vendor=" and the USB vendor id of
   # the tty. The other arguments are its device node and its links,
   # relative to /dev. With "auto" in the file, every USB serial tty is the
-  # mount port, except a u-blox GPS (USB vendor id 1546).
+  # mount port, except a u-blox GPS (USB vendor id 1546) and a device with
+  # a GPS word in its by-id name (GPS_WORDS in mount_client/settings.py).
+  # Other links do not count: gpsd gives a link "gps0" to each bridge that
+  # it claims.
   mountPort = pkgs.writeShellScript "pifinder-mount-port" ''
     vendor=''${1#vendor=}
     shift
@@ -13,6 +16,12 @@ let
     [ -n "$port" ] || exit 0
     if [ "$port" = auto ]; then
       [ "$vendor" = 1546 ] && exit 0
+      shopt -s nocasematch
+      for name in "$@"; do
+        case "$name" in
+          *serial/by-id/*u-blox* | *serial/by-id/*gps* | *serial/by-id/*gnss*) exit 0 ;;
+        esac
+      done
       echo PIFINDER_MOUNT_PORT=1
       exit 0
     fi
@@ -116,11 +125,15 @@ in
     #   name or link, so gpsd never probes the mount. A GPS on any other
     #   port still goes to gpsd. With the port "auto", PiFinder finds the
     #   mount at each connect, so the rule keeps gpsd off every USB serial
-    #   tty except a u-blox GPS. The file persists, so the rule also holds
+    #   tty except a GPS with a GPS name. After a good connect, the file has
+    #   the link of the mount device, and gpsd gets all other ports. The
+    #   file persists, so the rule also holds
     #   at boot, before PiFinder starts. udev applies the rule only at
     #   plug-in, so gpsd can already hold the port, for example after a boot
     #   with mount control off. When mount control starts, PiFinder tells
-    #   gpsd to close the mount port (gpsdctl remove, sudo rule below).
+    #   gpsd to close the mount port (gpsdctl remove, sudo rules below).
+    #   The search for the mount port listens on the devices. It gives a
+    #   device that sends GPS data to gpsd (gpsdctl add).
     networking.modemmanager.enable = false;
     services.udev.extraRules = ''
       ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyUSB*|ttyACM*", TEST=="/var/lib/pifinder/mount/usb", IMPORT{program}="${mountPort} vendor=$env{ID_VENDOR_ID} $devnode $links"
@@ -136,6 +149,7 @@ in
       commands = [
         { command = "/run/current-system/sw/bin/systemctl start indiserver.service"; options = [ "NOPASSWD" ]; }
         { command = "/run/current-system/sw/bin/systemctl stop indiserver.service"; options = [ "NOPASSWD" ]; }
+        { command = "/run/current-system/sw/sbin/gpsdctl add /dev/tty*"; options = [ "NOPASSWD" ]; }
         { command = "/run/current-system/sw/sbin/gpsdctl remove /dev/tty*"; options = [ "NOPASSWD" ]; }
       ];
     }];
