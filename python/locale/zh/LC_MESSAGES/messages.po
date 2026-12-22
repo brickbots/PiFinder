@@ -7136,6 +7136,139 @@ msgid "Try an open place"
 msgstr "请找开阔处"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1302
+#: PiFinder/mount_client/control_indi.py:1188
+msgid "Too few solves"
+msgstr "解析太少"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1306
+msgid "Error too large"
+msgstr "误差太大"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1150
+msgid "Mount not at home"
+msgstr "赤道仪未归位"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1167
+#: PiFinder/mount_client/control_indi.py:1173
+msgid "Mount did not start"
+msgstr "赤道仪未开始"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1181
+#: PiFinder/mount_client/control_indi.py:1200
+msgid "Mount refused point"
+msgstr "赤道仪拒绝该点"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:206
+msgid "Done"
+msgstr "完成"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:210
+msgid "Last build"
+msgstr "上次建模"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:212
+msgid "Reason"
+msgstr "原因"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:214
+msgid "Ended"
+msgstr "结束"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:215
+msgid "Solved"
+msgstr "已解析"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:230
+msgid "Ready"
+msgstr "就绪"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:232
+msgid "Too old"
+msgstr "已过期"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:235
+msgid "Not known"
+msgstr "未知"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:236
+msgid "Mount has none"
+msgstr "不支持"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:242
+msgid "Building"
+msgstr "建模中"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:244
+msgid "Not complete"
+msgstr "未完成"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:246
+msgid "Waits for"
+msgstr "等待"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:251
+msgid "Model in"
+msgstr "模型位置"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:262
+msgid "Age"
+msgstr "距今"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:267
+msgid "Tilt alt"
+msgstr "高度倾斜"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:268
+msgid "Tilt az"
+msgstr "方位倾斜"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:270
+msgid "Stored"
+msgstr "已保存"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:270
+msgid "Yes"
+msgstr "是"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:270
+msgid "Not yet"
+msgstr "尚未"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:272
+msgid "First slew"
+msgstr "首次转动"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:52
+msgid "Show all"
+msgstr "全部显示"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "超出支架限制"
