@@ -16,6 +16,7 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 - **A later solve changes only the index errors.** Above 0.5° the change is permanent: the mount restarted, or another program did a sync. Below it, the change applies near that solve only.
 - **A stored model is valid for 12 hours, and an RA rotation of the polar alignment removes it.** PiFinder cannot see that the tripod moved.
 - **`mount` builds the model inside the mount, only when the user asks for it.** An adapter for each driver type does this. OnStep is the first one. PiFinder finds the control from the INDI properties of the driver, not from a list of mounts.
+- **A failed build gives the mount no model.** The start clears the old model of the mount, and the driver has no command that puts it back. With fewer than three solved places, PiFinder does not complete the alignment, because repeated points give a wrong model. The alignment stays open, and PiFinder uses its offset in place of syncs until a new build or a mount restart.
 - **The telescope does not move before the user presses SQUARE.** The page tells how many places there are and how long it takes. During the build it shows the place and the time left.
 
 ## Considered options
