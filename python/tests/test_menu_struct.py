@@ -52,7 +52,7 @@ def test_important_catalog_entries_exist():
 
     stars_menu = None
     for item in by_catalog_menu["items"]:
-        if item["name"] == "Stars...":
+        if item["name"] == "Stars":
             stars_menu = item
             break
 
