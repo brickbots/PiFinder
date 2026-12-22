@@ -7161,6 +7161,16 @@ msgid "Show all"
 msgstr "Alles zeigen"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:204
+msgid "PiFinder model"
+msgstr "PiFinder-Modell"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:206
+msgid "Mount model"
+msgstr "Montierungsmodell"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Außerhalb der Grenzen"

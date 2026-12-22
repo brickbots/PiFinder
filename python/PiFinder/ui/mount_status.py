@@ -1,5 +1,6 @@
 """The mount status page: what the mount process knows about the mount. It
-opens as an overview, with one line per group. RIGHT opens a group in place."""
+opens as an overview, with one line per group. RIGHT opens a group in place. A
+triangle marks each group: it points right when closed and down when open."""
 
 from typing import NamedTuple
 
@@ -64,6 +65,7 @@ class UIMountStatus(UIModule):
         )
 
     def items(self) -> list[Item]:
+        # One character less than the line: the triangles are at the left.
         width = self.fonts.base.line_length - 1
         items = []
         for header, summary, rows in self.sections():
@@ -91,11 +93,11 @@ class UIMountStatus(UIModule):
         items = self.items()
         cursor = self._cursor(items)
         lines = [
-            (line, at == cursor, item.header != "" and item.number == 0)
+            (line, at == cursor, item, n == 0)
             for at, item in enumerate(items)
-            for line in item.lines
+            for n, line in enumerate(item.lines)
         ]
-        chosen = [n for n, (_line, selected, _head) in enumerate(lines) if selected]
+        chosen = [n for n, (_line, selected, *_rest) in enumerate(lines) if selected]
         shown = self._rows.max_visible
         if chosen:
             self._top = min(self._top, chosen[0])
@@ -103,7 +105,8 @@ class UIMountStatus(UIModule):
         self._top = max(0, min(self._top, len(lines) - shown))
         self.clear_screen()
         height = self.fonts.base.height
-        for y, (line, selected, head) in zip(
+        left = self.fonts.base.width + 1
+        for y, (line, selected, item, first) in zip(
             self._rows.rows, lines[self._top : self._top + shown]
         ):
             if selected:
@@ -111,13 +114,25 @@ class UIMountStatus(UIModule):
                     (0, y, self.display_class.resX, y + height),
                     fill=self.colors.get(64),
                 )
+            head = item.header != "" and item.number == 0
+            if head and first:
+                self._draw_triangle(y + height // 2, item.header == self._open)
             self.draw.text(
-                (2, y),
+                (left, y),
                 line,
                 font=self.fonts.base.font,
                 fill=self.colors.get(255 if head or selected else 160),
             )
         return self.screen_update()
+
+    def _draw_triangle(self, y: int, is_open: bool) -> None:
+        """The mark of a group, with its middle at y."""
+        size = max(2, self.fonts.base.width // 2 - 1)
+        if is_open:
+            points = [(0, y - size // 2), (2 * size, y - size // 2), (size, y + size)]
+        else:
+            points = [(1, y - size), (1, y + size), (1 + size, y)]
+        self.draw.polygon(points, fill=self.colors.get(255))
 
     def _move(self, step: int) -> None:
         items = self.items()
