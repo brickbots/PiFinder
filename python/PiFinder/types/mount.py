@@ -40,7 +40,7 @@ BUILD_STOPPED = "stopped"
 # The state of the point model (MountInfo.model_state).
 MODEL_READY = "ready"
 MODEL_NONE = "none"
-MODEL_OLD = "old"
+MODEL_LEARNING = "learning"
 MODEL_NO_LOCATION = "no location"
 MODEL_NO_TIME = "no time"
 # The mount waits for more points, and takes each sync as one.
@@ -132,14 +132,16 @@ class MountStatus:
 @dataclass(frozen=True)
 class PointingModelInfo:
     """The PiFinder pointing model in use: the number of its points, the RMS
-    distance of the points from it, the tilt of the mount and the cone
-    error (degrees). ``created`` is the unix time of the build."""
+    distance of the last points from it, the tilt of the mount and the cone
+    error (degrees). ``expected_deg`` is the expected error of a goto to a new
+    place, and ``learned`` the unix time of the last point."""
 
     points: int
     rms_deg: float
     tilt_deg: float
     cone_deg: float
-    created: float = 0.0
+    expected_deg: float = 0.0
+    learned: float = 0.0
 
 
 @dataclass(frozen=True)

@@ -1,0 +1,29 @@
+# The PiFinder pointing model learns from each goto
+
+[ADR 0060](0060-pifinder-pointing-model.md) gives PiFinder a pointing model from a build of about six points. After the build, the model was fixed. The tilt changes when the tripod moves, and six points are too few to find the bend of the tube and the errors of the gears. Each goto ends with a plate solve, so each goto measures the mount again at no cost.
+
+## Decision
+
+- **An extended Kalman filter holds the model** (`learning_model.py`): the terms, and how sure it is of each one. A new point changes a term only as far as it shows that term.
+- **Many gotos to one part of the sky do no harm.** They correct only what they show there. A second solve near the last point, within ten minutes, is no new point.
+- **The terms become less sure with the time.** A new point then counts more than an old one.
+- **The model has eight more terms**: the bend of the tube, an error with the sine of the altitude, the gear errors that repeat one and two times in a turn, and a wave of the altitude. Each one has a small usual size, so it stays near zero until the points show it.
+- **A solve that does not fit moves the zero points at once and makes the tilt less sure.** The mount moved, or it restarted. The errors of the mount itself do not change. A wrong solve costs one goto, because the next solve corrects it.
+- **The tilt and the zero points belong to one setup of the mount, the other terms belong to the mount.** After 12 hours, at another site, or after an RA rotation of the polar alignment, only the setup terms start again.
+- **A build stays possible.** It starts a new setup and gives points around the whole sky. Without it, the model learns from the first goto.
+- **The status page shows the expected error**, at the place in the sky where the model is the least sure. Below 0.25°, with three points or more, the model is "Ready", else "Learning".
+
+A simulation compared the fixed model with this one, with a bent tube, gear errors and 3' of play. The typical first slew error after ten gotos was 6.5' with the fixed model and 2.6' with this one. After a tripod move, it was 34' and 2.4'. No real mount confirmed these numbers yet.
+
+## Considered options
+
+- **All points with a weight that falls with age (rejected).** Many gotos in one part of the sky then remove the knowledge of the rest. The error after a tripod move was much larger.
+- **A neural network (rejected).** One night has about 40 points. A network needs far more, gives no useful value where it has no points, and does not tell how sure it is.
+- **A second solve before a large change (rejected).** Wrong solves are very rare, because the solver accepts a false match with a chance below 1e-5 and checks the field of view. Waiting makes the recovery after a tripod move slower.
+
+## Consequences
+
+- The model cannot learn the play of the gears: it depends on the direction of the last move.
+- The first two gotos after a tripod move can still be far off.
+- The model does not correct the tracking.
+- The file `pointing_model.json` has a new format. PiFinder ignores an old file.

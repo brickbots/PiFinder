@@ -26,9 +26,9 @@ from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.types.mount import (
     BUILD_FAILED,
     BUILD_RUNNING,
+    MODEL_LEARNING,
     MODEL_NONE,
     MODEL_NO_LOCATION,
-    MODEL_OLD,
     MODEL_OPEN,
     MODEL_READY,
     MODEL_UNSUPPORTED,
@@ -407,7 +407,7 @@ def _point_model(info=None, choice=MODEL_PIFINDER, build=None):
     "state, text",
     [
         (MODEL_NONE, "Not built"),
-        (MODEL_OLD, "Too old"),
+        (MODEL_LEARNING, "Learning"),
         (MODEL_NO_LOCATION, "No location"),
         (MODEL_UNSUPPORTED, "Mount has none"),
     ],
@@ -417,12 +417,13 @@ def test_the_state_of_the_point_model(state, text):
     assert summary == rows["State"] == text
 
 
-def test_the_age_of_the_pifinder_model():
-    model = PointingModelInfo(6, 0.05, 1.2, -0.3, created=NOW - 3725)
+def test_the_last_point_of_the_pifinder_model():
+    model = PointingModelInfo(6, 0.05, 1.2, -0.3, 0.1, learned=NOW - 3725)
     info = MountInfo(model_state=MODEL_READY, pointing_model=model, first_slew_deg=0.25)
     summary, rows = _point_model(info)
     assert summary == "Ready"
-    assert rows["Age"] == "1h 02m"
+    assert rows["Last point"] == "1h 02m"
+    assert rows["Expected"] == "6'"
     assert rows["First slew"] == "15'"
 
 

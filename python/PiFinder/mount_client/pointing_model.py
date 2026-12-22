@@ -6,7 +6,8 @@ points gives the errors of the mount. A goto then sends the position that
 the mount must report to point at the target.
 
 The model needs only the position that the mount reports, so it works with
-each INDI driver. It does not change a model inside the mount.
+each INDI driver. It does not change a model inside the mount. It learns from
+each goto (learning_model.py), and a build gives it points around the sky.
 
 All positions are angles in the frame of the mount axes, in degrees:
 
@@ -18,19 +19,15 @@ The cone error, the axis error and the index error of ``b`` change their
 sign with it.
 """
 
-import json
 import logging
 import math
-import os
-from dataclasses import asdict, dataclass, replace
-from pathlib import Path
+from dataclasses import dataclass, replace
 from typing import Optional, Sequence
 
 import numpy as np
 
 logger = logging.getLogger("MountControl")
 
-FILE_NAME = "pointing_model.json"
 # A build uses at least this many points.
 MIN_POINTS = 4
 # A point with a larger residual than this can be a wrong solve. The fit
@@ -38,9 +35,6 @@ MIN_POINTS = 4
 OUTLIER_DEG = 0.25
 # A model with a larger RMS residual than this is not usable.
 MAX_RMS_DEG = 0.5
-# The model loaded from the file is not older than this. A tripod that moves
-# has another tilt.
-MAX_AGE_S = 12 * 3600.0
 # 1/cos(b) and tan(b) use at most this angle: they have no limit at 90°.
 MAX_B_DEG = 88.0
 
@@ -49,6 +43,8 @@ MAX_B_DEG = 88.0
 _NOISE_DEG = 0.02
 _TERMS = ("index_a", "index_b", "tilt_x", "tilt_y", "cone", "axes", "shift_b")
 _USUAL_DEG = np.array([1000.0, 90.0, 5.0, 5.0, 2.0, 0.3, 2.0])
+
+_SKY_ROUNDS = 5
 
 # The points of a build: steps of azimuth from the start, and the part of the
 # altitude range (0 is the lowest). At one altitude, a cone error looks the
@@ -150,6 +146,12 @@ class PointingModel:
     two axes. ``shift_b`` is an error of the reported b that is the same on
     both pier sides: a driver can keep a sync as a shift of the declination.
     With points on one side only, it is part of ``index_b``.
+
+    The other terms are small. ``bend`` is the weight of the tube: it moves the
+    telescope down. ``level`` is an error of b that changes with its sine. The
+    ``gear`` terms are errors of a that repeat one time and two times in a
+    turn, and the ``wave`` terms are an error of b that repeats two times in a
+    turn of a. ``lat`` is the latitude, for the bend of an equatorial mount.
     """
 
     altaz: bool
@@ -160,10 +162,17 @@ class PointingModel:
     cone: float = 0.0
     axes: float = 0.0
     shift_b: float = 0.0
+    bend: float = 0.0
+    level: float = 0.0
+    gear_sin: float = 0.0
+    gear_cos: float = 0.0
+    gear2_sin: float = 0.0
+    gear2_cos: float = 0.0
+    wave_sin: float = 0.0
+    wave_cos: float = 0.0
+    lat: float = 0.0
     points: int = 0
     rms_deg: float = 0.0
-    # The UTC time of the build (unix time).
-    created: float = 0.0
 
     @property
     def tilt_deg(self) -> float:
@@ -187,19 +196,47 @@ class PointingModel:
         rb = math.radians(max(-MAX_B_DEG, min(MAX_B_DEG, b)))
         return side * (self.cone / math.cos(rb) + self.axes * math.tan(rb))
 
+    def _small_terms(self, a: float, b: float) -> tuple[float, float]:
+        """The shift of a and b from the tube and the gears at (a, b)."""
+        ra = math.radians(a)
+        rb = math.radians(max(-MAX_B_DEG, min(MAX_B_DEG, b)))
+        sin2, cos2 = math.sin(2 * ra), math.cos(2 * ra)
+        d_a = (
+            self.gear_sin * math.sin(ra)
+            + self.gear_cos * math.cos(ra)
+            + self.gear2_sin * sin2
+            + self.gear2_cos * cos2
+        )
+        d_b = self.level * math.sin(rb) + self.wave_sin * sin2 + self.wave_cos * cos2
+        if self.altaz:
+            return d_a, d_b - self.bend * math.cos(rb)
+        rl = math.radians(self.lat)
+        d_a += self.bend * math.cos(rl) * math.sin(ra) / math.cos(rb)
+        d_b += self.bend * (
+            math.cos(rl) * math.cos(ra) * math.sin(rb) - math.sin(rl) * math.cos(rb)
+        )
+        return d_a, d_b
+
     def to_mount(self, a: float, b: float, side: int = 1) -> tuple[float, float]:
         """The position that the mount reports when it points at (a, b)."""
         a1, b1 = _angles(self._tilt(_vector(a, b), 1.0))
+        d_a, d_b = self._small_terms(a, b)
         return (
-            wrap180(a1 + self.index_a + self._side_shift(b1, side)),
-            b1 + side * self.index_b + self.shift_b,
+            wrap180(a1 + self.index_a + self._side_shift(b1, side) + d_a),
+            b1 + side * self.index_b + self.shift_b + d_b,
         )
 
     def to_sky(self, a: float, b: float, side: int = 1) -> tuple[float, float]:
         """Where the mount points when it reports (a, b)."""
-        b1 = b - side * self.index_b - self.shift_b
-        a1 = a - self.index_a - self._side_shift(b1, side)
-        return _angles(self._tilt(_vector(a1, b1), -1.0))
+        d_a = d_b = 0.0
+        # The small terms belong to the sky position, so each round has a
+        # better one.
+        for _round in range(_SKY_ROUNDS):
+            b1 = b - side * self.index_b - self.shift_b - d_b
+            a1 = a - self.index_a - self._side_shift(b1, side) - d_a
+            sky = _angles(self._tilt(_vector(a1, b1), -1.0))
+            d_a, d_b = self._small_terms(*sky)
+        return sky
 
     def shift_at(self, point: Point) -> tuple[float, float]:
         """The change of the two index errors that puts the model exactly on
@@ -264,23 +301,31 @@ def _solve(points: Sequence[Point], altaz: bool) -> PointingModel:
 def fit(points: Sequence[Point], altaz: bool) -> PointingModel:
     """The model of one or more points. It always returns a model: check
     ``rms_deg`` and ``points`` (see usable)."""
+    return fit_points(points, altaz)[0]
+
+
+def fit_points(
+    points: Sequence[Point], altaz: bool
+) -> tuple[PointingModel, list[Point]]:
+    """The model (fit), and the points that it uses."""
     model = _solve(points, altaz)
     if len(points) <= MIN_POINTS:
-        return model
+        return model, list(points)
     # A wrong point pulls the fit, so its own residual is not always the
     # largest one. Leave out each point in turn.
     if max(model.residual_deg(p) for p in points) <= OUTLIER_DEG:
-        return model
-    trials = [
-        _solve([p for p in points if p is not left_out], altaz) for left_out in points
-    ]
-    best = min(trials, key=lambda m: m.rms_deg)
+        return model, list(points)
+    trials = []
+    for left_out in points:
+        rest = [p for p in points if p is not left_out]
+        trials.append((_solve(rest, altaz), rest))
+    best, used = min(trials, key=lambda trial: trial[0].rms_deg)
     logger.info(
         "Pointing model: one point dropped, RMS %.3f° -> %.3f°",
         model.rms_deg,
         best.rms_deg,
     )
-    return best
+    return best, used
 
 
 def usable(model: PointingModel) -> bool:
@@ -419,60 +464,3 @@ def plan(
         first_east = _swap(start_az, (low + high) / 2, frame.lat)[0] < 0
         targets.sort(key=lambda t: (t[2] < 0) != first_east)
     return [(az, alt) for az, alt, _hour_angle in targets]
-
-
-class PointingModelStore:
-    """The file with the last model. Without a path it stays in memory."""
-
-    def __init__(self, path: Optional[Path] = None):
-        self.path = path
-        self._memory: dict = {}
-
-    def load(self, mount: str) -> Optional[PointingModel]:
-        """The model of this mount (its model name), or None."""
-        data = self._memory
-        if self.path is not None:
-            try:
-                data = json.loads(self.path.read_text())
-            except FileNotFoundError:
-                return None
-            except (OSError, ValueError) as e:
-                logger.warning("Cannot read %s: %s", self.path, e)
-                return None
-        if not isinstance(data, dict) or data.get("mount") != mount:
-            return None
-        try:
-            values = dict(data["model"])
-            altaz, points = values.pop("altaz") is True, int(values.pop("points"))
-            model = PointingModel(
-                altaz=altaz,
-                points=points,
-                **{name: float(value) for name, value in values.items()},
-            )
-        except (KeyError, TypeError, ValueError) as e:
-            logger.warning("Bad pointing model in %s: %s", self.path, e)
-            return None
-        if not all(
-            math.isfinite(v) for v in asdict(model).values() if isinstance(v, float)
-        ):
-            logger.warning("Bad pointing model in %s", self.path)
-            return None
-        return model
-
-    def save(self, mount: str, model: PointingModel) -> None:
-        self._write({"mount": mount, "model": asdict(model)})
-
-    def clear(self) -> None:
-        self._write({})
-
-    def _write(self, data: dict) -> None:
-        self._memory = data
-        if self.path is None:
-            return
-        try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            temporary = self.path.with_suffix(".tmp")
-            temporary.write_text(json.dumps(data, indent=2))
-            os.replace(temporary, self.path)
-        except OSError as e:
-            logger.warning("Cannot write %s: %s", self.path, e)

@@ -1803,9 +1803,9 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
         mount.mount_queue.put({"type": "build_model"})
         assert until(lambda: mount.state != on_target, 10)
         assert until(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 600)
-        assert mount._model is not None, list(mount.console_queue.queue)
-        assert mount._model.points >= 6
-        assert mount._model.rms_deg < 0.1
+        assert mount._learner is not None, list(mount.console_queue.queue)
+        assert mount._learner.points >= 6
+        assert mount._learner.rms_deg() < 0.1
         for az, alt in ((100.0, 40.0), (250.0, 55.0)):
             target = horizon_radec(az, alt)
             mount.mount_queue.put(
@@ -1828,6 +1828,9 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
             refine_rounds.append(mount._refine_count)
         # With the 0.05° tolerance, a good model needs no refine round.
         assert refine_rounds == [0, 0]
+        # The two gotos are points too.
+        assert mount._learner.points >= 9
+        assert mount.model_state() == "ready"
         assert sim.source.sync_jumps == []
     finally:
         _stop_closed_loop([(mount, runner)])
