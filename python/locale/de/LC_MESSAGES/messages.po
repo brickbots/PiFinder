@@ -1078,11 +1078,6 @@ msgid "Off"
 msgstr "Aus"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:333
-msgid "Replug USB device"
-msgstr "USB-Gerät neu einstecken"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py:393
 msgid "Mount settings applied"
 msgstr "Montierung eingestellt"
@@ -1103,11 +1098,6 @@ msgstr "Goto unterbrochen"
 #: PiFinder/mount_client/control_indi.py:546
 msgid "Mount not found"
 msgstr "Montierung nicht gefunden"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:592
-msgid "Select USB port"
-msgstr "USB-Port wählen"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py:608
