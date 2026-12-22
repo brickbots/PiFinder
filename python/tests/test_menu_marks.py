@@ -2,6 +2,7 @@
 
 import builtins
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -44,6 +45,40 @@ def test_an_on_off_setting_has_a_checkbox():
     assert mark_of(item, _menu(x=False)) == Mark(Kind.CHECKBOX, checked=False)
     # Without a stored value the menu selects the first one.
     assert mark_of(item, _menu()) == Mark(Kind.CHECKBOX, checked=False)
+
+
+def test_a_setting_without_effect_has_a_dash_and_tells_the_reason():
+    item = _setting(ON_OFF, not_used_callback=lambda menu: "Not now")
+    assert mark_of(item, _menu(x=True)) == menu_marks.NOT_USED
+    menu = UITextMenu.__new__(UITextMenu)
+    menu.item_definition = {"items": [item]}
+    menu._menu_items = ["X"]
+    menu._current_item_index = 0
+    menu.message = Mock()
+    menu.add_to_stack = Mock()
+    menu.key_right()
+    menu.message.assert_called_once_with("Not now", 2)
+    menu.add_to_stack.assert_not_called()
+
+
+def test_mount_sync_is_not_used_with_a_point_model():
+    item = next(
+        i
+        for i in menu_structure._mount_control_menu["items"]
+        if i["name"] == "Mount sync"
+    )
+    for model, mark in (
+        ("off", Mark(Kind.CHECKBOX, checked=True)),
+        ("pifinder", menu_marks.NOT_USED),
+        ("mount", menu_marks.NOT_USED),
+    ):
+        stored = {"mount_control_sync": True, "mount_control_pointing_model": model}
+        menu = SimpleNamespace(
+            config_object=SimpleNamespace(
+                get_option=lambda key, default=None: stored.get(key, default)
+            )
+        )
+        assert mark_of(item, menu) == mark
 
 
 def test_a_choice_shows_its_short_value():
