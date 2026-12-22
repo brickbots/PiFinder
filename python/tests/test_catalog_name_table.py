@@ -35,7 +35,7 @@ def _find_item(items, predicate):
 def _catalog_entries(menu, group=()):
     """Flatten a catalog menu into (group path, name, catalog code) tuples.
 
-    Sub-menus such as "DSO..." and "Stars..." become part of the group path,
+    Sub-menus such as "DSO" and "Stars" become part of the group path,
     so the comparison also checks that each catalog sits in the same group.
     """
     entries = []
@@ -94,9 +94,9 @@ def test_catalog_menus_come_from_the_catalog_name_table():
 
 @pytest.mark.smoke
 def test_wds_is_in_both_catalog_menus():
-    """WDS Doubles is in Stars... in both menus (brickbots#711)."""
+    """WDS Doubles is in Stars in both menus (brickbots#711)."""
     for menu in _catalog_menus():
-        assert (("Stars...",), "WDS Doubles", "WDS") in _catalog_entries(menu)
+        assert (("Stars",), "WDS Doubles", "WDS") in _catalog_entries(menu)
 
 
 @pytest.mark.unit
