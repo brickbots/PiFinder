@@ -91,14 +91,14 @@ def test_the_page_has_the_tracking_checkbox_on_by_default(mount_client):
 
 def _report(html: str) -> str:
     start = html.index('id="mount_report"')
-    return html[start : html.index("</table>", start)]
+    return html[start : html.index('id="mount_report_all"', start)]
 
 
 def test_the_status_table_says_when_mount_control_is_off(mount_client):
     _server, client = mount_client
     report = _report(client.get("/mount").get_data(as_text=True))
     assert "Mount control off" in report
-    assert "<th" not in report
+    assert "<details" not in report
 
 
 def test_the_status_table_shows_the_report(mount_client):
@@ -123,7 +123,7 @@ def test_the_status_table_shows_the_report(mount_client):
     )
     report = _report(client.get("/mount").get_data(as_text=True))
     for text in (
-        '<th colspan="2">Connection</th>',
+        "<details><summary><b>Connection</b> Connected</summary>",
         "<td>Uptime</td><td>1m 15s</td>",
         "<td>Driver</td><td>indi_lx200_OnStep</td>",
         "<td>Pier side</td><td>East</td>",
@@ -132,4 +132,4 @@ def test_the_status_table_shows_the_report(mount_client):
         assert text in report, text
     # The values that the driver does not have give no row.
     for label in ("Version", "Firmware", "Link", "Baud", "Mode", "Alt", "Faults"):
-        assert f"<td>{label}</td>" not in report and f">{label}</th>" not in report
+        assert f"<td>{label}</td>" not in report and f"<b>{label}</b>" not in report

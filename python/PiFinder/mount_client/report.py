@@ -9,13 +9,26 @@ row.
 
 import datetime
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
-from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    MODEL_NONE,
+    MODEL_NO_LOCATION,
+    MODEL_NO_TIME,
+    MODEL_OLD,
+    MODEL_OPEN,
+    MODEL_READY,
+    MODEL_UNKNOWN,
+    MODEL_UNSUPPORTED,
+    ModelBuild,
     UNCONNECTED_PHASES,
     MountInfo,
     MountStatus,
@@ -31,8 +44,16 @@ if TYPE_CHECKING:
 # One row: a label and a value. A row with an empty label is a line of
 # text, and a row with an empty value is a label alone.
 Row = tuple[str, str]
-# A header and its rows. An empty header shows no header.
-Section = tuple[str, list[Row]]
+
+
+class Section(NamedTuple):
+    """A group of the report. The overview shows the header and the summary,
+    and the open group also shows the rows. A section without a header is
+    always open."""
+
+    header: str
+    summary: str
+    rows: list[Row]
 
 
 def format_duration(seconds: float) -> str:
@@ -97,7 +118,7 @@ def _connection(status: MountStatus, info: MountInfo, now: float) -> Section:
         rows.append((_("Link"), port))
     if connected and info.baud:
         rows.append((_("Baud"), info.baud))
-    return _("Connection"), rows
+    return Section(_("Connection"), _state(status), rows)
 
 
 def _driver(info: MountInfo) -> Section:
@@ -115,7 +136,7 @@ def _driver(info: MountInfo) -> Section:
         rows.append((_("Type"), _("Alt-az")))
     elif info.mount_type == "equatorial":
         rows.append((_("Type"), _("Equatorial")))
-    return _("Driver"), rows
+    return Section(_("Driver"), info.firmware_name or info.driver_version, rows)
 
 
 def _track_mode(info: MountInfo) -> str:
@@ -137,7 +158,12 @@ def _tracking(info: MountInfo) -> Section:
     sides = {"PIER_EAST": _("East"), "PIER_WEST": _("West")}
     if info.pier_side in sides:
         rows.append((_("Pier side"), sides[info.pier_side]))
-    return _("Tracking"), rows
+    summary = ""
+    if info.tracking is not None:
+        summary = _on_off(info.tracking)
+        if info.tracking and info.track_mode:
+            summary = _track_mode(info)
+    return Section(_("Tracking"), summary, rows)
 
 
 def _position(
@@ -149,6 +175,7 @@ def _position(
     now: float,
 ) -> Section:
     rows: list[Row] = []
+    summary = ""
     if status.ra_deg is not None and status.dec_deg is not None:
         rows.append((_("RA"), format_ra(status.ra_deg)))
         rows.append((_("Dec"), format_dec(status.dec_deg)))
@@ -156,6 +183,7 @@ def _position(
             altaz = calc_utils.FastAltAz(location.lat, location.lon, utc_now)
             alt, az = altaz.radec_to_altaz(status.ra_deg, status.dec_deg)
             rows.append((_("Alt"), f"{alt:.1f}°"))
+            summary = _("Alt") + f" {alt:.0f}°"
             if az is not None:
                 rows.append((_("Az"), f"{az:.1f}°"))
     if status.distance_deg is not None:
@@ -167,22 +195,83 @@ def _position(
         d_ra, d_dec = info.pointing_offset
         rows.append((_("Offset RA"), f"{d_ra:+.3f}°"))
         rows.append((_("Offset Dec"), f"{d_dec:+.3f}°"))
-    return _("Position"), rows
+    return Section(_("Position"), summary, rows)
 
 
-def _pointing_model(info: MountInfo, settings: MountSettings) -> Section:
+def _build_rows(build: Optional[ModelBuild], tz) -> list[Row]:
+    """The end of the last build of a point model."""
+    if build is None or build.state == BUILD_RUNNING:
+        return []
+    results = {
+        BUILD_DONE: _("Done"),
+        BUILD_FAILED: _("Failed"),
+        BUILD_STOPPED: _("Stopped"),
+    }
+    rows: list[Row] = [(_("Last build"), results.get(build.state, build.state))]
+    if build.reason:
+        rows.append((_("Reason"), build.reason))
+    if build.ended_at:
+        rows.append((_("Ended"), _clock(build.ended_at, tz)))
+    rows.append((_("Solved"), str(build.solved)))
+    return rows
+
+
+def _pointing_model(
+    status: MountStatus,
+    info: MountInfo,
+    settings: MountSettings,
+    utc_now: Optional[datetime.datetime],
+    tz,
+) -> Section:
+    build = status.build
+    mount = info.mount_model
+    running = build is not None and build.state == BUILD_RUNNING
+    states = {
+        MODEL_READY: _("Ready"),
+        MODEL_NONE: _("Not built"),
+        MODEL_OLD: _("Too old"),
+        MODEL_NO_LOCATION: _("No location"),
+        MODEL_NO_TIME: _("No time"),
+        MODEL_UNKNOWN: _("Not known"),
+        MODEL_UNSUPPORTED: _("Mount has none"),
+    }
+    summary = states.get(info.model_state, _("Off"))
     rows: list[Row] = []
+    if running and build is not None:
+        summary = f"{build.point}/{build.total}" if build.point else _("Starting")
+        rows.append((_("Building"), summary))
+    elif info.model_state == MODEL_OPEN and mount is not None:
+        summary = _("Not complete")
+        rows.append((_("State"), summary))
+        rows.append((_("Waits for"), f"{mount.point}/{mount.total}"))
+    else:
+        rows.append((_("State"), summary))
+    if settings.pointing_model != MODEL_OFF:
+        source = "PiFinder" if settings.pointing_model == MODEL_PIFINDER else _("Mount")
+        rows.append((_("Model in"), source))
     model = info.pointing_model
     if model is not None:
-        rows = [
+        rows += [
             (_("Points"), str(model.points)),
             (_("Error"), format_distance(model.rms_deg)),
             (_("Tilt"), f"{model.tilt_deg:.2f}°"),
             (_("Cone"), f"{model.cone_deg:+.2f}°"),
         ]
-    elif settings.pointing_model == MODEL_PIFINDER:
-        rows = [(_("Not built"), "")]
-    return _("Point model"), rows
+        if model.created and utc_now is not None:
+            age = utc_now.timestamp() - model.created
+            rows.append((_("Age"), format_duration(age)))
+    if mount is not None and mount.state == MODEL_READY:
+        if mount.total:
+            rows.append((_("Points"), str(mount.total)))
+        if mount.tilt_alt_deg is not None and mount.tilt_az_deg is not None:
+            rows.append((_("Tilt alt"), f"{mount.tilt_alt_deg:+.2f}°"))
+            rows.append((_("Tilt az"), f"{mount.tilt_az_deg:+.2f}°"))
+        if mount.stored is not None:
+            rows.append((_("Stored"), _("Yes") if mount.stored else _("Not yet")))
+    if info.first_slew_deg is not None:
+        rows.append((_("First slew"), format_distance(info.first_slew_deg)))
+    rows += _build_rows(build, tz)
+    return Section(_("Point model"), summary, rows)
 
 
 def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section:
@@ -202,16 +291,18 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
     ]
     if status is not None and status.slew_rate:
         rows.append((_("Arrow rate"), status.slew_rate))
-    return _("Settings"), rows
+    return Section(_("Settings"), "", rows)
 
 
 def _faults(status: MountStatus, info: MountInfo, tz) -> Section:
     rows: list[Row] = []
+    summary = ""
     if status.error:
         if info.fault_at is not None:
+            summary = _clock(info.fault_at, tz)
             rows.append((_("Time"), _clock(info.fault_at, tz)))
         rows.append(("", status.error))
-    return _("Faults"), rows
+    return Section(_("Faults"), summary, rows)
 
 
 def report_sections(
@@ -230,10 +321,13 @@ def report_sections(
     day, UTC without one. ``now`` is time.time().
     """
     if not settings.enabled:
-        return [("", [(_("Mount control off"), "")])]
+        return [Section("", "", [(_("Mount control off"), "")])]
     now = time.time() if now is None else now
     if status is None or status.is_stale(now):
-        return [("", [(_("No mount status"), "")]), _settings(None, settings)]
+        return [
+            Section("", "", [(_("No mount status"), "")]),
+            _settings(None, settings),
+        ]
     info = info or MountInfo()
     sections = [_connection(status, info, now)]
     if status.phase not in UNCONNECTED_PHASES:
@@ -241,7 +335,7 @@ def report_sections(
             _driver(info),
             _tracking(info),
             _position(status, info, location, utc_now, tz, now),
-            _pointing_model(info, settings),
+            _pointing_model(status, info, settings, utc_now, tz),
         ]
     sections += [_settings(status, settings), _faults(status, info, tz)]
-    return [(header, rows) for header, rows in sections if rows]
+    return [section for section in sections if section.rows]

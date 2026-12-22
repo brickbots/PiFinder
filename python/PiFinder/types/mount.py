@@ -37,6 +37,19 @@ BUILD_DONE = "done"
 BUILD_FAILED = "failed"
 BUILD_STOPPED = "stopped"
 
+# The state of the point model (MountInfo.model_state).
+MODEL_READY = "ready"
+MODEL_NONE = "none"
+MODEL_OLD = "old"
+MODEL_NO_LOCATION = "no location"
+MODEL_NO_TIME = "no time"
+# The mount waits for more points, and takes each sync as one.
+MODEL_OPEN = "open"
+# The mount does not tell if it has a model.
+MODEL_UNKNOWN = "unknown"
+# The driver has no control for a model in the mount.
+MODEL_UNSUPPORTED = "unsupported"
+
 
 @dataclass(frozen=True)
 class ModelBuild:
@@ -44,13 +57,16 @@ class ModelBuild:
     ``total``, and is 0 before the first goto. ``total`` can change when
     trees hide some places. ``solved`` is the number of points with a plate
     solve. ``ends_at`` is the estimated
-    time.time() of the end."""
+    time.time() of the end. After the end, ``ended_at`` is its time.time()
+    and ``reason`` tells why the build failed, already translated."""
 
     state: str
     point: int = 0
     total: int = 0
     ends_at: float = 0.0
     solved: int = 0
+    ended_at: float = 0.0
+    reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -117,12 +133,29 @@ class MountStatus:
 class PointingModelInfo:
     """The PiFinder pointing model in use: the number of its points, the RMS
     distance of the points from it, the tilt of the mount and the cone
-    error (degrees)."""
+    error (degrees). ``created`` is the unix time of the build."""
 
     points: int
     rms_deg: float
     tilt_deg: float
     cone_deg: float
+    created: float = 0.0
+
+
+@dataclass(frozen=True)
+class MountModelInfo:
+    """The model inside the mount, as its driver reports it. ``point`` is
+    the next point of an open alignment (from 1) and ``total`` the number of
+    its points, both 0 when not known. The tilt is in degrees, None when not
+    known. ``stored`` tells if the mount has the last built model in its
+    memory, None without a build since the connect."""
+
+    state: str
+    point: int = 0
+    total: int = 0
+    tilt_alt_deg: Optional[float] = None
+    tilt_az_deg: Optional[float] = None
+    stored: Optional[bool] = None
 
 
 @dataclass(frozen=True)
@@ -146,6 +179,10 @@ class MountInfo:
     (MountStatus.error). ``pointing_offset`` is the mount position minus
     the plate solve (RA, Dec degrees) with the sync setting off, None with
     it on. ``pointing_model`` is None when PiFinder uses no pointing model.
+    ``model_state`` is MODEL_*, or empty with the point model setting off.
+    ``mount_model`` is None unless the setting is on the model of the mount.
+    ``first_slew_deg`` is the distance from the target to the first plate
+    solve after the last goto, before a refine round.
     """
 
     connected_at: Optional[float] = None
@@ -166,6 +203,9 @@ class MountInfo:
     fault_at: Optional[float] = None
     pointing_offset: Optional[tuple[float, float]] = None
     pointing_model: Optional[PointingModelInfo] = None
+    model_state: str = ""
+    mount_model: Optional[MountModelInfo] = None
+    first_slew_deg: Optional[float] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING

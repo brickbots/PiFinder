@@ -1589,20 +1589,41 @@ def test_the_mount_status_page(display, camera_image, catalogs, monkeypatch):
         }
     )
     module.update()
-    layout = module.text_layout
-    first = list(layout.object_text)
-    assert any("Connected" in line for line in first)
-    assert layout.nr_lines > layout.available_lines
+    # The overview: one line per group, and no values of a group.
+    headers = [item.header for item in module.items()]
+    assert headers[:2] == ["Connection", "Driver"]
+    assert len(set(headers)) == len(headers)
+    assert "Connected" in module.items()[0].lines[0]
+    # LEFT leaves the page while all groups are closed.
+    assert module.key_left()
     module.key_down()
+    module.key_right()
     module.update()
-    assert layout.object_text != first
-    module.key_up()
+    rows = [item for item in module.items() if item.number]
+    assert {item.header for item in rows} == {"Driver"}
+    # The cursor goes through the rows. LEFT closes the group and goes back
+    # to its header.
+    module.key_down()
+    assert module._selected == ("Driver", 1)
+    assert not module.key_left()
+    assert module._selected == ("Driver", 0)
+    assert [item.header for item in module.items()] == headers
+    # The end of a long list scrolls into view.
+    for _press in range(3):
+        module.key_down()
+    module.key_right()
+    for _press in range(40):
+        module.key_down()
     module.update()
-    assert layout.object_text == first
+    assert module._selected[0] == headers[-1]
+    lines = sum(len(item.lines) for item in module.items())
+    assert module._top == max(0, lines - module._rows.max_visible)
     # Mount control off: one line.
     cfg.set_option("mount_control", False)
     module.update()
-    assert layout.object_text == ["Mount control off"]
+    assert [item.lines for item in module.items()] == [["Mount control off"]]
+    module.key_right()
+    assert module.key_left()
 
 
 @pytest.mark.integration

@@ -51,6 +51,11 @@ from PiFinder.types.mount import (
     MountInfo,
     MountStatus,
     PointingModelInfo,
+    MODEL_NONE,
+    MODEL_NO_LOCATION,
+    MODEL_NO_TIME,
+    MODEL_OLD,
+    MODEL_READY,
     compass_letter,
     format_step,
 )
@@ -757,6 +762,14 @@ class MountControlBase:
         # BUILD_*, or empty before the first build.
         self._build_result = ""
         self._build_solved = 0
+        # Why the last build failed, and the time.time() of its end (0: not
+        # ended).
+        self._build_reason = ""
+        self._build_ended = 0.0
+        # The model is not in use because of its age.
+        self._model_too_old = False
+        # MountInfo.first_slew_deg.
+        self._first_slew_deg: Optional[float] = None
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -998,6 +1011,7 @@ class MountControlBase:
             if not 0.0 <= age <= pointing_model.MAX_AGE_S:
                 logger.info("Pointing model not used: it is %.1f h old", age / 3600.0)
                 self._model = None
+                self._model_too_old = True
                 return None
             self._model_age_unknown = False
         return self._model, frame
@@ -1077,6 +1091,7 @@ class MountControlBase:
         self._side_in_east = {}
         self._model = self.model_store.load(self.model_key())
         self._model_age_unknown = self._model is not None
+        self._model_too_old = False
 
     def _clear_model(self) -> None:
         if self._model is None:
@@ -1134,6 +1149,8 @@ class MountControlBase:
         )
         # A build that does not get to its end is a stopped one.
         self._build_result = BUILD_STOPPED
+        self._build_reason = ""
+        self._build_ended = 0.0
         self._build_solved = 0
         # The first point uses a solve from after a new location or time of
         # the mount.
@@ -1252,7 +1269,8 @@ class MountControlBase:
         frame = self._mount_frame()
         if first is None or frame is None:
             self._build_result = BUILD_FAILED
-            self.warn(_("No solve"))
+            self._build_reason = _("No solve")
+            self.warn(self._build_reason)
             self.state = MountControlPhases.MOUNT_TRACKING
             return
         self.align(*first)
@@ -1280,10 +1298,17 @@ class MountControlBase:
         dt = self.shared_state.datetime()
         if not pointing_model.usable(model) or dt is None:
             self._build_result = BUILD_FAILED
+            if model.points < pointing_model.MIN_POINTS:
+                self._build_reason = _("Too few solves")
+            elif dt is None:
+                self._build_reason = _("No time")
+            else:
+                self._build_reason = _("Error too large")
             self.warn(_("Model failed"))
             return
         self._model = dataclasses.replace(model, created=dt.timestamp())
         self._model_age_unknown = False
+        self._model_too_old = False
         self._model_shift = (0.0, 0.0)
         self.model_store.save(self.model_key(), self._model)
         self._build_result = BUILD_DONE
@@ -2223,12 +2248,40 @@ class MountControlBase:
             )
         if not self._build_result:
             return None
-        return ModelBuild(self._build_result, solved=self._build_solved)
+        return ModelBuild(
+            self._build_result,
+            solved=self._build_solved,
+            ended_at=self._build_ended,
+            reason=self._build_reason,
+        )
+
+    def model_state(self) -> str:
+        """The state of the point model (MODEL_*), empty with the setting
+        off. Override in subclasses."""
+        if not self.pointing_model_enabled():
+            return ""
+        if self._active_model() is not None:
+            return MODEL_READY
+        if self._model is None:
+            return MODEL_OLD if self._model_too_old else MODEL_NONE
+        location = self.shared_state.location()
+        if location is None or not location.lock:
+            return MODEL_NO_LOCATION
+        if self.shared_state.datetime() is None:
+            return MODEL_NO_TIME
+        # A model of the other mount type.
+        return MODEL_NONE
 
     def publish_status(self) -> None:
         """Write the status to the shared state when it changed (see
         STATUS_DISTANCE_PERIOD_S and STATUS_HEARTBEAT_S)."""
         now = time.time()
+        if (
+            self._build_result
+            and not self._build_ended
+            and self.state != MountControlPhases.MOUNT_MODEL_BUILD
+        ):
+            self._build_ended = now
         status = self.mount_status(now)
         if status.error != self._fault_text:
             self._fault_text = status.error
@@ -2290,6 +2343,7 @@ class MountControlBase:
                 rms_deg=active[0].rms_deg,
                 tilt_deg=active[0].tilt_deg,
                 cone_deg=active[0].cone,
+                created=active[0].created,
             )
         return MountInfo(
             connected_at=self._connected_at if connected else None,
@@ -2297,6 +2351,8 @@ class MountControlBase:
             fault_at=self._fault_at,
             pointing_offset=offset,
             pointing_model=model,
+            model_state=self.model_state(),
+            first_slew_deg=self._first_slew_deg,
         )
 
     def publish_info(self, now: Optional[float] = None) -> None:
@@ -3770,6 +3826,8 @@ class MountControlBase:
                 solve_dec,
                 off_target,
             )
+            if self._refine_count == 0 and self._refine_rounds is None:
+                self._first_slew_deg = off_target
             if off_target <= REFINE_ON_TARGET_DEG and not self._sync_stale:
                 # The angle on the sky: an RA difference near a pole is a
                 # small angle.
