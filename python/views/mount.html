@@ -157,7 +157,7 @@
             <input type="checkbox" name="sync" id="sync" {% if values.sync %}checked{% endif %}/>
             <span>{{ _('Mount sync') }}</span>
           </label>
-          <p class="grey-text">{{ _('Off: PiFinder never syncs the mount. It keeps the difference between the mount position and the plate solve, and adds it to each goto. Use Off with a pointing model in the mount, for example TPoint, or with a driver whose sync does not work.') }}</p>
+          <p class="grey-text">{{ _('Off: PiFinder never syncs the mount. It keeps the difference between the mount position and the plate solve, and adds it to each goto. Use Off with a pointing model in the mount, for example TPoint, or with a driver whose sync does not work.') }}{% if values.pointing_model != 'off' %} <strong>{{ _('Not used with a point model.') }}</strong>{% endif %}</p>
         </div>
       </div>
       <div class="row">

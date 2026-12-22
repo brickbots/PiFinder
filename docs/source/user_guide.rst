@@ -90,6 +90,8 @@ A mark at the right of a menu item shows what the item does:
 - **Two small triangles**: a setting with a list of values.  You see these when the value is
   too long or does not fit next to the name
 - **A flash**: **RIGHT** does the action at once, for example Reset Location
+- **A dash**, on a darker line: the setting has no effect now.  Press **RIGHT** to see
+  the reason
 - **No mark**: the item opens a menu or a screen
 
 For a bird's-eye view of every menu and what each menu item does, see the

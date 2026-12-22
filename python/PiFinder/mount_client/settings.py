@@ -115,6 +115,12 @@ class MountSettings:
         )
 
     @property
+    def sync_used(self) -> bool:
+        """False with a point model: a sync changes the zero points of the
+        mount, so PiFinder never syncs it then, for each value of ``sync``."""
+        return self.pointing_model == MODEL_OFF
+
+    @property
     def usb_port(self) -> Optional[str]:
         """The serial port with a real USB mount connection, else None."""
         if (
