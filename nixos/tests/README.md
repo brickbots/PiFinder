@@ -11,6 +11,7 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 
 | Folder | Check | What it tests |
 | --- | --- | --- |
+| [app-smoke](app-smoke/) | `app-smoke` | The full app with fake hardware: start, menus, GoTo, stop and restart. |
 | [camera-switch](camera-switch/) | `camera-switch` | The camera switch selects the correct boot entry for each camera. |
 | [card-health](card-health/) | `card-health` | The card health verdict on a real btrfs file system: full, a damaged data block, read-only. |
 | [diagnostics](diagnostics/) | `diagnostics` | Diagnostics records go to the device, the FAT partition and the data folder. |
@@ -32,45 +33,10 @@ sudo and about 40 GB of free space.
 
 ## Run the full app in a VM
 
-No check runs the app screens yet. To test a UI change in a VM, run the app
-as a service with fake hardware and press keys through the web remote. The
-node needs these parts:
+To test a UI change in a VM, copy [app-smoke](app-smoke/) and change its
+steps. It runs the app as a service with fake hardware and presses keys
+through the web remote.
 
-```nix
-# The same data folder and source link as nixos/services.nix. Without the
-# data folder, the app stops at start because it cannot open pifinder.log.
-system.activationScripts.pifinder-home = lib.stringAfter [ "users" ] ''
-  mkdir -p /home/pifinder/PiFinder_data
-  chown pifinder:users /home/pifinder/PiFinder_data
-  ln -sfT ${pifinder-src} /home/pifinder/PiFinder
-'';
-
-systemd.services.pifinder = {
-  after = [ "cedar-detect.service" ];
-  wants = [ "cedar-detect.service" ];
-  wantedBy = [ "multi-user.target" ];
-  environment = {
-    PIFINDER_HOME = "/home/pifinder/PiFinder";
-    PIFINDER_DATA = "/home/pifinder/PiFinder_data";
-    # No reboot, shutdown or WiFi change. The login accepts any password.
-    PIFINDER_USE_FAKE_SYS_UTILS = "1";
-  };
-  serviceConfig = {
-    Type = "notify";
-    NotifyAccess = "all";
-    User = "pifinder";
-    Group = "users";
-    WorkingDirectory = "/home/pifinder/PiFinder/python";
-    ExecStart = "${pyPkgs.pifinderEnv}/bin/python -m PiFinder.main -fh --camera debug --keyboard none --display headless";
-    AmbientCapabilities = "CAP_NET_BIND_SERVICE";  # web server on port 80
-    Restart = "on-failure";
-  };
-};
-```
-
-- Build `pyPkgs`, `cedar-detect` and `pifinder-src` from `nixos/pkgs/` with
-  x86_64 `pkgs`, as `mkDevShell` in `flake.nix` does. Run
-  `cedar-detect-server --port 50551` as a second service.
 - The debug camera gives a plate solve a few seconds after the start.
   `GET /api/solution` returns 503 until the first solve.
 - Log in with `POST /login` (form field `password`) and keep the cookie.
