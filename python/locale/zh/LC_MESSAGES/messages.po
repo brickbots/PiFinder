@@ -4965,7 +4965,7 @@ msgstr "日志帮助"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:186
 msgid "Stars"
-msgstr "星级"
+msgstr "恒星"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:191
@@ -7216,6 +7216,121 @@ msgid "time uncertain"
 msgstr "时间不确定"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:21
+msgid "Med"
+msgstr "中"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:22
+msgid "Hi"
+msgstr "高"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:23
+msgid "VLo"
+msgstr "极低"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:24
+msgid "Fst"
+msgstr "快"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:25
+msgid "Slw"
+msgstr "慢"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:26
+msgid "Aut"
+msgstr "自动"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:30
+msgid "Mul"
+msgstr "多击"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:31
+msgid "Def"
+msgstr "默认"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:32
+msgid "Rev"
+msgstr "反向"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:38
+msgid "Hor"
+msgstr "地平"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:43
+msgid "Deg"
+msgstr "度"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:48
+msgid "Cli"
+msgstr "客户"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:52
+msgid "Lft"
+msgstr "左"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:53
+msgid "Rgt"
+msgstr "右"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:54
+msgid "Str"
+msgstr "直"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:74
+msgid "Unl"
+msgstr "无限"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:28
+msgid "Yes"
+msgstr "是"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:286
+msgid "User Pref"
+msgstr "用户偏好"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:634
+msgid "Image"
+msgstr "图像"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:33
+msgid "DSO"
+msgstr "深空天体"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:186
+msgid "Rating"
+msgstr "评分"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:123
+msgid "All"
+msgstr "全部"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:27
+msgid "Lo"
+msgstr "低"
+
+# AI-TRANSLATED (claude): needs human review
 #: views/obs_nights.html:27 views/obs_nights.html:62
 msgid "uncertain times"
 msgstr "个时间不确定"
@@ -7507,11 +7622,6 @@ msgstr "已保存"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:270
-msgid "Yes"
-msgstr "是"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:270
 msgid "Not yet"
 msgstr "尚未"
 
@@ -7534,6 +7644,111 @@ msgstr "PiFinder 模型"
 #: PiFinder/mount_client/report.py:206
 msgid "Mount model"
 msgstr "赤道仪模型"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:81
+msgid "Mount on/off"
+msgstr "支架开/关"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:92
+msgid "Select mount"
+msgstr "选择支架"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Eye"
+msgstr "目镜"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Cmp"
+msgstr "罗盘"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:87
+msgid "Mnt"
+msgstr "支架"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:88
+msgid "Sid"
+msgstr "恒星"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:89
+msgid "Lun"
+msgstr "月球"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:90
+msgid "Sol"
+msgstr "太阳"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:921
+msgid "Obj Chart"
+msgstr "天体星图"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Std"
+msgstr "标准"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Fbk"
+msgstr "备用"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:86
+msgid "Cus"
+msgstr "自定"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:87
+msgid "Sim"
+msgstr "简单"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:88
+msgid "Cir"
+msgstr "圆圈"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:89
+msgid "Bul"
+msgstr "靶心"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:90
+msgid "Bra"
+msgstr "括号"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:91
+msgid "Dot"
+msgstr "点"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:92
+msgid "Crs"
+msgstr "十字"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:93
+msgid "Pul"
+msgstr "脉冲"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:94
+msgid "Fad"
+msgstr "渐变"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:99
+msgid "Fix"
+msgstr "固定"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py

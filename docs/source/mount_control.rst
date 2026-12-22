@@ -64,7 +64,7 @@ Set up the mount
 You can set up the mount on the PiFinder or in the web interface.  The settings
 apply at once.  The PiFinder does not restart.
 
-With **Mount Control** off, the PiFinder runs no INDI software, and a USB GPS on
+With **Mount on/off** set to Off, the PiFinder runs no INDI software, and a USB GPS on
 any USB port works as usual.
 
 On the PiFinder
@@ -73,8 +73,8 @@ On the PiFinder
 
    - **Mount status**: the status page of the mount (see **Mount status**
      below).
-   - **Mount Control**: On or Off.
-   - **Mount**: select the manufacturer, then the model.
+   - **Mount on/off**: On or Off.
+   - **Select mount**: select the manufacturer, then the model.
    - **Arrows**: what the direction keys move to, the eyepiece view or the
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
@@ -259,7 +259,7 @@ Status band
       :caption: The texts of the status band and the events that change them.
 
       flowchart TD
-          NC["NOT CONNECTED"] -->|select Connect, boot, Mount Control On| CON["CONNECTING"]
+          NC["NOT CONNECTED"] -->|select Connect, boot, Mount on/off On| CON["CONNECTING"]
           CON -->|connect fails, warning| NC
           CON -->|mount connected| TR["TRACKING or NO TRACKING"]
           CON -->|mount is parked| PK["PARKED"]

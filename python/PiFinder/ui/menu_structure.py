@@ -70,6 +70,8 @@ _mount_items = [
         "class": UITextMenu,
         "select": "single",
         "config_option": "mount_control_model",
+        # One choice from the models of all manufacturers.
+        "group": True,
         "post_callback": callbacks.mount_settings_changed,
         "items": models,
     }
@@ -89,7 +91,7 @@ _mount_control_menu = {
             "label": "mount_status",
         },
         {
-            "name": _("Mount Control"),
+            "name": _("Mount on/off"),
             "class": UITextMenu,
             "select": "single",
             "config_option": "mount_control",
@@ -100,7 +102,7 @@ _mount_control_menu = {
             ],
         },
         {
-            "name": _("Mount"),
+            "name": _("Select mount"),
             "class": UITextMenu,
             "select": "single",
             "items": _mount_items,
@@ -121,6 +123,7 @@ _mount_control_menu = {
             # The step of a manual move back to 20 % of the field of view.
             "name": _("Reset step"),
             "callback": callbacks.mount_reset_step,
+            "acts_at_once": True,
         },
         {
             # Off: the mount does not track, also after a connect, an
@@ -240,6 +243,7 @@ _mount_control_menu = {
             # A new connect, for a mount that does not answer.
             "name": _("Reconnect"),
             "callback": callbacks.mount_reconnect,
+            "acts_at_once": True,
         },
         {
             # PiFinder refuses a goto or a move down below this altitude.
@@ -527,7 +531,7 @@ pifinder_menu = {
             "select": "single",
             "items": [
                 {
-                    "name": _("User Pref..."),
+                    "name": _("User Pref"),
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
@@ -733,7 +737,7 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Chart..."),
+                    "name": _("Chart"),
                     "class": UITextMenu,
                     "select": "single",
                     "label": "chart_settings",
@@ -875,7 +879,7 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Image..."),
+                    "name": _("Image"),
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
@@ -914,7 +918,7 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Obj Chart..."),
+                    "name": _("Obj Chart"),
                     "class": UITextMenu,
                     "select": "single",
                     "label": "obj_chart_settings",
@@ -1385,10 +1389,15 @@ pifinder_menu = {
                             # first" notice and the user backs out. See ADR 0019.
                             "class": UITimeEntry,
                         },
-                        {"name": _("Reset Location"), "callback": callbacks.gps_reset},
+                        {
+                            "name": _("Reset Location"),
+                            "callback": callbacks.gps_reset,
+                            "acts_at_once": True,
+                        },
                         {
                             "name": _("Reset Time/Date"),
                             "callback": callbacks.datetime_reset,
+                            "acts_at_once": True,
                         },
                     ],
                 },
@@ -1398,7 +1407,7 @@ pifinder_menu = {
                 {
                     "name": _("Test Mode"),
                     "callback": callbacks.activate_debug,
-                    "name_suffix_callback": callbacks.test_mode_suffix,
+                    "checked_callback": callbacks.test_mode_on,
                 },
                 {
                     "name": _("Experimental"),
@@ -1458,7 +1467,7 @@ pifinder_menu = {
                                         {
                                             "name": _("Record"),
                                             "callback": callbacks.telemetry_record_toggle,
-                                            "name_suffix_callback": callbacks.telemetry_record_suffix,
+                                            "checked_callback": callbacks.telemetry_record_on,
                                         },
                                         {
                                             "name": _("Sections"),
