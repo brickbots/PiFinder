@@ -1,4 +1,5 @@
 from typing import Any
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.catalog_names import SATELLITES, catalog_menu_items
 from PiFinder.ui.timeentry import UITimeEntry
@@ -6,6 +7,7 @@ from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.mount_status import UIMountStatus
+from PiFinder.ui.point_model import UIPointModel
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
 from PiFinder.ui.data_packs import UIDataPacks
@@ -174,6 +176,27 @@ _mount_control_menu = {
                 {"name": _("Off"), "value": False},
                 {"name": _("On"), "value": True},
             ],
+        },
+        {
+            # PiFinder: each goto gets a correction for the tilt and the
+            # cone error of the mount. Mount: the mount has its own model.
+            # "Build model" measures the points of both.
+            "name": _("Point model"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_pointing_model",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off"), "value": MODEL_OFF},
+                {"name": "PiFinder", "value": MODEL_PIFINDER},
+                {"name": _("Mount"), "value": MODEL_MOUNT},
+            ],
+        },
+        {
+            # The telescope moves around the whole sky, so the page asks
+            # first.
+            "name": _("Build model"),
+            "class": UIPointModel,
         },
         {
             # Auto: the lunar rate for the Moon, sidereal for the rest.
