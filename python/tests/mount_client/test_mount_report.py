@@ -418,12 +418,13 @@ def test_the_state_of_the_point_model(state, text):
 
 
 def test_the_last_point_of_the_pifinder_model():
-    model = PointingModelInfo(6, 0.05, 1.2, -0.3, 0.1, learned=NOW - 3725)
+    model = PointingModelInfo(6, 0.05, 1.2, -0.3, 0.1, NOW - 3725, 0.3 / 3600)
     info = MountInfo(model_state=MODEL_READY, pointing_model=model, first_slew_deg=0.25)
     summary, rows = _point_model(info)
     assert summary == "Ready"
     assert rows["Last point"] == "1h 02m"
     assert rows["Expected"] == "6'"
+    assert rows["Tracking"] == '+0.30"/s'
     assert rows["First slew"] == "15'"
 
 

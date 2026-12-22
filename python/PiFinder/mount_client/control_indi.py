@@ -1555,6 +1555,50 @@ class MountControlIndi(MountControlBase):
         self._check_drift_directions(
             drift_rate_adjustment_ra, ra_se, drift_rate_adjustment_dec, dec_se
         )
+        return self._add_target_rates(
+            -drift_rate_adjustment_ra, -drift_rate_adjustment_dec, ra_rate, dec_rate
+        )
+
+    def has_target_rates(self) -> bool:
+        return self._custom_tracking and self._custom_rates_set
+
+    def change_target_rates(
+        self, ra_rate_deg_s: float, dec_rate_deg_s: float, error_deg_s: float
+    ) -> bool:
+        """See MountControlBase. The first rates for a target also give the
+        drift that the mount has without them. A larger drift after them shows
+        that an axis has the wrong direction (_check_drift_directions)."""
+        if self.device is None or not self._has_custom_tracking():
+            return False
+        rates = self.client.get_property(self.device, "TELESCOPE_TRACK_RATE")
+        if rates is None:
+            return False
+        ra_rate = rates.elements.get("TRACK_RATE_RA")
+        dec_rate = rates.elements.get("TRACK_RATE_DE")
+        if not isinstance(ra_rate, float) or not isinstance(dec_rate, float):
+            return False
+        self._body_custom_rate = None
+        first = not self.has_target_rates()
+        if self.rate_signs.set_pier(self.pier_side() or None) or first:
+            self._last_drift = None
+            self._rate_sample = None
+        if not self._add_target_rates(ra_rate_deg_s, dec_rate_deg_s, ra_rate, dec_rate):
+            return False
+        if first:
+            cos_dec = max(0.01, math.cos(math.radians(self.current_dec or 0.0)))
+            self._last_drift = (
+                -ra_rate_deg_s,
+                error_deg_s / cos_dec,
+                -dec_rate_deg_s,
+                error_deg_s,
+            )
+        return True
+
+    def _add_target_rates(
+        self, ra_deg_s: float, dec_deg_s: float, ra_rate: float, dec_rate: float
+    ) -> bool:
+        """Add a motion (degrees/second) to the custom rates ``ra_rate`` and
+        ``dec_rate`` that the driver has now (arcseconds per second)."""
         if not self._custom_tracking or not self._custom_rates_set:
             # The first correction after a goto, a new connection or a reload
             # starts from the sidereal rate. The custom rates that the driver
@@ -1569,11 +1613,9 @@ class MountControlIndi(MountControlBase):
             ra_rate, dec_rate = base["TRACK_RATE_RA"], base["TRACK_RATE_DE"]
         if not self._enter_custom_tracking():
             return False
-        # TELESCOPE_TRACK_RATE is in arcseconds per second. The pointing
-        # must move against the drift.
         signs = self.rate_signs
-        new_ra = ra_rate - signs.ra.sign * drift_rate_adjustment_ra * 3600.0
-        new_dec = dec_rate - signs.dec.sign * drift_rate_adjustment_dec * 3600.0
+        new_ra = ra_rate + signs.ra.sign * ra_deg_s * 3600.0
+        new_dec = dec_rate + signs.dec.sign * dec_deg_s * 3600.0
         return self._set_track_rate_values(new_ra, new_dec) is not None
 
     def _check_drift_directions(
