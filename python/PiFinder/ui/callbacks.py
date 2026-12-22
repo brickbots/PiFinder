@@ -18,6 +18,7 @@ from typing import Any, Callable, TYPE_CHECKING
 from PiFinder.mount_client import track_rates
 from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
+from PiFinder.mount_client.settings import MountSettings
 from PiFinder import timez
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
@@ -205,6 +206,13 @@ def mount_settings_changed(ui_module: UIModule) -> None:
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None:
         mount_queue.put({"type": "reload_config"})
+
+
+def mount_sync_not_used(ui_module: UIModule) -> str:
+    """Why the Mount sync setting has no effect now, or ""."""
+    if MountSettings.from_config(ui_module.config_object).sync_used:
+        return ""
+    return _("Not used with\npoint model")
 
 
 def mount_track_rate_changed(ui_module: UIModule) -> None:

@@ -7486,6 +7486,21 @@ msgid "Last point"
 msgstr "Dernier point"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:295
+msgid "Not used"
+msgstr "Non utilisé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:215
+msgid "Not used with\npoint model"
+msgstr "Non utilisé\navec modèle"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:160
+msgid "Not used with a point model."
+msgstr "Non utilisé avec un modèle de pointage."
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Hors limites"

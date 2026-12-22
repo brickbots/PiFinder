@@ -290,7 +290,10 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
         (_("Min alt"), min_alt),
         (_("Mount limit"), _on_off(settings.limit_override)),
         (_("Keep centred"), _on_off(settings.recenter)),
-        (_("Mount sync"), _on_off(settings.sync)),
+        (
+            _("Mount sync"),
+            _on_off(settings.sync) if settings.sync_used else _("Not used"),
+        ),
         (
             _("Point model"),
             {
