@@ -7310,7 +7310,6 @@ msgstr "Baj"
 msgid "uncertain times"
 msgstr "horas inciertas"
 
-
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Target too high"
@@ -7328,6 +7327,7 @@ msgstr "Creando modelo"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:1203
+#, python-brace-format
 msgid "Model point {n}/{total}"
 msgstr "Punto {n}/{total}"
 
@@ -7367,10 +7367,8 @@ msgid "Not built"
 msgstr "Sin crear"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:185
-#: PiFinder/mount_client/report.py:196
-#: PiFinder/ui/menu_structure.py:140
-#: views/mount.html:166
+#: PiFinder/mount_client/report.py:185 PiFinder/mount_client/report.py:196
+#: PiFinder/ui/menu_structure.py:140 views/mount.html:166
 msgid "Point model"
 msgstr "Modelo apuntado"
 
@@ -7406,6 +7404,7 @@ msgstr "SE MOVERÁ"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:103
+#, python-brace-format
 msgid "To {n} places"
 msgstr "A {n} lugares"
 
@@ -7416,6 +7415,7 @@ msgstr "por el cielo"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:105
+#, python-brace-format
 msgid "About {n} min"
 msgstr "Unos {n} min"
 
@@ -7426,22 +7426,24 @@ msgstr "Revise cables"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:110
+#, python-brace-format
 msgid "{icon} START  0 CANCEL"
 msgstr "{icon} INIC.  0 CANC."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:115
+#, python-brace-format
 msgid "Point {n}/{total}"
 msgstr "Punto {n}/{total}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:120
-#: PiFinder/ui/point_model.py:158
+#: PiFinder/ui/point_model.py:120 PiFinder/ui/point_model.py:158
 msgid "Please wait"
 msgstr "Espere"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:122
+#, python-brace-format
 msgid "Moving {angle}"
 msgstr "Mueve {angle}"
 
@@ -7452,12 +7454,12 @@ msgstr "Resolviendo"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:126
+#, python-brace-format
 msgid "{n} min left"
 msgstr "Quedan {n} min"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:136
-#: PiFinder/ui/point_model.py:159
+#: PiFinder/ui/point_model.py:136 PiFinder/ui/point_model.py:159
 msgid "0 STOP"
 msgstr "0 PARAR"
 
@@ -7468,12 +7470,21 @@ msgstr "Sin modelo nuevo"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
-msgid "PiFinder: PiFinder corrects each goto for the tilt and the cone error of the mount. Mount: the mount does this with its own model (OnStep). Start Build model in the Mount Control menu of the PiFinder to measure the errors. With a point model, PiFinder does not sync the mount."
-msgstr "PiFinder: PiFinder corrige cada GoTo por la inclinación y el error de cono de la montura. Montura: la montura lo hace con su propio modelo (OnStep). Inicie Crear modelo en el menú Control montura del PiFinder para medir los errores. Con un modelo de apuntado, PiFinder no sincroniza la montura."
+msgid ""
+"PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
+"the mount. Mount: the mount does this with its own model (OnStep). Start "
+"Build model in the Mount Control menu of the PiFinder to measure the "
+"errors. With a point model, PiFinder does not sync the mount."
+msgstr ""
+"PiFinder: PiFinder corrige cada GoTo por la inclinación y el error de "
+"cono de la montura. Montura: la montura lo hace con su propio modelo "
+"(OnStep). Inicie Crear modelo en el menú Control montura del PiFinder "
+"para medir los errores. Con un modelo de apuntado, PiFinder no sincroniza"
+" la montura."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:129
-#: PiFinder/ui/point_model.py:152
+#: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
+#, python-brace-format
 msgid "Solved: {n}"
 msgstr "Resueltos: {n}"
 
@@ -7770,10 +7781,6 @@ msgstr "Último punto"
 
 #~ msgid "Classic"
 #~ msgstr "Básico"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Age"
-#~ msgstr "Edad"
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "chk"

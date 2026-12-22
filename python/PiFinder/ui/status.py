@@ -45,8 +45,9 @@ def _format_gps_comms(comms) -> str:
         return "--"
     name, stamp = comms
     # Monotonic, because the GPS is what sets the wall clock and a wall-clock
-    # age inverts the instant a fix lands. main.py takes the stamp with this
-    # same process's clock, which is the only way the subtraction is valid.
+    # age inverts the instant a fix lands. The GPS handler of the main loop
+    # (PiFinder.app.handlers.gps) takes the stamp with this same process's
+    # clock, which is the only way the subtraction is valid.
     age = _format_comms_age(time.monotonic() - stamp)
     # NAV-TIMEGPS would not fit the 14-character value column; TIMEGPS does.
     if name.startswith("NAV-"):

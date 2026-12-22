@@ -746,10 +746,8 @@ class BodyMount(RateMount):
         super().__init__(*args, **kwargs)
         self.shared_state.location.return_value.altitude = 50.0
 
-    def set_track_rates(self, ra_rate_deg_s, dec_rate_deg_s):
-        if self.custom:
-            self.rates = (ra_rate_deg_s, dec_rate_deg_s)
-        return self.custom
+    def change_target_rates(self, *args):
+        return self.custom and super().change_target_rates(*args)
 
     def apply_track_rate(self, rate):
         self.applied = rate
@@ -825,15 +823,15 @@ def test_a_mount_that_refuses_the_rates_keeps_its_lunar_rate():
     _on_target(mount, 120.0, 40.0)
     mount._set_track_rate("lunar")
     mount.custom = False
-    mount.set_track_rates = Mock(side_effect=mount.set_track_rates)
+    mount.change_target_rates = Mock(side_effect=mount.change_target_rates)
     for _step in range(5):
         _run(mount._process_phase())
-    assert mount.set_track_rates.call_count == 1
+    assert mount.change_target_rates.call_count == 1
     assert mount.applied == "lunar"
     # The next target tries again.
     mount._start_target_tracking()
     _run(mount._process_phase())
-    assert mount.set_track_rates.call_count == 2
+    assert mount.change_target_rates.call_count == 2
 
 
 @pytest.mark.parametrize("wrong", [(1, 1), (-1, 1), (1, -1), (-1, -1)])
@@ -842,23 +840,26 @@ def test_the_moon_turns_an_axis_with_a_wrong_direction(monkeypatch, wrong):
     corrects them, and the right ones stay."""
 
     class Wrong(BodyMount):
-        signs = wrong
         directions = (1, 1)
 
-        def set_track_rates(self, ra_rate_deg_s, dec_rate_deg_s):
-            self.wanted = (ra_rate_deg_s, dec_rate_deg_s)
+        def change_target_rates(self, ra_rate_deg_s, dec_rate_deg_s, _error):
             self.rates = tuple(
-                rate * a * b
-                for rate, a, b in zip(self.wanted, self.signs, self.directions)
+                rate + change * now * real
+                for rate, change, now, real in zip(
+                    self.rates or (0.0, 0.0),
+                    (ra_rate_deg_s, dec_rate_deg_s),
+                    self.directions,
+                    wrong,
+                )
             )
             return True
 
         def measured_directions(self, ra, dec):
-            old = self.directions
             self.directions = tuple(
-                -now if moved < 0 else now for now, moved in zip(old, (ra, dec))
+                -now if moved < 0 else now
+                for now, moved in zip(self.directions, (ra, dec))
             )
-            return old != self.directions
+            return ra < 0, dec < 0
 
     mount = Wrong()
     _build(mount)
@@ -866,7 +867,9 @@ def test_the_moon_turns_an_axis_with_a_wrong_direction(monkeypatch, wrong):
     clock = Mock(return_value=1000.0)
     monkeypatch.setattr("PiFinder.mount_client.control.time.time", clock)
     mount.track_rate = "lunar"
-    mount._target_rates = lambda motion: (2.0 / 3600.0, -0.5 / 3600.0)
+    wanted = (2.0 / 3600.0, -0.5 / 3600.0)
+    mount._target_motion = lambda: (0.0, 0.0)
+    mount._target_rates = lambda motion: wanted
     for _second in range(120):
         clock.return_value += 1.0
         mount.current_ra += (mount.rates or (0.0, 0.0))[0]
@@ -874,7 +877,7 @@ def test_the_moon_turns_an_axis_with_a_wrong_direction(monkeypatch, wrong):
         mount.current_time = clock.return_value
         mount._track_with_model()
     assert mount.directions == wrong
-    assert mount.rates == pytest.approx(mount.wanted)
+    assert mount.rates == pytest.approx(wanted)
 
 
 def test_the_sidereal_rate_after_the_moon_starts_the_model_again():

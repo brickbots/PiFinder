@@ -47,7 +47,7 @@ PiFinder is a multi-process Raspberry Pi finder/plate-solver. These contexts eac
 - **Display → Camera**: the photometer rig borrows the Camera context's sensor (lensless, fixed manual exposure) as its light meter and the SQM camera profiles for bias/crop constants — bench-only; at runtime the two contexts don't interact.
 - **Display ↔ Bring-up**: both are (partly) bench tooling that drives panels below the UI layer; bring-up checks "does the panel light at all", Display characterizes how much light.
 - **Bring-up → UI**: bring-up reuses the display drivers, fonts and layout helpers, but **not** `UIModule`, `MenuManager` or the menu tree — it draws its own frames and never joins the navigation stack. It reads the keypad as **switches** at their **matrix positions**, below the layer where UI's logical **keys**, `ALT_*` chords and `LNG_*` long presses are formed.
-- **Bring-up ↛ `hardware_detect`**: unlike `main.py` and `splash.py`, bring-up does **not** derive its panel from the BQ25895 probe. Doing so would make a dead charger indistinguishable from a dead screen on exactly the boards it exists to diagnose.
+- **Bring-up ↛ `hardware_detect`**: unlike the main process (`PiFinder/app/hardware.py`) and `splash.py`, bring-up does **not** derive its panel from the BQ25895 probe. Doing so would make a dead charger indistinguishable from a dead screen on exactly the boards it exists to diagnose.
 
 Companion architecture docs live next to each `CONTEXT.md`:
 - [`docs/ax/nixos.md`](./docs/ax/nixos.md)
