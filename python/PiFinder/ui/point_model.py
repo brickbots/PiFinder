@@ -150,6 +150,8 @@ class UIPointModel(UIModule):
             self._lines(_("Model ready"), lines)
         elif build.state == BUILD_FAILED:
             lines = [_("Solved: {n}").format(n=build.solved)]
+            if build.reason:
+                lines.append(build.reason)
             if build.solved < pointing_model.MIN_POINTS:
                 # Trees or clouds: too few places had a plate solve.
                 lines.append(_("Try an open place"))

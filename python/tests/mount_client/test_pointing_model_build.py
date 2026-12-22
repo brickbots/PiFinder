@@ -231,7 +231,7 @@ def test_no_solves_end_the_build_early():
     assert mount._model is None
     assert mount.state == PHASES.MOUNT_TRACKING
     build = mount.mount_status(time.time()).build
-    assert build == ModelBuild(BUILD_FAILED, solved=1)
+    assert build == ModelBuild(BUILD_FAILED, solved=1, reason="Too few solves")
     # Three places of the plan and three of the search, not twelve.
     assert mount._build_point_number == 6
     assert len(mount.gotos) <= 9
@@ -539,15 +539,17 @@ def test_the_status_page_shows_the_model():
     def rows():
         now = time.time()
         return {
-            header: dict(section)
-            for header, section in report_sections(
+            section.header: dict(section.rows)
+            for section in report_sections(
                 mount.mount_status(now), mount.mount_info(), settings, now=now
             )
         }
 
-    assert rows()["Point model"] == {"Not built": ""}
+    assert rows()["Point model"] == {"State": "Not built", "Model in": "PiFinder"}
     _build(mount)
     shown = rows()
+    assert shown["Point model"]["State"] == "Ready"
+    assert shown["Point model"]["Last build"] == "Done"
     assert shown["Point model"]["Points"] == "7"
     assert shown["Point model"]["Tilt"] == "1.39°"
     assert shown["Point model"]["Cone"] in ("+0.59°", "+0.60°")
