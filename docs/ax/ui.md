@@ -82,6 +82,7 @@ keys observed across the whole tree (counts from a grep over
 | `pre_callback` / `post_callback` | callable | Run before `add_to_stack` / after a selection commits — `text_menu.py:193`, `:268`. |
 | `value_callback` | callable | Computes the initially-selected value(s) for the list — `text_menu.py:43`. |
 | `name_suffix_callback` | callable | Computes a dynamic suffix appended to an item's display name each redraw — `text_menu.py:120`. |
+| `not_used_callback` | callable | Gives the reason why a setting has no effect now, or `""`. The line then has a dash, and **RIGHT** shows the reason. |
 | `custom_callback` | callable | Used by entry screens (date/time/location/radec) — read in those constructors. |
 | `start_index` | `int` | Initial cursor position for a `UITextMenu` — `text_menu.py:28`. |
 | `stateful` | `bool` | If true, the instantiated module is cached on the item dict as `item["state"]` and reused next time — `menu_manager.py:211`. |
