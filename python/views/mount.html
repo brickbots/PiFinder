@@ -36,16 +36,20 @@
 <div class="card grey darken-2">
   <div class="card-content">
     <span class="card-title grey-text text-lighten-1">{{ _('Mount status') }}</span>
-    <table class="grey-text" id="mount_report">
-      {% for header, rows in report %}
-      {% if header %}<tr><th colspan="2">{{ header }}</th></tr>{% endif %}
-      {% for label, value in rows %}
-      <tr>
-        {% if label and value %}<td>{{ label }}</td><td>{{ value }}</td>{% else %}<td colspan="2">{{ label or value }}</td>{% endif %}
-      </tr>
+    <div class="grey-text" id="mount_report">
+      {% for header, summary, rows in report %}
+      {% if header %}<details><summary><b>{{ header }}</b> {{ summary }}</summary>{% endif %}
+      <table>
+        {% for label, value in rows %}
+        <tr>
+          {% if label and value %}<td>{{ label }}</td><td>{{ value }}</td>{% else %}<td colspan="2">{{ label or value }}</td>{% endif %}
+        </tr>
+        {% endfor %}
+      </table>
+      {% if header %}</details>{% endif %}
       {% endfor %}
-      {% endfor %}
-    </table>
+    </div>
+    <button type="button" class="btn-flat grey-text" id="mount_report_all" onclick="document.querySelectorAll('#mount_report details').forEach(d => { d.open = true; });">{{ _('Show all') }}</button>
   </div>
 </div>
 <div class="card grey darken-2">

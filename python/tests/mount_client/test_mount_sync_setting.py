@@ -235,7 +235,7 @@ def test_the_report_shows_the_offset_and_the_setting():
         MountSettings(True, "SAL-33", sync=False),
         now=now,
     )
-    rows = {header: dict(section) for header, section in sections}
+    rows = {section.header: dict(section.rows) for section in sections}
     assert rows["Position"]["Offset RA"] == "+1.500°"
     assert rows["Position"]["Offset Dec"] == "-0.800°"
     assert rows["Settings"]["Mount sync"] == "Off"
