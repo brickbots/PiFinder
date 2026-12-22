@@ -35,6 +35,13 @@ GPS_WORDS = ("u-blox", "gps", "gnss")
 MIN_ALT_OFF = -90
 # The altitude limits (degrees) that the menu and the web page offer.
 MIN_ALT_CHOICES = (MIN_ALT_OFF, 0, 5, 10, 15, 20, 30)
+# The point model of a goto: none, the one that PiFinder calculates
+# (pointing_model.py), or the one inside the mount (mount_model.py). The values
+# are here because the USB port search runs with a Python without numpy.
+MODEL_OFF = "off"
+MODEL_PIFINDER = "pifinder"
+MODEL_MOUNT = "mount"
+MODEL_CHOICES = (MODEL_OFF, MODEL_PIFINDER, MODEL_MOUNT)
 # Config option of each MountSettings field.
 OPTIONS = {
     "enabled": "mount_control",
@@ -48,11 +55,19 @@ OPTIONS = {
     "recenter": "mount_control_recenter",
     "tracking": "mount_control_tracking",
     "sync": "mount_control_sync",
+    "pointing_model": "mount_control_pointing_model",
 }
 # The fields that the mount process applies without a new connect: the
-# altitude limit, keep centred, tracking and sync. A change of only these
-# fields keeps the mount connected.
-LIVE_FIELDS = ("min_alt", "limit_override", "recenter", "tracking", "sync")
+# altitude limit, keep centred, tracking, sync and the pointing model. A
+# change of only these fields keeps the mount connected.
+LIVE_FIELDS = (
+    "min_alt",
+    "limit_override",
+    "recenter",
+    "tracking",
+    "sync",
+    "pointing_model",
+)
 PRESETS_OPTION = "mount_control_presets"
 
 
@@ -69,7 +84,11 @@ class MountSettings:
     mount stands still after a connect, an unpark and a goto. ``sync``
     off: PiFinder never syncs the mount. It keeps a pointing offset from
     the plate solves and adds it to each goto, so a pointing model in the
-    mount (for example TPoint) does not change.
+    mount (for example TPoint) does not change. ``pointing_model`` is
+    MODEL_OFF, MODEL_PIFINDER or MODEL_MOUNT. With MOUNT, PiFinder builds the
+    model inside the mount, and then does not sync it. With PIFINDER, PiFinder corrects each
+    goto for the tilt and the cone error of the mount, and never syncs the
+    mount.
     """
 
     enabled: bool = False
@@ -83,6 +102,7 @@ class MountSettings:
     recenter: bool = False
     tracking: bool = True
     sync: bool = True
+    pointing_model: str = MODEL_OFF
 
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
@@ -331,6 +351,9 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         min_alt = MIN_ALT_OFF - 1
     if min_alt not in MIN_ALT_CHOICES:
         raise ValueError(_("Unknown altitude limit"))
+    model_choice = form.get("pointing_model", MODEL_OFF)
+    if model_choice not in MODEL_CHOICES:
+        raise ValueError(_("Unknown pointing model"))
     return MountSettings(
         enabled=form.get("enabled") == "on",
         model=model,
@@ -343,4 +366,5 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         recenter=form.get("recenter") == "on",
         tracking=form.get("tracking") == "on",
         sync=form.get("sync") == "on",
+        pointing_model=model_choice,
     )

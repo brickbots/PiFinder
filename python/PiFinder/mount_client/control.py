@@ -23,15 +23,22 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
 from PiFinder.keypad import HOLD_START_S
+from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.target_follow import (
+    SIDEREAL_DEG_PER_DAY,
     FollowStage,
     TargetFollow,
     angular_distance,
 )
 from PiFinder.state import SharedStateObj
 from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ModelBuild,
     PIER_EAST,
     PIER_WEST,
     ROTATION_DONE,
@@ -43,6 +50,7 @@ from PiFinder.types.mount import (
     ROTATION_TURNING,
     MountInfo,
     MountStatus,
+    PointingModelInfo,
     compass_letter,
     format_step,
 )
@@ -100,6 +108,10 @@ class MountControlPhases(Enum):
             The mount turns only its RA axis by a set angle, for the polar
             alignment. Then it returns to MOUNT_TRACKING, or to
             MOUNT_STOPPED if it was stopped before.
+        MOUNT_MODEL_BUILD:
+            The mount goes to some places in the sky, and a plate solve at each
+            one gives a point of the pointing model
+            (see mount_client/pointing_model.py).
 
     Note that a user interaction may at any time move the mount back to MOUNT_STOPPED, or put it into MOUNT_TRACKING.
     Once in drift compensation mode, the user may also select a new target, which will move the phase to MOUNT_TARGET_ACQUISITION_MOVE.
@@ -118,6 +130,7 @@ class MountControlPhases(Enum):
     MOUNT_SPIRAL_SEARCH = auto()
     MOUNT_TARGET_FOLLOW = auto()
     MOUNT_RA_ROTATION = auto()
+    MOUNT_MODEL_BUILD = auto()
 
 
 class MountDirections(Enum):
@@ -199,6 +212,7 @@ MOVING_COMMANDS = (
     "unpark",
     "follow_target",
     "rotate_ra",
+    "build_model",
 )
 # Before a goto, PiFinder syncs the mount to a plate solve that is not older
 # than this (seconds).
@@ -210,6 +224,19 @@ INFO_PERIOD_S = 1.0
 # A goto is on target when the solve is at most this angle (degrees, 3
 # arcmin) from it. A goto of an OnStep alt-az mount ends about this close.
 REFINE_ON_TARGET_DEG = 0.05
+# A solve that is more than this (degrees on the sky) off the pointing model
+# shows new zero points of the axes, for example after a restart of the mount
+# or a sync by another program. The model then gets these zero points. A
+# smaller difference is local: it stays for gotos near the solve only.
+MODEL_REBASE_DEG = 0.5
+MODEL_LOCAL_DEG = 15.0
+# The sidereal time moves on from the last exact value for this long.
+SIDEREAL_REFRESH_S = 600.0
+# The points of a model build stay this far inside the altitude limits. A
+# point with no solve gets a second try this much higher, for a tree or a
+# house.
+MODEL_LIMIT_MARGIN_DEG = 5.0
+MODEL_RETRY_UP_DEG = 15.0
 # Keep centred: the target is off centre when a solve is more than this part
 # of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
 # of view.
@@ -229,6 +256,7 @@ RECENTER_ENDING_COMMANDS = (
     "follow_target",
     "set_track_rate",
     "rotate_ra",
+    "build_model",
     "sync",
     "stop_movement",
     "park",
@@ -709,6 +737,31 @@ class MountControlBase:
         # target plus this offset (to_mount).
         self._pointing_offset: tuple[float, float] = (0.0, 0.0)
 
+        # The pointing model of the mount, or None. It is in use when the
+        # setting is on (_active_model). The pointing offset is then the
+        # difference at the last solve, for the status only.
+        self.model_store = pointing_model.PointingModelStore()
+        self._model: Optional[pointing_model.PointingModel] = None
+        # True until the first use of a model from the file checks its age.
+        self._model_age_unknown = False
+        # The local change of the two index errors from the last solve.
+        self._model_shift: tuple[float, float] = (0.0, 0.0)
+        # The pier side at the last solve in the east (True) and in the west
+        # (False) half of the sky.
+        self._side_in_east: dict[bool, str] = {}
+        # The last exact sidereal time: (time, longitude, degrees).
+        self._sidereal: Optional[tuple[datetime.datetime, float, float]] = None
+        # The point of a running build (from 1), and how many there are.
+        self._build_started = 0.0
+        self._build_ends_at = 0.0
+        # BUILD_*, or empty before the first build.
+        self._build_result = ""
+        self._build_solved = 0
+        self._build_point_number = 0
+        self._build_point_count = 0
+        # True when the goto of a build point ended without its target.
+        self._build_goto_failed = False
+
         # System time of the last position report of the mount, 0 if none.
         self.current_time: float = 0.0
         # The moving target that the mount follows, or None.
@@ -833,6 +886,7 @@ class MountControlBase:
         if self.current_ra is None or self.current_dec is None:
             logger.warning("No pointing offset: no mount position")
             return False
+        self._align_model(ra_deg, dec_deg)
         self._pointing_offset = (
             wrap180(self.current_ra - ra_deg),
             self.current_dec - dec_deg,
@@ -850,16 +904,29 @@ class MountControlBase:
         return _("No mount position")
 
     def to_mount(self, ra_deg: float, dec_deg: float) -> tuple[float, float]:
-        """The mount position (JNow degrees) of a sky position: the sky
-        position plus the pointing offset."""
+        """The mount position (JNow degrees) of a sky position: from the
+        pointing model, or the sky position plus the pointing offset."""
+        active = self._active_model()
+        if active is not None:
+            model, frame = active
+            return self._model_to_mount(
+                model.shifted(self._model_shift), frame, ra_deg, dec_deg
+            )
         d_ra, d_dec = self._pointing_offset
         if d_ra == 0.0 and d_dec == 0.0:
             return ra_deg, dec_deg
         return (ra_deg + d_ra) % 360.0, max(-90.0, min(90.0, dec_deg + d_dec))
 
     def to_sky(self, ra_deg: float, dec_deg: float) -> tuple[float, float]:
-        """The sky position (JNow degrees) of a mount position: the mount
-        position minus the pointing offset."""
+        """The sky position (JNow degrees) of a mount position: from the
+        pointing model, or the mount position minus the pointing offset."""
+        active = self._active_model()
+        if active is not None:
+            model, frame = active
+            a, b = model.shifted(self._model_shift).to_sky(
+                *frame.from_radec(ra_deg, dec_deg), self._model_side()
+            )
+            return frame.to_radec(a, b)
         d_ra, d_dec = self._pointing_offset
         if d_ra == 0.0 and d_dec == 0.0:
             return ra_deg, dec_deg
@@ -871,6 +938,356 @@ class MountControlBase:
         if self.current_ra is None or self.current_dec is None:
             return None
         return self.to_sky(self.current_ra, self.current_dec)
+
+    #
+    # Pointing model
+    #
+
+    def pointing_model_enabled(self) -> bool:
+        """True when the setting is on the PiFinder pointing model. PiFinder
+        then never syncs the mount (sync_enabled). Override in
+        subclasses."""
+        return False
+
+    def model_build_fault(self) -> str:
+        """Why no model build is possible with this setting and this mount,
+        or "" if it is possible. Override in subclasses."""
+        return "" if self.pointing_model_enabled() else _("Model is off")
+
+    def model_key(self) -> str:
+        """The mount that a stored model belongs to. Override in
+        subclasses."""
+        return ""
+
+    def _mount_frame(self) -> Optional[pointing_model.Frame]:
+        """The frame of the mount axes now, or None without a location lock
+        or a time."""
+        location = self.shared_state.location()
+        if location is None or not location.lock:
+            return None
+        dt = self.shared_state.datetime()
+        if dt is None:
+            return None
+        last = self._sidereal
+        if (
+            last is None
+            or last[1] != location.lon
+            or abs((dt - last[0]).total_seconds()) > SIDEREAL_REFRESH_S
+        ):
+            last = (dt, location.lon, local_sidereal_deg(dt, location.lon))
+            self._sidereal = last
+        lst = last[2] + (dt - last[0]).total_seconds() * SIDEREAL_DEG_PER_DAY / 86400.0
+        return pointing_model.Frame(self.is_altaz(), location.lat, lst % 360.0)
+
+    def _active_model(
+        self,
+    ) -> Optional[tuple[pointing_model.PointingModel, pointing_model.Frame]]:
+        """The pointing model and the frame of the mount, or None when the
+        setting is off, or without a model, a location or a time. PiFinder
+        then uses the pointing offset."""
+        if self._model is None or not self.pointing_model_enabled():
+            return None
+        frame = self._mount_frame()
+        if frame is None or frame.altaz != self._model.altaz:
+            return None
+        if self._model_age_unknown:
+            dt = self.shared_state.datetime()
+            if dt is None:
+                return None
+            age = dt.timestamp() - self._model.created
+            if not 0.0 <= age <= pointing_model.MAX_AGE_S:
+                logger.info("Pointing model not used: it is %.1f h old", age / 3600.0)
+                self._model = None
+                return None
+            self._model_age_unknown = False
+        return self._model, frame
+
+    def _model_side(self, hour_angle: Optional[float] = None) -> int:
+        """The side for the pointing model: -1 on PIER_WEST of a German
+        equatorial mount, else 1. With an hour angle, the side that the mount
+        has after a goto to it: the side that it had there before, else the
+        usual side. A fork mount can report one side for the whole sky."""
+        if self.mount_type() != "EQ_GEM":
+            return 1
+        side = self.pier_side()
+        if not side:
+            return 1
+        if hour_angle is not None:
+            east = hour_angle < 0
+            side = self._side_in_east.get(east, PIER_WEST if east else PIER_EAST)
+        return -1 if side == PIER_WEST else 1
+
+    def _model_to_mount(
+        self,
+        model: pointing_model.PointingModel,
+        frame: pointing_model.Frame,
+        ra_deg: float,
+        dec_deg: float,
+    ) -> tuple[float, float]:
+        """The mount position (JNow degrees) for a goto to a sky position."""
+        a, b = frame.from_radec(ra_deg, dec_deg)
+        return frame.to_radec(*model.to_mount(a, b, self._model_side(a)))
+
+    def _model_point(
+        self, frame: pointing_model.Frame, ra_deg: float, dec_deg: float
+    ) -> pointing_model.Point:
+        """The point of the mount position now and the sky position."""
+        assert self.current_ra is not None and self.current_dec is not None
+        a, b = frame.from_radec(ra_deg, dec_deg)
+        if not frame.altaz and self.pier_side():
+            self._side_in_east[a < 0] = self.pier_side()
+        return pointing_model.Point(
+            a,
+            b,
+            *frame.from_radec(self.current_ra, self.current_dec),
+            self._model_side(),
+        )
+
+    def _align_model(self, ra_deg: float, dec_deg: float) -> None:
+        """Fit the index errors of the model to a sky position (see
+        MODEL_REBASE_DEG)."""
+        active = self._active_model()
+        if active is None:
+            return
+        model, frame = active
+        point = self._model_point(frame, ra_deg, dec_deg)
+        off = model.residual_deg(point)
+        shift = model.shift_at(point)
+        if off > MODEL_REBASE_DEG:
+            self._model = model.shifted(shift)
+            self._model_shift = (0.0, 0.0)
+            logger.info("Pointing model: new zero points, the solve is %.2f° off", off)
+            return
+        self._model_shift = shift
+        logger.info("Pointing model: the solve is %.3f° off", off)
+
+    def _drop_far_shift(self, ra_deg: float, dec_deg: float) -> None:
+        """Before a goto to a distant target: the local change from the last
+        solve does not apply there."""
+        pointing = self.pointing()
+        if (
+            pointing is not None
+            and angular_distance(*pointing, ra_deg, dec_deg) > MODEL_LOCAL_DEG
+        ):
+            self._model_shift = (0.0, 0.0)
+
+    def _load_model(self) -> None:
+        """Use the stored model of this mount after a connect."""
+        self._model_shift = (0.0, 0.0)
+        self._side_in_east = {}
+        self._model = self.model_store.load(self.model_key())
+        self._model_age_unknown = self._model is not None
+
+    def _clear_model(self) -> None:
+        if self._model is None:
+            return
+        logger.info("Pointing model removed")
+        self._model = None
+        self._model_shift = (0.0, 0.0)
+        self.model_store.clear()
+
+    def pointing_model_setting_changed(self) -> None:
+        """Apply a new pointing model setting at once. A running build
+        ends."""
+        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            if self.slew_active():
+                self.stop_mount()
+            self.state = MountControlPhases.MOUNT_TRACKING
+        self._model_shift = (0.0, 0.0)
+        logger.info(
+            "Pointing model %s", "on" if self.pointing_model_enabled() else "off"
+        )
+        self.sync_setting_changed()
+
+    def _start_model_build(self) -> None:
+        """Check that a build is possible, and start it."""
+        fault = self.model_build_fault()
+        if fault:
+            self.warn(fault)
+            return
+        location = self.shared_state.location()
+        if location is None or not location.lock:
+            self.warn(_("No location"))
+            return
+        if self.shared_state.datetime() is None:
+            self.warn(_("No time"))
+            return
+        latest = self.latest_solve()
+        if (
+            latest is None
+            or self.current_ra is None
+            or time.time() - latest[2] > GOTO_SYNC_MAX_AGE_S
+        ):
+            # The first goto needs a solve: the zero points of the mount can
+            # be wrong by any angle.
+            self.warn(_("No solve"))
+            return
+        self.update_site()
+        self._reset_drift_compensation_data()
+        self._sync_after_init = None
+        self._set_track_rate(track_rates.SIDEREAL)
+        self._build_point_number = 0
+        self._build_point_count = 0
+        self._build_started = time.time()
+        self._build_ends_at = (
+            self._build_started + pointing_model.PLAN_POINTS * pointing_model.PLACE_SECS
+        )
+        # A build that does not get to its end is a stopped one.
+        self._build_result = BUILD_STOPPED
+        self._build_solved = 0
+        # The first point uses a solve from after a new location or time of
+        # the mount.
+        self._refine_after = time.time()
+        self.state = MountControlPhases.MOUNT_MODEL_BUILD
+        self.notify(_("Building model"))
+
+    def _wait_build_solve(
+        self,
+    ) -> Generator[None, None, Optional[tuple[float, float]]]:
+        """Wait for a plate solve from after _refine_after, with the mount
+        settled after its last move. Return its RA and Dec, or None when no
+        solve comes in time."""
+        deadline = time.monotonic() + self.refine_solve_timeout_s
+        while True:
+            solve = self.latest_solve()
+            if (
+                solve is not None
+                and solve[2]
+                >= max(self._refine_after, self._last_motion + self.refine_settle_s)
+                and not self.is_mount_moving()
+            ):
+                return solve[0], solve[1]
+            if time.monotonic() > deadline:
+                return None
+            yield
+
+    def _build_visit(
+        self,
+        az: float,
+        alt: float,
+        points: Optional[list[pointing_model.Point]] = None,
+    ) -> Generator[None, None, Optional[tuple[float, float]]]:
+        """Go to one place in the sky and wait for a solve there. Return its
+        RA and Dec, or None when the mount does not reach the place, or
+        without a solve. With points, their model aims the goto."""
+        frame = self._mount_frame()
+        if frame is None:
+            return None
+        horizon = pointing_model.Frame(True, frame.lat, frame.lst)
+        self.target_ra, self.target_dec = horizon.to_radec(az, alt)
+        target = (self.target_ra, self.target_dec)
+        if points:
+            model = pointing_model.fit(points, frame.altaz)
+            target = self._model_to_mount(model, frame, *target)
+        logger.info("Pointing model: goto azimuth %.0f°, altitude %.0f°", az, alt)
+        self._build_goto_failed = False
+        self.target_reached = False
+        if not self.move_mount_to_target(*target):
+            return None
+        self._last_motion = time.time()
+        while not self.target_reached and self.is_mount_moving():
+            if self._build_goto_failed:
+                return None
+            yield
+        if self._build_goto_failed:
+            return None
+        self.target_reached = False
+        self._refine_after = time.time() + self.refine_settle_s
+        return (yield from self._wait_build_solve())
+
+    def _build_place(
+        self,
+        places: pointing_model.Places,
+        place: tuple[float, float],
+        points: Optional[list[pointing_model.Point]] = None,
+    ) -> Generator[None, None, Optional[tuple[float, float]]]:
+        """The solve at one place (_build_visit). A place of the plan gets a
+        second try at a higher altitude."""
+        self._show_build_point(places)
+        az, alt = place
+        tries = {alt}
+        if not places.searching:
+            tries.add(min(alt + MODEL_RETRY_UP_DEG, places.high))
+        for try_alt in sorted(tries):
+            solve = yield from self._build_visit(az, try_alt, points)
+            places.report((az, try_alt), solve is not None)
+            self._build_solved = places.good()
+            if solve is not None:
+                return solve
+            logger.warning(
+                "Pointing model: no point at azimuth %.0f°, altitude %.0f°",
+                az,
+                try_alt,
+            )
+        places.failed()
+        return None
+
+    def _show_build_point(self, places: pointing_model.Places) -> None:
+        number, total = places.visited, places.total()
+        self._build_point_number, self._build_point_count = number, total
+        # The places up to now tell how long the next ones take.
+        now = time.time()
+        place_s = pointing_model.PLACE_SECS
+        if number == 1:
+            self._build_started = now
+        else:
+            place_s = (now - self._build_started) / (number - 1)
+        self._build_ends_at = now + place_s * (total - number + 1)
+        self.notify(_("Model point {n}/{total}").format(n=number, total=total))
+
+    def _build_altitudes(self) -> tuple[float, float]:
+        """The lowest and the highest altitude of the build points."""
+        low, high = pointing_model.PLAN_LOW_DEG, pointing_model.PLAN_HIGH_DEG
+        limit, upper = self.altitude_limit(), self.upper_altitude_limit()
+        if limit is not None:
+            low = max(low, limit + MODEL_LIMIT_MARGIN_DEG)
+        if upper is not None:
+            high = min(high, upper - MODEL_LIMIT_MARGIN_DEG)
+        return min(low, high), high
+
+    def _build_model(self) -> Generator[None, None, None]:
+        """Measure the points and fit the model. A command or a fault that
+        changes the phase ends the build: the last model stays."""
+        first = yield from self._wait_build_solve()
+        frame = self._mount_frame()
+        if first is None or frame is None:
+            self._build_result = BUILD_FAILED
+            self.warn(_("No solve"))
+            self.state = MountControlPhases.MOUNT_TRACKING
+            return
+        self.align(*first)
+        points = [self._model_point(frame, *first)]
+        horizon = pointing_model.Frame(True, frame.lat, frame.lst)
+        start = horizon.from_radec(*first)
+        low, high = self._build_altitudes()
+        german = self.mount_type() == "EQ_GEM"
+        places = pointing_model.Places(start, frame, low, high, german)
+        while (place := places.next()) is not None:
+            solve = yield from self._build_place(places, place, points)
+            now = self._mount_frame()
+            if solve is not None and now is not None:
+                self.align(*solve)
+                points.append(self._model_point(now, *solve))
+        model = pointing_model.fit(points, frame.altaz)
+        logger.info(
+            "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°",
+            model.points,
+            model.rms_deg,
+            model.tilt_deg,
+            model.cone,
+        )
+        self.state = MountControlPhases.MOUNT_TRACKING
+        dt = self.shared_state.datetime()
+        if not pointing_model.usable(model) or dt is None:
+            self._build_result = BUILD_FAILED
+            self.warn(_("Model failed"))
+            return
+        self._model = dataclasses.replace(model, created=dt.timestamp())
+        self._model_age_unknown = False
+        self._model_shift = (0.0, 0.0)
+        self.model_store.save(self.model_key(), self._model)
+        self._build_result = BUILD_DONE
+        self.notify(_("Model ready"))
 
     def sync_setting_changed(self) -> None:
         """Apply a new sync setting at once. The pointing offset goes back
@@ -1687,6 +2104,7 @@ class MountControlBase:
             MountControlPhases.MOUNT_DRIFT_COMPENSATION: _("On target"),
             MountControlPhases.MOUNT_SPIRAL_SEARCH: _("Searching"),
             MountControlPhases.MOUNT_RA_ROTATION: _("Turning RA"),
+            MountControlPhases.MOUNT_MODEL_BUILD: _("Model"),
         }
         if self._motion_started is not None and self._rotation is None:
             return _("Moving")
@@ -1722,6 +2140,11 @@ class MountControlBase:
             # check of its solve shows the last round.
             rounds = self.refine_rounds()
             text = f"{text} {min(self._refine_count + 1, rounds)}/{rounds}"
+        if (
+            self.state == MountControlPhases.MOUNT_MODEL_BUILD
+            and self._build_point_number
+        ):
+            text = f"{text} {self._build_point_number}/{self._build_point_count}"
         return text
 
     def status_model(self) -> str:
@@ -1785,7 +2208,22 @@ class MountControlBase:
             ),
             altaz=self.is_altaz(),
             pier_side=self.pier_side(),
+            build=self._model_build(),
         )
+
+    def _model_build(self) -> Optional[ModelBuild]:
+        """The last build of a point model, for the status."""
+        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            return ModelBuild(
+                BUILD_RUNNING,
+                self._build_point_number,
+                self._build_point_count,
+                self._build_ends_at,
+                self._build_solved,
+            )
+        if not self._build_result:
+            return None
+        return ModelBuild(self._build_result, solved=self._build_solved)
 
     def publish_status(self) -> None:
         """Write the status to the shared state when it changed (see
@@ -1811,6 +2249,7 @@ class MountControlBase:
             status.rotation,
             status.altaz,
             status.pier_side,
+            status.build,
         )
         age = now - self._status_written
         # The distance changes at each position update.
@@ -1843,11 +2282,21 @@ class MountControlBase:
             MountControlPhases.MOUNT_INIT_TELESCOPE,
         )
         offset = None if self.sync_enabled() else self._pointing_offset
+        active = self._active_model()
+        model = None
+        if active is not None:
+            model = PointingModelInfo(
+                points=active[0].points,
+                rms_deg=active[0].rms_deg,
+                tilt_deg=active[0].tilt_deg,
+                cone_deg=active[0].cone,
+            )
         return MountInfo(
             connected_at=self._connected_at if connected else None,
             synced_at=self._synced_at,
             fault_at=self._fault_at,
             pointing_offset=offset,
+            pointing_model=model,
         )
 
     def publish_info(self, now: Optional[float] = None) -> None:
@@ -1945,6 +2394,7 @@ class MountControlBase:
     def _goto_target(self, target_ra, target_dec) -> bool:
         # The goto uses the frame of the current location and time.
         self.update_site()
+        self._drop_far_shift(target_ra, target_dec)
         success = self.move_mount_to_target(*self.to_mount(target_ra, target_dec))
         if success:
             self._set_track_rate(self._goto_track_rate)
@@ -2046,6 +2496,12 @@ class MountControlBase:
         # The follow offset is solve minus mount: the pointing offset with
         # the other sign.
         d_ra, d_dec = self._pointing_offset
+        if self._active_model() is not None:
+            # The offset that the model gives where the target is now.
+            point = follow.point(now)
+            self._drop_far_shift(point.ra, point.dec)
+            mount_ra, mount_dec = self.to_mount(point.ra, point.dec)
+            d_ra, d_dec = wrap180(mount_ra - point.ra), mount_dec - point.dec
         self._follow_offset = (-d_ra, -d_dec)
         self._follow_solve_time = time.time()
         self._follow_motion = None
@@ -2490,6 +2946,8 @@ class MountControlBase:
             self.warn(fault)
             return
         assert self.current_ra is not None
+        # The polar alignment changes the tilt of the mount.
+        self._clear_model()
         self._start_rotation_tracking()
         if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, fastest=True):
             self._rotation_result = ROTATION_FAILED
@@ -2896,6 +3354,11 @@ class MountControlBase:
         elif command["type"] == "rotate_ra":
             self._start_rotation(float(command["angle_deg"]), int(command.get("id", 0)))
 
+        elif command["type"] == "build_model":
+            if self._refused_while_unconnected() or self._refused_while_parked():
+                return
+            self._start_model_build()
+
         elif command["type"] == "end_rotation_tracking":
             self._end_rotation_tracking()
 
@@ -3188,8 +3651,10 @@ class MountControlBase:
             # Clear the init solve coordinates after successful initialization
             self.init_solve_ra = None
             self.init_solve_dec = None
-            # A new connect starts without an offset.
+            # A new connect starts without an offset, and with the stored
+            # pointing model.
             self._pointing_offset = (0.0, 0.0)
+            self._load_model()
             self.state = MountControlPhases.MOUNT_TRACKING
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""
@@ -3218,6 +3683,10 @@ class MountControlBase:
 
         elif self.state == MountControlPhases.MOUNT_RA_ROTATION:
             # check_motion_timeout watches the rotation in every phase.
+            return
+
+        elif self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            yield from self._build_model()
             return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE:
