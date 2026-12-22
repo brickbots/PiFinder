@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
     UNCONNECTED_PHASES,
@@ -169,6 +170,21 @@ def _position(
     return _("Position"), rows
 
 
+def _pointing_model(info: MountInfo, settings: MountSettings) -> Section:
+    rows: list[Row] = []
+    model = info.pointing_model
+    if model is not None:
+        rows = [
+            (_("Points"), str(model.points)),
+            (_("Error"), format_distance(model.rms_deg)),
+            (_("Tilt"), f"{model.tilt_deg:.2f}°"),
+            (_("Cone"), f"{model.cone_deg:+.2f}°"),
+        ]
+    elif settings.pointing_model == MODEL_PIFINDER:
+        rows = [(_("Not built"), "")]
+    return _("Point model"), rows
+
+
 def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section:
     min_alt = _("Off") if settings.min_alt == MIN_ALT_OFF else f"{settings.min_alt}°"
     rows: list[Row] = [
@@ -176,6 +192,13 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
         (_("Mount limit"), _on_off(settings.limit_override)),
         (_("Keep centred"), _on_off(settings.recenter)),
         (_("Mount sync"), _on_off(settings.sync)),
+        (
+            _("Point model"),
+            {
+                MODEL_PIFINDER: "PiFinder",
+                MODEL_MOUNT: _("Mount"),
+            }.get(settings.pointing_model, _("Off")),
+        ),
     ]
     if status is not None and status.slew_rate:
         rows.append((_("Arrow rate"), status.slew_rate))
@@ -218,6 +241,7 @@ def report_sections(
             _driver(info),
             _tracking(info),
             _position(status, info, location, utc_now, tz, now),
+            _pointing_model(info, settings),
         ]
     sections += [_settings(status, settings), _faults(status, info, tz)]
     return [(header, rows) for header, rows in sections if rows]

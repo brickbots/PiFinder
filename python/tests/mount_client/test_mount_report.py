@@ -290,6 +290,7 @@ def test_the_report_of_a_full_driver():
         "Mount limit": "Off",
         "Keep centred": "Off",
         "Mount sync": "On",
+        "Point model": "Off",
         "Arrow rate": "16x",
     }
 

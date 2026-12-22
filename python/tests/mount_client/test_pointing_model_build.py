@@ -1,0 +1,554 @@
+"""The pointing model in the mount control: the build, the gotos with the
+model, and the setting. The mount here has a tilt and a cone error."""
+
+import datetime
+import json
+import time
+from pathlib import Path
+from queue import Queue
+from unittest.mock import Mock
+
+import pytest
+
+from PiFinder.ui import menu_structure
+from PiFinder.ui.point_model import UIPointModel
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ModelBuild,
+)
+from PiFinder.mount_client import pointing_model as pm
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.control import MountControlBase, MountControlPhases
+from PiFinder.mount_client.control_indi import MountControlIndi
+from PiFinder.mount_client.report import report_sections
+from PiFinder.mount_client.settings import MountSettings
+from PiFinder.mount_client.target_follow import angular_distance
+from PiFinder.state import SharedStateObj
+
+from tests.mount_client.test_mount_tracking import DRIVER, Client
+
+pytestmark = pytest.mark.unit
+
+ROOT = Path(__file__).parents[3]
+NOW = datetime.datetime(2026, 12, 22, 20, 0, tzinfo=datetime.timezone.utc)
+TRUTH = pm.PointingModel(True, 35.0, 2.0, 1.2, -0.7, 0.6)
+PHASES = MountControlPhases
+
+
+class FakeMount(MountControlBase):
+    """A mount with the errors ``truth``. A goto ends at once at the position
+    that it gets. A plate solve shows where the telescope then points."""
+
+    def __init__(self, truth=TRUTH, mount_type="ALTAZ", start=(200.0, 40.0)):
+        shared_state = Mock(spec=SharedStateObj)
+        shared_state.location.return_value = Mock(lock=True, lat=51.0, lon=4.0)
+        shared_state.datetime.return_value = NOW
+        super().__init__(Queue(), Queue(), shared_state)
+        self.truth, self.type, self.model_on = truth, mount_type, True
+        self.notify = Mock()
+        self.sync_mount = Mock(return_value=True)
+        self.init_mount = Mock(return_value=True)
+        self.refine_solve_timeout_s = 0.0
+        self.clouds = lambda az, alt: False
+        self.gotos: list = []
+        self.sky_places: list = []
+        self._clock = time.time() + 3600.0
+        self.side = 1
+        self.state = PHASES.MOUNT_TRACKING
+        frame = self._mount_frame()
+        self.current_ra, self.current_dec = frame.to_radec(*truth.to_mount(*start))
+
+    def pointing_model_enabled(self):
+        return self.model_on
+
+    def sync_enabled(self):
+        return not self.model_on
+
+    def is_altaz(self):
+        return self.type == "ALTAZ"
+
+    def mount_type(self):
+        return self.type
+
+    def pier_side(self):
+        if self.type != "EQ_GEM":
+            return ""
+        return "PIER_EAST" if self.side == 1 else "PIER_WEST"
+
+    def mount_connected(self):
+        return True
+
+    def is_mount_moving(self):
+        return False
+
+    def slew_active(self):
+        return False
+
+    def true_position(self):
+        frame = self._mount_frame()
+        return frame.to_radec(
+            *self.truth.to_sky(
+                *frame.from_radec(self.current_ra, self.current_dec), self.side
+            )
+        )
+
+    def latest_solve(self):
+        self._clock += 10.0
+        ra, dec = self.true_position()
+        frame = self._mount_frame()
+        az, alt = pm.Frame(True, frame.lat, frame.lst).from_radec(ra, dec)
+        if self.clouds(az % 360.0, alt):
+            return None
+        return ra, dec, self._clock
+
+    def move_mount_to_target(self, ra, dec):
+        self.gotos.append((ra, dec))
+        self.current_ra, self.current_dec = ra, dec
+        if self.type == "EQ_GEM":
+            hour_angle = self._mount_frame().from_radec(ra, dec)[0]
+            self.side = 1 if hour_angle >= 0 else -1
+        frame = self._mount_frame()
+        self.sky_places.append(
+            pm.Frame(True, frame.lat, frame.lst).from_radec(*self.true_position())
+        )
+        return True
+
+
+def _run(gen) -> None:
+    for _step in gen:
+        pass
+
+
+def _build(mount) -> None:
+    _run(mount._process_command({"type": "build_model"}))
+    if mount.state == PHASES.MOUNT_MODEL_BUILD:
+        _run(mount._process_phase(retry_count=1, delay=0.0))
+
+
+def _sky(mount, az, alt):
+    frame = mount._mount_frame()
+    return pm.Frame(True, frame.lat, frame.lst).to_radec(az, alt)
+
+
+def _first_goto_error(mount, az, alt) -> float:
+    target = _sky(mount, az, alt)
+    _run(
+        mount._process_command(
+            {"type": "goto_target", "ra": target[0], "dec": target[1]}
+        )
+    )
+    return angular_distance(*mount.true_position(), *target)
+
+
+def _messages(mount) -> list:
+    return [c.args[0] for c in mount.notify.call_args_list]
+
+
+def _warnings(mount) -> list:
+    return [m[1] for m in mount.console_queue.queue if m[0] == "WARNING"]
+
+
+# The build
+
+
+def test_the_first_goto_after_a_build_is_close():
+    places = [(60.0, 25.0), (150.0, 70.0), (300.0, 45.0)]
+    before = FakeMount()
+    assert max(_first_goto_error(before, *place) for place in places) > 1.0
+    mount = FakeMount()
+    _build(mount)
+    assert mount.state == PHASES.MOUNT_TRACKING
+    assert _messages(mount)[-1] == "Model ready"
+    assert "Model point 3/6" in _messages(mount)
+    for place in places:
+        assert _first_goto_error(mount, *place) < 0.05
+    mount.sync_mount.assert_not_called()
+
+
+def test_the_build_stays_near_its_plan():
+    """The mount zero points are off by 35°, but no goto goes low."""
+    mount = FakeMount()
+    _build(mount)
+    assert len(mount.sky_places) == 6
+    assert all(30.0 < alt < 70.0 for _az, alt in mount.sky_places)
+
+
+@pytest.mark.parametrize("start", [(100.0, 40.0), (250.0, 50.0)])
+def test_a_german_mount(start):
+    truth = pm.PointingModel(False, 3.0, -0.6, 0.8, 0.5, 0.5)
+    mount = FakeMount(truth, "EQ_GEM", start=(20.0, 30.0))
+    mount.current_ra, mount.current_dec = _sky(mount, *start)
+    hour_angle = mount._mount_frame().from_radec(mount.current_ra, 0.0)[0]
+    mount.side = 1 if hour_angle >= 0 else -1
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    for place in ((80.0, 40.0), (140.0, 30.0), (250.0, 45.0)):
+        assert _first_goto_error(mount, *place) < 0.1
+
+
+def test_a_point_without_a_solve_gets_a_higher_try():
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: alt < 45.0 and 210.0 < az < 250.0
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert mount._model.points == 7
+    assert len(mount.gotos) == 7
+
+
+# Trees and clouds. The start of FakeMount is at azimuth 200°.
+
+
+@pytest.mark.parametrize("half_width", [90.0, 60.0, 30.0])
+def test_trees_around_a_part_of_the_sky(half_width):
+    """The build finds enough places in the part that is open, and the model
+    is good there and also in the rest of the sky."""
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: abs(pm.wrap180(az - 200.0)) > half_width
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert mount._model.points >= pm.MIN_POINTS
+    for place in ((200.0, 55.0), (180.0, 40.0), (20.0, 50.0)):
+        assert _first_goto_error(mount, *place) < 0.1
+
+
+def test_trees_all_around_leave_only_the_high_sky():
+    mount = FakeMount(start=(200.0, 65.0))
+    mount.clouds = lambda az, alt: alt < 60.0
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert _first_goto_error(mount, 90.0, 62.0) < 0.1
+
+
+def test_no_solves_end_the_build_early():
+    """The start had a solve, and then no place has one."""
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: bool(mount.gotos)
+    _build(mount)
+    assert _warnings(mount) == ["Model failed"]
+    assert mount._model is None
+    assert mount.state == PHASES.MOUNT_TRACKING
+    build = mount.mount_status(time.time()).build
+    assert build == ModelBuild(BUILD_FAILED, solved=1)
+    # Three places of the plan and three of the search, not twelve.
+    assert mount._build_point_number == 6
+    assert len(mount.gotos) <= 9
+
+
+def test_no_solve_at_the_start_moves_nothing():
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: True
+    _build(mount)
+    assert _warnings(mount) == ["No solve"]
+    assert mount.gotos == []
+
+
+def test_an_old_solve_is_not_a_point():
+    """Behind trees, the last good solve stays in the shared state."""
+    mount = FakeMount()
+    solve = mount.latest_solve
+    last = []
+
+    def stuck():
+        if len(mount.gotos) < 2:
+            last[:] = [solve()]
+            return last[0]
+        return last[0][0], last[0][1], time.time() - 1.0
+
+    mount.latest_solve = stuck
+    _build(mount)
+    assert _warnings(mount) == ["Model failed"]
+    assert mount._build_solved == 2
+
+
+def test_clouds_that_go_away():
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: 1 <= len(mount.gotos) <= 5
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert _first_goto_error(mount, 100.0, 50.0) < 0.1
+
+
+def test_one_wrong_solve_does_not_change_the_model():
+    mount = FakeMount()
+    solve = mount.latest_solve
+
+    def wrong():
+        ra, dec, when = solve()
+        return (ra + 25.0 if len(mount.gotos) == 3 else ra), dec, when
+
+    mount.latest_solve = wrong
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    mount.latest_solve = solve
+    assert _first_goto_error(mount, 100.0, 50.0) < 0.1
+
+
+def test_the_search_goes_to_no_place_under_the_altitude_limit():
+    mount = FakeMount()
+    mount.altitude_limit = lambda: 40.0
+    mount.clouds = lambda az, alt: abs(pm.wrap180(az - 200.0)) > 30.0
+    _build(mount)
+    assert len(mount.sky_places) > 6
+    assert min(alt for _az, alt in mount.sky_places) > 43.0
+
+
+def test_too_few_solves_keep_the_last_model():
+    mount = FakeMount()
+    _build(mount)
+    first = mount._model
+    ra, dec = mount.true_position()
+    az = mount._mount_frame().from_radec(ra, dec)[0] % 360.0
+    mount.clouds = lambda a, alt: abs(pm.wrap180(a - az)) > 5.0
+    _build(mount)
+    assert _warnings(mount) == ["Model failed"]
+    assert mount._model == first
+    assert mount.state == PHASES.MOUNT_TRACKING
+
+
+def test_a_stop_ends_the_build():
+    mount = FakeMount()
+    _run(mount._process_command({"type": "build_model"}))
+    step = mount._process_phase()
+    mount.is_mount_moving = Mock(side_effect=[False] + [True] * 50)
+    next(step)
+    assert mount.state == PHASES.MOUNT_MODEL_BUILD
+    mount.stop_mount = Mock(side_effect=lambda: mount.mount_stopped() or True)
+    _run(mount._process_command({"type": "stop_movement"}))
+    assert mount.state == PHASES.MOUNT_STOPPED
+    assert mount._model is None
+
+
+def test_the_status_shows_the_point():
+    mount = FakeMount()
+    mount.state = PHASES.MOUNT_MODEL_BUILD
+    assert mount.status_text() == "Model"
+    mount._build_point_number, mount._build_point_count = 2, 6
+    assert mount.status_text() == "Model 2/6"
+
+
+def test_the_build_needs_the_setting_a_place_a_time_and_a_solve():
+    def refused(change) -> list:
+        mount = FakeMount()
+        change(mount)
+        _build(mount)
+        assert mount.gotos == []
+        return _warnings(mount)
+
+    assert refused(lambda m: setattr(m, "model_on", False)) == ["Model is off"]
+    assert refused(
+        lambda m: setattr(m.shared_state.location, "return_value", None)
+    ) == ["No location"]
+    assert refused(
+        lambda m: setattr(m.shared_state.datetime, "return_value", None)
+    ) == ["No time"]
+    assert refused(lambda m: setattr(m, "clouds", lambda az, alt: True)) == ["No solve"]
+
+
+def test_the_build_respects_the_altitude_limits():
+    mount = FakeMount()
+    mount.altitude_limit = Mock(return_value=40.0)
+    mount.upper_altitude_limit = Mock(return_value=60.0)
+    assert mount._build_altitudes() == (45.0, 55.0)
+
+
+# Use of the model
+
+
+def test_a_mount_restart_gives_new_zero_points_and_keeps_tilt_and_cone():
+    mount = FakeMount()
+    _build(mount)
+    mount.truth = pm.PointingModel(True, -80.0, 9.0, 1.2, -0.7, 0.6)
+    frame = mount._mount_frame()
+    mount.current_ra, mount.current_dec = frame.to_radec(
+        *mount.truth.to_mount(100.0, 40.0)
+    )
+    assert _first_goto_error(mount, 280.0, 60.0) < 0.05
+
+
+def test_a_small_local_error_does_not_move_a_distant_goto():
+    mount = FakeMount()
+    _build(mount)
+    model = mount._model
+    ra, dec = mount.true_position()
+    mount.align(ra, dec - 0.2)
+    assert mount._model == model
+    assert mount.pointing()[1] == pytest.approx(dec - 0.2, abs=1e-3)
+    mount._drop_far_shift(ra, dec)
+    assert mount._model_shift != (0.0, 0.0)
+    mount._drop_far_shift(ra + 90.0, dec)
+    assert mount._model_shift == (0.0, 0.0)
+
+
+def test_the_model_stays_after_a_new_connect_for_some_hours(tmp_path):
+    store = pm.PointingModelStore(tmp_path / pm.FILE_NAME)
+    mount = FakeMount()
+    mount.model_store = store
+    _build(mount)
+    for hours, used in ((3, True), (20, False), (-5, False)):
+        later = FakeMount()
+        later.model_store = store
+        later.shared_state.datetime.return_value = NOW + datetime.timedelta(hours=hours)
+        later.state = PHASES.MOUNT_INIT_TELESCOPE
+        _run(later._process_phase(retry_count=1, delay=0.0))
+        assert (later._active_model() is not None) is used
+
+
+def test_the_polar_alignment_removes_the_model():
+    mount = FakeMount()
+    _build(mount)
+    mount._rotation_fault = Mock(return_value="")
+    mount.start_motion = Mock(return_value=True)
+    mount._start_rotation(20.0)
+    assert mount._model is None
+    assert mount.model_store.load("") is None
+
+
+def test_without_a_location_the_offset_is_used():
+    mount = FakeMount()
+    _build(mount)
+    mount.shared_state.location.return_value = None
+    mount._pointing_offset = (1.0, -2.0)
+    assert mount.to_mount(50.0, 20.0) == (51.0, 18.0)
+
+
+def test_with_the_setting_off_the_model_does_nothing():
+    mount = FakeMount()
+    _build(mount)
+    mount.model_on = False
+    mount._pointing_offset = (0.0, 0.0)
+    assert mount.to_mount(50.0, 20.0) == (50.0, 20.0)
+
+
+# The setting
+
+
+def _indi(**changes) -> MountControlIndi:
+    shared_state = Mock(spec=SharedStateObj)
+    shared_state.location.return_value = None
+    shared_state.datetime.return_value = None
+    settings = MountSettings(True, "Telescope Simulator", **changes)
+    mount = MountControlIndi(Queue(), Queue(), shared_state, None, settings)
+    mount.client = Client(DRIVER)
+    mount.device = "Mount"
+    mount.state = PHASES.MOUNT_TRACKING
+    mount._mount_current_position(100.0, 30.0)
+    return mount
+
+
+def test_the_setting_is_off_by_default():
+    assert MountSettings().pointing_model == mount_settings.MODEL_OFF
+    defaults = json.loads((ROOT / "default_config.json").read_text())
+    assert defaults["mount_control_pointing_model"] == mount_settings.MODEL_OFF
+    assert not MountControlBase(Queue(), Queue(), Mock()).pointing_model_enabled()
+
+
+def test_the_model_turns_the_sync_off():
+    assert _indi().sync_enabled()
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
+    assert mount.settings.sync
+    assert not mount.sync_enabled()
+    _run(mount._process_command({"type": "sync", "ra": 98.0, "dec": 31.0}))
+    assert ("switch", "ON_COORD_SET", "SYNC") not in mount.client.sent
+
+
+def test_a_change_keeps_the_connection_and_ends_a_build():
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
+    mount.disconnect_mount = Mock()
+    mount.state = PHASES.MOUNT_MODEL_BUILD
+    new = MountSettings(True, "Telescope Simulator")
+    mount._load_settings = lambda: new
+    mount.reload_settings()
+    mount.disconnect_mount.assert_not_called()
+    assert mount.state == PHASES.MOUNT_TRACKING
+    assert mount.sync_enabled()
+
+
+def test_a_refused_goto_skips_the_point_only():
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
+    mount.state = PHASES.MOUNT_MODEL_BUILD
+    mount._slewing = True
+    mount._slew_failed = "Goto failed!"
+    mount.check_slew_end()
+    assert mount.state == PHASES.MOUNT_MODEL_BUILD
+    assert mount._build_goto_failed
+    assert not mount._slewing
+
+
+def test_the_web_form():
+    form = {"connection": "usb", "baud": "9600"}
+    assert (
+        mount_settings.settings_from_form(form).pointing_model
+        == mount_settings.MODEL_OFF
+    )
+    on = mount_settings.settings_from_form({**form, "pointing_model": "pifinder"})
+    assert on.pointing_model == mount_settings.MODEL_PIFINDER
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form({**form, "pointing_model": "x"})
+
+
+def test_the_menu_opens_the_page_that_asks():
+    items = {i["name"]: i for i in menu_structure._mount_control_menu["items"]}
+    entry = items["Point model"]
+    assert entry["config_option"] == "mount_control_pointing_model"
+    assert [i["value"] for i in entry["items"]] == list(mount_settings.MODEL_CHOICES)
+    assert items["Build model"]["class"] is UIPointModel
+
+
+def test_the_status_tells_the_place_and_the_time_left():
+    assert len(pm._PLAN) == pm.PLAN_POINTS
+    mount = FakeMount()
+    assert mount.mount_status(time.time()).build is None
+    seen = []
+    show = mount._show_build_point
+
+    def record(places):
+        show(places)
+        seen.append(mount.mount_status(time.time()).build)
+
+    mount._show_build_point = record
+    _build(mount)
+    assert [(b.state, b.point, b.total) for b in seen] == [
+        (BUILD_RUNNING, n, 6) for n in range(1, 7)
+    ]
+    assert seen[0].ends_at - time.time() == pytest.approx(6 * pm.PLACE_SECS, abs=20)
+    # The places so far were quick, so the time left becomes short.
+    assert seen[-1].ends_at < seen[0].ends_at
+    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE, solved=7)
+
+
+def test_a_stopped_build_is_not_a_failed_one():
+    mount = FakeMount()
+    # As the INDI driver does: a stop that was sent calls mount_stopped().
+    mount.stop_mount = Mock(side_effect=lambda: mount.mount_stopped() or True)
+    _run(mount._process_command({"type": "build_model"}))
+    assert mount.mount_status(time.time()).build.state == BUILD_RUNNING
+    _run(mount._process_command({"type": "stop_movement"}))
+    mount.stop_mount.assert_called()
+    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_STOPPED)
+
+
+def test_the_status_page_shows_the_model():
+    mount = FakeMount()
+    settings = MountSettings(
+        True, "SAL-33", pointing_model=mount_settings.MODEL_PIFINDER
+    )
+
+    def rows():
+        now = time.time()
+        return {
+            header: dict(section)
+            for header, section in report_sections(
+                mount.mount_status(now), mount.mount_info(), settings, now=now
+            )
+        }
+
+    assert rows()["Point model"] == {"Not built": ""}
+    _build(mount)
+    shown = rows()
+    assert shown["Point model"]["Points"] == "7"
+    assert shown["Point model"]["Tilt"] == "1.39°"
+    assert shown["Point model"]["Cone"] in ("+0.59°", "+0.60°")
+    assert shown["Settings"]["Point model"] == "PiFinder"
