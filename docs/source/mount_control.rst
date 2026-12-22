@@ -520,8 +520,12 @@ Point model
      PiFinder goes back to the last good place and gives it again.
    - One minute after the build, the PiFinder stores the model in the mount.  OnStep
      loads a stored model at an unpark.  Park the mount before you switch it off.
-   - After a stop or **Model failed**, the mount can wait for more points.  Build the
-     model again.
+   - After a stop or **Model failed**, the mount has no model.  The gotos work as they
+     do without a point model.  The PiFinder sends no syncs while the mount waits for
+     more points, also with **Point model** at **Off**.  A new build or a restart of
+     the mount ends this.
+   - A park stores the model of the mount, also an empty one.  After a build that
+     failed, do not park a mount whose old stored model you want to keep.
 
    These rules apply to the model of the PiFinder:
 
