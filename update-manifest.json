@@ -226,17 +226,17 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-21T14:19:06+00:00",
+        "built_at": "2026-12-22T02:50:10+00:00",
         "kind": "pr",
-        "label": "PR#534-cd5d0dc",
+        "label": "PR#534-731bb4c",
         "notes": "Adds an **observable asteroids** dynamic catalog, mirroring the existing comet/planet catalogs.\n\n- Source: MPC `Soft00Bright.txt` (bright numbered asteroids), fetched via `download_utils`.\n- Propagation via Skyfield; filtered to currently visible objects, sortable by magnitude/distance.\n- Opposition-date info surfaced in object descriptions.\n- Menu + marking-menu entry, marker glyph, config migration, and test coverage.\n\n**Note on scope/diff size:** this branch is stacked on `deepchart` \u2192 `nixos` \u2192 `sqm`, so the diff against `main` includes that underlying work (same as the deepchart/nixos PRs). The asteroid-specific change is ~35 files (`asteroids.py`, `asteroid_catalog.py`, catalog wiring, tests).\n\nOpened to build a testable NixOS image and land the build in the `unstable` update channel.\n\n## Release order\n\n1. NixOS stable 3.1.3: https://github.com/brickbots/PiFinder/pull/379\n2. INDI mount control: https://github.com/mrosseel/PiFinder/pull/125, then https://github.com/mrosseel/PiFinder/pull/128 and https://github.com/mrosseel/PiFinder/pull/138\n3. Gaia charts: https://github.com/mrosseel/PiFinder/pull/149\n4. Asteroids and satellites: https://github.com/mrosseel/PiFinder/pull/150\n5. Satellite follow with the mount: https://github.com/mrosseel/PiFinder/pull/129\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)\n\nhttps://claude.ai/code/session_01VaxurSrCzxrsfJrSjfA5bo",
         "number": 534,
         "source_ref": "feature/observable-asteroids",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "cd5d0dc91826a0dae7dcaee16fcc44d44ee094c2",
-        "store_path": "/nix/store/l7vl93nrpqk1bkw2hcd40zaalgnssm6b-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "source_sha": "731bb4c1d402194131399d4e41a6b714de82e952",
+        "store_path": "/nix/store/6id4v75nrnqv2fvrq864ak8nn2slx90s-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "Asteroids and satellites",
-        "version": "PR#534-cd5d0dc"
+        "version": "PR#534-731bb4c"
       },
       {
         "available": true,
@@ -268,6 +268,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-22T02:44:45+00:00",
+  "generated_at": "2026-12-22T02:50:11+00:00",
   "schema": 1
 }
