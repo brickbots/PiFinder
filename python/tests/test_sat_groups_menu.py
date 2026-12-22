@@ -79,7 +79,7 @@ def _messages(menu):
 @pytest.mark.unit
 def test_menu_is_next_to_the_satellite_list():
     by_catalog = _find_menu(menu_structure.pifinder_menu, "By Catalog")
-    satellites_menu = _find_menu(by_catalog, "Satellites...")
+    satellites_menu = _find_menu(by_catalog, "Satellites")
     names = [item["name"] for item in satellites_menu["items"]]
     assert names == ["Satellites", "Sat groups"]
 

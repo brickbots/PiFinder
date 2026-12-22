@@ -91,13 +91,9 @@ def activate_debug(ui_module: UIModule) -> None:
     ui_module.command_queues["ui_queue"].put("test_mode")
 
 
-def test_mode_suffix(ui_module: UIModule) -> str:
-    """Returns ON/OFF suffix for Test Mode menu entry."""
-    if ui_module.config_object.get_option("test_mode", False):
-        # TRANSLATORS: suffix after the Test Mode menu item
-        return " " + _("ON")
-    # TRANSLATORS: suffix after the Test Mode menu item
-    return " " + _("OFF")
+def test_mode_on(ui_module: UIModule) -> bool:
+    """The checkbox of the Test Mode menu line."""
+    return bool(ui_module.config_object.get_option("test_mode", False))
 
 
 def set_exposure(ui_module: UIModule) -> None:
@@ -624,9 +620,9 @@ def telemetry_record_toggle(ui_module: UIModule) -> None:
         ui_module.message("No integrator\nqueue", 2)
 
 
-def telemetry_record_suffix(ui_module: UIModule) -> str:
-    """Return ' On'/' Off' for the inline Record toggle's current state."""
-    return " On" if ui_module.config_object.get_option("telemetry_record") else " Off"
+def telemetry_record_on(ui_module: UIModule) -> bool:
+    """The checkbox of the Record menu line."""
+    return bool(ui_module.config_object.get_option("telemetry_record"))
 
 
 def telemetry_section_toggle(ui_module: UIModule) -> None:
