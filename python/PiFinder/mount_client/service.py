@@ -12,8 +12,10 @@ They persist, so the state also holds at boot, before PiFinder starts:
   hotplug off the tty with that name or link, so gpsd does not probe the
   mount controller. A GPS on any other port still goes to gpsd. With
   "auto", the rule keeps gpsd off every USB serial tty except a u-blox GPS
-  (nixos/indi.nix). udev applies the rule at plug-in, so a device that is
-  plugged in needs a replug after a change.
+  (nixos/indi.nix). udev applies the rule at plug-in. gpsd can already
+  hold the mount port, for example after a boot with mount control off.
+  So when mount control starts, PiFinder tells gpsd to close the mount
+  port (gpsdctl remove). A port that goes back to gpsd needs a replug.
 """
 
 import logging
@@ -30,6 +32,8 @@ MARKER_DIR = Path("/var/lib/pifinder/mount")
 ENABLED_FILE = "enabled"
 USB_FILE = "usb"
 SERVICE = "indiserver.service"
+# The sudo rule in nixos/indi.nix permits "remove /dev/tty*" only.
+GPSDCTL = "/run/current-system/sw/sbin/gpsdctl"
 
 
 def _read_marker(marker: Path) -> Optional[str]:
@@ -73,12 +77,38 @@ def _systemctl(action: str, run: Callable[..., subprocess.CompletedProcess]) -> 
     return True
 
 
-def _port_present(port: str, candidates: Callable[[], list[str]]) -> bool:
-    """True if the port exists now. For "auto": a device that the auto
-    port can use exists now."""
-    if port == AUTO_PORT:
-        return bool(candidates())
-    return os.path.exists(port)
+def _devices(port: Optional[str], candidates: Callable[[], list[str]]) -> set[str]:
+    """The devices of the port that exist now, for "auto" the devices
+    that the auto port can use."""
+    if port is None:
+        return set()
+    paths = candidates() if port == AUTO_PORT else [port]
+    return {os.path.realpath(path) for path in paths if os.path.exists(path)}
+
+
+def _release_from_gpsd(
+    devices: set[str], run: Callable[..., subprocess.CompletedProcess]
+) -> None:
+    """Tell gpsd to close the devices. gpsd replies with an error for a
+    device that it does not have."""
+    for device in sorted(devices):
+        try:
+            result = run(
+                ["sudo", "-n", GPSDCTL, "remove", device],
+                capture_output=True,
+                timeout=10,
+            )
+        except (OSError, subprocess.SubprocessError) as e:
+            logger.warning("Cannot remove %s from gpsd: %s", device, e)
+            continue
+        if result.returncode == 0:
+            logger.info("gpsd closed %s", device)
+        else:
+            logger.info(
+                "gpsd did not close %s: %s",
+                device,
+                (result.stderr or result.stdout or b"").strip(),
+            )
 
 
 def apply(
@@ -92,9 +122,10 @@ def apply(
     mount port with a USB connection, else None. Does nothing where the
     marker directory does not exist (not the NixOS image).
 
-    Return True if the gpsd rule changed for a port that exists now: that
-    device needs a replug. ``candidates`` gives the devices of the auto
-    port (mount_settings.auto_port_candidates)."""
+    With a USB connection, tell gpsd to close the mount port. Return True
+    if a port that exists now goes back to gpsd: that device needs a
+    replug. ``candidates`` gives the devices of the auto port
+    (mount_settings.auto_port_candidates)."""
     if not marker_dir.is_dir():
         return False
     usb_file = marker_dir / USB_FILE
@@ -102,8 +133,7 @@ def apply(
     new_port = usb_port if enabled else None
     _set_marker(marker_dir / ENABLED_FILE, "" if enabled else None)
     changed = _set_marker(usb_file, new_port)
+    new_devices = _devices(new_port, candidates)
+    _release_from_gpsd(new_devices, run)
     _systemctl("start" if enabled else "stop", run)
-    return changed and any(
-        port is not None and _port_present(port, candidates)
-        for port in (old_port, new_port)
-    )
+    return changed and bool(_devices(old_port, candidates) - new_devices)
