@@ -645,3 +645,26 @@ def test_a_goto_that_ends_on_target_is_a_point():
     _run(mount._process_phase())
     assert mount.state == PHASES.MOUNT_DRIFT_COMPENSATION
     assert mount._learner.points == before + 1
+
+
+def test_at_a_new_place_the_solves_tell_if_the_mount_moved():
+    mount = FakeMount()
+    _night(mount, PLACES)
+    cone = mount._learner.model.cone
+    # The next evening, 5 degrees further south, on another setup.
+    mount.shared_state.location.return_value.lat = 46.0
+    mount.truth = pm.PointingModel(True, -80.0, 1.0, -0.6, 0.4, 0.6)
+    evening = NOW + datetime.timedelta(hours=22)
+    mount.shared_state.datetime.return_value = evening
+    assert mount._active_model() is None
+    errors = []
+    for minute, (az, alt) in enumerate(PLACES):
+        mount.shared_state.datetime.return_value = evening + datetime.timedelta(
+            minutes=8 * minute
+        )
+        errors.append(_first_goto_error(mount, az, alt))
+        mount.state = PHASES.MOUNT_TRACKING
+        mount.align(*mount.true_position())
+    assert max(errors[4:]) < 0.05
+    assert mount._learner.lat == 46.0
+    assert mount._learner.model.cone == pytest.approx(cone, abs=0.05)

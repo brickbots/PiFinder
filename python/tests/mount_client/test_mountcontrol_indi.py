@@ -1812,7 +1812,8 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
                 {"type": "goto_target", "ra": target[0], "dec": target[1]}
             )
             assert until(
-                lambda: mount.state != MountControlPhases.MOUNT_TRACKING
+                # The phase of the last goto can still show with the new target.
+                lambda: mount.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
                 and (mount.target_ra, mount.target_dec) == target,
                 10,
             )

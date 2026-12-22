@@ -232,9 +232,6 @@ REFINE_ON_TARGET_DEG = 0.05
 # The part of a solve that the pointing model does not explain is local: it
 # stays for gotos nearer than this to the solve.
 MODEL_LOCAL_DEG = 15.0
-# A location that is further than this (degrees of latitude) from the one of
-# the model is a new setup of the mount.
-MODEL_SAME_SITE_DEG = 0.5
 # The sidereal time moves on from the last exact value for this long.
 SIDEREAL_REFRESH_S = 600.0
 # The points of a model build stay this far inside the altitude limits. A
@@ -683,6 +680,9 @@ class MountControlBase:
         # The time.time() at which the mount last moved: a goto, a step or
         # a continuous move.
         self._last_motion: float = 0.0
+        # The time of the last new location or time of the mount, which changes
+        # the position that it reports.
+        self._site_changed: float = 0.0
         # slew_active() at the last check_tracking.
         self._was_moving = False
         # The last status written to the shared state (publish_status).
@@ -1085,9 +1085,9 @@ class MountControlBase:
         """The learner for this mount type. A new one when there is none."""
         if self._learner is None or self._learner.altaz != frame.altaz:
             self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
-        elif abs(self._learner.lat - frame.lat) > MODEL_SAME_SITE_DEG:
-            self._learner.new_setup()
-            self._learner.lat = frame.lat
+        # The solves show a new setup of the mount. The latitude is only for the
+        # bend of the tube.
+        self._learner.lat = frame.lat
         return self._learner
 
     def _drop_far_shift(self, ra_deg: float, dec_deg: float) -> None:
@@ -1185,7 +1185,10 @@ class MountControlBase:
             if (
                 solve is not None
                 and solve[2]
-                >= max(self._refine_after, self._last_motion + self.refine_settle_s)
+                >= max(
+                    self._refine_after,
+                    max(self._last_motion, self._site_changed) + self.refine_settle_s,
+                )
                 and not self.is_mount_moving()
             ):
                 return solve[0], solve[1]
@@ -1303,11 +1306,13 @@ class MountControlBase:
                 points.append(self._model_point(now, *solve))
         model, used = pointing_model.fit_points(points, frame.altaz)
         logger.info(
-            "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°",
+            "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°, "
+            "distance of each point: %s",
             model.points,
             model.rms_deg,
             model.tilt_deg,
             model.cone,
+            " ".join(f"{model.residual_deg(p):.3f}" for p in points),
         )
         # The phase changes last: the status then has the result.
         dt = self.shared_state.datetime()
@@ -2048,6 +2053,7 @@ class MountControlBase:
         """
         if shift_deg <= SITE_SHIFT_RESTART_DEG:
             return
+        self._site_changed = time.time()
         if self.state not in (
             MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
             MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE,
@@ -3200,8 +3206,9 @@ class MountControlBase:
         GOTO_SYNC_MAX_AGE_S old, so the goto starts from where the telescope
         points. With the sync setting off, this sets the pointing offset.
         Nothing while the mount moves, or with a solve whose exposure
-        ended less than refine_settle_s after the last move: that solve can
-        show the position before the move. A failed sync does not stop the
+        ended less than refine_settle_s after the last move or the last change
+        of the location or time: that solve does not belong to the position
+        that the mount reports now. A failed sync does not stop the
         goto: REFINE corrects the position at the end of the slew."""
         if self.slew_active() or self._motion_started is not None:
             logger.debug("No sync before the goto: the mount moves")
@@ -3211,7 +3218,8 @@ class MountControlBase:
             logger.debug("No sync before the goto: no solve")
             return
         ra, dec, solve_time = latest
-        if solve_time <= self._last_motion + self.refine_settle_s:
+        changed = max(self._last_motion, self._site_changed)
+        if solve_time <= changed + self.refine_settle_s:
             logger.debug("No sync before the goto: the solve is before the last move")
             return
         age = time.time() - solve_time

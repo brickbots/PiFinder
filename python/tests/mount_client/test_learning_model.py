@@ -175,6 +175,65 @@ def test_a_small_bump_is_corrected_in_some_gotos():
     assert _worst(bumped, learner.model) < 0.12
 
 
+BUILD = [(140, 45), (170, 35), (50, 65), (110, 50), (-130, 65), (-70, 50), (-10, 35)]
+
+
+@pytest.mark.parametrize(
+    "first",
+    [
+        [],
+        [(0, 85), (140, 45), (140, 48)],
+        [(0, 84), (120, 83), (-160, 84.5)],
+        [(140, 45), (60, 60), (20, 84)],
+        [(0, 88), (120, 86), (-160, 89)],
+    ],
+)
+@pytest.mark.parametrize("tilt", [(1.5, -1.2), (-2.5, 0.4), (0.0, 0.0)])
+def test_the_first_points_do_not_spoil_a_build(first, tilt):
+    truth = pm.PointingModel(True, 77.0, 2.0, *tilt)
+    known = lm.ModelLearner(True, 51.0)
+    _teach(known, truth, first, noise=0.002)
+    points = _measure(truth, BUILD, 0.002)
+    learner = lm.learner_of(points, known, START + 3600.0)
+    assert learner.rms_deg() < 0.006
+    assert _worst(truth, learner.model) < 0.04
+
+
+def _wrong_first(truth, size=4.3) -> pm.Point:
+    """A solve and a mount position that do not belong together, as after a
+    change of the mount's location."""
+    point = _measure(truth, [(0.0, 51.0)])[0]
+    return replace(
+        point, mount_a=point.mount_a + size, mount_b=point.mount_b - size / 4
+    )
+
+
+def test_a_wrong_first_point_does_not_spoil_a_build():
+    known = lm.ModelLearner(True, 51.0)
+    known.learn(_wrong_first(TRUTH), START)
+    _teach(known, TRUTH, [(140, 45), (143, 47)], START + 60.0, 0.002)
+    points = _measure(TRUTH, BUILD, 0.002)
+    learner = lm.learner_of(points, known, START + 3600.0)
+    assert learner.rms_deg() < 0.006
+    assert _worst(TRUTH, learner.model) < 0.04
+
+
+@pytest.mark.parametrize("seed", range(6))
+@pytest.mark.parametrize("size", [4.3, 20.0, 90.0])
+def test_a_wrong_first_point_goes_after_some_gotos(seed, size):
+    learner = lm.ModelLearner(True, 51.0)
+    learner.learn(_wrong_first(TRUTH, size), START)
+    _teach(learner, TRUTH, _places(8, seed), START + 480.0)
+    assert _worst(TRUTH, learner.model) < 0.15
+    assert learner.rms_deg() < 0.03
+
+
+def test_a_solve_at_the_zenith_is_no_point():
+    learner = lm.ModelLearner(True, 51.0)
+    assert not learner.learn(_measure(TRUTH, [(20.0, 88.0)])[0], START)
+    assert learner.points == 0
+
+
 def test_a_bad_number_is_no_point():
     learner = lm.ModelLearner(True, 51.0)
     assert not learner.learn(pm.Point(float("nan"), 40.0, 10.0, 40.0), START)
