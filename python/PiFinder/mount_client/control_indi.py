@@ -72,9 +72,11 @@ from PiFinder.state import SharedStateObj
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
+    MODEL_UNSUPPORTED,
     PIER_EAST,
     PIER_WEST,
     MountInfo,
+    MountModelInfo,
 )
 
 if TYPE_CHECKING:
@@ -387,6 +389,8 @@ class MountControlIndi(MountControlBase):
         self._slew_failed: Optional[str] = None
         # The time.monotonic() at which the mount stores its new model.
         self._model_store_at: Optional[float] = None
+        # MountModelInfo.stored.
+        self._model_stored: Optional[bool] = None
         # True while the mount waits for points of a model (mount_model.py).
         self._alignment_open = False
         # The driver messages before the last goto.
@@ -1043,6 +1047,7 @@ class MountControlIndi(MountControlBase):
         if not self.slew_active():
             self.sync_mount_location_and_time()
 
+        self._model_stored = None
         slew_rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
         self.available_slew_rates = list(slew_rates.elements) if slew_rates else []
         self.slew_rate_labels = dict(slew_rates.element_labels) if slew_rates else {}
@@ -1134,12 +1139,13 @@ class MountControlIndi(MountControlBase):
         adapter = mount_model.find_adapter(self.client, self.device)
         first = yield from self._wait_build_solve()
         frame = self._mount_frame()
+        self._model_store_at = None
+        self._model_stored = None
         if adapter is None or first is None or frame is None:
-            logger.warning("Mount model: no solve at the start")
-            return False
+            return self._build_fault(_("No solve"))
         # The mount goes to its true home only when its zero points are right.
         if not self.sync_mount(*first):
-            return False
+            return self._build_fault(_("Cannot sync mount!"))
         # Back to a zero offset: each goto gives the position of the sky.
         self._pointing_offset = (0.0, 0.0)
         self.notify(_("Going home"))
@@ -1147,8 +1153,7 @@ class MountControlIndi(MountControlBase):
         if not adapter.go_home() or not (
             yield from self._wait_step(adapter.at_home, HOME_TIMEOUT_S)
         ):
-            logger.warning("Mount model: the mount is not at home")
-            return False
+            return self._build_fault(_("Mount not at home"))
         low, high = self._build_altitudes()
         german = self.mount_type() == "EQ_GEM"
         horizon = pointing_model.Frame(True, frame.lat, frame.lst)
@@ -1164,15 +1169,14 @@ class MountControlIndi(MountControlBase):
             most=total,
         )
         if total < MOUNT_MODEL_MIN_POINTS or not adapter.start(total):
-            logger.warning("Mount model: not started, %d points", total)
-            return False
+            logger.warning("Mount model: %d points", total)
+            return self._build_fault(_("Mount did not start"))
         if not (
             yield from self._wait_step(
                 lambda: adapter.accepted(total) == 0, MODEL_REPLY_TIMEOUT_S
             )
         ):
-            logger.warning("Mount model: the mount did not start it")
-            return False
+            return self._build_fault(_("Mount did not start"))
         measured = 0
         last_place = None
         while (place := places.next()) is not None:
@@ -1180,14 +1184,14 @@ class MountControlIndi(MountControlBase):
             if solve is None:
                 continue
             if not (yield from self._add_mount_point(adapter, solve, measured, total)):
-                return False
+                return self._build_fault(_("Mount refused point"))
             measured += 1
             last_place = solve
         logger.info("Mount model: %d points measured of %d", measured, total)
         if measured < MOUNT_MODEL_MIN_POINTS or last_place is None:
             # The alignment stays open: with its last points, the mount would
             # calculate a wrong model. See _check_alignment.
-            return False
+            return self._build_fault(_("Too few solves"))
         # The mount waits for the number of points of the start. More syncs
         # at the last place with a solve take the place of missing points.
         filled = measured
@@ -1196,14 +1200,28 @@ class MountControlIndi(MountControlBase):
         while filled < total:
             self._refine_after = time.time()
             solve = yield from self._wait_build_solve()
-            if solve is None or not (
-                yield from self._add_mount_point(adapter, solve, filled, total)
-            ):
-                logger.warning("Mount model: the mount waits for more points")
-                return False
+            if solve is None:
+                return self._build_fault(_("No solve"))
+            if not (yield from self._add_mount_point(adapter, solve, filled, total)):
+                return self._build_fault(_("Mount refused point"))
             filled += 1
         self._model_store_at = time.monotonic() + adapter.store_delay_s
+        self._model_stored = False
         return True
+
+    def _build_fault(self, reason: str) -> bool:
+        """Keep the reason of a failed build for the status. Return False."""
+        logger.warning("Mount model: %s", reason)
+        self._build_reason = reason
+        return False
+
+    def _mount_model_info(self) -> Optional[MountModelInfo]:
+        if self.settings.pointing_model != MODEL_MOUNT:
+            return None
+        adapter = mount_model.find_adapter(self.client, self.device)
+        if adapter is None:
+            return MountModelInfo(MODEL_UNSUPPORTED)
+        return replace(adapter.info(), stored=self._model_stored)
 
     def _add_mount_point(
         self,
@@ -1231,6 +1249,7 @@ class MountControlIndi(MountControlBase):
         self._model_store_at = None
         adapter = mount_model.find_adapter(self.client, self.device)
         if adapter is not None and adapter.store():
+            self._model_stored = True
             logger.info("Mount model: written to the memory of the mount")
 
     def can_set_tracking(self) -> bool:
@@ -2003,6 +2022,13 @@ class MountControlIndi(MountControlBase):
         tracking = self.client.get_value(
             self.device, "TELESCOPE_TRACK_STATE", "TRACK_ON"
         )
+        mount_model_info = self._mount_model_info()
+        if mount_model_info is not None:
+            info = replace(
+                info,
+                mount_model=mount_model_info,
+                model_state=mount_model_info.state,
+            )
         return replace(
             info,
             connection=connection,

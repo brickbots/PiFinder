@@ -9,9 +9,17 @@ entry in ADAPTERS.
 """
 
 import logging
+import re
 from typing import Optional
 
 from PiFinder.mount_client.indi_client import IndiClient
+from PiFinder.types.mount import (
+    MODEL_NONE,
+    MODEL_OPEN,
+    MODEL_READY,
+    MODEL_UNKNOWN,
+    MountModelInfo,
+)
 
 logger = logging.getLogger("MountControl")
 
@@ -31,6 +39,7 @@ class OnStepModel:
     STORE = "NewAlignStar2"
     PROGRESS = "Align Process"
     STATUS = "OnStep Status"
+    RESULTS = "Align OnStep results"
     NEEDS = (HOME, COUNT, ALIGN, STORE, PROGRESS)
 
     # The mount gets the store command this long after the last point: the
@@ -82,6 +91,26 @@ class OnStepModel:
         command that ends the alignment without a reset at home."""
         current, total = self._number("6"), self._number("7")
         return current is not None and total is not None and 1 <= current <= total
+
+    def _tilt_deg(self, element: str) -> Optional[float]:
+        """A tilt of the model in use. The driver gives arcseconds and the
+        same angle in degrees: "-120.000000'' /-0:02:00"."""
+        value = self.client.get_value(self.device, self.RESULTS, element)
+        match = re.match(r"\s*(-?\d+(\.\d+)?)''", str(value))
+        return None if match is None else float(match[1]) / 3600.0
+
+    def info(self) -> MountModelInfo:
+        """The model in the mount now. The driver reads the tilt at each
+        status poll, and it is zero without a model."""
+        point, total = self._number("6") or 0, self._number("7") or 0
+        alt, az = self._tilt_deg("0"), self._tilt_deg("1")
+        if self.is_open():
+            state = MODEL_OPEN
+        elif alt is None or az is None:
+            state = MODEL_UNKNOWN
+        else:
+            state = MODEL_READY if alt or az else MODEL_NONE
+        return MountModelInfo(state, point, total, alt, az)
 
     def store(self) -> bool:
         """Write the model to the memory of the mount."""

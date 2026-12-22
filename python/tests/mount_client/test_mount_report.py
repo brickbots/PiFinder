@@ -9,7 +9,12 @@ import pytest
 
 from PiFinder.mount_client.indi_client import IndiProperty
 from PiFinder.mount_client.report import format_duration, report_sections
-from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.settings import (
+    MIN_ALT_OFF,
+    MODEL_MOUNT,
+    MODEL_PIFINDER,
+    MountSettings,
+)
 from PiFinder.mount_client.control_indi import MountControlIndi
 from PiFinder.mount_client.control import (
     INFO_PERIOD_S,
@@ -18,7 +23,21 @@ from PiFinder.mount_client.control import (
 )
 from PiFinder.state import SharedStateObj
 from PiFinder.state_snapshot import StateSnapshot
-from PiFinder.types.mount import MountInfo, MountStatus
+from PiFinder.types.mount import (
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    MODEL_NONE,
+    MODEL_NO_LOCATION,
+    MODEL_OLD,
+    MODEL_OPEN,
+    MODEL_READY,
+    MODEL_UNSUPPORTED,
+    ModelBuild,
+    MountInfo,
+    MountModelInfo,
+    MountStatus,
+    PointingModelInfo,
+)
 from PiFinder.ui.mount_status import row_lines
 
 pytestmark = pytest.mark.unit
@@ -116,8 +135,8 @@ def _status(phase="MOUNT_TRACKING", **values) -> MountStatus:
 
 def _rows(sections) -> dict:
     return {
-        header: dict((label, value) for label, value in rows)
-        for header, rows in sections
+        section.header: dict((label, value) for label, value in section.rows)
+        for section in sections
     }
 
 
@@ -245,13 +264,16 @@ def test_the_report_of_a_full_driver():
     status = _status(ra_deg=83.82, dec_deg=-5.39, distance_deg=0.5, slew_rate="16x")
     utc = datetime.datetime.fromtimestamp(NOW, datetime.timezone.utc)
     sections = report_sections(status, info, ON, _location(), utc, None, NOW)
-    assert [header for header, _rows in sections] == [
-        "Connection",
-        "Driver",
-        "Tracking",
-        "Position",
-        "Settings",
+    # The overview: one line per group.
+    assert [(section.header, section.summary) for section in sections] == [
+        ("Connection", "Connected"),
+        ("Driver", "OnStepX"),
+        ("Tracking", "Lunar"),
+        ("Position", sections[3].summary),
+        ("Point model", "Off"),
+        ("Settings", ""),
     ]
+    assert sections[3].summary.startswith("Alt ")
     rows = _rows(sections)
     assert rows["Connection"] == {
         "State": "Connected",
@@ -319,16 +341,16 @@ def test_the_report_of_a_mount_that_is_not_connected():
     info = MountInfo(fault_at=NOW - 60, driver="stale")
     sections = report_sections(status, info, ON, None, None, None, NOW)
     rows = _rows(sections)
-    assert [header for header, _rows in sections] == [
+    assert [section.header for section in sections] == [
         "Connection",
         "Settings",
         "Faults",
     ]
     assert rows["Connection"] == {"State": "Not connected", "Mount": "LX200 OnStep"}
-    assert sections[-1][1][-1] == ("", "Mount not found")
+    assert sections[-1].rows[-1] == ("", "Mount not found")
     assert "Time" in rows["Faults"]
     connecting = _status("MOUNT_INIT_TELESCOPE", text="Connecting")
-    assert report_sections(connecting, None, ON, now=NOW)[0][1][0] == (
+    assert report_sections(connecting, None, ON, now=NOW)[0].rows[0] == (
         "State",
         "Connecting",
     )
@@ -336,20 +358,20 @@ def test_the_report_of_a_mount_that_is_not_connected():
 
 def test_the_report_of_a_parked_mount():
     sections = report_sections(_status(parked=True), MountInfo(), ON, now=NOW)
-    assert sections[0][1][0] == ("State", "Parked")
+    assert sections[0].rows[0] == ("State", "Parked")
 
 
 def test_the_report_with_mount_control_off():
     assert report_sections(_status(), MountInfo(), MountSettings(), now=NOW) == [
-        ("", [("Mount control off", "")])
+        ("", "", [("Mount control off", "")])
     ]
 
 
 def test_the_report_without_a_current_status():
     for status in (None, _status(updated=NOW - 60)):
         sections = report_sections(status, None, ON, now=NOW)
-        assert sections[0] == ("", [("No mount status", "")])
-        assert sections[1][0] == "Settings"
+        assert sections[0] == ("", "", [("No mount status", "")])
+        assert sections[1].header == "Settings"
 
 
 def test_the_min_alt_off():
@@ -367,3 +389,82 @@ def test_the_lines_of_a_row():
     ]
     assert row_lines(("", "Mount not found"), 20) == ["Mount not found"]
     assert row_lines(("Mount control off", ""), 20) == ["Mount control off"]
+
+
+def _point_model(info=None, choice=MODEL_PIFINDER, build=None):
+    """The summary and the rows of the point model group."""
+    settings = MountSettings(enabled=True, pointing_model=choice)
+    utc = datetime.datetime.fromtimestamp(NOW, datetime.timezone.utc)
+    sections = report_sections(
+        _status(build=build), info or MountInfo(), settings, None, utc, None, NOW
+    )
+    section = next(s for s in sections if s.header == "Point model")
+    return section.summary, dict(section.rows)
+
+
+@pytest.mark.parametrize(
+    "state, text",
+    [
+        (MODEL_NONE, "Not built"),
+        (MODEL_OLD, "Too old"),
+        (MODEL_NO_LOCATION, "No location"),
+        (MODEL_UNSUPPORTED, "Mount has none"),
+    ],
+)
+def test_the_state_of_the_point_model(state, text):
+    summary, rows = _point_model(MountInfo(model_state=state))
+    assert summary == rows["State"] == text
+
+
+def test_the_age_of_the_pifinder_model():
+    model = PointingModelInfo(6, 0.05, 1.2, -0.3, created=NOW - 3725)
+    info = MountInfo(model_state=MODEL_READY, pointing_model=model, first_slew_deg=0.25)
+    summary, rows = _point_model(info)
+    assert summary == "Ready"
+    assert rows["Age"] == "1h 02m"
+    assert rows["First slew"] == "15'"
+
+
+def test_the_model_in_the_mount():
+    mount = MountModelInfo(MODEL_READY, 7, 6, 0.5, -0.25, stored=False)
+    info = MountInfo(model_state=MODEL_READY, mount_model=mount)
+    summary, rows = _point_model(info, MODEL_MOUNT)
+    assert summary == "Ready"
+    assert rows == {
+        "State": "Ready",
+        "Model in": "Mount",
+        "Points": "6",
+        "Tilt alt": "+0.50°",
+        "Tilt az": "-0.25°",
+        "Stored": "Not yet",
+    }
+
+
+def test_the_mount_waits_for_points():
+    info = MountInfo(
+        model_state=MODEL_OPEN, mount_model=MountModelInfo(MODEL_OPEN, 3, 6)
+    )
+    summary, rows = _point_model(info, MODEL_MOUNT)
+    assert summary == "Not complete"
+    assert rows["Waits for"] == "3/6"
+
+
+def test_a_running_and_a_failed_build():
+    running = ModelBuild(BUILD_RUNNING, 3, 6, NOW + 60, 2)
+    summary, rows = _point_model(build=running)
+    assert summary == rows["Building"] == "3/6"
+    assert "Last build" not in rows
+    failed = ModelBuild(BUILD_FAILED, solved=2, ended_at=NOW, reason="Too few solves")
+    _summary, rows = _point_model(build=failed)
+    assert rows["Last build"] == "Failed"
+    assert rows["Reason"] == "Too few solves"
+    assert rows["Solved"] == "2"
+    assert "Ended" in rows
+
+
+def test_a_long_fault_wraps():
+    assert row_lines(("", "The mount refused the goto"), 12) == [
+        "The mount",
+        "refused the",
+        "goto",
+    ]

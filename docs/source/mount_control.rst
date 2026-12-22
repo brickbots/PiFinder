@@ -343,8 +343,9 @@ To connect a connected mount again, use **Reconnect** in the Mount Control setti
 Mount status
    The status page shows what the PiFinder knows about the mount.  Open it with
    **STATUS** in the Quick Menu of the mount page, or with **Mount status** in
-   the Mount Control settings.  **UP** and **DOWN** scroll.  Each line has one value,
-   in groups:
+   the Mount Control settings.  It opens as an overview, with one line for each group
+   and its state.  **UP** and **DOWN** select a line, and **RIGHT** opens the group.
+   **LEFT** closes the group, or leaves the page.  The groups are:
 
    - **Connection**: the state (**Connected**, **Not connected**, **Connecting** or
      **Parked**), the time since the connect, the mount, the USB port or the network
@@ -360,13 +361,20 @@ Mount status
      Dec**.
    - **Settings**: the minimum altitude, the mount limit, keep centred, mount
      sync, the point model and the slew rate of a held arrow.
-   - **Point model**: the number of points, the mean error, the tilt and the cone
-     error, or **Not built**.
+   - **Point model**: the state of the model, for example **Ready**, **Not built**,
+     **Too old** (more than 12 hours) or **Not complete** (the mount waits for more
+     points).  With the PiFinder model: the number of points, the mean error, the tilt,
+     the cone error and the age.  With the model of the mount: the tilt that the mount
+     reports, and if the mount has stored the new model.  After a build: the result,
+     the time, the number of places with a plate solve, and the reason of a failure.
+     **First slew** is how far the last goto ended from its target, before a refine
+     round.  Compare it with **Point model** on and off to see how much the model
+     helps.
    - **Faults**: the last fault and its time.
 
    A value that the mount driver does not give has no line.  With mount control off,
    the page shows only **Mount control off**.  The **Mount** page of the web interface
-   shows the same values in a table.
+   shows the same groups.  **Show all** opens all of them, for a copy of the text.
 
    .. image:: images/mount_control/status_page_1.png
       :width: 45%
