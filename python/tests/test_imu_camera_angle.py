@@ -78,7 +78,7 @@ def off_deg(angle, device):
 def test_learns_the_rotation_of_the_device():
     angle, device = ImuCameraAngle(FIXED), Device()
     assert off_deg(angle, device) == pytest.approx(3.95, abs=0.05)
-    feed(angle, device, 12, noise_deg=0.3)
+    feed(angle, device, 20, noise_deg=0.3)
     assert angle.in_use()
     assert off_deg(angle, device) < 0.6
 
@@ -122,6 +122,30 @@ def test_a_device_without_an_error_keeps_the_fixed_rotation():
     angle, device = ImuCameraAngle(FIXED), Device(error=[0.0, 0.0, 0.0])
     feed(angle, device, 30, noise_deg=0.5)
     assert off_deg(angle, device) < 0.5
+
+
+@pytest.mark.parametrize("noise", [0.3, 1.0, 2.0])
+def test_a_bad_imu_does_not_get_worse(noise):
+    """Devices that need no correction: a noisy IMU gives no proof."""
+    used = pushes = 0
+    for seed in range(20):
+        angle, device = ImuCameraAngle(FIXED), Device([0.0, 0.0, 0.0], seed)
+        for _push in range(40):
+            used += angle.in_use()
+            pushes += 1
+            feed(angle, device, 1, noise_deg=noise)
+    assert used / pushes < 0.02
+
+
+def test_stops_soon_when_the_camera_turned():
+    angle, device = ImuCameraAngle(FIXED), Device()
+    feed(angle, device, 40, noise_deg=0.2)
+    assert angle.in_use()
+    # The error is now on the other side: the correction makes it worse.
+    device.real = FIXED * quaternion.from_rotation_vector(-ERROR)
+    feed(angle, device, 5, noise_deg=0.2)
+    assert not angle.in_use()
+    assert angle.rotation() == FIXED
 
 
 def test_a_too_large_correction_is_not_in_use():
@@ -179,7 +203,7 @@ def test_no_push(case):
 def test_kept_for_the_next_night(tmp_path):
     path = tmp_path / "angle.json"
     angle, device = ImuCameraAngle(FIXED, "left", path), Device()
-    feed(angle, device, 12, noise_deg=0.2)
+    feed(angle, device, 20, noise_deg=0.2)
     again = ImuCameraAngle(FIXED, "left", path)
     assert again.in_use() and again.pushes == angle.pushes
     assert np.allclose(again.correction, angle.correction, atol=1e-4)
@@ -216,7 +240,7 @@ def test_a_file_that_cannot_be_written(tmp_path):
 
 def test_replay_and_simulator_use_the_fixed_rotation():
     angle, device = ImuCameraAngle(FIXED), Device()
-    feed(angle, device, 12)
+    feed(angle, device, 20)
     reckoner = ImuDeadReckoning("left")
     pushes = angle.pushes
 

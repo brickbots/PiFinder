@@ -22,7 +22,8 @@ A wrong rotation makes the position worse, so there are four checks:
 * The fit starts from the fixed rotation, and one bad push has little weight.
 * A correction above MAX_CORRECTION_DEG is not in use.
 * The correction predicts each push before it learns from it. It is in use
-  only when it predicted the last pushes better than the fixed rotation.
+  only when it was clearly better than the fixed rotation (in_use). A
+  correction that gets worse stops after some pushes.
 
 See docs/adr/0063-learn-the-imu-to-camera-rotation.md.
 """
@@ -60,12 +61,18 @@ PUSH_NOISE_PART = 0.01
 SIZE_NOISE_DEG = 1.0
 SIZE_NOISE_PART = 0.1
 MAX_CORRECTION_DEG = 10.0
-# The correction must be better in this number of the last pushes, or in all
-# when there are fewer, but not fewer than MIN_PROOF.
-PROOF_PUSHES = 20
-MIN_PROOF = 5
+# The correction must be better in the last PROOF_PUSHES, or in all when there
+# are fewer, but not fewer than MIN_PROOF.
+PROOF_PUSHES = 30
+MIN_PROOF = 10
 # It must decrease the typical error to this part or less.
 PROOF_PART = 0.9
+# The mean gain must be this number of times its own uncertainty. One push
+# counts for PROOF_CLIP_DEG at most.
+PROOF_SURE = 2.5
+PROOF_CLIP_DEG = 2.0
+# The gain over this number of the last pushes must not be negative.
+STOP_PUSHES = 4
 
 _SIDEREAL_RAD_S = 2.0 * math.pi / 86164.1
 _BORESIGHT = np.array([0.0, 0.0, 1.0])
@@ -168,9 +175,15 @@ class ImuCameraAngle:
         if self.correction_deg() > MAX_CORRECTION_DEG:
             return False
         fixed, corrected = np.array(self._proof).T
+        gain = np.clip(fixed - corrected, -PROOF_CLIP_DEG, PROOF_CLIP_DEG)
+        uncertainty = np.std(gain, ddof=1) / math.sqrt(len(gain))
         return bool(
             np.median(corrected) <= PROOF_PART * np.median(fixed)
             and np.mean(corrected < fixed) > 0.5
+            and np.mean(gain) > PROOF_SURE * uncertainty
+            # The large errors must not grow either.
+            and np.percentile(corrected, 80) <= np.percentile(fixed, 80)
+            and np.sum(gain[-STOP_PUSHES:]) > 0.0
         )
 
     def rotation(self) -> quaternion.quaternion:
