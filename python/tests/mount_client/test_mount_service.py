@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from PiFinder.mount_client import service as mount_service
+from PiFinder.mount_client.known_port import KnownPort
 
 pytestmark = pytest.mark.unit
 
@@ -164,3 +165,36 @@ def test_a_failed_gpsd_command_still_starts_indiserver(tmp_path):
 
     mount_service.apply(True, str(device), markers, run)
     assert calls == [mount_service.GPSDCTL, "systemctl"]
+
+
+def test_the_known_mount_frees_the_other_devices(tmp_path):
+    """After a good connect, the marker has the link of the mount. gpsd
+    closes only the mount, and keeps a USB GPS without a GPS name."""
+    markers = tmp_path / "markers"
+    markers.mkdir()
+    mount, gps = tmp_path / "ttyUSB1", tmp_path / "ttyUSB0"
+    mount.touch()
+    gps.touch()
+    link = tmp_path / "usb-CP2102-if00-port0"
+    link.symlink_to(mount)
+    known = KnownPort(by_id=str(link))
+    both = [str(mount), str(gps)]
+    for setting in ("auto", str(gps)):
+        run = FakeRun()
+        mount_service.apply(True, setting, markers, run, lambda: both, known)
+        assert run.removed == [str(mount)]
+        assert _markers(markers)["usb"] == f"{link}\n"
+    # The mount is not plugged in: gpsd keeps the only device.
+    link.unlink()
+    run = FakeRun()
+    mount_service.apply(True, "auto", markers, run, lambda: [str(gps)], known)
+    assert run.removed == []
+
+
+def test_set_mount_port_only_with_mount_control_on(tmp_path):
+    known = KnownPort(by_id="/dev/serial/by-id/usb-A")
+    mount_service.set_mount_port(known, tmp_path)
+    assert _markers(tmp_path) == {}
+    (tmp_path / "usb").write_text("auto\n")
+    mount_service.set_mount_port(known, tmp_path)
+    assert _markers(tmp_path) == {"usb": "/dev/serial/by-id/usb-A\n"}

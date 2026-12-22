@@ -12,8 +12,8 @@
 #   client reaches port 7625 too, until the file goes.
 # - USB contention: ModemManager is off, and the udev rule keeps gpsd hotplug
 #   off the tty whose name or link is in /var/lib/pifinder/mount/usb (the
-#   mount port), or off every USB serial tty except a u-blox GPS with the
-#   port "auto". The test sends real udev events: udevadm test does not run
+#   mount port), or off every USB serial tty except a GPS with a GPS name
+#   with the port "auto". A second bridge with a GPS name is the USB GPS. The test sends real udev events: udevadm test does not run
 #   the helper program of the rule. QEMU emulates only an FTDI bridge, which
 #   gpsd does not claim, so a test rule claims it the way 25-gpsd.rules
 #   claims a CP210x. When gpsd already holds the port, the pifinder user
@@ -54,7 +54,9 @@ in
     virtualisation.qemu.options = [
       "-device qemu-xhci,id=xhci"
       "-chardev null,id=usbserial"
+      "-chardev null,id=usbgps"
       "-device usb-serial,bus=xhci.0,chardev=usbserial,always-plugged=on"
+      "-device usb-serial,bus=xhci.0,chardev=usbgps,always-plugged=on,serial=GNSS1"
     ];
 
     # gpsd as on the device: its own units, socket activation, hotplug.
@@ -162,13 +164,18 @@ in
 
     # USB contention.
     machine.fail("systemctl cat ModemManager.service")
-    machine.wait_until_succeeds("test -e /dev/ttyUSB0")
+    machine.wait_until_succeeds("test -e /dev/ttyUSB0 && test -e /dev/ttyUSB1")
+    machine.succeed("udevadm settle")
+    gps = machine.succeed("readlink -f /dev/serial/by-id/*GNSS*").strip()
+    mount = "/dev/ttyUSB1" if gps == "/dev/ttyUSB0" else "/dev/ttyUSB0"
+    print("mount:", mount, "gps:", gps)
 
     # A real event: udevadm test does not run IMPORT{program}.
-    def wants():
-        machine.succeed("udevadm trigger --action=add --settle /sys/class/tty/ttyUSB0")
+    def wants(device=mount):
+        name = device.removeprefix("/dev/")
+        machine.succeed(f"udevadm trigger --action=add --settle /sys/class/tty/{name}")
         out = machine.succeed(
-            "udevadm info -q property /sys/class/tty/ttyUSB0 "
+            f"udevadm info -q property /sys/class/tty/{name} "
             "| grep -E '^(SYSTEMD_WANTS|PIFINDER_MOUNT_PORT)=' || true"
         )
         print("udev:", out.strip())
@@ -178,41 +185,50 @@ in
         machine.succeed(f"su pifinder -c 'echo {port} > /var/lib/pifinder/mount/usb'")
 
     # No USB mount: gpsd takes the bridge, for example for a USB GPS.
-    assert "gpsdctl@ttyUSB0" in wants()
+    assert "gpsdctl@" in wants()
     # The mount is on this port: gpsd stays off it.
-    mount_port("/dev/ttyUSB0")
+    mount_port(mount)
     assert "gpsdctl@" not in wants()
     # The mount is on another port: gpsd takes this one.
-    mount_port("/dev/ttyUSB1")
-    assert "gpsdctl@ttyUSB0" in wants()
+    mount_port(gps)
+    assert "gpsdctl@" in wants()
     # A link of the port works too.
-    links = machine.succeed("udevadm info -q symlink /sys/class/tty/ttyUSB0").split()
+    links = machine.succeed(f"udevadm info -q symlink -n {mount}").split()
     by_id = [f"/dev/{l}" for l in links if l.startswith("serial/by-id/")]
     print("by-id:", by_id)
     assert by_id
-    mount_port(by_id[0])
-    assert "gpsdctl@" not in wants()
-    # Auto: every USB serial tty except a u-blox GPS is the mount port.
+    by_path = [f"/dev/{l}" for l in links if l.startswith("serial/by-path/")]
+    print("by-path:", by_path)
+    assert by_path
+    # After a good connect, the file has one of these links: gpsd stays off
+    # the mount and takes the other device.
+    for link in (by_id[0], *by_path):
+        mount_port(link)
+        assert "gpsdctl@" not in wants()
+        assert "gpsdctl@" in wants(gps)
+    # Auto: every USB serial tty except a GPS with a GPS name is the mount
+    # port.
     mount_port("auto")
     assert "gpsdctl@" not in wants()
+    assert "gpsdctl@" in wants(gps)
     machine.succeed("rm /var/lib/pifinder/mount/usb")
-    assert "gpsdctl@ttyUSB0" in wants()
+    assert "gpsdctl@" in wants()
 
     # gpsd holds the port from before, for example from a boot with mount
     # control off. gpsd opens a device only while a client watches. The
     # pifinder user tells gpsd to close the port, as PiFinder does when
     # mount control starts (mount_client/service.py).
     machine.succeed("systemd-run --unit=gps-watch $(command -v gpspipe) -w")
-    machine.succeed("gpsdctl add /dev/ttyUSB0")
-    holders = "find /proc/[0-9]*/fd -lname /dev/ttyUSB0 2>/dev/null | grep ."
+    machine.succeed(f"gpsdctl add {mount}")
+    holders = f"find /proc/[0-9]*/fd -lname {mount} 2>/dev/null | grep ."
     machine.wait_until_succeeds(holders, timeout=60)
     machine.succeed(
-        "su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl remove /dev/ttyUSB0'"
+        f"su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl remove {mount}'"
     )
     machine.wait_until_fails(holders, timeout=30)
     # The pifinder user cannot give a port to gpsd.
     machine.fail(
-        "su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl add /dev/ttyUSB0'"
+        f"su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl add {mount}'"
     )
   '';
 }

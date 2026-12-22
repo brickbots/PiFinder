@@ -8,10 +8,11 @@ They persist, so the state also holds at boot, before PiFinder starts:
   this file exists (nixos/indi.nix). PiFinder starts or stops the service
   when the setting changes.
 - USB_FILE: mount control is on with a USB connection. The file holds the
-  mount port, for example /dev/ttyUSB0, or "auto". A udev rule keeps gpsd
+  mount port, for example /dev/ttyUSB0, or "auto". After a good connect,
+  it holds the link of the mount device (known_port.py). A udev rule keeps gpsd
   hotplug off the tty with that name or link, so gpsd does not probe the
   mount controller. A GPS on any other port still goes to gpsd. With
-  "auto", the rule keeps gpsd off every USB serial tty except a u-blox GPS
+  "auto", the rule keeps gpsd off every USB serial tty except a named GPS
   (nixos/indi.nix). udev applies the rule at plug-in. gpsd can already
   hold the mount port, for example after a boot with mount control off.
   So when mount control starts, PiFinder tells gpsd to close the mount
@@ -24,6 +25,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Optional
 
+from PiFinder.mount_client.known_port import KnownPort
 from PiFinder.mount_client.settings import AUTO_PORT, auto_port_candidates
 
 logger = logging.getLogger("MountControl.Service")
@@ -117,6 +119,7 @@ def apply(
     marker_dir: Path = MARKER_DIR,
     run: Callable[..., subprocess.CompletedProcess] = subprocess.run,
     candidates: Callable[[], list[str]] = auto_port_candidates,
+    known: Optional[KnownPort] = None,
 ) -> bool:
     """Write the markers, and start or stop indiserver. usb_port is the
     mount port with a USB connection, else None. Does nothing where the
@@ -126,18 +129,37 @@ def apply(
     the auto port has more than one device. Return True
     if a port that exists now goes back to gpsd: that device needs a
     replug. ``candidates`` gives the devices of the auto port
-    (mount_settings.auto_port_candidates)."""
+    (mount_settings.auto_port_candidates).
+
+    ``known`` is the mount device of an earlier connect with these
+    settings. Then the marker holds its link, and gpsd closes only that
+    device. When it is not plugged in, gpsd keeps the other devices: one of
+    them can be a GPS."""
     if not marker_dir.is_dir():
         return False
     usb_file = marker_dir / USB_FILE
     old_port = _read_marker(usb_file)
     new_port = usb_port if enabled else None
+    if new_port is not None and known is not None:
+        new_port = known.link
     _set_marker(marker_dir / ENABLED_FILE, "" if enabled else None)
     changed = _set_marker(usb_file, new_port)
-    new_devices = _devices(new_port, candidates)
+    if new_port is not None and known is not None:
+        found = known.find()
+        new_devices = {os.path.realpath(found)} if found is not None else set()
+    else:
+        new_devices = _devices(new_port, candidates)
     # With more than one device, the auto port does not find the mount
     # (resolve_usb_port). One of them can be a GPS, so gpsd keeps them.
     if len(new_devices) == 1:
         _release_from_gpsd(new_devices, run)
     _systemctl("start" if enabled else "stop", run)
     return changed and bool(_devices(old_port, candidates) - new_devices)
+
+
+def set_mount_port(known: KnownPort, marker_dir: Path = MARKER_DIR) -> None:
+    """After a good connect: write the link of the mount device, so that
+    the udev rule keeps gpsd off only that device."""
+    usb_file = marker_dir / USB_FILE
+    if usb_file.exists():
+        _set_marker(usb_file, known.link)

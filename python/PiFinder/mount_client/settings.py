@@ -212,7 +212,7 @@ def delete_preset(cfg, name: str) -> None:
 # NetworkManager runs dnsmasq for the PiFinder access point ("shared" mode).
 LEASE_GLOB = "/var/lib/NetworkManager/dnsmasq-*.leases"
 
-_PORT_RE = re.compile(r"^/dev/(tty(USB|ACM)[0-9]+|serial/by-(id|path)/[\w:.+@-]+)$")
+PORT_RE = re.compile(r"^/dev/(tty(USB|ACM)[0-9]+|serial/by-(id|path)/[\w:.+@-]+)$")
 _HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9.-]{0,252})$")
 
 
@@ -247,7 +247,26 @@ def usb_port_choices(by_id_dir: str = BY_ID_DIR) -> list[str]:
     device."""
     names = sorted(Path(path).name for path in glob.glob(f"{by_id_dir}/*"))
     links = [f"{BY_ID_DIR}/{name}" for name in names]
-    return [AUTO_PORT, *USB_PORTS] + [link for link in links if _PORT_RE.match(link)]
+    return [AUTO_PORT, *USB_PORTS] + [link for link in links if PORT_RE.match(link)]
+
+
+def port_links(directory: str) -> list[str]:
+    """The links in a /dev/serial directory with a permitted port name."""
+    return [
+        link
+        for link in sorted(glob.glob(f"{directory}/*"))
+        if PORT_RE.match(f"{BY_ID_DIR}/{Path(link).name}")
+    ]
+
+
+def unlinked_devices(
+    by_id_dir: str = BY_ID_DIR, dev_globs: tuple[str, ...] = DEV_GLOBS
+) -> list[str]:
+    """The ttyUSB and ttyACM devices with no by-id link. When two devices
+    have the same by-id name, only one of them has the link."""
+    linked = {os.path.realpath(link) for link in glob.glob(f"{by_id_dir}/*")}
+    devices = sorted(path for pattern in dev_globs for path in glob.glob(pattern))
+    return [path for path in devices if os.path.realpath(path) not in linked]
 
 
 def _is_gps(name: str) -> bool:
@@ -259,22 +278,15 @@ def auto_port_candidates(
 ) -> list[str]:
     """The USB serial devices that can be the mount, for the port "auto".
 
-    These are the by-id links without the GPS receivers (GPS_WORDS). If
-    there is no such link, they are the ttyUSB and ttyACM devices without
-    the devices of the GPS links.
+    These are the by-id links without the GPS receivers (GPS_WORDS), and
+    the ttyUSB and ttyACM devices that have neither such a link nor a GPS
+    link.
     """
-    links = sorted(glob.glob(f"{by_id_dir}/*"))
-    usable = [
-        link
-        for link in links
-        if _PORT_RE.match(f"{BY_ID_DIR}/{Path(link).name}")
-        and not _is_gps(Path(link).name)
-    ]
-    if usable:
-        return usable
-    gps_devices = {os.path.realpath(link) for link in links if _is_gps(Path(link).name)}
+    links = [link for link in port_links(by_id_dir) if not _is_gps(Path(link).name)]
+    gps = [link for link in glob.glob(f"{by_id_dir}/*") if _is_gps(Path(link).name)]
+    named = {os.path.realpath(link) for link in links + gps}
     devices = sorted(path for pattern in dev_globs for path in glob.glob(pattern))
-    return [path for path in devices if os.path.realpath(path) not in gps_devices]
+    return links + [path for path in devices if os.path.realpath(path) not in named]
 
 
 def resolve_usb_port(
@@ -317,7 +329,7 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
     if model and indi_drivers.find_model(model) is None:
         raise ValueError(_("Unknown mount model"))
     port = form.get("port", "").strip() or AUTO_PORT
-    if port != AUTO_PORT and not _PORT_RE.match(port):
+    if port != AUTO_PORT and not PORT_RE.match(port):
         raise ValueError(
             _("Port must be a USB serial device, for example /dev/ttyUSB0")
         )

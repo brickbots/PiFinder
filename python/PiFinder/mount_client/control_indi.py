@@ -37,6 +37,13 @@ from PiFinder.mount_client.indi_client import (
     IndiClient,
     IndiProperty,
 )
+from PiFinder.mount_client.known_port import (
+    FILE_NAME as KNOWN_PORT_FILE_NAME,
+    KnownPort,
+    KnownPortStore,
+    identify,
+    uses_known_port,
+)
 from PiFinder.mount_client.rate_signs import (
     FILE_NAME as RATE_SIGNS_FILE_NAME,
     RateSigns,
@@ -324,6 +331,7 @@ class MountControlIndi(MountControlBase):
         settings: MountSettings,
         load_settings: Optional[Callable[[], MountSettings]] = None,
         rate_sign_store: Optional[RateSignStore] = None,
+        known_port_store: Optional[KnownPortStore] = None,
         indi_host: str = "localhost",
         indi_port: int = 7624,
         target_tolerance_deg: float = 0.01,
@@ -370,6 +378,8 @@ class MountControlIndi(MountControlBase):
         # The signs of the custom track rates of this driver, for each pier
         # side (set_track_rates, adjust_mount_drift_rates).
         self.rate_signs = RateSigns(rate_sign_store)
+        # The USB device of the mount from the last good connect.
+        self.known_ports = known_port_store or KnownPortStore()
         self._rate_sample: Optional[tuple] = None
         # The lunar or solar rate as custom rates, for a driver without
         # TRACK_LUNAR or TRACK_SOLAR (see refresh_track_rate), or None.
@@ -441,10 +451,32 @@ class MountControlIndi(MountControlBase):
         """Start or stop indiserver and set the gpsd rule for the mount
         port (mount_service). Return True if a plugged-in USB device needs a
         replug."""
-        replug = mount_service.apply(self.settings.enabled, self.settings.usb_port)
+        replug = mount_service.apply(
+            self.settings.enabled,
+            self.settings.usb_port,
+            known=self._known_port(),
+        )
         if replug:
             self.warn(_("Replug USB device"))
         return replug
+
+    def _known_port(self) -> Optional[KnownPort]:
+        """The USB device of an earlier connect with these settings."""
+        return self.known_ports.load(self.settings.model, self.settings.usb_port)
+
+    def _remember_port(self) -> None:
+        """Store the USB device of this connect. The port comes from the
+        driver, because the driver can search the other ports."""
+        setting = self.settings.usb_port
+        port = self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
+        if setting is None or not uses_known_port(setting) or not port:
+            return
+        known = identify(str(port))
+        if known is None:
+            return
+        known = self.known_ports.save(self.settings.model, setting, known)
+        logger.info("Mount device: %s", known.link)
+        mount_service.set_mount_port(known)
 
     def reload_settings(self) -> None:
         """Apply changed settings at once: stop a move, disconnect, change
@@ -788,15 +820,20 @@ class MountControlIndi(MountControlBase):
         """The serial port of this connect. Wait up to port_wait_s until the
         port exists and PiFinder can open it. At the end of the wait, return
         the port also when it cannot open: the driver then reports why.
-        None when "auto" finds no single port."""
+        None when "auto" finds no single port.
+
+        The mount device of an earlier connect comes first. If it does not
+        appear in this time, use the port of the setting, for example with
+        a new USB adapter."""
+        known = self._known_port()
         end = time.monotonic() + self.port_wait_s
         waiting = False
         while True:
-            port = resolve_usb_port(self.port)
+            port = known.find() if known is not None else resolve_usb_port(self.port)
             if port is not None and os.access(port, os.R_OK | os.W_OK):
                 return port
             if time.monotonic() >= end:
-                return port
+                return port or resolve_usb_port(self.port)
             if not waiting:
                 logger.info("Waiting for the mount port %s", self.port)
                 waiting = True
@@ -907,6 +944,7 @@ class MountControlIndi(MountControlBase):
             self._last_error = _("Mount not ready")
             return False
         logger.info("Telescope %s connected", self.device)
+        self._remember_port()
         # A continuous move can still run, for example when PiFinder ended
         # during a held arrow. Check now and again after the remaining
         # properties arrive.
@@ -1980,6 +2018,7 @@ def run(
         log_queue,
         settings_from_config(),
         rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
+        known_port_store=KnownPortStore(utils.data_dir / KNOWN_PORT_FILE_NAME),
         indi_port=indi_drivers.server_port(),
     )
     mount_control.apply_service()

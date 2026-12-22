@@ -636,14 +636,24 @@ Troubleshooting
    need a replug.
 
 A USB GPS and a USB mount at the same time
-   The GPS software takes every USB-serial port except the mount port.  With the port
-   **Auto**, every USB-serial device is a mount port, except a device whose name says
-   u-blox, GPS or GNSS.  A USB GPS with another name then does not work.  Then select
-   the port of the mount.  With two
-   USB-serial cables, the numbers ``ttyUSB0`` and ``ttyUSB1`` can change when you
-   plug them in.  On the **Mount** page of the web interface, set the port to the
-   ``/dev/serial/by-id/...`` link of the mount: it does not change.  The built-in GPS
-   of the PiFinder is not affected.
+   After the first good connect, the PiFinder remembers the USB device of the mount.
+   It uses that device again, also when the numbers ``ttyUSB0`` and ``ttyUSB1``
+   change.  The GPS software gets all other USB devices.  The built-in GPS of the
+   PiFinder is not affected.
+
+   Before the first connect, the port **Auto** skips a device whose name says u-blox,
+   GPS or GNSS.  If your USB GPS has another name, the PiFinder can show **Select USB
+   port**.  Then do these steps one time:
+
+   1. Unplug the GPS.  Keep the mount plugged in.
+   2. Set the port to **Auto**.  Press **1** on the mount page, and wait until the
+      mount connects.
+   3. Plug in the GPS.
+
+   If you replace the USB cable or adapter of the mount and the mount does not
+   connect, change the port setting.  The PiFinder then finds the mount again.  If the
+   mount and the GPS have two adapters with the same name, keep each one in its own
+   USB socket.
 
 The mount does not go exactly to the object
    Mount controllers such as OnStepX can have their own pointing model.  It can

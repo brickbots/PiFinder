@@ -1190,7 +1190,9 @@ def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):
     mount.client = Mock(is_connected=Mock(return_value=False))
     mount.settings = MountSettings(False, "SAL-33", "usb", "/dev/ttyUSB0")
     mount._load_settings = lambda: MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
-    monkeypatch.setattr(mountcontrol_indi.mount_service, "apply", lambda *_a: True)
+    monkeypatch.setattr(
+        mountcontrol_indi.mount_service, "apply", lambda *_a, **_k: True
+    )
     monkeypatch.setattr(indi_drivers, "stop_driver", Mock())
 
     mount.reload_settings()
@@ -1327,6 +1329,16 @@ def test_auto_with_two_mount_candidates_is_none(tmp_path):
     by_id, globs = _devices(
         tmp_path,
         by_id=["usb-FTDI_A-if00-port0>ttyUSB0", "usb-FTDI_B-if00-port0>ttyUSB1"],
+        ttys=["ttyUSB0", "ttyUSB1"],
+    )
+    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+
+
+def test_auto_with_two_adapters_of_the_same_name_is_none(tmp_path):
+    """The two adapters share one by-id link."""
+    by_id, globs = _devices(
+        tmp_path,
+        by_id=["usb-Silicon_Labs_CP2102_0001-if00-port0>ttyUSB0"],
         ttys=["ttyUSB0", "ttyUSB1"],
     )
     assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
@@ -1577,7 +1589,9 @@ def test_a_change_of_the_port_still_reconnects(monkeypatch):
     mount.settings = MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
     mount.disconnect_mount = Mock(return_value=True)
     mount.client = Mock(is_connected=Mock(return_value=True))
-    monkeypatch.setattr(mountcontrol_indi.mount_service, "apply", lambda *_a: False)
+    monkeypatch.setattr(
+        mountcontrol_indi.mount_service, "apply", lambda *_a, **_k: False
+    )
     monkeypatch.setattr(mountcontrol_indi, "IndiClient", Mock())
     mount._load_settings = lambda: MountSettings(
         True, "SAL-33", "usb", "/dev/ttyUSB1", min_alt=20
