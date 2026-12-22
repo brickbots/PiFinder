@@ -31,6 +31,27 @@ ROTATION_FAILED = "failed"
 PIER_EAST = "PIER_EAST"
 PIER_WEST = "PIER_WEST"
 
+# The state of the last build of a point model (ModelBuild.state).
+BUILD_RUNNING = "running"
+BUILD_DONE = "done"
+BUILD_FAILED = "failed"
+BUILD_STOPPED = "stopped"
+
+
+@dataclass(frozen=True)
+class ModelBuild:
+    """The last build of a point model. ``point`` counts from 1 to
+    ``total``, and is 0 before the first goto. ``total`` can change when
+    trees hide some places. ``solved`` is the number of points with a plate
+    solve. ``ends_at`` is the estimated
+    time.time() of the end."""
+
+    state: str
+    point: int = 0
+    total: int = 0
+    ends_at: float = 0.0
+    solved: int = 0
+
 
 @dataclass(frozen=True)
 class MountStatus:
@@ -60,7 +81,8 @@ class MountStatus:
     ``rotation`` is its state (ROTATION_*), empty before the first one.
     ``altaz`` is True when the driver reports an alt-az mount.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
-    not report it.
+    not report it. ``build`` is the last build of a point model, None
+    before the first one.
     """
 
     phase: str
@@ -84,10 +106,23 @@ class MountStatus:
     rotation: str = ""
     altaz: bool = False
     pier_side: str = ""
+    build: Optional[ModelBuild] = None
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
         return now - self.updated > STATUS_MAX_AGE_S
+
+
+@dataclass(frozen=True)
+class PointingModelInfo:
+    """The PiFinder pointing model in use: the number of its points, the RMS
+    distance of the points from it, the tilt of the mount and the cone
+    error (degrees)."""
+
+    points: int
+    rms_deg: float
+    tilt_deg: float
+    cone_deg: float
 
 
 @dataclass(frozen=True)
@@ -110,7 +145,7 @@ class MountInfo:
     time.time() of the last sync, ``fault_at`` the time of the last fault
     (MountStatus.error). ``pointing_offset`` is the mount position minus
     the plate solve (RA, Dec degrees) with the sync setting off, None with
-    it on.
+    it on. ``pointing_model`` is None when PiFinder uses no pointing model.
     """
 
     connected_at: Optional[float] = None
@@ -130,6 +165,7 @@ class MountInfo:
     synced_at: Optional[float] = None
     fault_at: Optional[float] = None
     pointing_offset: Optional[tuple[float, float]] = None
+    pointing_model: Optional[PointingModelInfo] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING
