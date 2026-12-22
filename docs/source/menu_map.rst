@@ -418,6 +418,12 @@ Experimental
       Mount sync
          Values: Off, On (default).  Off: the PiFinder never syncs the mount.
          It adds the offset from the plate solves to each goto.
+      Point model
+         Values: Off (default), PiFinder.  PiFinder: each goto gets a correction
+         for the tilt and the cone error of the mount.
+      Build model
+         Measures the errors of the mount for the point model.  The telescope
+         goes one time around the sky.
       Track Rate
          Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
          for the Moon, the solar rate for the Sun, the sidereal rate for all

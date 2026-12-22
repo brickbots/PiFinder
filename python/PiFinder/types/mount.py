@@ -91,6 +91,18 @@ class MountStatus:
 
 
 @dataclass(frozen=True)
+class PointingModelInfo:
+    """The PiFinder pointing model in use: the number of its points, the RMS
+    distance of the points from it, the tilt of the mount and the cone
+    error (degrees)."""
+
+    points: int
+    rms_deg: float
+    tilt_deg: float
+    cone_deg: float
+
+
+@dataclass(frozen=True)
 class MountInfo:
     """Details of the mount for the mount status page, from the mount
     process. They change seldom, so the mount process writes them only
@@ -110,7 +122,7 @@ class MountInfo:
     time.time() of the last sync, ``fault_at`` the time of the last fault
     (MountStatus.error). ``pointing_offset`` is the mount position minus
     the plate solve (RA, Dec degrees) with the sync setting off, None with
-    it on.
+    it on. ``pointing_model`` is None when PiFinder uses no pointing model.
     """
 
     connected_at: Optional[float] = None
@@ -130,6 +142,7 @@ class MountInfo:
     synced_at: Optional[float] = None
     fault_at: Optional[float] = None
     pointing_offset: Optional[tuple[float, float]] = None
+    pointing_model: Optional[PointingModelInfo] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING

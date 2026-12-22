@@ -20,7 +20,7 @@ import pytest
 
 from PiFinder import calc_utils
 from PiFinder.mount_client import control_indi as mountcontrol_indi
-from PiFinder.mount_client import indi_drivers, track_rates
+from PiFinder.mount_client import indi_drivers, pointing_model, track_rates
 from PiFinder.calc_utils import FastAltAz
 from PiFinder.mount_client.rate_signs import RateSignStore
 from PiFinder.mount_client.report import report_sections
@@ -1726,3 +1726,107 @@ def test_connect_again_after_a_clean_disconnect(indi: int) -> None:
         assert mount.client.get_property(mount.device, POSITION) is not None
     finally:
         mount.disconnect_mount()
+
+
+def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
+    """The pointing model with the INDI simulator. The sky simulator turns
+    the polar axis by about 1.8° and adds a fixed error, with its own
+    formulas. After the build, a goto to another part of the sky must end
+    near the target before the first refine round."""
+    shared_state = _shared_state()
+    latest: list = []
+
+    def solution():
+        if not latest:
+            return None
+        solve = latest[-1]
+        axis = PointingAxis(solve=solve.aligned, estimate=solve.aligned)
+        return PointingEstimate(
+            pointing=PointingMatrix(camera=axis, aligned=axis),
+            last_solve_success=solve.last_solve_success,
+        )
+
+    shared_state.solution.side_effect = solution
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        shared_state,
+        None,
+        replace(SIMULATOR_SETTINGS, pointing_model=pointing_model.PIFINDER),
+        indi_port=indi,
+    )
+    sim = SkySimulator(
+        SkySimSettings(
+            rate_hz=2.0,
+            offset_ra_deg=POINTING_ERROR[0],
+            offset_dec_deg=POINTING_ERROR[1],
+            polar_error_alt_deg=1.5,
+            polar_error_az_deg=-1.2,
+            latitude_deg=TRUE_LOCATION.lat,
+            longitude_deg=TRUE_LOCATION.lon,
+            noise_arcsec=5,
+            seed=3,
+            indi_port=indi,
+        ),
+        shared_state.datetime,
+        location=lambda: TRUE_LOCATION,
+    )
+    sim.next_message()
+    runner = threading.Thread(target=mount.run, daemon=True)
+    runner.start()
+
+    def until(done: Callable[[], bool], timeout: float) -> bool:
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            message = sim.next_message()
+            if isinstance(message, SuccessfulSolve):
+                latest.append(message)
+            if done():
+                return True
+            time.sleep(0.05)
+        return False
+
+    def horizon_radec(az: float, alt: float) -> tuple[float, float]:
+        lst = local_sidereal_deg(_test_now(), TRUE_LOCATION.lon)
+        return pointing_model.Frame(True, TRUE_LOCATION.lat, lst).to_radec(az, alt)
+
+    refine_rounds = []
+
+    try:
+        assert until(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 30)
+        # A start above the horizon.
+        ra, dec = horizon_radec(140.0, 45.0)
+        mount.mount_queue.put({"type": "goto_target", "ra": ra, "dec": dec})
+        on_target = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        assert until(lambda: mount.state == on_target, 180)
+        mount.mount_queue.put({"type": "build_model"})
+        assert until(lambda: mount.state != on_target, 10)
+        assert until(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 600)
+        assert mount._model is not None, list(mount.console_queue.queue)
+        assert mount._model.points >= 6
+        assert mount._model.rms_deg < 0.1
+        for az, alt in ((100.0, 40.0), (250.0, 55.0)):
+            target = horizon_radec(az, alt)
+            mount.mount_queue.put(
+                {"type": "goto_target", "ra": target[0], "dec": target[1]}
+            )
+            assert until(
+                lambda: mount.state != MountControlPhases.MOUNT_TRACKING
+                and (mount.target_ra, mount.target_dec) == target,
+                10,
+            )
+            assert until(
+                lambda: (
+                    mount.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+                    or mount._refine_count > 0
+                    or mount.state == on_target
+                ),
+                180,
+            )
+            assert until(lambda: mount.state == on_target, 180)
+            refine_rounds.append(mount._refine_count)
+        # With the 0.05° tolerance, a good model needs no refine round.
+        assert refine_rounds == [0, 0]
+        assert sim.source.sync_jumps == []
+    finally:
+        _stop_closed_loop([(mount, runner)])

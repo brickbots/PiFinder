@@ -6970,6 +6970,84 @@ msgid "Target too high"
 msgstr "目标过高"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1090
+msgid "Model is off"
+msgstr "模型已关闭"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1119
+msgid "Building model"
+msgstr "正在建立模型"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1203
+msgid "Model point {n}/{total}"
+msgstr "模型点 {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1225
+msgid "Model failed"
+msgstr "模型失败"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1231
+msgid "Model ready"
+msgstr "模型就绪"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:2048
+msgid "Model"
+msgstr "模型"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:178
+msgid "Points"
+msgstr "点数"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:180
+msgid "Tilt"
+msgstr "倾斜"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:181
+msgid "Cone"
+msgstr "锥度"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:184
+msgid "Not built"
+msgstr "未建立"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:185
+#: PiFinder/mount_client/report.py:196
+#: PiFinder/ui/menu_structure.py:140
+#: views/mount.html:166
+msgid "Point model"
+msgstr "指向模型"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py:348
+msgid "Unknown pointing model"
+msgstr "未知的指向模型"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:153
+msgid "Build model"
+msgstr "建立模型"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:158
+msgid "Start: scope moves"
+msgstr "开始：望远镜会动"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:169
+msgid "PiFinder: each goto gets a correction for the tilt and the cone error of the mount. Start Build model in the Mount Control menu of the PiFinder to measure them. PiFinder does not sync the mount in this mode."
+msgstr "PiFinder：每次 GoTo 都会修正支架的倾斜和锥度误差。在 PiFinder 的支架控制菜单中启动“建立模型”来测量这些误差。在此模式下，PiFinder 不同步支架。"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "超出支架限制"

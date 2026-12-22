@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Optional
 
 import PiFinder.i18n  # noqa: F401
-from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import indi_drivers, pointing_model
 
 if TYPE_CHECKING:
 
@@ -48,11 +48,19 @@ OPTIONS = {
     "recenter": "mount_control_recenter",
     "tracking": "mount_control_tracking",
     "sync": "mount_control_sync",
+    "pointing_model": "mount_control_pointing_model",
 }
 # The fields that the mount process applies without a new connect: the
-# altitude limit, keep centred, tracking and sync. A change of only these
-# fields keeps the mount connected.
-LIVE_FIELDS = ("min_alt", "limit_override", "recenter", "tracking", "sync")
+# altitude limit, keep centred, tracking, sync and the pointing model. A
+# change of only these fields keeps the mount connected.
+LIVE_FIELDS = (
+    "min_alt",
+    "limit_override",
+    "recenter",
+    "tracking",
+    "sync",
+    "pointing_model",
+)
 PRESETS_OPTION = "mount_control_presets"
 
 
@@ -69,7 +77,10 @@ class MountSettings:
     mount stands still after a connect, an unpark and a goto. ``sync``
     off: PiFinder never syncs the mount. It keeps a pointing offset from
     the plate solves and adds it to each goto, so a pointing model in the
-    mount (for example TPoint) does not change.
+    mount (for example TPoint) does not change. ``pointing_model`` is
+    pointing_model.OFF or PIFINDER. With PIFINDER, PiFinder corrects each
+    goto for the tilt and the cone error of the mount, and never syncs the
+    mount.
     """
 
     enabled: bool = False
@@ -83,6 +94,7 @@ class MountSettings:
     recenter: bool = False
     tracking: bool = True
     sync: bool = True
+    pointing_model: str = pointing_model.OFF
 
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
@@ -331,6 +343,9 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         min_alt = MIN_ALT_OFF - 1
     if min_alt not in MIN_ALT_CHOICES:
         raise ValueError(_("Unknown altitude limit"))
+    model_choice = form.get("pointing_model", pointing_model.OFF)
+    if model_choice not in pointing_model.CHOICES:
+        raise ValueError(_("Unknown pointing model"))
     return MountSettings(
         enabled=form.get("enabled") == "on",
         model=model,
@@ -343,4 +358,5 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         recenter=form.get("recenter") == "on",
         tracking=form.get("tracking") == "on",
         sync=form.get("sync") == "on",
+        pointing_model=model_choice,
     )

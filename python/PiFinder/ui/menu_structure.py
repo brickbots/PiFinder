@@ -24,6 +24,7 @@ from PiFinder.ui.locationentry import UILocationEntry
 from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
 import PiFinder.ui.callbacks as callbacks
+from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
@@ -131,6 +132,32 @@ _mount_control_menu = {
             "items": [
                 {"name": _("Off"), "value": False},
                 {"name": _("On"), "value": True},
+            ],
+        },
+        {
+            # PiFinder: each goto gets a correction for the tilt and the
+            # cone error of the mount. "Build model" measures them.
+            "name": _("Point model"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_pointing_model",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off"), "value": pointing_model.OFF},
+                {"name": "PiFinder", "value": pointing_model.PIFINDER},
+            ],
+        },
+        {
+            # The telescope moves around the whole sky, so a second menu
+            # asks first.
+            "name": _("Build model"),
+            "class": UITextMenu,
+            "select": "single",
+            "items": [
+                {
+                    "name": _("Start: scope moves"),
+                    "callback": callbacks.mount_build_model,
+                },
             ],
         },
         {

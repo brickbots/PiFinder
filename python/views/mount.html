@@ -156,6 +156,19 @@
           <p class="grey-text">{{ _('Off: PiFinder never syncs the mount. It keeps the difference between the mount position and the plate solve, and adds it to each goto. Use Off with a pointing model in the mount, for example TPoint, or with a driver whose sync does not work.') }}</p>
         </div>
       </div>
+      <div class="row">
+        <div class="input-field col s6">
+          <select name="pointing_model" id="pointing_model" class="browser-default">
+            {% for choice in pointing_models %}
+            <option value="{{ choice }}" {% if choice == values.pointing_model %}selected{% endif %}>{% if choice == 'off' %}{{ _('Off') }}{% else %}PiFinder{% endif %}</option>
+            {% endfor %}
+          </select>
+          <label for="pointing_model" class="active">{{ _('Point model') }}</label>
+        </div>
+        <div class="col s12">
+          <p class="grey-text">{{ _('PiFinder: each goto gets a correction for the tilt and the cone error of the mount. Start Build model in the Mount Control menu of the PiFinder to measure them. PiFinder does not sync the mount in this mode.') }}</p>
+        </div>
+      </div>
       {% if clients %}
       <div class="row">
         <div class="col s12">

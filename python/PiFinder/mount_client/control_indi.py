@@ -28,6 +28,7 @@ from PiFinder import config, utils
 from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import pointing_model
 
 from PiFinder.mount_client import service as mount_service
 from PiFinder.mount_client import track_rates
@@ -331,12 +332,15 @@ class MountControlIndi(MountControlBase):
         load_settings: Optional[Callable[[], MountSettings]] = None,
         rate_sign_store: Optional[RateSignStore] = None,
         known_port_store: Optional[KnownPortStore] = None,
+        model_store: Optional[pointing_model.PointingModelStore] = None,
         indi_host: str = "localhost",
         indi_port: int = 7624,
         target_tolerance_deg: float = 0.01,
     ):
         super().__init__(mount_queue, console_queue, shared_state)
         self.settings = settings
+        if model_store is not None:
+            self.model_store = model_store
         self._load_settings = load_settings or settings_from_config
         # Reads the track rate setting (track_rates.OPTION).
         self._load_track_rate: Callable[[], str] = track_rate_from_config
@@ -484,19 +488,20 @@ class MountControlIndi(MountControlBase):
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
         is on. A change of only LIVE_FIELDS (the altitude limit, keep
-        centred, tracking, sync) keeps the connection."""
+        centred, tracking, sync, pointing model) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
             return
         if new.only_live_fields_differ(self.settings):
             logger.info(
                 "Mount altitude limit: %s, override %s, keep centred %s, "
-                "tracking %s, sync %s",
+                "tracking %s, sync %s, pointing model %s",
                 new.min_alt,
                 new.limit_override,
                 new.recenter,
                 new.tracking,
                 new.sync,
+                new.pointing_model,
             )
             old, self.settings = self.settings, new
             limit_changed = (new.min_alt, new.limit_override) != (
@@ -507,7 +512,9 @@ class MountControlIndi(MountControlBase):
                 self.write_altitude_limit()
             if new.tracking != old.tracking:
                 self.tracking_setting_changed()
-            if new.sync != old.sync:
+            if new.pointing_model != old.pointing_model:
+                self.pointing_model_setting_changed()
+            elif new.sync != old.sync:
                 self.sync_setting_changed()
             return
         old = self.settings
@@ -1037,7 +1044,15 @@ class MountControlIndi(MountControlBase):
         return self.settings.tracking
 
     def sync_enabled(self) -> bool:
-        return self.settings.sync
+        # A sync changes the zero points of the mount: the pointing model
+        # works without syncs.
+        return self.settings.sync and not self.pointing_model_enabled()
+
+    def pointing_model_enabled(self) -> bool:
+        return self.settings.pointing_model == pointing_model.PIFINDER
+
+    def model_key(self) -> str:
+        return self.settings.model
 
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
@@ -1232,6 +1247,11 @@ class MountControlIndi(MountControlBase):
         if warning is None or not self._slewing:
             return
         self._slewing = False
+        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            # The build goes on with its next point.
+            logger.warning("Pointing model: goto failed: %s", warning)
+            self._build_goto_failed = True
+            return
         self.warn(warning)
         self.mount_stopped()
 
@@ -2067,6 +2087,9 @@ def run(
         settings_from_config(),
         rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
         known_port_store=KnownPortStore(utils.data_dir / KNOWN_PORT_FILE_NAME),
+        model_store=pointing_model.PointingModelStore(
+            utils.data_dir / pointing_model.FILE_NAME
+        ),
         indi_port=indi_drivers.server_port(),
     )
     mount_control.apply_service()

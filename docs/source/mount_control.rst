@@ -81,6 +81,10 @@ On the PiFinder
    - **Tracking**: On (default) or Off (see **Tracking** below).
    - **Mount sync**: On (default) or Off.  Off: the PiFinder never syncs the
      mount (see **Mount sync** below).
+   - **Point model**: Off (default) or PiFinder.  PiFinder: each goto gets a
+     correction for the tilt and the cone error of the mount (see **Point model**
+     below).
+   - **Build model**: measure the errors of the mount for the point model.
    - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
      below).
    - **Connection**: USB or WiFi.
@@ -348,8 +352,10 @@ Mount status
      sync.  With **Mount sync** Off, the RA and Dec are the sky position (the mount
      position minus the offset), and the offset shows as **Offset RA** and **Offset
      Dec**.
-   - **Settings**: the minimum altitude, the mount limit, keep centred, mount sync
-     and the slew rate of a held arrow.
+   - **Settings**: the minimum altitude, the mount limit, keep centred, mount
+     sync, the point model and the slew rate of a held arrow.
+   - **Point model**: the number of points, the mean error, the tilt and the cone
+     error, or **Not built**.
    - **Faults**: the last fault and its time.
 
    A value that the mount driver does not give has no line.  With mount control off,
@@ -460,6 +466,48 @@ Mount sync
    new offset.  When you change the setting, the offset goes back to zero and
    the next plate solve syncs the mount or sets a new offset.  The mount stays
    connected.
+
+Point model
+   One sync or one offset is correct near one place in the sky only.  A mount that
+   is not level, or a telescope that is not square to the mount (cone error), gives
+   another error in each part of the sky.  The point model is a calculation that
+   knows these errors.  With it, the first slew ends near the object, and the
+   refine rounds have less to do.
+
+   With **Point model** at **PiFinder**, the PiFinder calculates the model and
+   applies it to each goto.  It works with every mount that reports its position.
+   It does not change a pointing model inside the mount.  The PiFinder does not
+   sync the mount in this mode, also with **Mount sync** On.
+
+   To build the model:
+
+   #. Put the mount in its place for the night.  Do the polar alignment first.
+   #. Set **Point model** to **PiFinder**.
+   #. Point the telescope at the open sky and wait for a plate solve.
+   #. Select **Build model**, then **Start: scope moves**.
+
+   .. warning::
+      The telescope goes one time around the sky.  Make sure that it can move
+      freely and that the cables are long enough.  Press **0** to stop the mount.
+
+   The mount goes to six places between 35° and 65° altitude, and the PiFinder
+   takes a plate solve at each one.  The band shows **MODEL 3/6**.  A place without
+   a plate solve, for example behind a tree, gets a second try 15° higher.  At the
+   end the PiFinder shows **Model ready**.  With fewer than four good points, or
+   when the points do not agree, it shows **Model failed** and keeps the last
+   model.
+
+   The **Mount** status page shows the number of points, the mean error, the tilt
+   and the cone error.
+
+   - The model stays for 12 hours, also after a restart of the PiFinder or of the
+     mount.  Build a new model when you move the mount.
+   - An RA turn of the :ref:`polar alignment <user_guide:polar alignment>` removes
+     the model, because the polar alignment changes the tilt.
+   - The model needs a location and a time.  Without them, the PiFinder uses the
+     offset (see **Mount sync** above).
+   - The model corrects the gotos, not the tracking.  Drift compensation corrects
+     the tracking.
 
 Track rate
    Tracking on uses the stored track rate.  A GoTo stores the rate of its object.

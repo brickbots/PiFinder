@@ -7012,6 +7012,84 @@ msgid "Target too high"
 msgstr "Cible trop haute"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1090
+msgid "Model is off"
+msgstr "Modèle désactivé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1119
+msgid "Building model"
+msgstr "Création du modèle"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1203
+msgid "Model point {n}/{total}"
+msgstr "Point {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1225
+msgid "Model failed"
+msgstr "Échec du modèle"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1231
+msgid "Model ready"
+msgstr "Modèle prêt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:2048
+msgid "Model"
+msgstr "Modèle"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:178
+msgid "Points"
+msgstr "Points"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:180
+msgid "Tilt"
+msgstr "Inclinaison"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:181
+msgid "Cone"
+msgstr "Cône"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:184
+msgid "Not built"
+msgstr "Non créé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:185
+#: PiFinder/mount_client/report.py:196
+#: PiFinder/ui/menu_structure.py:140
+#: views/mount.html:166
+msgid "Point model"
+msgstr "Modèle pointage"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py:348
+msgid "Unknown pointing model"
+msgstr "Modèle de pointage inconnu"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:153
+msgid "Build model"
+msgstr "Créer modèle"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:158
+msgid "Start: scope moves"
+msgstr "Démarrer : bouge"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:169
+msgid "PiFinder: each goto gets a correction for the tilt and the cone error of the mount. Start Build model in the Mount Control menu of the PiFinder to measure them. PiFinder does not sync the mount in this mode."
+msgstr "PiFinder : chaque GoTo reçoit une correction pour l'inclinaison et l'erreur de cône de la monture. Lancez Créer modèle dans le menu Contrôle monture du PiFinder pour les mesurer. PiFinder ne synchronise pas la monture dans ce mode."
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Hors limites"
