@@ -1339,6 +1339,8 @@ def test_the_model_rates_for_the_moon_replace_the_lunar_mode(indi: int) -> None:
         assert _wait(lambda: mount.target_reached, 60)
         mount._set_track_rate(track_rates.LUNAR)
         mount._active_model = lambda: ("model", "frame")
+        mount._learner = Mock()
+        mount._learner.expected_deg.return_value = 0.1
         mount._target_rates = lambda motion: wanted
         # The right directions of the simulator, from the follow.
         signs = (-1.0, -1.0)

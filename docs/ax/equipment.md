@@ -257,7 +257,7 @@ changing the active telescope changes where the solver reports
 `pointing.aligned`. Both selection paths push the new point into
 `shared_state`: the device Telescope menu through its `post_callback`
 (`callbacks.apply_target_pixel`), the web page through the `reload_config`
-handler in `main.py`. Alignment screens save through
+handler (`UiCommands.reload_config` in `PiFinder/app/handlers/ui_commands.py`). Alignment screens save through
 `Config.save_target_pixel()`, which writes to the active telescope. The
 resolution chain (telescope → global `target_pixel` → image centre) is
 described in [`positioning.md`](./positioning.md) §5.

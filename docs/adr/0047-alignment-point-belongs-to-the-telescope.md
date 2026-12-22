@@ -44,6 +44,8 @@ already per-telescope in fact; only the storage was global.
    the solver reads on every solve: the Telescope menu's `post_callback`
    (`callbacks.apply_target_pixel`) on the device, and the `reload_config`
    handler in `main.py` for the web page. The switch is silent.
+   (The handler is `UiCommands.reload_config` in
+   `PiFinder/app/handlers/ui_commands.py`, see ADR 0059.)
 
 ## Considered options
 

@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from PiFinder.main import rollback_cause
+from PiFinder.app.startup import rollback_cause
 
 
 @pytest.mark.unit

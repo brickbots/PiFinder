@@ -14,7 +14,7 @@ import pytest
 from skyfield.api import wgs84
 
 import PiFinder.satellites as satellites
-from PiFinder import main
+from PiFinder.app.handlers.console import show_status_message
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.calc_utils import FastAltAz
@@ -1312,7 +1312,7 @@ def test_click_before_the_meet_time_says_i_see_it():
     menu_manager = Mock()
     menu_manager.stack = [Mock(shows_mount_status=True)]
     for message in messages:
-        main.show_status_message(menu_manager, Mock(), message)
+        show_status_message(menu_manager, Mock(), message)
     menu_manager.message.assert_called_once_with(seen, 2.0)
     assert mount.status_text() == f"Follow {follow.time_offset_s:+.1f}s"
 
@@ -1613,7 +1613,7 @@ def test_limit_above_the_meet_altitude_raises_it():
     assert all(len(line) <= 16 for line in text.split("\n"))
     menu_manager = Mock()
     menu_manager.stack = [Mock(shows_mount_status=True)]
-    main.show_status_message(menu_manager, Mock(), ["CONFIRM", text])
+    show_status_message(menu_manager, Mock(), ["CONFIRM", text])
     menu_manager.message.assert_called_once_with(text, 2.0)
 
     # The wait shows the raised altitude, and no message comes again.

@@ -13,7 +13,7 @@ Drift compensation measures the drift with plate solves and changes the track ra
 ## Consequences
 
 - A mount whose driver has no custom track rates gets no correction, as with drift compensation.
-- The Moon and the Sun: the mount gets the motion of the body and the correction of the model as one absolute rate (`set_track_rates`). Drift compensation does not work at these rates, so the motion that the mount reports tells the direction of each axis. PiFinder compares them when the RA axis should have moved 45 arcseconds and the Dec axis 20. An axis with a wrong direction is then off by about two times that distance, one time for each mount: PiFinder stores the direction. When the mount refuses the rates, or the model is not sure, the mount tracks at its own lunar or solar rate.
+- The Moon and the Sun: the model gets the motion of the target. This motion is zero for a star. The code is the same for all targets. Drift compensation does not work at these rates, so the motion that the mount reports tells the direction of each axis. PiFinder compares them when the RA axis should have moved 45 arcseconds and the Dec axis 20. An axis with a wrong direction is then off by about two times that distance, one time for each mount: PiFinder stores the direction. When the mount refuses the rates, or the model is not sure, the mount tracks at its own lunar or solar rate.
 - The correction does not work while PiFinder follows an object.
 - It works after a goto. After a move with the arrows it stops until the next goto, as drift compensation does.
 - The rates do not contain the play and the periodic error of the gears.
