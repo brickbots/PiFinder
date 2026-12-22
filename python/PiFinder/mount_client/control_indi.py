@@ -44,6 +44,7 @@ from PiFinder.mount_client.known_port import (
     identify,
     uses_known_port,
 )
+from PiFinder.mount_client.port_search import PortSearch
 from PiFinder.mount_client.rate_signs import (
     FILE_NAME as RATE_SIGNS_FILE_NAME,
     RateSigns,
@@ -53,7 +54,6 @@ from PiFinder.mount_client.settings import (
     AUTO_PORT,
     MIN_ALT_OFF,
     MountSettings,
-    resolve_usb_port,
 )
 from PiFinder.mount_client.control import (
     MountControlBase,
@@ -380,6 +380,9 @@ class MountControlIndi(MountControlBase):
         self.rate_signs = RateSigns(rate_sign_store)
         # The USB device of the mount from the last good connect.
         self.known_ports = known_port_store or KnownPortStore()
+        self.port_search = PortSearch()
+        # More ports that can be the mount, when the first does not connect.
+        self._other_ports: list[str] = []
         self._rate_sample: Optional[tuple] = None
         # The lunar or solar rate as custom rates, for a driver without
         # TRACK_LUNAR or TRACK_SOLAR (see refresh_track_rate), or None.
@@ -447,18 +450,16 @@ class MountControlIndi(MountControlBase):
     def loop_period(self) -> float:
         return super().loop_period() if self.settings.enabled else IDLE_LOOP_S
 
-    def apply_service(self) -> bool:
+    def apply_service(self) -> None:
         """Start or stop indiserver and set the gpsd rule for the mount
-        port (mount_service). Return True if a plugged-in USB device needs a
-        replug."""
-        replug = mount_service.apply(
-            self.settings.enabled,
-            self.settings.usb_port,
-            known=self._known_port(),
+        port (mount_service). A GPS that was a mount port goes to gpsd."""
+        self.port_search.give_back(
+            mount_service.apply(
+                self.settings.enabled,
+                self.settings.usb_port,
+                known=self._known_port(),
+            )
         )
-        if replug:
-            self.warn(_("Replug USB device"))
-        return replug
 
     def _known_port(self) -> Optional[KnownPort]:
         """The USB device of an earlier connect with these settings."""
@@ -527,19 +528,16 @@ class MountControlIndi(MountControlBase):
             indi_drivers.stop_driver()
             self.rate_signs.reset()
         self.settings = new
-        replug = False
         if (new.enabled, new.usb_port) != (old.enabled, old.usb_port):
-            replug = self.apply_service()
+            self.apply_service()
         self.client = self._new_client()
         self._last_synced_location = None
         if new.enabled:
             self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
-            if not replug:
-                self.notify(_("Mount settings applied"))
+            self.notify(_("Mount settings applied"))
         else:
             self.state = MountControlPhases.MOUNT_UNKNOWN
-            if not replug:
-                self.notify(_("Mount control off"))
+            self.notify(_("Mount control off"))
 
     #
     # INDI events (reader thread of the client)
@@ -663,7 +661,23 @@ class MountControlIndi(MountControlBase):
         )
 
     def _connect_driver(self) -> bool:
-        """Configure the link, send CONNECT and wait for this attempt's reply.
+        """Configure the link and connect. With more than one possible USB
+        port, try them one after the other."""
+        if not self._configure_connection():
+            return False
+        while not self._connect_port():
+            if not self._other_ports:
+                self.warn(_("Mount not found"))
+                return False
+            self.init_final = False
+            port = self._other_ports.pop(0)
+            logger.info("Try the next mount port: %s", port)
+            mount_service.release_from_gpsd(os.path.realpath(port))
+            self.client.set_text(self.device or "", "DEVICE_PORT", {"PORT": port})
+        return True
+
+    def _connect_port(self) -> bool:
+        """Send CONNECT and wait for this attempt's reply.
 
         Before this attempt, CONNECTION can be Alert (previous failed connect)
         or Ok with CONNECT=Off (previous clean disconnect). The wait ends at
@@ -673,8 +687,6 @@ class MountControlIndi(MountControlBase):
         process has the port, the CONNECT is sent again for up to
         port_busy_wait_s.
         """
-        if not self._configure_connection():
-            return False
         start = time.monotonic()
         busy_end = start + self.port_busy_wait_s
         busy_since: Optional[float] = None
@@ -720,7 +732,6 @@ class MountControlIndi(MountControlBase):
             messages_at_start, self.client.messages(self.device or "")
         ):
             logger.error("Driver message: %s", line)
-        self.warn(_("Mount not found"))
         return False
 
     def _send_connect(self) -> bool:
@@ -780,9 +791,10 @@ class MountControlIndi(MountControlBase):
         """Set the connection of the driver before CONNECT: the serial port
         and speed for USB, or the network address for WiFi. A driver
         without these properties keeps its own settings. The port "auto"
-        becomes the one USB serial device of the mount (resolve_usb_port),
-        at each connect."""
+        becomes the USB serial device of the mount (_wait_for_port), at
+        each connect."""
         assert self.device is not None
+        self._other_ports = []
         # The driver defines its connection properties a moment after
         # DRIVER_INFO. Drivers without a connection plugin have none.
         self._wait_property("CONNECTION_MODE", CONNECTION_MODE_WAIT_S)
@@ -806,11 +818,15 @@ class MountControlIndi(MountControlBase):
         if self._has("DEVICE_PORT") and not (simulated and self.port == AUTO_PORT):
             port = self._wait_for_port()
             if port is None:
-                logger.error("No single USB serial device for the port %s", self.port)
-                self.warn(_("Select USB port"))
+                logger.error("No USB serial device for the port %s", self.port)
+                self.warn(_("Mount not found"))
                 return False
             logger.info("Mount port: %s", port)
             self.client.set_text(self.device, "DEVICE_PORT", {"PORT": port})
+            # PiFinder searches the ports. The search of the driver also
+            # sends commands to a GPS.
+            if self._has("DEVICE_AUTO_SEARCH"):
+                self._set_switch("DEVICE_AUTO_SEARCH", "INDI_DISABLED")
         baud = str(self.baud)
         if self.client.get_value(self.device, "DEVICE_BAUD_RATE", baud) is not None:
             self._set_switch("DEVICE_BAUD_RATE", baud)
@@ -820,26 +836,45 @@ class MountControlIndi(MountControlBase):
         """The serial port of this connect. Wait up to port_wait_s until the
         port exists and PiFinder can open it. At the end of the wait, return
         the port also when it cannot open: the driver then reports why.
-        None when "auto" finds no single port.
+        None when the search finds no port.
 
         The mount device of an earlier connect comes first. If it does not
-        appear in this time, use the port of the setting, for example with
-        a new USB adapter."""
+        appear in this time, search the other devices, for example for a
+        new USB adapter."""
         known = self._known_port()
+        search = uses_known_port(self.settings.usb_port)
         end = time.monotonic() + self.port_wait_s
         waiting = False
         while True:
-            port = known.find() if known is not None else resolve_usb_port(self.port)
-            if port is not None and os.access(port, os.R_OK | os.W_OK):
+            last = time.monotonic() >= end
+            port = known.find() if known is not None else None
+            if port is None and not search:
+                port = self.port
+            elif port is None and (known is None or last):
+                port = self._search_port()
+            if port is not None and (last or os.access(port, os.R_OK | os.W_OK)):
                 return port
-            if time.monotonic() >= end:
-                return port or resolve_usb_port(self.port)
+            if last:
+                return None
             if not waiting:
                 logger.info("Waiting for the mount port %s", self.port)
                 waiting = True
             time.sleep(WAIT_SLICE_S)
-            if self.interrupt_requested():
-                raise InitInterrupted
+            self._check_interrupt()
+
+    def _check_interrupt(self) -> None:
+        if self.interrupt_requested():
+            raise InitInterrupted
+
+    def _search_port(self) -> Optional[str]:
+        """The best port of the search (port_search.py), and gpsd closes it.
+        _other_ports gets the other ports."""
+        ports = self.port_search.find(self.port, self._check_interrupt)
+        self._other_ports = ports[1:]
+        if not ports:
+            return None
+        mount_service.release_from_gpsd(os.path.realpath(ports[0]))
+        return ports[0]
 
     def _configure_network(self) -> bool:
         assert self.device is not None

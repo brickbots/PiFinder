@@ -34,11 +34,11 @@ home WiFi for updates.
 
 USB
    Connect a USB cable from the mount controller to the PiFinder.  The port is
-   **Auto** by default: at each connect, the PiFinder uses the one USB-serial
-   device that is not a GPS receiver.  If it finds none, or more than one, it shows
-   **Select USB port**.  Then select the port yourself.  It is usually
-   ``/dev/ttyUSB0`` (most USB-serial cables and ESP32 boards) or ``/dev/ttyACM0``
-   (boards with native USB, such as a Teensy).  OnStep uses 9600 baud.
+   **Auto** by default: the PiFinder finds the USB device of the mount itself, also
+   when a USB GPS is plugged in.  You can also select a port.  The PiFinder then tries
+   that port first.  It is usually ``/dev/ttyUSB0`` (most USB-serial cables and ESP32
+   boards) or ``/dev/ttyACM0`` (boards with native USB, such as a Teensy).  OnStep
+   uses 9600 baud.
 
 WiFi, mount as access point
    The mount makes its own WiFi network.  OnStep and OnStepX use ``192.168.0.1``,
@@ -606,10 +606,6 @@ Troubleshooting
    You pressed **0** or **7**, held **7**, or selected **SYNC**, but no mount is
    connected.  If the mount moves, use its hand controller or its own stop button.
 
-**Select USB port**
-   The port is **Auto**, and the PiFinder found no USB-serial device for the mount, or
-   more than one.  Check the cable, or select the port of the mount.
-
 **Target too low**, **Altitude limit**
    The goto or the move goes below the **Min altitude**.  See **Altitude limit** above.
    The mount itself can also refuse a goto below its horizon limit.
@@ -628,32 +624,19 @@ Troubleshooting
    The mount software restarted, for example after a driver fault.  The PiFinder
    connects again.  Check the mount position before the next goto.
 
-**Replug USB device**
-   You turned mount control off, or you changed the USB port.  The old port goes
-   back to the GPS software, but a USB device that is already plugged in gets the
-   GPS software only after you plug it in again.  When mount control starts, the
-   PiFinder tells the GPS software to close the mount port, so the mount does not
-   need a replug.
-
 A USB GPS and a USB mount at the same time
-   After the first good connect, the PiFinder remembers the USB device of the mount.
-   It uses that device again, also when the numbers ``ttyUSB0`` and ``ttyUSB1``
-   change.  The GPS software gets all other USB devices.  The built-in GPS of the
-   PiFinder is not affected.
+   You can plug in both.  At the first connect, the PiFinder listens on each USB-serial
+   device for a few seconds.  A GPS sends data all the time, and a mount does not.  The
+   GPS software gets the GPS.  The PiFinder tries the other devices until the mount
+   replies.  The built-in GPS of the PiFinder is not affected.
 
-   Before the first connect, the port **Auto** skips a device whose name says u-blox,
-   GPS or GNSS.  If your USB GPS has another name, the PiFinder can show **Select USB
-   port**.  Then do these steps one time:
+   After a good connect, the PiFinder remembers the USB device of the mount.  It uses
+   that device again, also when the numbers ``ttyUSB0`` and ``ttyUSB1`` change.  With
+   a new cable or adapter, the PiFinder searches again.
 
-   1. Unplug the GPS.  Keep the mount plugged in.
-   2. Set the port to **Auto**.  Press **1** on the mount page, and wait until the
-      mount connects.
-   3. Plug in the GPS.
-
-   If you replace the USB cable or adapter of the mount and the mount does not
-   connect, change the port setting.  The PiFinder then finds the mount again.  If the
-   mount and the GPS have two adapters with the same name, keep each one in its own
-   USB socket.
+   If the mount and the GPS have two adapters with the same name, keep each one in its
+   own USB socket.  If a USB GPS gives no position, check that it has power and sends
+   data.  Then press **1** on the mount page to connect again.
 
 The mount does not go exactly to the object
    Mount controllers such as OnStepX can have their own pointing model.  It can

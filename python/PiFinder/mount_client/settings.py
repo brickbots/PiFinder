@@ -21,7 +21,7 @@ CONNECTIONS = ("usb", "wifi")
 BAUD_RATES = (9600, 19200, 38400, 57600, 115200)
 USB_PORTS = ("/dev/ttyUSB0", "/dev/ttyUSB1", "/dev/ttyACM0", "/dev/ttyACM1")
 # The port value "auto": PiFinder finds the USB serial device of the mount at
-# each connect (resolve_usb_port).
+# each connect (port_search.py).
 AUTO_PORT = "auto"
 # Links with the serial number of each plugged-in USB-serial device. They do
 # not change when two devices get their ttyUSB numbers in another order.
@@ -287,20 +287,6 @@ def auto_port_candidates(
     named = {os.path.realpath(link) for link in links + gps}
     devices = sorted(path for pattern in dev_globs for path in glob.glob(pattern))
     return links + [path for path in devices if os.path.realpath(path) not in named]
-
-
-def resolve_usb_port(
-    port: str,
-    by_id_dir: str = BY_ID_DIR,
-    dev_globs: tuple[str, ...] = DEV_GLOBS,
-) -> Optional[str]:
-    """The serial port for a connect. A fixed port stays as it is. For
-    "auto", the only candidate of auto_port_candidates, or None when there
-    is no candidate or more than one."""
-    if port != AUTO_PORT:
-        return port
-    candidates = auto_port_candidates(by_id_dir, dev_globs)
-    return candidates[0] if len(candidates) == 1 else None
 
 
 def check_address(address: str) -> str:

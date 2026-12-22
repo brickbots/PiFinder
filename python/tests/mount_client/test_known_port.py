@@ -150,9 +150,10 @@ def test_a_connect_uses_the_known_device(tmp_path):
     mount._known_port = lambda: known
     known.find.return_value = str(device)
     assert mount._wait_for_port() == str(device)
-    # The mount is not there: the port of the setting.
+    # The mount is not there, for example with a new adapter: search.
     known.find.return_value = None
-    assert mount._wait_for_port() == "/dev/ttyUSB0"
+    mount.port_search = Mock(find=Mock(return_value=[str(tmp_path / "ttyUSB2")]))
+    assert mount._wait_for_port() == str(tmp_path / "ttyUSB2")
 
 
 @pytest.mark.parametrize(

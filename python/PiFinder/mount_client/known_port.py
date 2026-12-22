@@ -7,7 +7,7 @@ numbers can change at boot. After a good connect, PiFinder stores the
 the udev rule keeps gpsd off only that device (service.py).
 
 The device belongs to one mount model and one port setting: after a change
-of one of them, PiFinder finds the mount port again.
+of one of them, PiFinder finds the mount port again (port_search.py).
 """
 
 import json

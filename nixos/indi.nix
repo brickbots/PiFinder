@@ -131,7 +131,9 @@ in
     #   at boot, before PiFinder starts. udev applies the rule only at
     #   plug-in, so gpsd can already hold the port, for example after a boot
     #   with mount control off. When mount control starts, PiFinder tells
-    #   gpsd to close the mount port (gpsdctl remove, sudo rule below).
+    #   gpsd to close the mount port (gpsdctl remove, sudo rules below).
+    #   The search for the mount port listens on the devices. It gives a
+    #   device that sends GPS data to gpsd (gpsdctl add).
     networking.modemmanager.enable = false;
     services.udev.extraRules = ''
       ACTION=="add|change", SUBSYSTEM=="tty", KERNEL=="ttyUSB*|ttyACM*", TEST=="/var/lib/pifinder/mount/usb", IMPORT{program}="${mountPort} vendor=$env{ID_VENDOR_ID} $devnode $links"
@@ -147,6 +149,7 @@ in
       commands = [
         { command = "/run/current-system/sw/bin/systemctl start indiserver.service"; options = [ "NOPASSWD" ]; }
         { command = "/run/current-system/sw/bin/systemctl stop indiserver.service"; options = [ "NOPASSWD" ]; }
+        { command = "/run/current-system/sw/sbin/gpsdctl add /dev/tty*"; options = [ "NOPASSWD" ]; }
         { command = "/run/current-system/sw/sbin/gpsdctl remove /dev/tty*"; options = [ "NOPASSWD" ]; }
       ];
     }];

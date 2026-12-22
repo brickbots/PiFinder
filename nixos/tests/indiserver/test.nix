@@ -13,11 +13,15 @@
 # - USB contention: ModemManager is off, and the udev rule keeps gpsd hotplug
 #   off the tty whose name or link is in /var/lib/pifinder/mount/usb (the
 #   mount port), or off every USB serial tty except a GPS with a GPS name
-#   with the port "auto". A second bridge with a GPS name is the USB GPS. The test sends real udev events: udevadm test does not run
-#   the helper program of the rule. QEMU emulates only an FTDI bridge, which
+#   with the port "auto". A second bridge with a GPS name is the USB GPS.
+#   The test sends real udev events: udevadm test does not run the helper
+#   program of the rule. QEMU emulates only an FTDI bridge, which
 #   gpsd does not claim, so a test rule claims it the way 25-gpsd.rules
 #   claims a CP210x. When gpsd already holds the port, the pifinder user
 #   tells gpsd to close it (gpsdctl remove with sudo).
+# - The search for the mount port (mount_client/port_search.py) runs as the
+#   pifinder user. A third bridge has no GPS name and sends GPS data. The
+#   search gives it to gpsd and returns the mount.
 #
 #   nix build -L .#checks.x86_64-linux.indiserver
 { pkgs, ... }:
@@ -28,6 +32,16 @@ let
       <defText name="DRIVER_NAME" label="Name">PiFinder</defText>
       <defText name="DRIVER_INTERFACE" label="Interface">1</defText>
     </defTextVector>
+  '';
+  # port_search.py needs only the Python standard library.
+  searchPorts = pkgs.writeShellScript "search-ports" ''
+    cd ${../../../python}
+    exec ${pkgs.python3}/bin/python3 -B -c '
+    import logging
+    from PiFinder.mount_client.port_search import PortSearch
+    logging.basicConfig(level=logging.INFO)
+    print(*PortSearch().find("auto"))
+    '
   '';
   fakeDevice = pkgs.writeShellScript "fake-pifinder-device" ''
     exec ${pkgs.socat}/bin/socat UNIX-LISTEN:/run/pifinder/indi.sock,fork,unlink-early \
@@ -55,8 +69,10 @@ in
       "-device qemu-xhci,id=xhci"
       "-chardev null,id=usbserial"
       "-chardev null,id=usbgps"
+      "-chardev socket,id=usbplain,path=plain-gps.sock,server=on,wait=off"
       "-device usb-serial,bus=xhci.0,chardev=usbserial,always-plugged=on"
       "-device usb-serial,bus=xhci.0,chardev=usbgps,always-plugged=on,serial=GNSS1"
+      "-device usb-serial,bus=xhci.0,chardev=usbplain,always-plugged=on,serial=PLAIN1"
     ];
 
     # gpsd as on the device: its own units, socket activation, hotplug.
@@ -76,6 +92,10 @@ in
   };
 
   testScript = ''
+    import socket
+    import threading
+    import time
+
     start_all()
     machine.wait_for_unit("multi-user.target")
     machine.wait_for_unit("indiserver-public.service")
@@ -164,11 +184,13 @@ in
 
     # USB contention.
     machine.fail("systemctl cat ModemManager.service")
-    machine.wait_until_succeeds("test -e /dev/ttyUSB0 && test -e /dev/ttyUSB1")
+    machine.wait_until_succeeds("test $(ls -d /dev/ttyUSB* | wc -l) = 3")
     machine.succeed("udevadm settle")
     gps = machine.succeed("readlink -f /dev/serial/by-id/*GNSS*").strip()
-    mount = "/dev/ttyUSB1" if gps == "/dev/ttyUSB0" else "/dev/ttyUSB0"
-    print("mount:", mount, "gps:", gps)
+    plain_gps = machine.succeed("readlink -f /dev/serial/by-id/*PLAIN*").strip()
+    ttys = {f"/dev/ttyUSB{n}" for n in range(3)}
+    [mount] = ttys - {gps, plain_gps}
+    print("mount:", mount, "gps:", gps, "plain gps:", plain_gps)
 
     # A real event: udevadm test does not run IMPORT{program}.
     def wants(device=mount):
@@ -220,15 +242,41 @@ in
     # mount control starts (mount_client/service.py).
     machine.succeed("systemd-run --unit=gps-watch $(command -v gpspipe) -w")
     machine.succeed(f"gpsdctl add {mount}")
-    holders = f"find /proc/[0-9]*/fd -lname {mount} 2>/dev/null | grep ."
-    machine.wait_until_succeeds(holders, timeout=60)
+
+
+    def holders(device):
+        return f"find /proc/[0-9]*/fd -lname {device} 2>/dev/null | grep ."
+
+    machine.wait_until_succeeds(holders(mount), timeout=60)
     machine.succeed(
         f"su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl remove {mount}'"
     )
-    machine.wait_until_fails(holders, timeout=30)
-    # The pifinder user cannot give a port to gpsd.
+    machine.wait_until_fails(holders(mount), timeout=30)
+    # The pifinder user can give only a tty to gpsd.
     machine.fail(
-        f"su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl add {mount}'"
+        "su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl add /dev/vda'"
     )
+
+    # The search for the mount port. gpsd holds the mount. The other GPS
+    # has no GPS name, and gpsd does not have it.
+    def send_gps_data():
+        link = socket.socket(socket.AF_UNIX)
+        link.connect(str(machine.state_dir / "plain-gps.sock"))
+        while True:
+            link.sendall(b"$GPGLL,4916.45,N,12311.12,W,225444,A,*1D\r\n")
+            time.sleep(1)
+
+    threading.Thread(target=send_gps_data, daemon=True).start()
+    machine.succeed(f"gpsdctl add {mount}")
+    machine.wait_until_succeeds(holders(mount), timeout=60)
+    machine.execute(f"gpsdctl remove {plain_gps}")
+    machine.wait_until_fails(holders(plain_gps), timeout=30)
+    status, out = machine.execute("su pifinder -c ${searchPorts} 2>&1")
+    print(out)
+    assert status == 0
+    ports = out.strip().splitlines()[-1].split()
+    assert [machine.succeed(f"readlink -f {p}").strip() for p in ports] == [mount]
+    machine.wait_until_succeeds(holders(plain_gps), timeout=60)
+    machine.fail(holders(mount))
   '';
 }

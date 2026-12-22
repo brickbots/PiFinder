@@ -88,12 +88,16 @@ TCP_DRIVER = {
 }
 
 
+# A port setting that names one device: the connect does not search.
+DEVICE_LINK = "/dev/serial/by-id/usb-A"
+
+
 def test_usb_sets_serial_mode_port_and_baud():
     client = FakeClient(TCP_DRIVER)
-    assert _mount(client, "usb")._configure_connection()
+    assert _mount(client, "usb", port=DEVICE_LINK)._configure_connection()
     assert client.sent == [
         ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
-        ("text", "DEVICE_PORT", {"PORT": "/dev/ttyACM0"}),
+        ("text", "DEVICE_PORT", {"PORT": DEVICE_LINK}),
         ("switch", "DEVICE_BAUD_RATE", "115200"),
     ]
 
@@ -120,10 +124,10 @@ def test_usb_waits_for_the_port_settings_of_a_new_driver(monkeypatch):
 
     client.wait_for = wait_for
     monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
-    assert _mount(client, "usb")._configure_connection()
+    assert _mount(client, "usb", port=DEVICE_LINK)._configure_connection()
     assert client.sent == [
         ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
-        ("text", "DEVICE_PORT", {"PORT": "/dev/ttyACM0"}),
+        ("text", "DEVICE_PORT", {"PORT": DEVICE_LINK}),
         ("switch", "DEVICE_BAUD_RATE", "115200"),
     ]
 
@@ -1182,25 +1186,22 @@ def test_port_users_with_no_process(tmp_path):
     )
 
 
-def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):
-    """When reload_settings needs a USB replug, do not follow the warning
-    with a routine MOUNT notice that immediately replaces it on screen."""
+def test_a_port_that_is_not_the_mount_now_can_go_to_gpsd(monkeypatch):
     mount = _mount(MotionClient({}), "usb")
     mount.device = None
     mount.client = Mock(is_connected=Mock(return_value=False))
-    mount.settings = MountSettings(False, "SAL-33", "usb", "/dev/ttyUSB0")
-    mount._load_settings = lambda: MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount.settings = MountSettings(True, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount._load_settings = lambda: MountSettings(False, "SAL-33", "usb", "/dev/ttyUSB0")
+    mount.port_search = Mock()
     monkeypatch.setattr(
-        mountcontrol_indi.mount_service, "apply", lambda *_a, **_k: True
+        mountcontrol_indi.mount_service, "apply", lambda *_a, **_k: {"/dev/ttyUSB0"}
     )
     monkeypatch.setattr(indi_drivers, "stop_driver", Mock())
 
     mount.reload_settings()
 
-    messages = []
-    while not mount.console_queue.empty():
-        messages.append(mount.console_queue.get_nowait())
-    assert messages == [["WARNING", "Replug USB device"]]
+    mount.port_search.give_back.assert_called_once_with({"/dev/ttyUSB0"})
+    assert mount.console_queue.get_nowait() == ["MOUNT", "Mount control off"]
 
 
 def test_interrupted_init_clears_unconnected_device():
@@ -1308,78 +1309,95 @@ def _devices(tmp_path, by_id=(), ttys=()):
     return str(by_id_dir), globs
 
 
-def test_a_fixed_port_stays():
-    assert mount_settings.resolve_usb_port("/dev/ttyACM1") == "/dev/ttyACM1"
-
-
-def test_auto_takes_the_only_mount_link_and_skips_gps(tmp_path):
+def test_the_candidates_skip_a_gps_name(tmp_path):
     by_id, globs = _devices(
         tmp_path,
         by_id=[
             "usb-u-blox_AG_-_www.u-blox.com_u-blox_GNSS_receiver-if00>ttyACM0",
+            "usb-Prolific_GPS_Mouse-if00>ttyUSB1",
             "usb-Silicon_Labs_CP2102_0001-if00-port0>ttyUSB0",
         ],
-        ttys=["ttyACM0", "ttyUSB0"],
+        ttys=["ttyACM0", "ttyUSB0", "ttyUSB1"],
     )
-    port = mount_settings.resolve_usb_port("auto", by_id, globs)
-    assert port == f"{by_id}/usb-Silicon_Labs_CP2102_0001-if00-port0"
+    ports = mount_settings.auto_port_candidates(by_id, globs)
+    assert ports == [f"{by_id}/usb-Silicon_Labs_CP2102_0001-if00-port0"]
 
 
-def test_auto_with_two_mount_candidates_is_none(tmp_path):
-    by_id, globs = _devices(
-        tmp_path,
-        by_id=["usb-FTDI_A-if00-port0>ttyUSB0", "usb-FTDI_B-if00-port0>ttyUSB1"],
-        ttys=["ttyUSB0", "ttyUSB1"],
-    )
-    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
-
-
-def test_auto_with_two_adapters_of_the_same_name_is_none(tmp_path):
+def test_the_candidates_have_two_adapters_of_the_same_name(tmp_path):
     """The two adapters share one by-id link."""
+    link = "usb-Silicon_Labs_CP2102_0001-if00-port0"
     by_id, globs = _devices(
-        tmp_path,
-        by_id=["usb-Silicon_Labs_CP2102_0001-if00-port0>ttyUSB0"],
-        ttys=["ttyUSB0", "ttyUSB1"],
+        tmp_path, by_id=[f"{link}>ttyUSB0"], ttys=["ttyUSB0", "ttyUSB1"]
     )
-    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+    ports = mount_settings.auto_port_candidates(by_id, globs)
+    assert ports == [f"{by_id}/{link}", str(tmp_path / "dev" / "ttyUSB1")]
 
 
-def test_auto_with_only_a_gps_is_none(tmp_path):
-    by_id, globs = _devices(
-        tmp_path, by_id=["usb-Prolific_GPS_Mouse-if00>ttyUSB0"], ttys=["ttyUSB0"]
-    )
-    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
-
-
-def test_auto_without_links_takes_the_only_tty(tmp_path):
-    by_id, globs = _devices(tmp_path, ttys=["ttyACM0"])
-    assert mount_settings.resolve_usb_port("auto", by_id, globs).endswith("ttyACM0")
-    (tmp_path / "dev" / "ttyUSB3").touch()
-    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
-
-
-def test_auto_without_any_device_is_none(tmp_path):
+def test_the_candidates_without_links(tmp_path):
     by_id, globs = _devices(tmp_path)
-    assert mount_settings.resolve_usb_port("auto", by_id, globs) is None
+    assert mount_settings.auto_port_candidates(by_id, globs) == []
+    (tmp_path / "dev" / "ttyACM0").touch()
+    ports = mount_settings.auto_port_candidates(by_id, globs)
+    assert ports == [str(tmp_path / "dev" / "ttyACM0")]
 
 
-def test_connect_resolves_the_auto_port(monkeypatch):
-    client = FakeClient(TCP_DRIVER)
-    mount = _mount(client, "usb", port="auto")
+def _search_finds(mount, monkeypatch, *ports):
+    """The search finds these ports. Returns the ports that gpsd closes."""
+    released = []
+    mount.port_search = Mock(find=Mock(return_value=list(ports)))
     monkeypatch.setattr(
-        mountcontrol_indi, "resolve_usb_port", lambda port: "/dev/ttyUSB1"
+        mountcontrol_indi.mount_service, "release_from_gpsd", released.append
     )
+    return released
+
+
+def _set_ports(client):
+    return [c[2]["PORT"] for c in client.sent if c[1] == "DEVICE_PORT"]
+
+
+@pytest.mark.parametrize("setting", ["auto", "/dev/ttyUSB0"])
+def test_connect_uses_the_port_of_the_search(monkeypatch, setting):
+    """Also with a port number: that device can be the GPS."""
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port=setting)
+    mount.port_wait_s = 0.0
+    released = _search_finds(mount, monkeypatch, "/dev/ttyUSB1")
     assert mount._configure_connection()
-    assert ("text", "DEVICE_PORT", {"PORT": "/dev/ttyUSB1"}) in client.sent
+    assert _set_ports(client) == ["/dev/ttyUSB1"]
+    assert released == ["/dev/ttyUSB1"]
 
 
-def test_connect_without_an_auto_port_fails(monkeypatch):
+def test_connect_does_not_search_with_a_device_link(monkeypatch):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port=DEVICE_LINK)
+    mount.port_wait_s = 0.0
+    _search_finds(mount, monkeypatch, "/dev/ttyUSB1")
+    assert mount._configure_connection()
+    assert _set_ports(client) == [DEVICE_LINK]
+    mount.port_search.find.assert_not_called()
+
+
+def test_connect_without_a_port_fails(monkeypatch):
     client = FakeClient(TCP_DRIVER)
     mount = _mount(client, "usb", port="auto")
-    monkeypatch.setattr(mountcontrol_indi, "resolve_usb_port", lambda port: None)
+    mount.port_wait_s = 0.0
+    _search_finds(mount, monkeypatch)
     assert not mount._configure_connection()
-    assert mount.console_queue.get_nowait() == ["WARNING", "Select USB port"]
-    assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
+    assert mount.console_queue.get_nowait() == ["WARNING", "Mount not found"]
+    assert _set_ports(client) == []
+
+
+@pytest.mark.parametrize("mount_port", ["/dev/ttyUSB1", None])
+def test_connect_tries_each_port(monkeypatch, mount_port):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="auto")
+    mount.port_wait_s = 0.0
+    released = _search_finds(mount, monkeypatch, "/dev/ttyUSB0", "/dev/ttyUSB1")
+    mount._connect_port = lambda: _set_ports(client)[-1] == mount_port
+    assert mount._connect_driver() is (mount_port is not None)
+    assert _set_ports(client) == ["/dev/ttyUSB0", "/dev/ttyUSB1"]
+    assert released == ["/dev/ttyUSB0", "/dev/ttyUSB1"]
+    assert mount.console_queue.empty() is (mount_port is not None)
 
 
 def test_connect_waits_for_a_late_port(monkeypatch):
@@ -1387,6 +1405,7 @@ def test_connect_waits_for_a_late_port(monkeypatch):
     waits for its port, then sets it."""
     client = FakeClient(TCP_DRIVER)
     mount = _mount(client, "usb", port="/dev/ttyUSB0")
+    _search_finds(mount, monkeypatch, "/dev/ttyUSB0")
     mount.port_wait_s = 2.0
     checks = []
 
@@ -1404,6 +1423,7 @@ def test_connect_waits_for_a_late_port(monkeypatch):
 def test_a_stop_ends_the_wait_for_the_port(monkeypatch):
     client = FakeClient(TCP_DRIVER)
     mount = _mount(client, "usb", port="/dev/ttyUSB0")
+    _search_finds(mount, monkeypatch, "/dev/ttyUSB0")
     mount.port_wait_s = 5.0
     monkeypatch.setattr(mountcontrol_indi.os, "access", lambda path, mode: False)
     monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
@@ -1590,7 +1610,7 @@ def test_a_change_of_the_port_still_reconnects(monkeypatch):
     mount.disconnect_mount = Mock(return_value=True)
     mount.client = Mock(is_connected=Mock(return_value=True))
     monkeypatch.setattr(
-        mountcontrol_indi.mount_service, "apply", lambda *_a, **_k: False
+        mountcontrol_indi.mount_service, "apply", lambda *_a, **_k: set()
     )
     monkeypatch.setattr(mountcontrol_indi, "IndiClient", Mock())
     mount._load_settings = lambda: MountSettings(
@@ -1818,6 +1838,6 @@ def test_the_simulator_keeps_its_port_with_auto(monkeypatch):
     client = FakeClient(TCP_DRIVER)
     mount = _mount(client, "usb", port="auto")
     mount.settings = MountSettings(True, indi_drivers.SIMULATOR, "usb")
-    monkeypatch.setattr(mountcontrol_indi, "resolve_usb_port", lambda port: None)
+    _search_finds(mount, monkeypatch)
     assert mount._configure_connection()
     assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
