@@ -19,6 +19,7 @@ from PiFinder.types.mount import (
     BUILD_STOPPED,
     ModelBuild,
 )
+from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import learning_model as lm
 from PiFinder.mount_client import pointing_model as pm
 from PiFinder.mount_client import settings as mount_settings
@@ -718,7 +719,7 @@ def test_a_measured_drift_goes_to_the_axes_of_the_mount(index):
     assert moved == pytest.approx((ra + 0.05, dec - 0.02), abs=0.001)
 
 
-@pytest.mark.parametrize("case", ["learning", "off", "lunar", "no tracking", "parked"])
+@pytest.mark.parametrize("case", ["learning", "off", "no tracking", "parked"])
 def test_the_model_sets_no_track_rates(case):
     mount = RateMount()
     if case != "learning":
@@ -726,14 +727,168 @@ def test_the_model_sets_no_track_rates(case):
     _on_target(mount, 120.0, 40.0)
     if case == "off":
         mount.model_on = False
-    if case == "lunar":
-        mount.track_rate = "lunar"
     if case == "no tracking":
         mount.tracking_off = lambda: True
     if case == "parked":
         mount._parked = True
     _run(mount._process_phase())
     assert mount.rates is None
+
+
+class BodyMount(RateMount):
+    """A mount with a lunar and a solar rate of its own. ``custom`` tells if
+    it takes other rates."""
+
+    custom = True
+    applied = None
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.shared_state.location.return_value.altitude = 50.0
+
+    def set_track_rates(self, ra_rate_deg_s, dec_rate_deg_s):
+        if self.custom:
+            self.rates = (ra_rate_deg_s, dec_rate_deg_s)
+        return self.custom
+
+    def apply_track_rate(self, rate):
+        self.applied = rate
+        location = self.shared_state.location()
+        self.rates = track_rates.body_rates(
+            rate,
+            location.lat,
+            location.lon,
+            location.altitude,
+            self.shared_state.datetime(),
+        )
+        return True
+
+
+def _moon_error(mount, minutes: int) -> float:
+    """The largest distance from a target that moves like the body."""
+    ra, dec = mount.target_ra, mount.target_dec
+    worst = 0.0
+    for _minute in range(minutes):
+        mount._model_rates_due = min(mount._model_rates_due, 0.0)
+        now = mount.shared_state.datetime.return_value
+        motion = mount._target_motion()
+        _run(mount._process_phase())
+        mount.track(1.0, now)
+        ra, dec = ra + motion[0] * 60.0, dec + motion[1] * 60.0
+        worst = max(worst, angular_distance(*mount.true_position(), ra, dec))
+    return worst
+
+
+@pytest.mark.parametrize("rate", ["lunar", "solar"])
+@pytest.mark.parametrize("mount_type", ["ALTAZ", "EQ_FORK"])
+@pytest.mark.parametrize("place", [(120.0, 40.0), (250.0, 30.0)])
+def test_the_model_tracks_the_moon_and_the_sun(rate, mount_type, place):
+    truth = pm.PointingModel(mount_type == "ALTAZ", 2.0, 0.5, 1.2, -0.7, 0.6)
+    errors = {}
+    for model_on in (False, True):
+        mount = BodyMount(truth, mount_type)
+        if mount_type != "ALTAZ":
+            mount.current_ra, mount.current_dec = mount._mount_frame().to_radec(
+                *truth.to_mount(*pm._swap(200.0, 40.0, 51.0))
+            )
+        _build(mount)
+        _on_target(mount, *place)
+        mount._set_track_rate(rate)
+        mount.model_on = model_on
+        errors[model_on] = _moon_error(mount, 20)
+        assert (mount._model_rate_in_use() is not None) == model_on
+    assert errors[True] < 0.02
+    assert errors[True] < errors[False] / 3
+
+
+def test_the_moon_without_the_model_gets_the_rate_of_the_mount():
+    mount = BodyMount()
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    mount._set_track_rate("lunar")
+    lunar = mount.rates
+    _run(mount._process_phase())
+    assert mount.rates != lunar
+    # The user turns the model off: the lunar rate of the mount comes back.
+    mount.model_on = False
+    mount._model_rates_due = 0.0
+    mount.applied = None
+    _run(mount._process_phase())
+    assert mount.applied == "lunar"
+    assert mount.rates == pytest.approx(lunar)
+    assert mount._model_rate_in_use() is None
+
+
+def test_a_mount_that_refuses_the_rates_keeps_its_lunar_rate():
+    mount = BodyMount()
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    mount._set_track_rate("lunar")
+    mount.custom = False
+    mount.set_track_rates = Mock(side_effect=mount.set_track_rates)
+    for _step in range(5):
+        _run(mount._process_phase())
+    assert mount.set_track_rates.call_count == 1
+    assert mount.applied == "lunar"
+    # The next target tries again.
+    mount._start_target_tracking()
+    _run(mount._process_phase())
+    assert mount.set_track_rates.call_count == 2
+
+
+@pytest.mark.parametrize("wrong", [(1, 1), (-1, 1), (1, -1), (-1, -1)])
+def test_the_moon_turns_an_axis_with_a_wrong_direction(monkeypatch, wrong):
+    """The mount turns some axes the other way. The motion that it reports
+    corrects them, and the right ones stay."""
+
+    class Wrong(BodyMount):
+        signs = wrong
+        directions = (1, 1)
+
+        def set_track_rates(self, ra_rate_deg_s, dec_rate_deg_s):
+            self.wanted = (ra_rate_deg_s, dec_rate_deg_s)
+            self.rates = tuple(
+                rate * a * b
+                for rate, a, b in zip(self.wanted, self.signs, self.directions)
+            )
+            return True
+
+        def measured_directions(self, ra, dec):
+            old = self.directions
+            self.directions = tuple(
+                -now if moved < 0 else now for now, moved in zip(old, (ra, dec))
+            )
+            return old != self.directions
+
+    mount = Wrong()
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    clock = Mock(return_value=1000.0)
+    monkeypatch.setattr("PiFinder.mount_client.control.time.time", clock)
+    mount.track_rate = "lunar"
+    mount._target_rates = lambda motion: (2.0 / 3600.0, -0.5 / 3600.0)
+    for _second in range(120):
+        clock.return_value += 1.0
+        mount.current_ra += (mount.rates or (0.0, 0.0))[0]
+        mount.current_dec += (mount.rates or (0.0, 0.0))[1]
+        mount.current_time = clock.return_value
+        mount._track_with_model()
+    assert mount.directions == wrong
+    assert mount.rates == pytest.approx(mount.wanted)
+
+
+def test_the_sidereal_rate_after_the_moon_starts_the_model_again():
+    mount = BodyMount()
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    mount._set_track_rate("lunar")
+    _run(mount._process_phase())
+    moon = mount.rates
+    mount._set_track_rate("sidereal")
+    mount.rates = None
+    _run(mount._process_phase())
+    assert mount.rates is not None and mount.rates != moon
+    assert mount._model_rates == mount.rates
 
 
 def test_the_track_rates_follow_the_model_with_the_time(monkeypatch):

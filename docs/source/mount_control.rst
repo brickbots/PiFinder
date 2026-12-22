@@ -499,8 +499,9 @@ Point model
    #. Put the mount in its place for the night.  Do the polar alignment first.
    #. Set **Point model** to **PiFinder** or **Mount**.
    #. Point the telescope at the open sky and wait for a plate solve.
-   #. Select **Build model**.  The page tells how many places the telescope goes to
-      and how long it takes.
+   #. Select **Build model**.  It builds the model that you selected in **Point
+      model**.  The page tells how many places the telescope goes to and how long it
+      takes.
    #. Press **SQUARE** to start.  The telescope does not move before that.
 
    .. warning::
@@ -560,6 +561,8 @@ Point model
    - When the model is **Ready**, it also corrects the tracking after a goto.  The
      correction starts at once and continues when clouds stop the plate solves.
      Drift compensation corrects the rest.  The mount must accept custom track rates.
+     For the Moon and the Sun, the PiFinder adds the correction to the lunar or the
+     solar rate.  There is no drift compensation at these rates.
      **Tracking** on the status page shows the correction.
 
 Track rate
