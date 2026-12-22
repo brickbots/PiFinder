@@ -552,6 +552,13 @@ Point model
      hours, the first plate solve tells if the mount moved.  On a fixed pier the
      model stays.  After a new setup, the tilt starts again.  The PiFinder keeps the
      errors of the mount itself, such as the cone error, for the next nights.
+   - Level the mount roughly at each new setup.  The tilt is then small, and the
+     first slews end closer while the PiFinder learns it again.
+   - Put the telescope and the PiFinder on the mount in the same way each night.  A
+     PiFinder that moved on its bracket, or a tube that turned in its rings, changes
+     errors that the model keeps, such as the cone error.  The PiFinder then needs
+     some gotos to learn them again.  Also align the PiFinder with the eyepiece again
+     when it moved on its bracket.
    - When the mount moves, the first two gotos can be far off.  The model then
      corrects itself.  A new build does this faster.
    - An RA turn of the :ref:`polar alignment <user_guide:polar alignment>` removes
