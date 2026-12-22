@@ -76,6 +76,13 @@ class OnStepModel:
             return None
         return current - 1
 
+    def is_open(self) -> bool:
+        """True while the mount waits for more points: it then takes each
+        sync as a point. A stopped build leaves it so. The firmware has no
+        command that ends the alignment without a reset at home."""
+        current, total = self._number("6"), self._number("7")
+        return current is not None and total is not None and 1 <= current <= total
+
     def store(self) -> bool:
         """Write the model to the memory of the mount."""
         return self.client.set_switch(self.device, self.STORE, "0")
