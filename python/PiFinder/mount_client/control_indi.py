@@ -22,12 +22,15 @@ import time
 from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
+from typing import TYPE_CHECKING, Any, Callable, Generator, List, Optional, Set, Tuple
 
 from PiFinder import config, utils
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
 from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import mount_model
+from PiFinder.mount_client import pointing_model
 
 from PiFinder.mount_client import service as mount_service
 from PiFinder.mount_client import track_rates
@@ -66,7 +69,13 @@ from PiFinder.mount_client.control import (
 )
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import PIER_EAST, PIER_WEST, MountInfo
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    PIER_EAST,
+    PIER_WEST,
+    MountInfo,
+)
 
 if TYPE_CHECKING:
 
@@ -142,6 +151,11 @@ TIME_PROPERTY_WAIT_S = 1.0
 TIME_RESYNC_S = 2.0
 # The sidereal rate in degrees per second of time.
 SIDEREAL_DEG_PER_S = SIDEREAL_DEG_PER_DAY / 86400.0
+# A build of the model inside the mount: the time to go home, the time until
+# the driver shows a new number of points, and the fewest measured points.
+HOME_TIMEOUT_S = 180.0
+MODEL_REPLY_TIMEOUT_S = 15.0
+MOUNT_MODEL_MIN_POINTS = 3
 # The sidereal rate of TELESCOPE_TRACK_RATE, in arcseconds per second. With
 # TRACK_RATE_RA at this value the RA of the mount does not change.
 SIDEREAL_RATE_ARCSEC_S = SIDEREAL_DEG_PER_DAY * 3600.0 / 86400.0
@@ -333,12 +347,15 @@ class MountControlIndi(MountControlBase):
         load_max_wait: Optional[Callable[[], float]] = None,
         rate_sign_store: Optional[RateSignStore] = None,
         known_port_store: Optional[KnownPortStore] = None,
+        model_store: Optional[pointing_model.PointingModelStore] = None,
         indi_host: str = "localhost",
         indi_port: int = 7624,
         target_tolerance_deg: float = 0.01,
     ):
         super().__init__(mount_queue, console_queue, shared_state)
         self.settings = settings
+        if model_store is not None:
+            self.model_store = model_store
         self._load_settings = load_settings or settings_from_config
         # Reads the track rate setting (track_rates.OPTION).
         self._load_track_rate: Callable[[], str] = track_rate_from_config
@@ -368,6 +385,8 @@ class MountControlIndi(MountControlBase):
         # The warning of a goto that ended without its target, from the
         # reader thread. The mount loop ends that goto (check_slew_end).
         self._slew_failed: Optional[str] = None
+        # The time.monotonic() at which the mount stores its new model.
+        self._model_store_at: Optional[float] = None
         # The driver messages before the last goto.
         self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
@@ -489,7 +508,7 @@ class MountControlIndi(MountControlBase):
         the driver if the model changed, and connect again if mount control
         is on. The longest wait at a meet point changes without a new
         connection. A change of only LIVE_FIELDS (the altitude limit, keep
-        centred, tracking, sync) keeps the connection."""
+        centred, tracking, sync, pointing model) keeps the connection."""
         self.max_wait_min = self._load_max_wait()
         new = self._load_settings()
         if new == self.settings:
@@ -497,12 +516,13 @@ class MountControlIndi(MountControlBase):
         if new.only_live_fields_differ(self.settings):
             logger.info(
                 "Mount altitude limit: %s, override %s, keep centred %s, "
-                "tracking %s, sync %s",
+                "tracking %s, sync %s, pointing model %s",
                 new.min_alt,
                 new.limit_override,
                 new.recenter,
                 new.tracking,
                 new.sync,
+                new.pointing_model,
             )
             old, self.settings = self.settings, new
             limit_changed = (new.min_alt, new.limit_override) != (
@@ -513,7 +533,9 @@ class MountControlIndi(MountControlBase):
                 self.write_altitude_limit()
             if new.tracking != old.tracking:
                 self.tracking_setting_changed()
-            if new.sync != old.sync:
+            if new.pointing_model != old.pointing_model:
+                self.pointing_model_setting_changed()
+            elif new.sync != old.sync:
                 self.sync_setting_changed()
             return
         old = self.settings
@@ -1043,7 +1065,155 @@ class MountControlIndi(MountControlBase):
         return self.settings.tracking
 
     def sync_enabled(self) -> bool:
-        return self.settings.sync
+        # A sync changes the zero points of the mount: a point model works
+        # without syncs.
+        return self.settings.sync and self.settings.pointing_model == MODEL_OFF
+
+    def pointing_model_enabled(self) -> bool:
+        return self.settings.pointing_model == MODEL_PIFINDER
+
+    def model_build_fault(self) -> str:
+        if self.settings.pointing_model != MODEL_MOUNT:
+            return super().model_build_fault()
+        if mount_model.find_adapter(self.client, self.device) is None:
+            return _("Mount has no model")
+        return ""
+
+    def model_key(self) -> str:
+        return self.settings.model
+
+    def _build_model(self) -> Generator[None, None, None]:
+        if self.settings.pointing_model != MODEL_MOUNT:
+            yield from super()._build_model()
+            return
+        ready = yield from self._build_mount_model()
+        self.state = MountControlPhases.MOUNT_TRACKING
+        self._build_result = BUILD_DONE if ready else BUILD_FAILED
+        if ready:
+            self.notify(_("Model ready"))
+        else:
+            self.warn(_("Model failed"))
+
+    def _wait_step(
+        self, done: Callable[[], bool], timeout: float
+    ) -> Generator[None, None, bool]:
+        """Wait in the mount loop until done() is True."""
+        deadline = time.monotonic() + timeout
+        while not done():
+            if time.monotonic() > deadline:
+                return False
+            yield
+        return True
+
+    def _build_mount_model(self) -> Generator[None, None, bool]:
+        """Build the model inside the mount (mount_model.py): sync the mount,
+        go home, start the model, and sync one time at each place. Return True
+        when the mount has all its points.
+
+        These syncs are the only ones: with a point model, PiFinder does not
+        sync the mount before a goto or in a refine round."""
+        adapter = mount_model.find_adapter(self.client, self.device)
+        first = yield from self._wait_build_solve()
+        frame = self._mount_frame()
+        if adapter is None or first is None or frame is None:
+            logger.warning("Mount model: no solve at the start")
+            return False
+        # The mount goes to its true home only when its zero points are right.
+        if not self.sync_mount(*first):
+            return False
+        # Back to a zero offset: each goto gives the position of the sky.
+        self._pointing_offset = (0.0, 0.0)
+        self.notify(_("Going home"))
+        self._last_motion = time.time()
+        if not adapter.go_home() or not (
+            yield from self._wait_step(adapter.at_home, HOME_TIMEOUT_S)
+        ):
+            logger.warning("Mount model: the mount is not at home")
+            return False
+        low, high = self._build_altitudes()
+        german = self.mount_type() == "EQ_GEM"
+        horizon = pointing_model.Frame(True, frame.lat, frame.lst)
+        total = min(pointing_model.PLAN_POINTS, adapter.max_points())
+        places = pointing_model.Places(
+            horizon.from_radec(*first),
+            frame,
+            low,
+            high,
+            german,
+            enough=total,
+            start_counts=False,
+            most=total,
+        )
+        if total < MOUNT_MODEL_MIN_POINTS or not adapter.start(total):
+            logger.warning("Mount model: not started, %d points", total)
+            return False
+        if not (
+            yield from self._wait_step(
+                lambda: adapter.accepted(total) == 0, MODEL_REPLY_TIMEOUT_S
+            )
+        ):
+            logger.warning("Mount model: the mount did not start it")
+            return False
+        measured = 0
+        last_place = None
+        while (place := places.next()) is not None:
+            solve = yield from self._build_place(places, place)
+            if solve is None:
+                continue
+            if not (yield from self._add_mount_point(adapter, solve, measured, total)):
+                return False
+            measured += 1
+            last_place = solve
+        # The mount waits for the number of points of the start. More syncs
+        # at the last place with a solve take the place of missing points.
+        filled = measured
+        if filled < total:
+            if last_place is None:
+                logger.warning("Mount model: no solve at any place")
+                return False
+            yield from self._build_visit(*horizon.from_radec(*last_place))
+        while filled < total:
+            self._refine_after = time.time()
+            solve = yield from self._wait_build_solve()
+            if solve is None or not (
+                yield from self._add_mount_point(adapter, solve, filled, total)
+            ):
+                logger.warning("Mount model: the mount waits for more points")
+                return False
+            filled += 1
+        logger.info("Mount model: %d points measured of %d", measured, total)
+        if measured < MOUNT_MODEL_MIN_POINTS:
+            return False
+        self._model_store_at = time.monotonic() + adapter.store_delay_s
+        return True
+
+    def _add_mount_point(
+        self,
+        adapter: mount_model.OnStepModel,
+        solve: Tuple[float, float],
+        points: int,
+        total: int,
+    ) -> Generator[None, None, bool]:
+        """Give the mount one point with a sync, and wait until it has it. No
+        second sync: it could count as one more point."""
+        if not self.sync_mount(*solve):
+            return False
+        accepted = yield from self._wait_step(
+            lambda: adapter.accepted(total) == points + 1, MODEL_REPLY_TIMEOUT_S
+        )
+        if not accepted:
+            logger.warning("Mount model: the mount refused point %d", points + 1)
+        return accepted
+
+    def _store_mount_model(self) -> None:
+        """Write a new model to the memory of the mount, some time after the
+        build (OnStepModel.store_delay_s)."""
+        if self._model_store_at is None or time.monotonic() < self._model_store_at:
+            return
+        self._model_store_at = None
+        adapter = mount_model.find_adapter(self.client, self.device)
+        if adapter is not None and adapter.store():
+            logger.info("Mount model: written to the memory of the mount")
 
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
@@ -1238,6 +1408,11 @@ class MountControlIndi(MountControlBase):
         if warning is None or not self._slewing:
             return
         self._slewing = False
+        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            # The build goes on with its next point.
+            logger.warning("Pointing model: goto failed: %s", warning)
+            self._build_goto_failed = True
+            return
         self.warn(warning)
         self.mount_stopped()
 
@@ -2027,6 +2202,7 @@ class MountControlIndi(MountControlBase):
         self.sync_mount_location_and_time()
 
     def periodic_mount_task(self) -> None:
+        self._store_mount_model()
         if self._site_send_blocked():
             return
         now = time.monotonic()
@@ -2077,6 +2253,9 @@ def run(
         settings_from_config(),
         rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
         known_port_store=KnownPortStore(utils.data_dir / KNOWN_PORT_FILE_NAME),
+        model_store=pointing_model.PointingModelStore(
+            utils.data_dir / pointing_model.FILE_NAME
+        ),
         indi_port=indi_drivers.server_port(),
     )
     mount_control.apply_service()

@@ -89,6 +89,7 @@ from PiFinder.ui import callbacks, menu_structure, mount_page, object_details
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager, find_menu_by_label
 from PiFinder.ui.mount_status import UIMountStatus
+from PiFinder.ui.point_model import UIPointModel
 
 # Dynamic-only module classes (pushed at runtime, never as static tree nodes).
 from PiFinder.ui.object_details import UIObjectDetails
@@ -105,7 +106,13 @@ from PiFinder.types.mount import (
     ROTATION_STALE,
     ROTATION_STOPPED,
     ROTATION_TURNING,
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ModelBuild,
     MountInfo,
+    PointingModelInfo,
     MountStatus,
 )
 from PiFinder.ui import polar_align
@@ -1677,6 +1684,92 @@ def test_reset_step_in_the_mount_settings(monkeypatch):
         "tfov": 1.0,
     }
     module.message.assert_called_once_with("Step reset\n20% of field", 1.5)
+
+
+@pytest.mark.integration
+def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
+    """The page asks before the telescope moves, shows the place and the
+    time left, stops with 0, and shows the end."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    queues = _make_command_queues()
+    queues["mountcontrol"] = queue.Queue()
+    closed = Mock()
+    module = UIPointModel(
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        queues,
+        Config(),
+        catalogs,
+        item_definition={},
+        remove_from_stack=closed,
+    )
+    texts: list[str] = []
+    draw_lines, draw_hint = module._lines, module._hint
+    module._lines = lambda title, lines: (
+        texts.extend([title, *lines]) or draw_lines(title, lines)
+    )
+    module._hint = lambda text: texts.append(text) or draw_hint(text)
+
+    def show(build, distance=0.0, faults=0, phase="MOUNT_TRACKING"):
+        status = MountStatus(
+            phase, "", distance, 0.25, "", time.time(), error_count=faults, build=build
+        )
+        info = MountInfo(pointing_model=PointingModelInfo(7, 0.05, 1.0, 0.5))
+        UIModule.snapshot = StateSnapshot({"mount_status": status, "mount_info": info})
+        texts.clear()
+        module.update()
+
+    def commands():
+        out = []
+        while not queues["mountcontrol"].empty():
+            out.append(queues["mountcontrol"].get_nowait()["type"])
+        return out
+
+    # An old result does not show: the page asks, and sends nothing.
+    show(ModelBuild(BUILD_DONE))
+    assert texts[:2] == ["SCOPE WILL MOVE", "To 6 places"]
+    assert "About 4 min" in texts
+    assert commands() == []
+    module.key_square()
+    assert commands() == ["build_model"]
+    # A second press before the answer does not start it again.
+    module.key_square()
+    assert commands() == []
+    # The mount process refused.
+    show(None, faults=1)
+    assert texts[0] == "SCOPE WILL MOVE"
+
+    module.key_square()
+    assert commands() == ["build_model"]
+    running = ModelBuild(BUILD_RUNNING, 3, 6, time.time() + 130, 2)
+    show(running, distance=45.0, faults=1)
+    assert texts == [
+        "Point 3/6",
+        "Moving 45.0°",
+        "3 min left",
+        "Solved: 2",
+        "0 STOP",
+    ]
+    show(running, distance=0.1, faults=1)
+    assert texts[1] == "Plate solve"
+    module.key_square()
+    assert commands() == []
+    module.key_number(0)
+    assert commands() == ["stop_movement"]
+
+    show(ModelBuild(BUILD_STOPPED), faults=1)
+    assert texts[0] == "Stopped"
+    show(ModelBuild(BUILD_FAILED, solved=2), faults=1)
+    assert texts[:3] == ["Model failed", "Solved: 2", "Try an open place"]
+    show(ModelBuild(BUILD_FAILED, solved=6), faults=1)
+    assert "Try an open place" not in texts
+    show(ModelBuild(BUILD_DONE), faults=1)
+    assert texts[:2] == ["Model ready", "Error 0.05°"]
+    closed.assert_not_called()
+    module.key_square()
+    closed.assert_called_once()
 
 
 @pytest.mark.integration

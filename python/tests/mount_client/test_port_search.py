@@ -1,6 +1,9 @@
 """The search for the USB port of the mount (mount_client/port_search.py).
 A pseudo terminal is the USB serial device."""
 
+import subprocess
+import sys
+from pathlib import Path
 import os
 import threading
 
@@ -181,3 +184,17 @@ def test_give_back_only_a_gps(tmp_path):
     bench = Bench(tmp_path, ttyUSB0=GPS, ttyUSB1=SILENT)
     bench.search.give_back(set(bench.kinds))
     assert bench.gpsd() == ["ttyUSB0"]
+
+
+def test_the_port_search_needs_no_numpy():
+    """The device test of the port search (nixos/tests) runs it with a Python
+    that has only the standard library."""
+    code = (
+        "import sys; sys.modules['numpy'] = None; "
+        "import PiFinder.mount_client.port_search"
+    )
+    root = Path(__file__).parents[2]
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
