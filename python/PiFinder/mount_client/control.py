@@ -235,6 +235,11 @@ MODEL_LOCAL_DEG = 15.0
 # The track rates of the pointing model are the motion of the mount over the
 # next step, and they are new after each step.
 MODEL_RATE_STEP_S = 60.0
+# The Moon and the Sun: an axis that should have moved this far (degrees) tells
+# if it turns in the right direction. Many mounts report the RA in steps of one
+# second of time (15 arcseconds).
+BODY_CHECK_RA_DEG = 45.0 / 3600.0
+BODY_CHECK_DEC_DEG = 20.0 / 3600.0
 # An alt-az mount whose azimuth is far off needs up to two times the sidereal
 # rate. Faster than this (degrees on the sky per second, 40"/s), the rates come
 # from a place where the model is not usable, such as a pole of the axes.
@@ -755,7 +760,14 @@ class MountControlBase:
         # The track rates of the pointing model that the mount has now (RA and
         # Dec of the mount, degrees/second), and the time of their next
         # update.
+        # The part of the rates that comes from the model.
         self._model_rates: Optional[tuple[float, float]] = None
+        # The direction check of the RA and the Dec axis (_check_directions):
+        # the time, the position and the rate at its start.
+        self._direction_checks: list[Optional[tuple[float, float, float]]] = [
+            None,
+            None,
+        ]
         self._model_rates_due = 0.0
         self.model_store = learning_model.ModelStore()
         # What PiFinder knows of the mount, or None before the first solve.
@@ -1050,10 +1062,26 @@ class MountControlBase:
         a, b = frame.from_radec(ra_deg, dec_deg)
         return frame.to_radec(*model.to_mount(a, b, self._model_side(a)))
 
-    def _target_rates(self) -> Optional[tuple[float, float]]:
+    def _target_motion(self) -> Optional[tuple[float, float]]:
+        """The motion (degrees/second) of the target in RA and Dec: of the
+        Moon or the Sun at their track rate, else zero. None without a
+        location or a time."""
+        if self.track_rate == track_rates.SIDEREAL:
+            return 0.0, 0.0
+        location = self.shared_state.location()
+        dt = self.shared_state.datetime()
+        if location is None or not location.lock or dt is None:
+            return None
+        return track_rates.body_rates(
+            self.track_rate, location.lat, location.lon, location.altitude, dt
+        )
+
+    def _target_rates(
+        self, motion: tuple[float, float]
+    ) -> Optional[tuple[float, float]]:
         """The rates (degrees/second) of the RA and the Dec of the mount that
-        keep the telescope on the target, or None when the model is not
-        sure."""
+        keep the telescope on a target with this motion, or None when the
+        model is not sure."""
         active = self._active_model()
         if (
             active is None
@@ -1068,12 +1096,18 @@ class MountControlBase:
         target = (self.target_ra, self.target_dec)
         later = dataclasses.replace(frame, lst=frame.lst + turn)
         ra0, dec0 = self._model_to_mount(model, frame, *target)
-        ra1, dec1 = self._model_to_mount(model, later, *target)
+        ra1, dec1 = self._model_to_mount(
+            model,
+            later,
+            target[0] + motion[0] * MODEL_RATE_STEP_S,
+            target[1] + motion[1] * MODEL_RATE_STEP_S,
+        )
         rates = (
             pointing_model.wrap180(ra1 - ra0) / MODEL_RATE_STEP_S,
             (dec1 - dec0) / MODEL_RATE_STEP_S,
         )
-        if self._rate_on_sky(rates) > MODEL_RATE_MAX_DEG_S:
+        change = (rates[0] - motion[0], rates[1] - motion[1])
+        if self._rate_on_sky(change) > MODEL_RATE_MAX_DEG_S:
             return None
         return rates
 
@@ -1110,11 +1144,14 @@ class MountControlBase:
         """Give the mount the track rates of the pointing model. Drift
         compensation then corrects only the rest, and the target stays longer
         without plate solves."""
+        if self.track_rate != track_rates.SIDEREAL:
+            self._track_body_with_model()
+            return
         now = time.monotonic()
         if now < self._model_rates_due:
             return
         self._model_rates_due = now + MODEL_RATE_STEP_S
-        rates = self._target_rates()
+        rates = self._target_rates((0.0, 0.0))
         if rates is None:
             return
         last = self._model_rates if self.has_target_rates() else None
@@ -1139,6 +1176,81 @@ class MountControlBase:
         if last is None:
             self._start_drift_window(changed=True)
 
+    def _track_body_with_model(self) -> None:
+        """Track the Moon or the Sun with the rates of the pointing model.
+
+        The mount gets the motion of the body and the correction of the model
+        as one absolute rate. There is no drift compensation at these rates,
+        so the motion that the mount reports tells the direction of each axis
+        (_check_directions). Without a sure model, or when the mount
+        refuses the rates, it tracks at its lunar or solar rate.
+        """
+        in_use = self._model_rates is not None
+        if in_use and self._check_directions():
+            self._model_rates_due = 0.0
+        now = time.monotonic()
+        if now < self._model_rates_due:
+            return
+        motion = self._target_motion() if self._active_model() else None
+        rates = None if motion is None else self._target_rates(motion)
+        self._model_rates_due = now + MODEL_RATE_STEP_S
+        if motion is None or rates is None:
+            if in_use:
+                self._leave_body_model()
+            return
+        change = (rates[0] - motion[0], rates[1] - motion[1])
+        if not in_use and self._rate_on_sky(change) < DRIFT_MIN_CORRECTION_DEG_S:
+            return
+        if not self.set_track_rates(*rates):
+            logger.info("Pointing model: no custom rates, %s rate", self.track_rate)
+            self._leave_body_model()
+            # Not again for this target.
+            self._model_rates_due = math.inf
+            return
+        if not in_use:
+            logger.info(
+                'Pointing model: %s track rate, changed by RA %+.2f"/s Dec %+.2f"/s',
+                self.track_rate,
+                change[0] * 3600.0,
+                change[1] * 3600.0,
+            )
+        self._model_rates = change
+        if self.current_ra is None or self.current_dec is None:
+            return
+        for axis, position in enumerate((self.current_ra, self.current_dec)):
+            if self._direction_checks[axis] is None:
+                self._direction_checks[axis] = (time.time(), position, rates[axis])
+
+    def _check_directions(self) -> bool:
+        """Compare the motion of each axis with its rate. True when an axis
+        turned in the wrong direction and the mount needs the rates again."""
+        if self.current_ra is None or self.current_dec is None:
+            return False
+        motion = [0, 0]
+        limits = (BODY_CHECK_RA_DEG, BODY_CHECK_DEC_DEG)
+        for axis, position in enumerate((self.current_ra, self.current_dec)):
+            check = self._direction_checks[axis]
+            if check is None:
+                continue
+            start, position0, rate = check
+            expected = rate * (self.current_time - start)
+            if self.current_time <= start or abs(expected) < limits[axis]:
+                continue
+            self._direction_checks[axis] = None
+            moved = pointing_model.wrap180(position - position0)
+            if abs(moved) > abs(expected) / 2.0:
+                motion[axis] = 1 if (moved > 0) == (expected > 0) else -1
+        if motion == [0, 0] or not self.measured_directions(*motion):
+            return False
+        self._direction_checks = [None, None]
+        return True
+
+    def _leave_body_model(self) -> None:
+        """The lunar or solar rate of the mount again, without the model."""
+        self._model_rates = None
+        self._direction_checks = [None, None]
+        self.apply_track_rate(self.track_rate)
+
     def _model_rate_in_use(self) -> Optional[float]:
         """The part of the track rate that comes from the pointing model
         (degrees on the sky per second), or None."""
@@ -1154,6 +1266,7 @@ class MountControlBase:
         """The mount is on the target: the track rates of the model are due."""
         self._model_rates = None
         self._model_rates_due = 0.0
+        self._direction_checks = [None, None]
 
     def _model_point(
         self, frame: pointing_model.Frame, ra_deg: float, dec_deg: float
@@ -1568,6 +1681,12 @@ class MountControlBase:
         set_track_rates, for a mount whose rate signs PiFinder learns. The
         follow calls this at each step while it tracks."""
         return None
+
+    def measured_directions(self, ra: int, dec: int) -> bool:
+        """The RA and the Dec axis moved with (+1) or against (-1) the rates
+        of set_track_rates, or were not measured (0). True when an axis now
+        gets the other direction."""
+        return False
 
     def restore_sidereal_tracking(self) -> None:
         """Track at the sidereal rate again, after set_track_rates."""
@@ -2641,7 +2760,9 @@ class MountControlBase:
     def _send_track_rate(self, rate: str) -> None:
         """Make the mount track at this rate and store it (track_rate). A
         mount that reports this rate gets nothing. A rate that the mount
-        cannot do gives a warning and the sidereal rate."""
+        cannot do gives a warning and the sidereal rate. The pointing model
+        then starts again from this rate."""
+        self._start_target_tracking()
         if self._mount_at_rate(rate) or self.apply_track_rate(rate):
             if rate != self.track_rate and rate != track_rates.SIDEREAL:
                 self.notify(_("Track rate") + " " + track_rate_label(rate))
@@ -4110,7 +4231,10 @@ class MountControlBase:
             # A lunar or solar track rate moves the mount relative to the
             # stars. A fit of the solves measures that motion as a drift,
             # and its correction brings the mount back to the sidereal rate.
+            # The pointing model works at these rates too.
             if self.track_rate != track_rates.SIDEREAL:
+                if not self.mount_parked() and not self.slew_active():
+                    self._track_with_model()
                 return
             # A parked mount and a slew, for example from the hand
             # controller, give solves that do not show the drift.
