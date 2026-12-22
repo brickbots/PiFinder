@@ -1210,11 +1210,6 @@ msgid "Off"
 msgstr "关闭"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:337
-msgid "Replug USB device"
-msgstr "请重新插拔 USB 设备"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py:396
 msgid "Mount settings applied"
 msgstr "支架设置已应用"
@@ -1235,11 +1230,6 @@ msgstr "GOTO 中断"
 #: PiFinder/mount_client/control_indi.py:549
 msgid "Mount not found"
 msgstr "未找到支架"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:595
-msgid "Select USB port"
-msgstr "请选择 USB 端口"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py:611
