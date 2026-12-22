@@ -506,8 +506,9 @@ Point model
    #. Put the mount in its place for the night.  Do the polar alignment first.
    #. Set **Point model** to **PiFinder** or **Mount**.
    #. Point the telescope at the open sky and wait for a plate solve.
-   #. Select **Build model**.  The page tells how many places the telescope goes to
-      and how long it takes.
+   #. Select **Build model**.  It builds the model that you selected in **Point
+      model**.  The page tells how many places the telescope goes to and how long it
+      takes.
    #. Press **SQUARE** to start.  The telescope does not move before that.
 
    .. warning::
@@ -558,6 +559,13 @@ Point model
      hours, the first plate solve tells if the mount moved.  On a fixed pier the
      model stays.  After a new setup, the tilt starts again.  The PiFinder keeps the
      errors of the mount itself, such as the cone error, for the next nights.
+   - Level the mount roughly at each new setup.  The tilt is then small, and the
+     first slews end closer while the PiFinder learns it again.
+   - Put the telescope and the PiFinder on the mount in the same way each night.  A
+     PiFinder that moved on its bracket, or a tube that turned in its rings, changes
+     errors that the model keeps, such as the cone error.  The PiFinder then needs
+     some gotos to learn them again.  Also align the PiFinder with the eyepiece again
+     when it moved on its bracket.
    - When the mount moves, the first two gotos can be far off.  The model then
      corrects itself.  A new build does this faster.
    - An RA turn of the :ref:`polar alignment <user_guide:polar alignment>` removes
@@ -567,6 +575,8 @@ Point model
    - When the model is **Ready**, it also corrects the tracking after a goto.  The
      correction starts at once and continues when clouds stop the plate solves.
      Drift compensation corrects the rest.  The mount must accept custom track rates.
+     For the Moon and the Sun, the PiFinder adds the correction to the lunar or the
+     solar rate.  There is no drift compensation at these rates.
      **Tracking** on the status page shows the correction.
 
 Track rate
