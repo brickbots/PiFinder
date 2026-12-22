@@ -10,7 +10,9 @@ from unittest.mock import Mock
 
 import pytest
 
-from PiFinder import main
+from PiFinder.app import power as power_module
+from PiFinder.app.backlight import Backlight
+from PiFinder.app.power import PowerManager, must_stay_awake
 from PiFinder.types.mount import MountStatus, keeps_awake
 
 pytestmark = pytest.mark.unit
@@ -33,19 +35,18 @@ def status(phase: str, updated: float) -> MountStatus:
 @pytest.fixture
 def clock(monkeypatch):
     clock = Clock()
-    monkeypatch.setattr(main.time, "time", clock)
-    monkeypatch.setattr(main, "set_brightness", Mock())
+    monkeypatch.setattr(power_module.time, "time", clock)
     return clock
 
 
-def make_power_manager() -> main.PowerManager:
+def make_power_manager() -> PowerManager:
     cfg = Mock()
     cfg.get_option.side_effect = {
         "sleep_timeout": "30s",
         "screen_off_timeout": "Off",
         "display_brightness": 100,
     }.get
-    return main.PowerManager(cfg, Mock(), Mock())
+    return PowerManager(cfg, Mock(), Backlight(Mock()), Mock(return_value=None))
 
 
 def menu(keep_awake: bool = False) -> Mock:
@@ -62,7 +63,7 @@ def run(power, clock, seconds: float, phase: str) -> None:
     for _step in range(int(seconds)):
         clock.now += 1.0
         frame = snapshot(status(phase, clock.now))
-        power.update(keep_awake=main.must_stay_awake(menu(), frame))
+        power.update(keep_awake=must_stay_awake(menu(), frame))
 
 
 def test_no_sleep_during_a_follow_and_sleep_again_after_it(clock):
@@ -97,5 +98,5 @@ def test_a_stale_or_missing_status_does_not_keep_the_pifinder_awake():
     assert not keeps_awake(status("MOUNT_TARGET_FOLLOW", 100.0), now=200.0)
     assert not keeps_awake(status("MOUNT_TRACKING", 100.0), now=101.0)
     assert not keeps_awake(None)
-    assert main.must_stay_awake(menu(keep_awake=True), snapshot(None))
-    assert not main.must_stay_awake(menu(), snapshot(None))
+    assert must_stay_awake(menu(keep_awake=True), snapshot(None))
+    assert not must_stay_awake(menu(), snapshot(None))

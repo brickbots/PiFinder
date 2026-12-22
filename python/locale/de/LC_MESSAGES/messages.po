@@ -8021,6 +8021,7 @@ msgstr "Modell wird erstellt"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:1203
+#, python-brace-format
 msgid "Model point {n}/{total}"
 msgstr "Modellpunkt {n}/{total}"
 
@@ -8060,10 +8061,8 @@ msgid "Not built"
 msgstr "Nicht erstellt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:185
-#: PiFinder/mount_client/report.py:196
-#: PiFinder/ui/menu_structure.py:140
-#: views/mount.html:166
+#: PiFinder/mount_client/report.py:185 PiFinder/mount_client/report.py:196
+#: PiFinder/ui/menu_structure.py:140 views/mount.html:166
 msgid "Point model"
 msgstr "Pointing-Modell"
 
@@ -8099,6 +8098,7 @@ msgstr "TELESKOP FÄHRT"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:103
+#, python-brace-format
 msgid "To {n} places"
 msgstr "An {n} Orte"
 
@@ -8109,6 +8109,7 @@ msgstr "rund am Himmel"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:105
+#, python-brace-format
 msgid "About {n} min"
 msgstr "Etwa {n} min"
 
@@ -8119,22 +8120,24 @@ msgstr "Kabel prüfen"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:110
+#, python-brace-format
 msgid "{icon} START  0 CANCEL"
 msgstr "{icon} START  0 ABBR."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:115
+#, python-brace-format
 msgid "Point {n}/{total}"
 msgstr "Punkt {n}/{total}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:120
-#: PiFinder/ui/point_model.py:158
+#: PiFinder/ui/point_model.py:120 PiFinder/ui/point_model.py:158
 msgid "Please wait"
 msgstr "Bitte warten"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:122
+#, python-brace-format
 msgid "Moving {angle}"
 msgstr "Fährt {angle}"
 
@@ -8145,12 +8148,12 @@ msgstr "Plate-Solve"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:126
+#, python-brace-format
 msgid "{n} min left"
 msgstr "Noch {n} min"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:136
-#: PiFinder/ui/point_model.py:159
+#: PiFinder/ui/point_model.py:136 PiFinder/ui/point_model.py:159
 msgid "0 STOP"
 msgstr "0 STOPP"
 
@@ -8161,12 +8164,21 @@ msgstr "Kein neues Modell"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
-msgid "PiFinder: PiFinder corrects each goto for the tilt and the cone error of the mount. Mount: the mount does this with its own model (OnStep). Start Build model in the Mount Control menu of the PiFinder to measure the errors. With a point model, PiFinder does not sync the mount."
-msgstr "PiFinder: PiFinder korrigiert jedes GoTo für die Neigung und den Konusfehler der Montierung. Montierung: Die Montierung macht das mit ihrem eigenen Modell (OnStep). Starten Sie Modell erstellen im Menü Teleskopsteuerung des PiFinder, um die Fehler zu messen. Mit einem Pointing-Modell synchronisiert PiFinder die Montierung nicht."
+msgid ""
+"PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
+"the mount. Mount: the mount does this with its own model (OnStep). Start "
+"Build model in the Mount Control menu of the PiFinder to measure the "
+"errors. With a point model, PiFinder does not sync the mount."
+msgstr ""
+"PiFinder: PiFinder korrigiert jedes GoTo für die Neigung und den "
+"Konusfehler der Montierung. Montierung: Die Montierung macht das mit "
+"ihrem eigenen Modell (OnStep). Starten Sie Modell erstellen im Menü "
+"Teleskopsteuerung des PiFinder, um die Fehler zu messen. Mit einem "
+"Pointing-Modell synchronisiert PiFinder die Montierung nicht."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:129
-#: PiFinder/ui/point_model.py:152
+#: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
+#, python-brace-format
 msgid "Solved: {n}"
 msgstr "Gelöst: {n}"
 
