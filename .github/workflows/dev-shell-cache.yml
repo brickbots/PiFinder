@@ -27,7 +27,8 @@ jobs:
           # The nox job (aarch64, like the PiFinder).
           - runner: ubuntu-24.04-arm
             system: aarch64-linux
-          # The indi job (the INDI package is x86_64 only).
+          # x86_64, for a branch that has a job on an x86_64 runner with the
+          # dev shell cache.
           - runner: ubuntu-24.04
             system: x86_64-linux
     runs-on: ${{ matrix.runner }}

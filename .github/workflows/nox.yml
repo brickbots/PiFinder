@@ -124,11 +124,12 @@ jobs:
 
   indi:
     # The mount tests that need INDI (indiserver and the telescope simulator,
-    # the same INDI as the device) and the indiserver VM test. The INDI
-    # package is x86_64 only. The nox job has no INDI and skips these tests.
-    runs-on: ubuntu-24.04
-    # A PR that changes python/uv.lock or flake.lock builds the x86 dev shell.
-    timeout-minutes: 60
+    # the same INDI as the device). The nox parts have no INDI and skip these
+    # tests. The job uses the dev shell cache of the nox parts: aarch64, like
+    # the PiFinder.
+    needs: dev-shell
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: ./python
@@ -140,8 +141,20 @@ jobs:
       - name: Dev shell
         uses: ./.github/actions/dev-shell-cache
         with:
-          system: x86_64-linux
+          system: aarch64-linux
       - name: Mount tests with INDI
         run: scripts/check.sh indi
+
+  indiserver-vm:
+    # The VM test of the indiserver service. It starts a virtual machine,
+    # which needs KVM: the x86_64 runner has it. The test does not use the
+    # dev shell.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
       - name: indiserver VM test
-        run: nix build -L --no-link ..#checks.x86_64-linux.indiserver
+        run: nix build -L --no-link .#checks.x86_64-linux.indiserver
