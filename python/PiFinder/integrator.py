@@ -49,6 +49,7 @@ import PiFinder.calc_utils as calc_utils
 import PiFinder.i18n  # noqa: F401
 from PiFinder import config
 from PiFinder import state_utils
+from PiFinder import utils
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.optics import (
     OpticalTrain,
@@ -57,6 +58,7 @@ from PiFinder.optics import (
     lens_is_stated,
     resolve_camera_profile,
 )
+from PiFinder.pointing_model.imu_camera_angle import ImuCameraAngle
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 import PiFinder.pointing_model.quaternion_transforms as qt
 from PiFinder.sky_sim import SKY_SIM_COMMANDS, SkySimSettings, SkySimulator
@@ -88,6 +90,9 @@ IMU_MOVED_ANG_THRESHOLD = np.deg2rad(0.06)
 # writes it. A single rogue fit should not be able to state a lens, and three
 # frames is a couple of seconds -- cheap insurance for a once-per-device write.
 LENS_IDENTIFY_CONSECUTIVE = 3
+
+# The learned IMU to camera rotation, in the data directory.
+IMU_ANGLE_FILE = "imu_camera_angle.json"
 
 
 class LensSelfHeal:
@@ -251,6 +256,12 @@ def integrator(
         # Single IMU dead-reckoner handling both axes. Seeded with the
         # (camera, aligned) pair at each successful plate-solve.
         idr = ImuDeadReckoning(screen_direction)
+        # Learns the real IMU to camera rotation of this device.
+        imu_angle = ImuCameraAngle(
+            idr.q_imu2cam,
+            key=str(screen_direction),
+            path=utils.data_dir / IMU_ANGLE_FILE,
+        )
 
         # Long-lived estimate. `solve` cells == anchor; `estimate` cells
         # are what consumers read. Empty until the first successful solve.
@@ -363,6 +374,12 @@ def integrator(
                 # Nor with the sky simulator: its solves have no optics.
                 if not telemetry.replaying and simulator is None:
                     lens_self_heal.observe(solve_result)
+                _update_imu_rotation(
+                    idr,
+                    imu_angle,
+                    solve_result,
+                    live=not telemetry.replaying and simulator is None,
+                )
                 estimate = _apply_successful_solve(estimate, solve_result, idr)
                 pointing_updated = True
             elif isinstance(solve_result, FailedSolve):
@@ -435,6 +452,28 @@ def integrator(
     finally:
         if telemetry is not None:
             telemetry.stop()
+
+
+def _update_imu_rotation(
+    idr: ImuDeadReckoning,
+    imu_angle: ImuCameraAngle,
+    result: SuccessfulSolve,
+    live: bool,
+) -> None:
+    """Learn from a solve and give the dead-reckoner the IMU to camera
+    rotation to use from this solve on.
+
+    Call it before :func:`_apply_successful_solve`: that seeds the
+    dead-reckoner with the rotation, so a new rotation gives no jump of the
+    position. A replay and the sky simulator (``live`` is False) do not come
+    from this device: no learning, and the fixed rotation."""
+    if live:
+        imu_angle.observe(
+            result.camera.as_radecroll(),
+            result.imu_anchor,
+            result.last_solve_success,
+        )
+    idr.q_imu2cam = imu_angle.rotation() if live else imu_angle.fixed
 
 
 def _apply_successful_solve(
