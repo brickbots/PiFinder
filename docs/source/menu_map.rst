@@ -100,10 +100,10 @@ for how the lists work.
        BC --> Messier
        BC --> NGC
        BC --> Planets
-       BC --> DSO["DSO... (14 catalogs)"]
-       BC --> Stars["Stars... (7 catalogs)"]
-       BC --> SB["Small bodies..."]
-       BC --> SAT["Satellites..."]
+       BC --> DSO["DSO (14 catalogs)"]
+       BC --> Stars["Stars (7 catalogs)"]
+       BC --> SB["Small bodies"]
+       BC --> SAT["Satellites"]
        SB --> Comets
        SB --> Asteroids
        SAT --> Satellites
@@ -121,8 +121,8 @@ All Filtered
    you've set strict filters.
 By Catalog
    View one catalog at a time, still narrowed by your filters.  Common catalogs
-   sit at the top.  The rest are grouped under DSO..., Stars..., Small
-   bodies... and Satellites....  See :doc:`catalogs` for what each catalog
+   sit at the top.  The rest are grouped under DSO, Stars, Small
+   bodies and Satellites.  See :doc:`catalogs` for what each catalog
    contains.
 
    Messier
@@ -131,19 +131,19 @@ By Catalog
       The New General Catalogue.
    Planets
       The major solar-system planets.
-   DSO...
+   DSO
       Less-common deep-sky catalogs: Abell planetary nebulae, Arp peculiar
       galaxies, Barnard dark nebulae, Caldwell, Collinder open clusters,
       extragalactic globulars, Harris globulars, Herschel 400, IC, Lyngå open
       clusters, Messier, NGC, Sharpless emission nebulae, and the TAAS 200 list.
-   Stars...
+   Stars
       Star catalogs: bright named stars, every IAU-named star, the SAC double,
       asterism and red-star lists, RASC and WDS doubles, and TLK's hand-picked
       variable stars.
-   Small bodies...
+   Small bodies
       Comets and Asteroids: the comets and minor planets that the PiFinder
       currently tracks.
-   Satellites...
+   Satellites
       Satellites is the list of artificial satellites from the selected
       groups.  Sat groups selects the CelesTrak groups, as the satellites web
       page does.  A group with a "*" is large, and its passes are slow to
@@ -176,7 +176,7 @@ Set Filters
    Catalogs
       Select which catalogs feed the All Filtered list.  You can select more
       than one.  The grouping matches By Catalog: Planets, Comets, NGC,
-      Messier, DSO..., and Stars....
+      Messier, DSO, and Stars.
    Type
       Limit by object type: galaxy, open cluster, cluster with nebulosity,
       globular, nebula, planetary nebula, dark nebula, star, double and triple
@@ -216,9 +216,9 @@ The Settings menu holds every user-configurable item.  See
 .. mermaid::
 
    flowchart LR
-       Settings --> UP["User Pref..."]
-       Settings --> CH["Chart..."]
-       Settings --> IM["Image..."]
+       Settings --> UP["User Pref"]
+       Settings --> CH["Chart"]
+       Settings --> IM["Image"]
        Settings --> CE["Camera Exp"]
        Settings --> WM["WiFi Mode"]
        Settings --> MT["Mount Type"]
@@ -232,7 +232,7 @@ The Settings menu holds every user-configurable item.  See
        ADV --> GN["GoTo Names"]
        ADV --> MN["Mount Network"]
 
-User Pref...
+User Pref
    Day-to-day interface preferences.
 
    Key Bright
@@ -258,7 +258,7 @@ User Pref...
       this to match how you read the arrows at the telescope.
    Language
       Interface language.  Values: English, German, French, Spanish, Chinese.
-Chart...
+Chart
    How the Chart screen draws the sky.
 
    Coordinate Sys.
@@ -276,7 +276,7 @@ Chart...
       Name the object nearest the middle of the chart, on a line along the
       bottom.  Values: Off, On (the default).  Press **RIGHT** on the chart to
       open that object's details.
-Image...
+Image
    Overlays on the :ref:`object image <user_guide:object images>`.
 
    NSEW Labels
@@ -418,9 +418,9 @@ Experimental
       Mount status
          The status page of the mount: connection, driver, tracking,
          position, settings and the last fault.  Up and down scroll.
-      Mount Control
+      Mount on/off
          Values: Off, On.
-      Mount
+      Select mount
          The mount model, by manufacturer, from the installed INDI drivers.
       Arrows
          Values: Eyepiece view (default), Compass.  What the direction keys and

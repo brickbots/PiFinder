@@ -12,12 +12,12 @@ from web_test_utils import (
 Tests for the Settings menu in PiFinder's remote control interface.
 
 Only software-testable Settings items are covered here. Hardware-dependent
-settings (Camera Exp, Mount Type, Advanced, IMU Sensit., Chart...) and items
+settings (Camera Exp, Mount Type, Advanced, IMU Sensit., Chart) and items
 that trigger a system restart are excluded.
 
 Settings menu (root → DD → R) items (0-indexed):
-  0: User Pref...  (submenu)
-  1: Chart...      (submenu – not tested: chart rendering params)
+  0: User Pref  (submenu)
+  1: Chart      (submenu – not tested: chart rendering params)
   2: Camera Exp    (not tested: hardware camera)
   3: WiFi Mode     (not tested: affects connectivity)
   4: Mount Type    (not tested: triggers restart)
@@ -63,7 +63,7 @@ def test_settings_menu_entry(driver):
         {
             "ui_type": "UITextMenu",
             "title": "Settings",
-            "current_item": "User Pref...",
+            "current_item": "User Pref",
         },
     )
 
@@ -82,7 +82,7 @@ def test_settings_user_pref_entry(driver):
         "DDRR",
         {
             "ui_type": "UITextMenu",
-            "title": "User Pref...",
+            "title": "User Pref",
             "current_item": "Key Bright",
         },
     )

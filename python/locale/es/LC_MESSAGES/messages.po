@@ -7904,6 +7904,121 @@ msgid "time uncertain"
 msgstr "hora incierta"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:21
+msgid "Med"
+msgstr "Med"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:22
+msgid "Hi"
+msgstr "Alt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:23
+msgid "VLo"
+msgstr "MBj"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:24
+msgid "Fst"
+msgstr "Ráp"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:25
+msgid "Slw"
+msgstr "Len"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:26
+msgid "Aut"
+msgstr "Aut"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:30
+msgid "Mul"
+msgstr "Mul"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:31
+msgid "Def"
+msgstr "Def"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:32
+msgid "Rev"
+msgstr "Inv"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:38
+msgid "Hor"
+msgstr "Hor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:43
+msgid "Deg"
+msgstr "Gra"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:48
+msgid "Cli"
+msgstr "Cli"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:52
+msgid "Lft"
+msgstr "Izq"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:53
+msgid "Rgt"
+msgstr "Der"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:54
+msgid "Str"
+msgstr "Rec"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:74
+msgid "Unl"
+msgstr "Sin"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:28
+msgid "Yes"
+msgstr "Sí"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:286
+msgid "User Pref"
+msgstr "Pref. Usuario"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:634
+msgid "Image"
+msgstr "Imagen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:33
+msgid "DSO"
+msgstr "OCP"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:186
+msgid "Rating"
+msgstr "Nota"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:123
+msgid "All"
+msgstr "Tod"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:27
+msgid "Lo"
+msgstr "Baj"
+
+# AI-TRANSLATED (claude): needs human review
 #: views/obs_nights.html:27 views/obs_nights.html:62
 msgid "uncertain times"
 msgstr "horas inciertas"
@@ -8190,11 +8305,6 @@ msgstr "Guardado"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:270
-msgid "Yes"
-msgstr "Sí"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:270
 msgid "Not yet"
 msgstr "Aún no"
 
@@ -8217,6 +8327,116 @@ msgstr "Modelo PiFinder"
 #: PiFinder/mount_client/report.py:206
 msgid "Mount model"
 msgstr "Modelo montura"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:81
+msgid "Mount on/off"
+msgstr "Montura sí/no"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:92
+msgid "Select mount"
+msgstr "Elegir montura"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Eye"
+msgstr "Ocu"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Cmp"
+msgstr "Brú"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:87
+msgid "Mnt"
+msgstr "Mon"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:88
+msgid "Sid"
+msgstr "Sid"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:89
+msgid "Lun"
+msgstr "Lun"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:90
+msgid "Sol"
+msgstr "Sol"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:921
+msgid "Obj Chart"
+msgstr "Carta obj"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Std"
+msgstr "Std"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Fbk"
+msgstr "Alt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:86
+msgid "Cus"
+msgstr "Per"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:87
+msgid "Sim"
+msgstr "Sim"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:88
+msgid "Cir"
+msgstr "Cír"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:89
+msgid "Bul"
+msgstr "Dia"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:90
+msgid "Bra"
+msgstr "Cor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:91
+msgid "Dot"
+msgstr "Pun"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:92
+msgid "Crs"
+msgstr "Cru"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:93
+msgid "Pul"
+msgstr "Pul"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:94
+msgid "Fad"
+msgstr "Des"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:99
+msgid "Fix"
+msgstr "Fij"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:35
+msgid "Small bodies"
+msgstr "Cuerpos menores"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py

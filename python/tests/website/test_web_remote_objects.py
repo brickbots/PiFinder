@@ -18,9 +18,9 @@ These tests extend the coverage in test_web_remote.py, which already covers:
 This file adds coverage for the remaining Objects sub-items:
   - Objects > All Filtered
   - Objects > By Catalog > Planets, NGC
-  - Objects > By Catalog > Small bodies... > Comets, Asteroids
-  - Objects > By Catalog > DSO... (nested submenu)
-  - Objects > By Catalog > Stars... (nested submenu)
+  - Objects > By Catalog > Small bodies > Comets, Asteroids
+  - Objects > By Catalog > DSO (nested submenu)
+  - Objects > By Catalog > Stars (nested submenu)
   - Objects > Custom (UIRADecEntry)
 
 Objects submenu (entered from root menu Objects → R) items (0-indexed):
@@ -36,10 +36,10 @@ By Catalog submenu (0-indexed):
   0: Messier          (UIObjectList, catalog "M")  ← already tested
   1: NGC              (UIObjectList, catalog "NGC")
   2: Planets          (UIObjectList, catalog "PL")
-  3: DSO...           (nested UITextMenu submenu)
-  4: Stars...         (nested UITextMenu submenu)
-  5: Small bodies...  (nested submenu: 0 Comets "CM", 1 Asteroids "MP")
-  6: Satellites...    (nested submenu: 0 Satellites "SA", 1 Sat groups)
+  3: DSO           (nested UITextMenu submenu)
+  4: Stars         (nested UITextMenu submenu)
+  5: Small bodies  (nested submenu: 0 Comets "CM", 1 Asteroids "MP")
+  6: Satellites    (nested submenu: 0 Satellites "SA", 1 Sat groups)
 
 Key sequences from navigate_to_root_menu() (lands on Objects in root menu):
   R      → enter Objects submenu (now at All Filtered, index 0)
@@ -128,7 +128,7 @@ def test_objects_by_catalog_comets(driver):
     navigate_to_root_menu(driver)
 
     # R = Objects submenu; D = By Catalog; R = enter By Catalog at Messier (0)
-    # DDDDD = Small bodies... (5); R = enter at Comets (0); R = enter
+    # DDDDD = Small bodies (5); R = enter at Comets (0); R = enter
     press_keys_and_validate(
         driver,
         "RDRDDDDDRR",
@@ -167,7 +167,7 @@ def test_objects_by_catalog_asteroids(driver):
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
-    # Small bodies... (5), then Asteroids (1)
+    # Small bodies (5), then Asteroids (1)
     press_keys_and_validate(
         driver,
         "RDRDDDDDRDR",
@@ -181,24 +181,24 @@ def test_objects_by_catalog_asteroids(driver):
 
 
 # ---------------------------------------------------------------------------
-# Objects > By Catalog > DSO... (nested submenu)
+# Objects > By Catalog > DSO (nested submenu)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.web
 def test_objects_by_catalog_dso_submenu_entry(driver):
-    """Objects > By Catalog > DSO... opens the DSO nested submenu."""
+    """Objects > By Catalog > DSO opens the DSO nested submenu."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
     # R = Objects submenu; D = By Catalog; R = enter By Catalog at Messier (0)
-    # DDD = DSO... (3); R = enter
+    # DDD = DSO (3); R = enter
     press_keys_and_validate(
         driver,
         "RDRDDDR",
         {
             "ui_type": "UITextMenu",
-            "title": "DSO...",
+            "title": "DSO",
         },
     )
 
@@ -207,7 +207,7 @@ def test_objects_by_catalog_dso_submenu_entry(driver):
 
 @pytest.mark.web
 def test_objects_by_catalog_dso_first_item_is_abell(driver):
-    """DSO... submenu first entry is Abell Pn."""
+    """DSO submenu first entry is Abell Pn."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
@@ -216,7 +216,7 @@ def test_objects_by_catalog_dso_first_item_is_abell(driver):
         "RDRDDDR",
         {
             "ui_type": "UITextMenu",
-            "title": "DSO...",
+            "title": "DSO",
             "current_item": "Abell Pn",
         },
     )
@@ -226,16 +226,16 @@ def test_objects_by_catalog_dso_first_item_is_abell(driver):
 
 @pytest.mark.web
 def test_objects_by_catalog_dso_enter_catalog(driver):
-    """DSO... > Caldwell opens a UIObjectList."""
+    """DSO > Caldwell opens a UIObjectList."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
-    # DSO... submenu items: Abell Pn(0), Arp Galaxies(1), Barnard(2), Caldwell(3)
-    # Enter DSO..., navigate to Caldwell (DDDR), enter
+    # DSO submenu items: Abell Pn(0), Arp Galaxies(1), Barnard(2), Caldwell(3)
+    # Enter DSO, navigate to Caldwell (DDDR), enter
     press_keys_and_validate(
         driver,
-        "RDRDDDR",  # enter DSO...
-        {"ui_type": "UITextMenu", "title": "DSO..."},
+        "RDRDDDR",  # enter DSO
+        {"ui_type": "UITextMenu", "title": "DSO"},
     )
     press_keys_and_validate(
         driver,
@@ -250,25 +250,25 @@ def test_objects_by_catalog_dso_enter_catalog(driver):
 
 
 # ---------------------------------------------------------------------------
-# Objects > By Catalog > Stars... (nested submenu)
+# Objects > By Catalog > Stars (nested submenu)
 # ---------------------------------------------------------------------------
 
 
 @pytest.mark.web
 def test_objects_by_catalog_stars_submenu_entry(driver):
-    """Objects > By Catalog > Stars... opens the Stars nested submenu."""
+    """Objects > By Catalog > Stars opens the Stars nested submenu."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
-    # By Catalog: ..., DSO...(3), Stars...(4)
+    # By Catalog: ..., DSO(3), Stars(4)
     # R = Objects submenu; D = By Catalog; R = enter By Catalog at Messier (0)
-    # DDDD = Stars... (4); R = enter
+    # DDDD = Stars (4); R = enter
     press_keys_and_validate(
         driver,
         "RDRDDDDR",
         {
             "ui_type": "UITextMenu",
-            "title": "Stars...",
+            "title": "Stars",
         },
     )
 
@@ -277,7 +277,7 @@ def test_objects_by_catalog_stars_submenu_entry(driver):
 
 @pytest.mark.web
 def test_objects_by_catalog_stars_first_item_is_bright_named(driver):
-    """Stars... submenu first entry is Bright Named."""
+    """Stars submenu first entry is Bright Named."""
     login_to_remote(driver)
     navigate_to_root_menu(driver)
 
@@ -286,7 +286,7 @@ def test_objects_by_catalog_stars_first_item_is_bright_named(driver):
         "RDRDDDDR",
         {
             "ui_type": "UITextMenu",
-            "title": "Stars...",
+            "title": "Stars",
             "current_item": "Bright Named",
         },
     )

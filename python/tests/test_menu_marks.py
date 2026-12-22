@@ -1,0 +1,156 @@
+"""The marks at the right of the menu lines."""
+
+import builtins
+from types import SimpleNamespace
+
+import pytest
+
+import PiFinder.i18n  # noqa: F401
+from PiFinder.displays import get_display
+from PiFinder.ui import menu_marks, menu_structure
+from PiFinder.ui.menu_marks import MAX_CHARS, SHORT_VALUES, Kind, Mark, mark_of
+from PiFinder.ui.text_menu import UITextMenu
+
+pytestmark = pytest.mark.unit
+
+ON_OFF = [{"name": "Off", "value": False}, {"name": "On", "value": True}]
+
+
+def _menu(**options):
+    return SimpleNamespace(
+        config_object=SimpleNamespace(get_option=lambda key: options.get(key))
+    )
+
+
+def _setting(items, select="single", **extra):
+    return {
+        "name": "X",
+        "select": select,
+        "config_option": "x",
+        "items": items,
+        **extra,
+    }
+
+
+def _all_items(node):
+    for item in node.get("items", []):
+        yield item
+        yield from _all_items(item)
+
+
+def test_an_on_off_setting_has_a_checkbox():
+    item = _setting(ON_OFF)
+    assert mark_of(item, _menu(x=True)) == Mark(Kind.CHECKBOX, checked=True)
+    assert mark_of(item, _menu(x=False)) == Mark(Kind.CHECKBOX, checked=False)
+    # Without a stored value the menu selects the first one.
+    assert mark_of(item, _menu()) == Mark(Kind.CHECKBOX, checked=False)
+
+
+def test_a_choice_shows_its_short_value():
+    item = _setting(
+        [
+            {"name": "Medium", "value": 1},
+            {"name": "30s", "value": 0},
+            {"name": "A long name", "value": 2},
+        ]
+    )
+    assert mark_of(item, _menu(x=1)) == Mark(Kind.VALUE, "Med")
+    assert mark_of(item, _menu(x=0)) == Mark(Kind.VALUE, "30s")
+    # No short form, and a value that is not in the list.
+    assert mark_of(item, _menu(x=2)) == menu_marks.SELECT
+    assert mark_of(item, _menu(x=99)) == menu_marks.SELECT
+
+
+def test_a_multiple_choice_shows_how_many():
+    item = _setting(
+        [
+            {"name": "A", "value": "a"},
+            {"name": "Group", "items": [{"name": "B", "value": "b"}]},
+        ],
+        select="multi",
+    )
+    assert mark_of(item, _menu(x=["a", "b"])) == Mark(Kind.VALUE, "All")
+    assert mark_of(item, _menu()) == Mark(Kind.VALUE, "All")
+    assert mark_of(item, _menu(x=["b", "other"])) == Mark(Kind.VALUE, "1")
+
+
+def test_actions_toggles_and_menus():
+    assert mark_of({"name": "X", "acts_at_once": True}, _menu()) == Mark(Kind.ACTION)
+    toggle = {"name": "X", "checked_callback": lambda menu: True}
+    assert mark_of(toggle, _menu()) == Mark(Kind.CHECKBOX, checked=True)
+    assert mark_of({"name": "X", "items": [{"name": "Y"}]}, _menu()) is None
+    assert mark_of({"name": "X", "class": object}, _menu()) is None
+    assert mark_of(_setting(ON_OFF, group=True), _menu(x=True)) is None
+
+
+def test_the_short_values_of_a_setting_are_different():
+    """Two values of one setting with the same short form are not clear."""
+    settings = [
+        item
+        for item in _all_items(menu_structure.pifinder_menu)
+        if item.get("select") == "single"
+        and ("config_option" in item or "value_callback" in item)
+    ]
+    assert len(settings) > 20
+    for item in settings:
+        names = [str(child["name"]) for child in item["items"]]
+        shown = [SHORT_VALUES.get(name, name) for name in names]
+        shown = [text for text in shown if len(text) <= MAX_CHARS]
+        assert len(set(shown)) == len(shown), item["name"]
+
+
+def test_a_long_translation_is_not_short(monkeypatch):
+    monkeypatch.setattr(
+        builtins, "_", {"Off": "Apagado", "Med": "Mit"}.get, raising=False
+    )
+    assert not menu_marks.is_short(Mark(Kind.VALUE, "Off"))
+    assert menu_marks.is_short(Mark(Kind.VALUE, "Med"))
+
+
+class _Config:
+    def __init__(self, **options):
+        self.options = options
+
+    def get_option(self, key, default=None):
+        return self.options.get(key, default)
+
+
+@pytest.mark.parametrize("hardware", ["headless", "headless_176", "headless_320"])
+def test_the_mark_does_not_cover_the_name(hardware, monkeypatch):
+    monkeypatch.setattr(builtins, "_", lambda text: text, raising=False)
+    display = get_display(hardware)
+    menu = UITextMenu.__new__(UITextMenu)
+    menu.display_class, menu.fonts = display, display.fonts
+    row = SimpleNamespace(font=display.fonts.large)
+    value = Mark(Kind.VALUE, "Med")
+    assert menu._fits("Lens", row.font, value)
+    assert not menu._fits("A name that is much too long", row.font, value)
+    # A name that is too wide for the icon too gets a smaller font.
+    assert menu._font_beside("Lens", row, menu_marks.SELECT) is display.fonts.large
+    font = menu._font_beside("Constellation", row, menu_marks.SELECT)
+    assert menu._fits("Constellation", font, menu_marks.SELECT)
+
+
+def test_a_slow_value_is_read_once_per_opening():
+    calls = []
+
+    def value(menu):
+        calls.append(1)
+        return ["b"]
+
+    item = {
+        "name": "X",
+        "value_callback": value,
+        "items": [{"name": "A", "value": "a"}, {"name": "B", "value": "b"}],
+    }
+    menu = UITextMenu.__new__(UITextMenu)
+    menu.item_definition = {"items": [item]}
+    menu.config_object = _Config()
+    menu._menu_type = "single"
+    menu._live_values = None
+    assert menu._mark(item) == Mark(Kind.VALUE, "B")
+    assert menu._mark(item) == Mark(Kind.VALUE, "B")
+    assert len(calls) == 1
+    menu.active()
+    menu._mark(item)
+    assert len(calls) == 2
