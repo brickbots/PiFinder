@@ -13,8 +13,7 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 - **The points are at three altitudes.** At one altitude, a cone error and an azimuth index error look the same.
 - **Trees do not stop the build.** The plan goes around the sky. After three places in a row without a solve, or with fewer than six points at the end, the build looks for places near the ones that had a solve. Three failed places in a row end the search. In a simulation with 120° of open sky, the plan alone always failed, and with the search each build succeeded.
 - **The fit drops at most one wrong point.** A model with fewer than four points or an RMS above 0.5° is not used.
-- **A later solve changes only the index errors.** Above 0.5° the change is permanent: the mount restarted, or another program did a sync. Below it, the change applies near that solve only.
-- **A stored model is valid for 12 hours, and an RA rotation of the polar alignment removes it.** PiFinder cannot see that the tripod moved.
+- **The model learns from each later goto.** See [ADR 0061](0061-pointing-model-learns-from-gotos.md), also for how long a model is valid.
 - **`mount` builds the model inside the mount, only when the user asks for it.** An adapter for each driver type does this. OnStep is the first one. PiFinder finds the control from the INDI properties of the driver, not from a list of mounts.
 - **A failed build gives the mount no model.** The start clears the old model of the mount, and the driver has no command that puts it back. With fewer than three solved places, PiFinder does not complete the alignment, because repeated points give a wrong model. The alignment stays open, and PiFinder uses its offset in place of syncs until a new build or a mount restart.
 - **The telescope does not move before the user presses SQUARE.** The page tells how many places there are and how long it takes. During the build it shows the place and the time left.
@@ -24,9 +23,7 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 - **Hide the value `mount` for other drivers (rejected).** The menu is fixed, and the driver is not known without a connection. The build says that the mount has no model.
 - **Only the model of the mount controller (rejected).** It works with a few drivers only.
 - **The INDI alignment subsystem (rejected).** Few drivers use it, and it has no control over which syncs become points.
-- **Learn the model from the normal gotos (postponed).** It needs no build, but the points are often in one part of the sky.
 
 ## Consequences
 
 - The model does not correct the tracking of the mount. Drift compensation does that.
-- A fixed mount in an observatory needs a new build after 12 hours without a connection.
