@@ -387,6 +387,8 @@ class MountControlIndi(MountControlBase):
         self._slew_failed: Optional[str] = None
         # The time.monotonic() at which the mount stores its new model.
         self._model_store_at: Optional[float] = None
+        # True while the mount waits for points of a model (mount_model.py).
+        self._alignment_open = False
         # The driver messages before the last goto.
         self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
@@ -1067,7 +1069,24 @@ class MountControlIndi(MountControlBase):
     def sync_enabled(self) -> bool:
         # A sync changes the zero points of the mount: a point model works
         # without syncs.
+        # The mount takes a sync during an open alignment as a point, and does
+        # not correct its position.
+        return self._syncs_wanted() and not self._alignment_open
+
+    def _syncs_wanted(self) -> bool:
         return self.settings.sync and self.settings.pointing_model == MODEL_OFF
+
+    def _check_alignment(self) -> None:
+        """Note if the mount has an open alignment. PiFinder then uses its
+        pointing offset in place of syncs."""
+        adapter = mount_model.find_adapter(self.client, self.device)
+        is_open = adapter is not None and adapter.is_open()
+        if is_open == self._alignment_open:
+            return
+        self._alignment_open = is_open
+        logger.info("Mount alignment %s", "open: no syncs" if is_open else "closed")
+        if self._syncs_wanted():
+            self.sync_setting_changed()
 
     def pointing_model_enabled(self) -> bool:
         return self.settings.pointing_model == MODEL_PIFINDER
@@ -1164,13 +1183,15 @@ class MountControlIndi(MountControlBase):
                 return False
             measured += 1
             last_place = solve
+        logger.info("Mount model: %d points measured of %d", measured, total)
+        if measured < MOUNT_MODEL_MIN_POINTS or last_place is None:
+            # The alignment stays open: with its last points, the mount would
+            # calculate a wrong model. See _check_alignment.
+            return False
         # The mount waits for the number of points of the start. More syncs
         # at the last place with a solve take the place of missing points.
         filled = measured
         if filled < total:
-            if last_place is None:
-                logger.warning("Mount model: no solve at any place")
-                return False
             yield from self._build_visit(*horizon.from_radec(*last_place))
         while filled < total:
             self._refine_after = time.time()
@@ -1181,9 +1202,6 @@ class MountControlIndi(MountControlBase):
                 logger.warning("Mount model: the mount waits for more points")
                 return False
             filled += 1
-        logger.info("Mount model: %d points measured of %d", measured, total)
-        if measured < MOUNT_MODEL_MIN_POINTS:
-            return False
         self._model_store_at = time.monotonic() + adapter.store_delay_s
         return True
 
@@ -2202,6 +2220,7 @@ class MountControlIndi(MountControlBase):
         self.sync_mount_location_and_time()
 
     def periodic_mount_task(self) -> None:
+        self._check_alignment()
         self._store_mount_model()
         if self._site_send_blocked():
             return

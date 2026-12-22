@@ -190,16 +190,64 @@ def _only_the_first_place(mount) -> None:
     mount.clouds = hidden
 
 
-def test_too_few_places_fail_but_end_the_alignment_of_the_mount():
-    """The mount waits for six points: it goes back to the place that had a
-    solve and gets the rest there. A point behind trees is not possible."""
+def test_too_few_places_give_the_mount_no_model():
+    """One place is not enough. A repeat of it gives a wrong model, so the
+    alignment of the mount stays open."""
     mount = _mount()
     _only_the_first_place(mount)
     _build(mount)
     assert _warnings(mount) == ["Model failed"]
     assert mount.mount_status(time.time()).build.state == BUILD_FAILED
-    assert mount.client.progress["6"] == "7"
-    assert mount.client.log[-6:] == ["goto"] + ["sync"] * 5
+    assert mount.client.progress["6"] == "2"
+    assert mount._model_store_at is None
+
+
+def _off_with_an_open_alignment():
+    """A stopped build, and then the setting Off with Mount sync On."""
+    mount = _mount(choice=mount_settings.MODEL_OFF)
+    mount.client.progress.update({"6": "3", "7": "6"})
+    mount.client.stars = 6
+    mount.periodic_mount_task()
+    return mount
+
+
+def test_an_open_alignment_gets_no_syncs():
+    mount = _off_with_an_open_alignment()
+    assert not mount.sync_enabled()
+    mount.current_ra, mount.current_dec = 100.0, 30.0
+    assert mount.align(102.0, 31.0)
+    _run(mount._process_command({"type": "sync", "ra": 102.0, "dec": 31.0}))
+    assert "sync" not in mount.client.log
+    assert mount.client.progress["6"] == "3"
+    # The goto uses the offset of the solve.
+    assert mount.to_mount(110.0, 40.0) == pytest.approx((108.0, 39.0))
+
+
+def test_the_syncs_come_back_when_the_alignment_ends():
+    """A restart of the mount ends it. The offset goes back to zero, and the
+    first solve syncs the mount."""
+    mount = _off_with_an_open_alignment()
+    mount.current_ra, mount.current_dec = 100.0, 30.0
+    mount.align(102.0, 31.0)
+    mount.client.progress.update({"6": "0", "7": "0"})
+    mount._sync_after_init = None
+    mount.periodic_mount_task()
+    assert mount.sync_enabled()
+    assert mount.to_mount(110.0, 40.0) == (110.0, 40.0)
+    assert mount._sync_after_init is not None
+
+
+@pytest.mark.parametrize(
+    "current, total, is_open",
+    [("0", "0", False), ("1", "6", True), ("6", "6", True), ("7", "6", False)]
+    + [(":", "9", False), ("9", "9", True), ("Not Updated", "Not Updated", False)],
+)
+def test_when_an_alignment_is_open(current, total, is_open):
+    client = OnStepClient()
+    client.progress.update({"6": current, "7": total})
+    adapter = mount_model.find_adapter(client, "Mount")
+    assert adapter is not None
+    assert adapter.is_open() is is_open
 
 
 def test_no_solve_at_any_place():
