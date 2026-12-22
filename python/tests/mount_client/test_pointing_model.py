@@ -170,28 +170,18 @@ def test_the_plan_of_a_german_mount_flips_one_time(lat):
         assert sum(a != b for a, b in zip(sides, sides[1:])) <= 1
 
 
-def test_the_store_keeps_the_model_of_one_mount(tmp_path):
-    path = tmp_path / "data" / pm.FILE_NAME
-    model = pm.PointingModel(True, 5.0, 0.2, 1.0, 0.5, 0.4, 0.1, 0.0, 7, 0.02, 1e9)
-    pm.PointingModelStore(path).save("LX200 OnStep", model)
-    store = pm.PointingModelStore(path)
-    assert store.load("LX200 OnStep") == model
-    assert store.load("SAL-33") is None
-    store.clear()
-    assert store.load("LX200 OnStep") is None
+@pytest.mark.parametrize("altaz, lat", [(True, 51.0), (False, 51.0), (False, -35.0)])
+def test_the_tube_and_the_gears_have_an_exact_inverse(altaz, lat):
+    small = (0.2, -0.1, 0.1, 0.08, -0.07, 0.05, 0.04, -0.05)
+    model = pm.PointingModel(altaz, 20.0, 1.0, 1.5, -1.0, 0.5, 0.1, 0.0, *small, lat)
+    for a, b in ((-150.0, 20.0), (10.0, 70.0), (100.0, -30.0), (60.0, 80.0)):
+        assert _sky_angle(model.to_sky(*model.to_mount(a, b)), (a, b)) < 1e-4
 
 
-@pytest.mark.parametrize(
-    "text",
-    [
-        "",
-        "[]",
-        '{"mount": "m"}',
-        '{"mount": "m", "model": {"altaz": true}}',
-        '{"mount": "m", "model": {"altaz": true, "points": 5, "cone": NaN}}',
-    ],
-)
-def test_a_damaged_file_gives_no_model(tmp_path, text):
-    path = tmp_path / pm.FILE_NAME
-    path.write_text(text)
-    assert pm.PointingModelStore(path).load("m") is None
+def test_a_bent_tube_points_down():
+    model = pm.PointingModel(True, bend=0.1)
+    assert model.to_sky(0.0, 0.0)[1] == pytest.approx(0.1, abs=1e-3)
+    # An equatorial mount on the meridian: declination and altitude move
+    # together south of the zenith.
+    model = pm.PointingModel(False, bend=0.1, lat=51.0)
+    assert model.to_sky(0.0, -39.0)[1] == pytest.approx(-38.9, abs=1e-3)

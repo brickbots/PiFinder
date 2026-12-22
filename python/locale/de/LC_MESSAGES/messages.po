@@ -7321,6 +7321,21 @@ msgid "Sol"
 msgstr "Son"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:241
+msgid "Learning"
+msgstr "Lernt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:263
+msgid "Expected"
+msgstr "Erwartet"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:269
+msgid "Last point"
+msgstr "Letzter Punkt"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Außerhalb der Grenzen"

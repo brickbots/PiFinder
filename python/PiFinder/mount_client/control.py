@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
 from PiFinder.keypad import HOLD_START_S
+from PiFinder.mount_client import learning_model
 from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
@@ -51,10 +52,9 @@ from PiFinder.types.mount import (
     MountInfo,
     MountStatus,
     PointingModelInfo,
-    MODEL_NONE,
+    MODEL_LEARNING,
     MODEL_NO_LOCATION,
     MODEL_NO_TIME,
-    MODEL_OLD,
     MODEL_READY,
     compass_letter,
     format_step,
@@ -229,11 +229,8 @@ INFO_PERIOD_S = 1.0
 # A goto is on target when the solve is at most this angle (degrees, 3
 # arcmin) from it. A goto of an OnStep alt-az mount ends about this close.
 REFINE_ON_TARGET_DEG = 0.05
-# A solve that is more than this (degrees on the sky) off the pointing model
-# shows new zero points of the axes, for example after a restart of the mount
-# or a sync by another program. The model then gets these zero points. A
-# smaller difference is local: it stays for gotos near the solve only.
-MODEL_REBASE_DEG = 0.5
+# The part of a solve that the pointing model does not explain is local: it
+# stays for gotos nearer than this to the solve.
 MODEL_LOCAL_DEG = 15.0
 # The sidereal time moves on from the last exact value for this long.
 SIDEREAL_REFRESH_S = 600.0
@@ -683,6 +680,9 @@ class MountControlBase:
         # The time.time() at which the mount last moved: a goto, a step or
         # a continuous move.
         self._last_motion: float = 0.0
+        # The time of the last new location or time of the mount, which changes
+        # the position that it reports.
+        self._site_changed: float = 0.0
         # slew_active() at the last check_tracking.
         self._was_moving = False
         # The last status written to the shared state (publish_status).
@@ -745,10 +745,9 @@ class MountControlBase:
         # The pointing model of the mount, or None. It is in use when the
         # setting is on (_active_model). The pointing offset is then the
         # difference at the last solve, for the status only.
-        self.model_store = pointing_model.PointingModelStore()
-        self._model: Optional[pointing_model.PointingModel] = None
-        # True until the first use of a model from the file checks its age.
-        self._model_age_unknown = False
+        self.model_store = learning_model.ModelStore()
+        # What PiFinder knows of the mount, or None before the first solve.
+        self._learner: Optional[learning_model.ModelLearner] = None
         # The local change of the two index errors from the last solve.
         self._model_shift: tuple[float, float] = (0.0, 0.0)
         # The pier side at the last solve in the east (True) and in the west
@@ -766,8 +765,6 @@ class MountControlBase:
         # ended).
         self._build_reason = ""
         self._build_ended = 0.0
-        # The model is not in use because of its age.
-        self._model_too_old = False
         # MountInfo.first_slew_deg.
         self._first_slew_deg: Optional[float] = None
         self._build_point_number = 0
@@ -992,29 +989,28 @@ class MountControlBase:
         lst = last[2] + (dt - last[0]).total_seconds() * SIDEREAL_DEG_PER_DAY / 86400.0
         return pointing_model.Frame(self.is_altaz(), location.lat, lst % 360.0)
 
+    def _known_model(self) -> Optional[pointing_model.PointingModel]:
+        """The model, or None before the first solve of this night."""
+        if self._learner is None or self._learner.points == 0:
+            return None
+        dt = self.shared_state.datetime()
+        if dt is not None and self._learner.stale(dt.timestamp()):
+            return None
+        return self._learner.model
+
     def _active_model(
         self,
     ) -> Optional[tuple[pointing_model.PointingModel, pointing_model.Frame]]:
         """The pointing model and the frame of the mount, or None when the
         setting is off, or without a model, a location or a time. PiFinder
         then uses the pointing offset."""
-        if self._model is None or not self.pointing_model_enabled():
+        if self._learner is None or not self.pointing_model_enabled():
             return None
         frame = self._mount_frame()
-        if frame is None or frame.altaz != self._model.altaz:
+        if frame is None or frame.altaz != self._learner.altaz:
             return None
-        if self._model_age_unknown:
-            dt = self.shared_state.datetime()
-            if dt is None:
-                return None
-            age = dt.timestamp() - self._model.created
-            if not 0.0 <= age <= pointing_model.MAX_AGE_S:
-                logger.info("Pointing model not used: it is %.1f h old", age / 3600.0)
-                self._model = None
-                self._model_too_old = True
-                return None
-            self._model_age_unknown = False
-        return self._model, frame
+        model = self._known_model()
+        return None if model is None else (model, frame)
 
     def _model_side(self, hour_angle: Optional[float] = None) -> int:
         """The side for the pointing model: -1 on PIER_WEST of a German
@@ -1058,22 +1054,41 @@ class MountControlBase:
         )
 
     def _align_model(self, ra_deg: float, dec_deg: float) -> None:
-        """Fit the index errors of the model to a sky position (see
-        MODEL_REBASE_DEG)."""
-        active = self._active_model()
-        if active is None:
+        """Learn from a solve. The rest of its distance from the model applies
+        near this place only (_drop_far_shift)."""
+        if not self.pointing_model_enabled():
             return
-        model, frame = active
+        frame = self._mount_frame()
+        dt = self.shared_state.datetime()
+        if frame is None or dt is None:
+            return
         point = self._model_point(frame, ra_deg, dec_deg)
-        off = model.residual_deg(point)
-        shift = model.shift_at(point)
-        if off > MODEL_REBASE_DEG:
-            self._model = model.shifted(shift)
-            self._model_shift = (0.0, 0.0)
-            logger.info("Pointing model: new zero points, the solve is %.2f° off", off)
-            return
-        self._model_shift = shift
-        logger.info("Pointing model: the solve is %.3f° off", off)
+        # A build learns from all its points at its end.
+        if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
+            learner = self._usable_learner(frame)
+            before = learner.model.residual_deg(point) if learner.points else None
+            if learner.learn(point, dt.timestamp()):
+                self.model_store.save(self.model_key(), learner)
+                logger.info(
+                    "Pointing model: point %d, %s off before, expected error %.3f°",
+                    learner.points,
+                    "-" if before is None else f"{before:.3f}°",
+                    learner.expected_deg(),
+                )
+        model = self._known_model()
+        if model is not None:
+            self._model_shift = model.shift_at(point)
+
+    def _usable_learner(
+        self, frame: pointing_model.Frame
+    ) -> learning_model.ModelLearner:
+        """The learner for this mount type. A new one when there is none."""
+        if self._learner is None or self._learner.altaz != frame.altaz:
+            self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
+        # The solves show a new setup of the mount. The latitude is only for the
+        # bend of the tube.
+        self._learner.lat = frame.lat
+        return self._learner
 
     def _drop_far_shift(self, ra_deg: float, dec_deg: float) -> None:
         """Before a goto to a distant target: the local change from the last
@@ -1089,17 +1104,17 @@ class MountControlBase:
         """Use the stored model of this mount after a connect."""
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
-        self._model = self.model_store.load(self.model_key())
-        self._model_age_unknown = self._model is not None
-        self._model_too_old = False
+        self._learner = self.model_store.load(self.model_key())
 
-    def _clear_model(self) -> None:
-        if self._model is None:
-            return
-        logger.info("Pointing model removed")
-        self._model = None
+    def _forget_setup(self) -> None:
+        """The mount gets another tilt: keep only the errors of the mount
+        itself."""
         self._model_shift = (0.0, 0.0)
-        self.model_store.clear()
+        if self._learner is None:
+            return
+        logger.info("Pointing model: new setup")
+        self._learner.new_setup()
+        self.model_store.save(self.model_key(), self._learner)
 
     def pointing_model_setting_changed(self) -> None:
         """Apply a new pointing model setting at once. A running build
@@ -1170,7 +1185,10 @@ class MountControlBase:
             if (
                 solve is not None
                 and solve[2]
-                >= max(self._refine_after, self._last_motion + self.refine_settle_s)
+                >= max(
+                    self._refine_after,
+                    max(self._last_motion, self._site_changed) + self.refine_settle_s,
+                )
                 and not self.is_mount_moving()
             ):
                 return solve[0], solve[1]
@@ -1286,15 +1304,17 @@ class MountControlBase:
             if solve is not None and now is not None:
                 self.align(*solve)
                 points.append(self._model_point(now, *solve))
-        model = pointing_model.fit(points, frame.altaz)
+        model, used = pointing_model.fit_points(points, frame.altaz)
         logger.info(
-            "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°",
+            "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°, "
+            "distance of each point: %s",
             model.points,
             model.rms_deg,
             model.tilt_deg,
             model.cone,
+            " ".join(f"{model.residual_deg(p):.3f}" for p in points),
         )
-        self.state = MountControlPhases.MOUNT_TRACKING
+        # The phase changes last: the status then has the result.
         dt = self.shared_state.datetime()
         if not pointing_model.usable(model) or dt is None:
             self._build_result = BUILD_FAILED
@@ -1304,14 +1324,16 @@ class MountControlBase:
                 self._build_reason = _("No time")
             else:
                 self._build_reason = _("Error too large")
+            self.state = MountControlPhases.MOUNT_TRACKING
             self.warn(_("Model failed"))
             return
-        self._model = dataclasses.replace(model, created=dt.timestamp())
-        self._model_age_unknown = False
-        self._model_too_old = False
+        self._learner = learning_model.learner_of(
+            used, self._usable_learner(frame), dt.timestamp()
+        )
         self._model_shift = (0.0, 0.0)
-        self.model_store.save(self.model_key(), self._model)
+        self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE
+        self.state = MountControlPhases.MOUNT_TRACKING
         self.notify(_("Model ready"))
 
     def sync_setting_changed(self) -> None:
@@ -2031,6 +2053,7 @@ class MountControlBase:
         """
         if shift_deg <= SITE_SHIFT_RESTART_DEG:
             return
+        self._site_changed = time.time()
         if self.state not in (
             MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
             MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE,
@@ -2261,16 +2284,15 @@ class MountControlBase:
         if not self.pointing_model_enabled():
             return ""
         if self._active_model() is not None:
-            return MODEL_READY
-        if self._model is None:
-            return MODEL_OLD if self._model_too_old else MODEL_NONE
+            assert self._learner is not None
+            return MODEL_READY if self._learner.ready() else MODEL_LEARNING
         location = self.shared_state.location()
         if location is None or not location.lock:
             return MODEL_NO_LOCATION
         if self.shared_state.datetime() is None:
             return MODEL_NO_TIME
-        # A model of the other mount type.
-        return MODEL_NONE
+        # The next solve is the first point.
+        return MODEL_LEARNING
 
     def publish_status(self) -> None:
         """Write the status to the shared state when it changed (see
@@ -2337,13 +2359,14 @@ class MountControlBase:
         offset = None if self.sync_enabled() else self._pointing_offset
         active = self._active_model()
         model = None
-        if active is not None:
+        if active is not None and self._learner is not None:
             model = PointingModelInfo(
                 points=active[0].points,
-                rms_deg=active[0].rms_deg,
+                rms_deg=self._learner.rms_deg(),
                 tilt_deg=active[0].tilt_deg,
                 cone_deg=active[0].cone,
-                created=active[0].created,
+                expected_deg=self._learner.expected_deg(),
+                learned=self._learner.learned,
             )
         return MountInfo(
             connected_at=self._connected_at if connected else None,
@@ -3003,7 +3026,7 @@ class MountControlBase:
             return
         assert self.current_ra is not None
         # The polar alignment changes the tilt of the mount.
-        self._clear_model()
+        self._forget_setup()
         self._start_rotation_tracking()
         if not self.start_motion(0.0, 1.0 if angle_deg > 0 else -1.0, fastest=True):
             self._rotation_result = ROTATION_FAILED
@@ -3183,8 +3206,9 @@ class MountControlBase:
         GOTO_SYNC_MAX_AGE_S old, so the goto starts from where the telescope
         points. With the sync setting off, this sets the pointing offset.
         Nothing while the mount moves, or with a solve whose exposure
-        ended less than refine_settle_s after the last move: that solve can
-        show the position before the move. A failed sync does not stop the
+        ended less than refine_settle_s after the last move or the last change
+        of the location or time: that solve does not belong to the position
+        that the mount reports now. A failed sync does not stop the
         goto: REFINE corrects the position at the end of the slew."""
         if self.slew_active() or self._motion_started is not None:
             logger.debug("No sync before the goto: the mount moves")
@@ -3194,7 +3218,8 @@ class MountControlBase:
             logger.debug("No sync before the goto: no solve")
             return
         ra, dec, solve_time = latest
-        if solve_time <= self._last_motion + self.refine_settle_s:
+        changed = max(self._last_motion, self._site_changed)
+        if solve_time <= changed + self.refine_settle_s:
             logger.debug("No sync before the goto: the solve is before the last move")
             return
         age = time.time() - solve_time
@@ -3835,6 +3860,8 @@ class MountControlBase:
                     "Phase REFINE: Target acquired within %.2f degrees, starting drift compensation.",
                     REFINE_ON_TARGET_DEG,
                 )
+                # A goto that needs no correction is a point of the model too.
+                self._align_model(solve_ra, solve_dec)
                 self.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
                 # Reset drift compensation data when entering this phase
                 self._reset_drift_compensation_data()

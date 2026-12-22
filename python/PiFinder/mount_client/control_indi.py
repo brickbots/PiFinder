@@ -29,6 +29,7 @@ from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDE
 from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import learning_model
 from PiFinder.mount_client import mount_model
 from PiFinder.mount_client import pointing_model
 
@@ -347,7 +348,7 @@ class MountControlIndi(MountControlBase):
         load_settings: Optional[Callable[[], MountSettings]] = None,
         rate_sign_store: Optional[RateSignStore] = None,
         known_port_store: Optional[KnownPortStore] = None,
-        model_store: Optional[pointing_model.PointingModelStore] = None,
+        model_store: Optional[learning_model.ModelStore] = None,
         indi_host: str = "localhost",
         indi_port: int = 7624,
         target_tolerance_deg: float = 0.01,
@@ -2288,8 +2289,8 @@ def run(
         settings_from_config(),
         rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
         known_port_store=KnownPortStore(utils.data_dir / KNOWN_PORT_FILE_NAME),
-        model_store=pointing_model.PointingModelStore(
-            utils.data_dir / pointing_model.FILE_NAME
+        model_store=learning_model.ModelStore(
+            utils.data_dir / learning_model.FILE_NAME
         ),
         indi_port=indi_drivers.server_port(),
     )
