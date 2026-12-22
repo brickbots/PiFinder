@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
-from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
+from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
     BUILD_DONE,
@@ -198,6 +198,15 @@ def _position(
     return Section(_("Position"), summary, rows)
 
 
+def model_name(choice: str) -> str:
+    """The name of the model that a point model setting (MODEL_*) uses."""
+    if choice == MODEL_PIFINDER:
+        return _("PiFinder model")
+    if choice == MODEL_MOUNT:
+        return _("Mount model")
+    return _("Point model")
+
+
 def _build_rows(build: Optional[ModelBuild], tz) -> list[Row]:
     """The end of the last build of a point model."""
     if build is None or build.state == BUILD_RUNNING:
@@ -246,9 +255,6 @@ def _pointing_model(
         rows.append((_("Waits for"), f"{mount.point}/{mount.total}"))
     else:
         rows.append((_("State"), summary))
-    if settings.pointing_model != MODEL_OFF:
-        source = "PiFinder" if settings.pointing_model == MODEL_PIFINDER else _("Mount")
-        rows.append((_("Model in"), source))
     model = info.pointing_model
     if model is not None:
         rows += [
@@ -271,7 +277,7 @@ def _pointing_model(
     if info.first_slew_deg is not None:
         rows.append((_("First slew"), format_distance(info.first_slew_deg)))
     rows += _build_rows(build, tz)
-    return Section(_("Point model"), summary, rows)
+    return Section(model_name(settings.pointing_model), summary, rows)
 
 
 def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section:

@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from PiFinder.i18n import N_
 from PiFinder.mount_client import pointing_model
+from PiFinder.mount_client.report import model_name
+from PiFinder.mount_client.settings import MountSettings
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
@@ -141,21 +143,22 @@ class UIPointModel(UIModule):
         self._hint(_("0 STOP"))
 
     def _draw_end(self, build: ModelBuild) -> None:
+        name = model_name(MountSettings.from_config(self.config_object).pointing_model)
         if build.state == BUILD_DONE:
             info = self.snapshot.mount_info()
             model = None if info is None else info.pointing_model
-            lines = []
+            lines = [_("Ready")]
             if model is not None:
-                lines = [_("Error") + f" {model.rms_deg:.2f}°"]
-            self._lines(_("Model ready"), lines)
+                lines += [_("Error") + f" {model.rms_deg:.2f}°"]
+            self._lines(name, lines)
         elif build.state == BUILD_FAILED:
-            lines = [_("Solved: {n}").format(n=build.solved)]
+            lines = [_("Failed"), _("Solved: {n}").format(n=build.solved)]
             if build.reason:
                 lines.append(build.reason)
             if build.solved < pointing_model.MIN_POINTS:
                 # Trees or clouds: too few places had a plate solve.
                 lines.append(_("Try an open place"))
-            self._lines(_("Model failed"), lines)
+            self._lines(name, lines)
         else:
             self._lines(_("Stopped"), [_("No new model")])
         # TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
