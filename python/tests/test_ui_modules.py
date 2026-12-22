@@ -1466,12 +1466,14 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     queues = _make_command_queues()
     queues["mountcontrol"] = queue.Queue()
     closed = Mock()
+    cfg = Config()
+    cfg.set_option("mount_control_pointing_model", "pifinder")
     module = UIPointModel(
         display,
         camera_image,
         _make_shared_state("warm"),
         queues,
-        Config(),
+        cfg,
         catalogs,
         item_definition={},
         remove_from_stack=closed,
@@ -1533,11 +1535,16 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     show(ModelBuild(BUILD_STOPPED), faults=1)
     assert texts[0] == "Stopped"
     show(ModelBuild(BUILD_FAILED, solved=2), faults=1)
-    assert texts[:3] == ["Model failed", "Solved: 2", "Try an open place"]
+    assert texts[:4] == [
+        "PiFinder model",
+        "Failed",
+        "Solved: 2",
+        "Try an open place",
+    ]
     show(ModelBuild(BUILD_FAILED, solved=6), faults=1)
     assert "Try an open place" not in texts
     show(ModelBuild(BUILD_DONE), faults=1)
-    assert texts[:2] == ["Model ready", "Error 0.05°"]
+    assert texts[:3] == ["PiFinder model", "Ready", "Error 0.05°"]
     closed.assert_not_called()
     module.key_square()
     closed.assert_called_once()
