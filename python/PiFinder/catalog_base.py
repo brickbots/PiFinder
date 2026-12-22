@@ -251,12 +251,18 @@ class TimerMixin:
             delay = self.time_delay_seconds()
         else:
             delay = self.time_delay_seconds
+        # Daemon threads: the timer runs for ever, and a non-daemon thread
+        # keeps the process alive after the shutdown of the main process.
         self.timer = threading.Timer(float(delay), self._run)
+        self.timer.name = "CatalogTimer"
+        self.timer.daemon = True
         self.timer.start()
 
     def _run(self) -> None:
         """Execute the timed task in a separate thread and reschedule if still running"""
-        threading.Thread(target=self._execute_task).start()
+        threading.Thread(
+            target=self._execute_task, name="CatalogTimerTask", daemon=True
+        ).start()
         if self.is_running:
             self._schedule_next_run()
 
