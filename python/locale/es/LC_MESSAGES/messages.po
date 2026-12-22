@@ -8081,6 +8081,134 @@ msgid "Try an open place"
 msgstr "Busque más cielo"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1302
+#: PiFinder/mount_client/control_indi.py:1188
+msgid "Too few solves"
+msgstr "Pocas soluciones"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:1306
+msgid "Error too large"
+msgstr "Error muy grande"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1150
+msgid "Mount not at home"
+msgstr "No está en home"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1167
+#: PiFinder/mount_client/control_indi.py:1173
+msgid "Mount did not start"
+msgstr "No empezó"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1181
+#: PiFinder/mount_client/control_indi.py:1200
+msgid "Mount refused point"
+msgstr "Punto rechazado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:206
+msgid "Done"
+msgstr "Terminado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:210
+msgid "Last build"
+msgstr "Última creación"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:212
+msgid "Reason"
+msgstr "Motivo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:214
+msgid "Ended"
+msgstr "Fin"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:215
+msgid "Solved"
+msgstr "Resueltos"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:230
+msgid "Ready"
+msgstr "Listo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:232
+msgid "Too old"
+msgstr "Muy antiguo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:235
+msgid "Not known"
+msgstr "Desconocido"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:236
+msgid "Mount has none"
+msgstr "No disponible"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:242
+msgid "Building"
+msgstr "Creando"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:244
+msgid "Not complete"
+msgstr "Incompleto"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:246
+msgid "Waits for"
+msgstr "Espera"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:251
+msgid "Model in"
+msgstr "Modelo en"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:267
+msgid "Tilt alt"
+msgstr "Inclin. alt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:268
+msgid "Tilt az"
+msgstr "Inclin. az"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:270
+msgid "Stored"
+msgstr "Guardado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:270
+msgid "Yes"
+msgstr "Sí"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:270
+msgid "Not yet"
+msgstr "Aún no"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:272
+msgid "First slew"
+msgstr "Primer goto"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:52
+msgid "Show all"
+msgstr "Mostrar todo"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Fuera de límites"

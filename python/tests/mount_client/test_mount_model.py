@@ -14,7 +14,14 @@ from PiFinder.mount_client.control_indi import MountControlIndi
 from PiFinder.mount_client.settings import MountSettings
 from PiFinder.mount_client.target_follow import angular_distance
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import BUILD_FAILED
+from PiFinder.types.mount import (
+    BUILD_FAILED,
+    MODEL_NONE,
+    MODEL_OPEN,
+    MODEL_READY,
+    MODEL_UNKNOWN,
+    MODEL_UNSUPPORTED,
+)
 
 from tests.mount_client.test_mount_tracking import DRIVER, Client
 from tests.mount_client.test_pointing_model_build import NOW, _messages, _run, _warnings
@@ -30,6 +37,7 @@ ONSTEP = {
     "NewAlignStar2": {"0": False},
     "Align Process": {"5": "Not Updated", "6": "Not Updated", "7": "Not Updated"},
     "OnStep Status": {"Park": "UnParked"},
+    "Align OnStep results": {"0": "Available once Aligned", "1": "Available"},
 }
 
 
@@ -299,3 +307,50 @@ def test_ten_is_a_colon():
     assert adapter is not None
     assert adapter.accepted(9) == 9
     assert adapter.accepted(6) is None
+
+
+@pytest.mark.parametrize(
+    "current, alt, az, state",
+    [
+        ("7", "Available once Aligned", "Available once Aligned", MODEL_UNKNOWN),
+        ("7", "0.000000'' /0:00:00", "0.000000'' /0:00:00", MODEL_NONE),
+        ("7", "-1800.000000'' /-0:30:00", "0.000000'' /0:00:00", MODEL_READY),
+        ("3", "0.000000'' /0:00:00", "0.000000'' /0:00:00", MODEL_OPEN),
+    ],
+)
+def test_the_driver_tells_the_state_of_the_model(current, alt, az, state):
+    mount = _mount()
+    mount.client.progress.update({"6": current, "7": "6"})
+    mount.client.props["Align OnStep results"].elements.update({"0": alt, "1": az})
+    info = mount._mount_model_info()
+    assert info is not None and info.state == state
+    if state == MODEL_READY:
+        assert (info.tilt_alt_deg, info.tilt_az_deg) == (-0.5, 0.0)
+
+
+def test_a_driver_without_the_control_has_no_model():
+    mount = _mount()
+    del mount.client.props["NewAlignStar"]
+    info = mount._mount_model_info()
+    assert info is not None and info.state == MODEL_UNSUPPORTED
+
+
+def test_the_status_tells_why_the_build_failed():
+    mount = _mount()
+    _only_the_first_place(mount)
+    _build(mount)
+    assert mount.mount_status(time.time()).build.reason == "Too few solves"
+    mount = _mount()
+    mount.client.homes = False
+    _build(mount)
+    assert mount.mount_status(time.time()).build.reason == "Mount not at home"
+
+
+def test_the_status_tells_when_the_mount_stored_the_model():
+    mount = _mount()
+    assert mount._mount_model_info().stored is None
+    _build(mount)
+    assert mount._mount_model_info().stored is False
+    mount._model_store_at = 0.0
+    mount.periodic_mount_task()
+    assert mount._mount_model_info().stored is True

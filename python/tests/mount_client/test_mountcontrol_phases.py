@@ -347,6 +347,23 @@ class TestMountControlPhases:
         # Verify no warning messages
         assert self.console_queue.empty()
 
+    def test_the_first_solve_after_a_goto_gives_the_first_slew(self):
+        """A refine round and a re-centre do not change it."""
+        mc = self.mount_control
+        mc.target_ra, mc.target_dec = 15.5, 45.2
+        self.mock_solution["RA_target"] = 15.5
+        for off, count, rounds, expected in (
+            (0.3, 0, None, 0.3),
+            (0.1, 1, None, 0.3),
+            (0.2, 0, 1, 0.3),
+            (0.4, 0, None, 0.4),
+        ):
+            mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+            mc._refine_count, mc._refine_rounds = count, rounds
+            self.mock_solution["Dec_target"] = 45.2 + off
+            self._execute_phase_generator()
+            assert mc._first_slew_deg == pytest.approx(expected)
+
     def _site_change_in_refine(self, solve_time_after_change):
         """REFINE after two rounds, with a solve on target from before a
         change of the mount's location. update_site() sends the change."""

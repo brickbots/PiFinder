@@ -448,8 +448,8 @@ def test_the_mount_info_of_the_simulator_comes_from_the_cache(indi: int) -> None
         )
         rows = [
             label
-            for _header, section in report_sections(status, info, SIMULATOR_SETTINGS)
-            for label, _value in section
+            for section in report_sections(status, info, SIMULATOR_SETTINGS)
+            for label, _value in section.rows
         ]
         assert "Firmware" not in rows and "FW date" not in rows
         assert "Driver" in rows and "Mode" in rows
