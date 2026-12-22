@@ -557,8 +557,10 @@ Point model
      the tilt from the model, because the polar alignment changes it.
    - The model needs a location and a time.  Without them, the PiFinder uses the
      offset (see **Mount sync** above).
-   - The model corrects the gotos, not the tracking.  Drift compensation corrects
-     the tracking.
+   - When the model is **Ready**, it also corrects the tracking after a goto.  The
+     correction starts at once and continues when clouds stop the plate solves.
+     Drift compensation corrects the rest.  The mount must accept custom track rates.
+     **Tracking** on the status page shows the correction.
 
 Track rate
    Tracking on uses the stored track rate.  A GoTo stores the rate of its object.

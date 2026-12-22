@@ -134,7 +134,8 @@ class PointingModelInfo:
     """The PiFinder pointing model in use: the number of its points, the RMS
     distance of the last points from it, the tilt of the mount and the cone
     error (degrees). ``expected_deg`` is the expected error of a goto to a new
-    place, and ``learned`` the unix time of the last point."""
+    place, and ``learned`` the unix time of the last point. ``track_rate_deg_s``
+    is the correction of the tracking by the model, None when not in use."""
 
     points: int
     rms_deg: float
@@ -142,6 +143,7 @@ class PointingModelInfo:
     cone_deg: float
     expected_deg: float = 0.0
     learned: float = 0.0
+    track_rate_deg_s: Optional[float] = None
 
 
 @dataclass(frozen=True)

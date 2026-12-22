@@ -264,6 +264,9 @@ def _pointing_model(
             (_("Tilt"), f"{model.tilt_deg:.2f}°"),
             (_("Cone"), f"{model.cone_deg:+.2f}°"),
         ]
+        if model.track_rate_deg_s is not None:
+            rate = model.track_rate_deg_s * 3600.0
+            rows.append((_("Tracking"), f'+{rate:.2f}"/s'))
         if model.learned and utc_now is not None:
             age = utc_now.timestamp() - model.learned
             rows.append((_("Last point"), format_duration(age)))

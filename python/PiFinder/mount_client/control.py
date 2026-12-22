@@ -235,6 +235,13 @@ MODEL_LOCAL_DEG = 15.0
 # A location that is further than this (degrees of latitude) from the one of
 # the model is a new setup of the mount.
 MODEL_SAME_SITE_DEG = 0.5
+# The track rates of the pointing model are the motion of the mount over the
+# next step, and they are new after each step.
+MODEL_RATE_STEP_S = 60.0
+# An alt-az mount whose azimuth is far off needs up to two times the sidereal
+# rate. Faster than this (degrees on the sky per second, 40"/s), the rates come
+# from a place where the model is not usable, such as a pole of the axes.
+MODEL_RATE_MAX_DEG_S = 40.0 / 3600.0
 # The sidereal time moves on from the last exact value for this long.
 SIDEREAL_REFRESH_S = 600.0
 # The points of a model build stay this far inside the altitude limits. A
@@ -745,6 +752,11 @@ class MountControlBase:
         # The pointing model of the mount, or None. It is in use when the
         # setting is on (_active_model). The pointing offset is then the
         # difference at the last solve, for the status only.
+        # The track rates of the pointing model that the mount has now (RA and
+        # Dec of the mount, degrees/second), and the time of their next
+        # update.
+        self._model_rates: Optional[tuple[float, float]] = None
+        self._model_rates_due = 0.0
         self.model_store = learning_model.ModelStore()
         # What PiFinder knows of the mount, or None before the first solve.
         self._learner: Optional[learning_model.ModelLearner] = None
@@ -1037,6 +1049,111 @@ class MountControlBase:
         """The mount position (JNow degrees) for a goto to a sky position."""
         a, b = frame.from_radec(ra_deg, dec_deg)
         return frame.to_radec(*model.to_mount(a, b, self._model_side(a)))
+
+    def _target_rates(self) -> Optional[tuple[float, float]]:
+        """The rates (degrees/second) of the RA and the Dec of the mount that
+        keep the telescope on the target, or None when the model is not
+        sure."""
+        active = self._active_model()
+        if (
+            active is None
+            or self._learner is None
+            or not self._learner.ready()
+            or self.target_ra is None
+            or self.target_dec is None
+        ):
+            return None
+        model, frame = active
+        turn = MODEL_RATE_STEP_S * SIDEREAL_DEG_PER_DAY / 86400.0
+        target = (self.target_ra, self.target_dec)
+        later = dataclasses.replace(frame, lst=frame.lst + turn)
+        ra0, dec0 = self._model_to_mount(model, frame, *target)
+        ra1, dec1 = self._model_to_mount(model, later, *target)
+        rates = (
+            pointing_model.wrap180(ra1 - ra0) / MODEL_RATE_STEP_S,
+            (dec1 - dec0) / MODEL_RATE_STEP_S,
+        )
+        if self._rate_on_sky(rates) > MODEL_RATE_MAX_DEG_S:
+            return None
+        return rates
+
+    def _sky_to_mount_motion(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        """How the RA and the Dec of the mount change with the RA and the Dec
+        of the sky at the target: (RA by RA, RA by Dec), (Dec by RA, Dec by
+        Dec). The directions differ when the zero points of an alt-az mount
+        are far off. Without a model they are the same."""
+        active = self._active_model()
+        if active is None or self.target_ra is None or self.target_dec is None:
+            return (1.0, 0.0), (0.0, 1.0)
+        step = 0.01
+        # Both steps go to the equator, away from a pole.
+        dec_step = -step if self.target_dec > 0 else step
+        ra0, dec0 = self._model_to_mount(*active, self.target_ra, self.target_dec)
+        ra1, dec1 = self._model_to_mount(
+            *active, self.target_ra + step, self.target_dec
+        )
+        ra2, dec2 = self._model_to_mount(
+            *active, self.target_ra, self.target_dec + dec_step
+        )
+        wrap = pointing_model.wrap180
+        return (
+            (wrap(ra1 - ra0) / step, wrap(ra2 - ra0) / dec_step),
+            ((dec1 - dec0) / step, (dec2 - dec0) / dec_step),
+        )
+
+    def _rate_on_sky(self, rates: tuple[float, float]) -> float:
+        """The size of a motion of the mount on the sky."""
+        cos_dec = math.cos(math.radians(self.current_dec or 0.0))
+        return math.hypot(rates[0] * cos_dec, rates[1])
+
+    def _track_with_model(self) -> None:
+        """Give the mount the track rates of the pointing model. Drift
+        compensation then corrects only the rest, and the target stays longer
+        without plate solves."""
+        now = time.monotonic()
+        if now < self._model_rates_due:
+            return
+        self._model_rates_due = now + MODEL_RATE_STEP_S
+        rates = self._target_rates()
+        if rates is None:
+            return
+        last = self._model_rates if self.has_target_rates() else None
+        old = last or (0.0, 0.0)
+        change = (rates[0] - old[0], rates[1] - old[1])
+        if self._rate_on_sky(change) < DRIFT_MIN_CORRECTION_DEG_S:
+            return
+        assert self._learner is not None
+        # The expected error of the tilt gives the error of the rates.
+        error = math.radians(self._learner.expected_deg()) * (
+            SIDEREAL_DEG_PER_DAY / 86400.0
+        )
+        if not self.change_target_rates(*change, error):
+            return
+        logger.info(
+            'Pointing model: track rates RA %+.2f"/s Dec %+.2f"/s',
+            rates[0] * 3600.0,
+            rates[1] * 3600.0,
+        )
+        self._model_rates = rates
+        # A later step changes less than a drift that counts.
+        if last is None:
+            self._start_drift_window(changed=True)
+
+    def _model_rate_in_use(self) -> Optional[float]:
+        """The part of the track rate that comes from the pointing model
+        (degrees on the sky per second), or None."""
+        if (
+            self._model_rates is None
+            or self.state != MountControlPhases.MOUNT_DRIFT_COMPENSATION
+            or not self.has_target_rates()
+        ):
+            return None
+        return self._rate_on_sky(self._model_rates)
+
+    def _start_target_tracking(self) -> None:
+        """The mount is on the target: the track rates of the model are due."""
+        self._model_rates = None
+        self._model_rates_due = 0.0
 
     def _model_point(
         self, frame: pointing_model.Frame, ra_deg: float, dec_deg: float
@@ -1421,6 +1538,18 @@ class MountControlBase:
         """
         raise NotImplementedError("This method should be overridden by subclasses.")
 
+    def has_target_rates(self) -> bool:
+        """The mount tracks with rates for the target of the last goto."""
+        return False
+
+    def change_target_rates(
+        self, ra_rate_deg_s: float, dec_rate_deg_s: float, error_deg_s: float
+    ) -> bool:
+        """Add these rates to the RA and the Dec motion of the mount
+        (degrees/second). ``error_deg_s`` is their expected error on the sky.
+        A mount that cannot set custom rates returns False."""
+        return False
+
     def set_track_rates(self, ra_rate_deg_s: float, dec_rate_deg_s: float) -> bool:
         """Track at these absolute rates of RA and Dec (JNow, degrees/second).
 
@@ -1594,6 +1723,7 @@ class MountControlBase:
         self._rotation_tracking = False
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._start_drift_window(changed=True)
+            self._start_target_tracking()
         if not self.tracking_enabled():
             self._end_recenter()
         if (
@@ -2361,6 +2491,7 @@ class MountControlBase:
                 cone_deg=active[0].cone,
                 expected_deg=self._learner.expected_deg(),
                 learned=self._learner.learned,
+                track_rate_deg_s=self._model_rate_in_use(),
             )
         return MountInfo(
             connected_at=self._connected_at if connected else None,
@@ -3855,6 +3986,7 @@ class MountControlBase:
                 # A goto that needs no correction is a point of the model too.
                 self._align_model(solve_ra, solve_dec)
                 self.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+                self._start_target_tracking()
                 # Reset drift compensation data when entering this phase
                 self._reset_drift_compensation_data()
                 # Keep centred watches this target from now on, while the
@@ -3878,6 +4010,7 @@ class MountControlBase:
                 # target is centred again, and keep centred goes on.
                 logger.info("Phase REFINE: re-centred")
                 self.state = MountControlPhases.MOUNT_DRIFT_COMPENSATION
+                self._start_target_tracking()
                 self._reset_drift_compensation_data()
                 self._recenter_off = 0
                 return
@@ -3982,6 +4115,8 @@ class MountControlBase:
                 self._start_recenter()
                 return
 
+            self._track_with_model()
+
             # Check if we have a solution available
             latest = self.latest_solve()
             if latest is None:
@@ -4066,13 +4201,24 @@ class MountControlBase:
                 ra_adjustment * 3600.0,
                 dec_adjustment * 3600.0,
             )
+            # The solves show the drift on the sky, the rates belong to the
+            # axes of the mount.
+            (ra_ra, ra_dec), (dec_ra, dec_dec) = self._sky_to_mount_motion()
+            mount_ra = ra_ra * ra_adjustment + ra_dec * dec_adjustment
+            mount_dec = dec_ra * ra_adjustment + dec_dec * dec_adjustment
+            mount_ra_se = math.hypot(
+                ra_ra * ra_adjustment_se, ra_dec * dec_adjustment_se
+            )
+            mount_dec_se = math.hypot(
+                dec_ra * ra_adjustment_se, dec_dec * dec_adjustment_se
+            )
             drift = MountControlPhases.MOUNT_DRIFT_COMPENSATION
             adjusted = yield from self._retry(
                 lambda: self.adjust_mount_drift_rates(
-                    ra_adjustment,
-                    dec_adjustment,
-                    ra_se=ra_adjustment_se,
-                    dec_se=dec_adjustment_se,
+                    mount_ra,
+                    mount_dec,
+                    ra_se=mount_ra_se,
+                    dec_se=mount_dec_se,
                 ),
                 retry_count,
                 delay,

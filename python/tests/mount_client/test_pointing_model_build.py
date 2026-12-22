@@ -645,3 +645,113 @@ def test_a_goto_that_ends_on_target_is_a_point():
     _run(mount._process_phase())
     assert mount.state == PHASES.MOUNT_DRIFT_COMPENSATION
     assert mount._learner.points == before + 1
+
+
+class RateMount(FakeMount):
+    """A mount that takes custom rates. ``rates`` are the RA and the Dec
+    motion of the mount (degrees/second)."""
+
+    rates = None
+
+    def has_target_rates(self):
+        return self.rates is not None
+
+    def change_target_rates(self, ra_rate_deg_s, dec_rate_deg_s, error_deg_s):
+        assert 0.0 < error_deg_s < 0.1 / 3600.0
+        old = self.rates or (0.0, 0.0)
+        self.rates = (old[0] + ra_rate_deg_s, old[1] + dec_rate_deg_s)
+        return True
+
+    def track(self, minutes, now) -> float:
+        """The distance from the target after a time with these rates."""
+        ra_rate, dec_rate = self.rates or (0.0, 0.0)
+        self.current_ra += ra_rate * minutes * 60.0
+        self.current_dec += dec_rate * minutes * 60.0
+        self.shared_state.datetime.return_value = now + datetime.timedelta(
+            minutes=minutes
+        )
+        return angular_distance(*self.true_position(), self.target_ra, self.target_dec)
+
+
+def _on_target(mount, az, alt) -> None:
+    mount.rates = None
+    _first_goto_error(mount, az, alt)
+    mount.state = PHASES.MOUNT_DRIFT_COMPENSATION
+    mount.target_ra, mount.target_dec = mount.true_position()
+    mount._start_target_tracking()
+
+
+@pytest.mark.parametrize("lat", [51.0, -35.0])
+@pytest.mark.parametrize("mount_type", ["ALTAZ", "EQ_FORK"])
+@pytest.mark.parametrize("place", [(120.0, 40.0), (250.0, 60.0), (10.0, 35.0)])
+@pytest.mark.parametrize("index", [2.0, 130.0])
+def test_the_model_tracks_without_plate_solves(lat, mount_type, place, index):
+    truth = pm.PointingModel(mount_type == "ALTAZ", index, 0.5, 1.2, -0.7, 0.6)
+    mount = RateMount(truth, mount_type, lat=lat)
+    if mount_type != "ALTAZ":
+        mount.current_ra, mount.current_dec = mount._mount_frame().to_radec(
+            *truth.to_mount(*pm._swap(200.0, 40.0, lat))
+        )
+    _build(mount)
+    _on_target(mount, *place)
+    drifted = mount.track(10.0, NOW)
+    _on_target(mount, *place)
+    mount.clouds = lambda az, alt: True
+    for _minute in range(10):
+        mount._model_rates_due = 0.0
+        _run(mount._process_phase())
+        off = mount.track(1.0, mount.shared_state.datetime.return_value)
+    assert mount.rates is not None
+    assert off < min(0.015, drifted / 3)
+
+
+@pytest.mark.parametrize("index", [2.0, 130.0, -90.0])
+def test_a_measured_drift_goes_to_the_axes_of_the_mount(index):
+    mount = RateMount(pm.PointingModel(True, index, 0.5, 1.2, -0.7, 0.6))
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    (ra_ra, ra_dec), (dec_ra, dec_dec) = mount._sky_to_mount_motion()
+    ra, dec = mount.true_position()
+    mount.current_ra += 0.05 * ra_ra - 0.02 * ra_dec
+    mount.current_dec += 0.05 * dec_ra - 0.02 * dec_dec
+    moved = mount.true_position()
+    assert moved == pytest.approx((ra + 0.05, dec - 0.02), abs=0.001)
+
+
+@pytest.mark.parametrize("case", ["learning", "off", "lunar", "no tracking", "parked"])
+def test_the_model_sets_no_track_rates(case):
+    mount = RateMount()
+    if case != "learning":
+        _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    if case == "off":
+        mount.model_on = False
+    if case == "lunar":
+        mount.track_rate = "lunar"
+    if case == "no tracking":
+        mount.tracking_off = lambda: True
+    if case == "parked":
+        mount._parked = True
+    _run(mount._process_phase())
+    assert mount.rates is None
+
+
+def test_the_track_rates_follow_the_model_with_the_time(monkeypatch):
+    mount = RateMount()
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    clock = Mock(return_value=1000.0)
+    monkeypatch.setattr("PiFinder.mount_client.control.time.monotonic", clock)
+    mount._track_with_model()
+    first = mount.rates
+    assert mount.mount_info().pointing_model.track_rate_deg_s > 0.05 / 3600.0
+    # A measured drift changed the rates: the next step keeps that change.
+    mount.rates = (first[0] + 1e-5, first[1])
+    mount.shared_state.datetime.return_value = NOW + datetime.timedelta(hours=2)
+    mount._track_with_model()
+    assert mount.rates == (first[0] + 1e-5, first[1])
+    clock.return_value += 61.0
+    mount._track_with_model()
+    model = mount._model_rates
+    assert model != first
+    assert mount.rates == pytest.approx((model[0] + 1e-5, model[1]))
