@@ -98,13 +98,20 @@ the screen is the ground truth, menu order changes between versions.
 - **Stopping is deliberately two-stage.** PiFinder is multi-process; its workers
   run bare `while True` loops, aren't daemonized, and don't watch a stop flag.
   Clean shutdown depends on `SIGINT` reaching the whole process group at once
-  (what a terminal Ctrl-C does). `POST /api/stop` does that from inside the app,
-  which reliably stops the worker processes — but the main process can still
-  hang in its teardown (a multiprocessing-manager shutdown race). So `launch`
-  starts PiFinder in its **own session/process group, isolated from the
-  launcher**, and `stop` escalates with `SIGTERM`→`SIGKILL` on that group after
-  a short grace period. `stop` returns as soon as the process is actually gone.
-  This guarantees no orphaned processes even when the graceful path stalls.
+  (what a terminal Ctrl-C does). `POST /api/stop` does that from inside the app.
+  The main process then runs its shutdown and ends after about a second, and
+  `stop` prints `pifinder group: already gone`. `launch` starts PiFinder in its
+  **own session/process group, isolated from the launcher**, and `stop`
+  escalates with `SIGTERM`→`SIGKILL` on that group after a short grace period
+  if a process still runs. `stop` returns as soon as the process is actually
+  gone, so no process is left even when the graceful path stalls.
+- **Use a short `TMPDIR`, the same one for each command.** `launch` and the
+  other commands find the run from a state file in the temp dir, and the
+  multiprocessing sockets of PiFinder are in that dir too. `nix develop` sets
+  a new `TMPDIR` for each shell, so a later command does not find the state
+  file of `launch`. Run each command as
+  `nix develop -c env TMPDIR=/tmp/pf HOME=... python3 $S <command>` with one
+  short dir: a socket path must be shorter than 108 characters.
 
 ## Running in a git worktree
 

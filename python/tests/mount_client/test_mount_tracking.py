@@ -853,7 +853,7 @@ def test_the_rates_of_the_model_replace_the_body_updates(monkeypatch):
     """The minute update of the plain body rate must not overwrite them."""
     mount = _body_mount(monkeypatch)
     assert mount.apply_track_rate(track_rates.LUNAR)
-    assert mount.set_track_rates(3e-4, 1e-4)
+    assert mount.change_target_rates(2e-4, -1e-4, 1e-6)
     mount.client.sent.clear()
     mount._body_rate_time = 0.0
     mount.refresh_track_rate()

@@ -8030,7 +8030,6 @@ msgstr "低"
 msgid "uncertain times"
 msgstr "个时间不确定"
 
-
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Target too high"
@@ -8048,6 +8047,7 @@ msgstr "正在建立模型"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:1203
+#, python-brace-format
 msgid "Model point {n}/{total}"
 msgstr "模型点 {n}/{total}"
 
@@ -8087,10 +8087,8 @@ msgid "Not built"
 msgstr "未建立"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:185
-#: PiFinder/mount_client/report.py:196
-#: PiFinder/ui/menu_structure.py:140
-#: views/mount.html:166
+#: PiFinder/mount_client/report.py:185 PiFinder/mount_client/report.py:196
+#: PiFinder/ui/menu_structure.py:140 views/mount.html:166
 msgid "Point model"
 msgstr "指向模型"
 
@@ -8126,6 +8124,7 @@ msgstr "望远镜会动"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:103
+#, python-brace-format
 msgid "To {n} places"
 msgstr "到 {n} 个位置"
 
@@ -8136,6 +8135,7 @@ msgstr "环绕天空"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:105
+#, python-brace-format
 msgid "About {n} min"
 msgstr "约 {n} 分钟"
 
@@ -8146,22 +8146,24 @@ msgstr "检查线缆"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:110
+#, python-brace-format
 msgid "{icon} START  0 CANCEL"
 msgstr "{icon} 开始  0 取消"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:115
+#, python-brace-format
 msgid "Point {n}/{total}"
 msgstr "点 {n}/{total}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:120
-#: PiFinder/ui/point_model.py:158
+#: PiFinder/ui/point_model.py:120 PiFinder/ui/point_model.py:158
 msgid "Please wait"
 msgstr "请稍候"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:122
+#, python-brace-format
 msgid "Moving {angle}"
 msgstr "移动 {angle}"
 
@@ -8172,12 +8174,12 @@ msgstr "解析中"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:126
+#, python-brace-format
 msgid "{n} min left"
 msgstr "剩 {n} 分钟"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:136
-#: PiFinder/ui/point_model.py:159
+#: PiFinder/ui/point_model.py:136 PiFinder/ui/point_model.py:159
 msgid "0 STOP"
 msgstr "0 停止"
 
@@ -8188,12 +8190,18 @@ msgstr "没有新模型"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
-msgid "PiFinder: PiFinder corrects each goto for the tilt and the cone error of the mount. Mount: the mount does this with its own model (OnStep). Start Build model in the Mount Control menu of the PiFinder to measure the errors. With a point model, PiFinder does not sync the mount."
-msgstr "PiFinder：PiFinder 为每次 GoTo 修正支架的倾斜和锥度误差。支架：支架用自己的模型修正（OnStep）。在 PiFinder 的支架控制菜单中启动“建立模型”来测量误差。使用指向模型时，PiFinder 不同步支架。"
+msgid ""
+"PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
+"the mount. Mount: the mount does this with its own model (OnStep). Start "
+"Build model in the Mount Control menu of the PiFinder to measure the "
+"errors. With a point model, PiFinder does not sync the mount."
+msgstr ""
+"PiFinder：PiFinder 为每次 GoTo 修正支架的倾斜和锥度误差。支架：支架用自己的模型修正（OnStep）。在 PiFinder "
+"的支架控制菜单中启动“建立模型”来测量误差。使用指向模型时，PiFinder 不同步支架。"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:129
-#: PiFinder/ui/point_model.py:152
+#: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
+#, python-brace-format
 msgid "Solved: {n}"
 msgstr "已解析：{n}"
 

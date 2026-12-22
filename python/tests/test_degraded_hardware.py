@@ -12,7 +12,7 @@ import PiFinder.i18n  # noqa: F401
 
 from PiFinder import imu_pi
 from PiFinder.displays import get_display
-from PiFinder.main import degraded_message
+from PiFinder.app.handlers.console import degraded_message
 from PiFinder.types.hardware import (
     CHECK_ABSENT,
     CHECK_FAULT,
