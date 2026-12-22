@@ -16,7 +16,8 @@
 #   port "auto". The test sends real udev events: udevadm test does not run
 #   the helper program of the rule. QEMU emulates only an FTDI bridge, which
 #   gpsd does not claim, so a test rule claims it the way 25-gpsd.rules
-#   claims a CP210x.
+#   claims a CP210x. When gpsd already holds the port, the pifinder user
+#   tells gpsd to close it (gpsdctl remove with sudo).
 #
 #   nix build -L .#checks.x86_64-linux.indiserver
 { pkgs, ... }:
@@ -196,5 +197,22 @@ in
     assert "gpsdctl@" not in wants()
     machine.succeed("rm /var/lib/pifinder/mount/usb")
     assert "gpsdctl@ttyUSB0" in wants()
+
+    # gpsd holds the port from before, for example from a boot with mount
+    # control off. gpsd opens a device only while a client watches. The
+    # pifinder user tells gpsd to close the port, as PiFinder does when
+    # mount control starts (mount_client/service.py).
+    machine.succeed("systemd-run --unit=gps-watch $(command -v gpspipe) -w")
+    machine.succeed("gpsdctl add /dev/ttyUSB0")
+    holders = "find /proc/[0-9]*/fd -lname /dev/ttyUSB0 2>/dev/null | grep ."
+    machine.wait_until_succeeds(holders, timeout=60)
+    machine.succeed(
+        "su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl remove /dev/ttyUSB0'"
+    )
+    machine.wait_until_fails(holders, timeout=30)
+    # The pifinder user cannot give a port to gpsd.
+    machine.fail(
+        "su pifinder -c 'sudo -n /run/current-system/sw/sbin/gpsdctl add /dev/ttyUSB0'"
+    )
   '';
 }

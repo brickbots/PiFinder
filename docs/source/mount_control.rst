@@ -629,9 +629,11 @@ Troubleshooting
    connects again.  Check the mount position before the next goto.
 
 **Replug USB device**
-   You turned mount control on or off, or you changed the USB port.  A USB device
-   that is already plugged in keeps its old owner (the GPS software or the mount)
-   until you plug it in again.
+   You turned mount control off, or you changed the USB port.  The old port goes
+   back to the GPS software, but a USB device that is already plugged in gets the
+   GPS software only after you plug it in again.  When mount control starts, the
+   PiFinder tells the GPS software to close the mount port, so the mount does not
+   need a replug.
 
 A USB GPS and a USB mount at the same time
    The GPS software takes every USB-serial port except the mount port.  With the port
