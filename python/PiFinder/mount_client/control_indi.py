@@ -1791,6 +1791,8 @@ class MountControlIndi(MountControlBase):
         """
         if not self._has_custom_tracking() or not self._enter_custom_tracking():
             return False
+        # These rates replace the minute updates of a body rate.
+        self._body_custom_rate = None
         self._check_pier_side()
         self._check_rate_signs()
         values = self._rate_values(ra_rate_deg_s, dec_rate_deg_s)
@@ -1830,6 +1832,12 @@ class MountControlIndi(MountControlBase):
         if self._custom_tracking:
             self._check_pier_side()
             self._check_rate_signs()
+
+    def measured_directions(self, ra: int, dec: int) -> bool:
+        signs = self.rate_signs
+        old = (signs.ra.sign, signs.dec.sign)
+        signs.measure(ra, dec)
+        return old != (signs.ra.sign, signs.dec.sign)
 
     def _check_rate_signs(self) -> None:
         """Turn the sign of an axis that moved against the requested rate.

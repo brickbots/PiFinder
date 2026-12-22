@@ -849,6 +849,23 @@ def test_a_new_pier_side_sends_the_body_rates_at_once(monkeypatch):
     assert _rate_sends(mount)[-1]["TRACK_RATE_DE"] == pytest.approx(-0.72)
 
 
+def test_the_rates_of_the_model_replace_the_body_updates(monkeypatch):
+    """The minute update of the plain body rate must not overwrite them."""
+    mount = _body_mount(monkeypatch)
+    assert mount.apply_track_rate(track_rates.LUNAR)
+    assert mount.set_track_rates(3e-4, 1e-4)
+    mount.client.sent.clear()
+    mount._body_rate_time = 0.0
+    mount.refresh_track_rate()
+    assert _rate_sends(mount) == []
+    # The lunar rate without the model updates again.
+    assert mount.apply_track_rate(track_rates.LUNAR)
+    mount.client.sent.clear()
+    mount._body_rate_time = 0.0
+    mount.refresh_track_rate()
+    assert len(_rate_sends(mount)) == 1
+
+
 def test_a_follow_step_reads_the_pier_side(monkeypatch):
     """The follow checks the rate signs at each step, also between its
     rate updates."""
