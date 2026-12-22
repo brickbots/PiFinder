@@ -7167,6 +7167,17 @@ msgid "PiFinder: PiFinder corrects each goto for the tilt and the cone error of 
 msgstr "PiFinder : PiFinder corrige chaque GoTo pour l'inclinaison et l'erreur de cône de la monture. Monture : la monture le fait avec son propre modèle (OnStep). Lancez Créer modèle dans le menu Contrôle monture du PiFinder pour mesurer les erreurs. Avec un modèle de pointage, PiFinder ne synchronise pas la monture."
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:129
+#: PiFinder/ui/point_model.py:152
+msgid "Solved: {n}"
+msgstr "Résolus : {n}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:155
+msgid "Try an open place"
+msgstr "Cherchez + de ciel"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Hors limites"

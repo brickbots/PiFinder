@@ -105,6 +105,7 @@ from PiFinder.types.mount import (
     ROTATION_STOPPED,
     ROTATION_TURNING,
     BUILD_DONE,
+    BUILD_FAILED,
     BUILD_RUNNING,
     BUILD_STOPPED,
     ModelBuild,
@@ -1514,9 +1515,15 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
 
     module.key_square()
     assert commands() == ["build_model"]
-    running = ModelBuild(BUILD_RUNNING, 3, 6, time.time() + 130)
+    running = ModelBuild(BUILD_RUNNING, 3, 6, time.time() + 130, 2)
     show(running, distance=45.0, faults=1)
-    assert texts == ["Point 3/6", "Moving 45.0°", "3 min left", "0 STOP"]
+    assert texts == [
+        "Point 3/6",
+        "Moving 45.0°",
+        "3 min left",
+        "Solved: 2",
+        "0 STOP",
+    ]
     show(running, distance=0.1, faults=1)
     assert texts[1] == "Plate solve"
     module.key_square()
@@ -1526,6 +1533,10 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
 
     show(ModelBuild(BUILD_STOPPED), faults=1)
     assert texts[0] == "Stopped"
+    show(ModelBuild(BUILD_FAILED, solved=2), faults=1)
+    assert texts[:3] == ["Model failed", "Solved: 2", "Try an open place"]
+    show(ModelBuild(BUILD_FAILED, solved=6), faults=1)
+    assert "Try an open place" not in texts
     show(ModelBuild(BUILD_DONE), faults=1)
     assert texts[:2] == ["Model ready", "Error 0.05°"]
     closed.assert_not_called()

@@ -123,7 +123,12 @@ class UIPointModel(UIModule):
         else:
             action = _("Plate solve")
         left = minutes_left(build.ends_at - time.time())
-        y = self._lines(title, [action, _("{n} min left").format(n=left)]) + 4
+        lines = [
+            action,
+            _("{n} min left").format(n=left),
+            _("Solved: {n}").format(n=build.solved),
+        ]
+        y = self._lines(title, lines) + 4
         right = self.display_class.resX - 10
         done = (build.point - 1) / build.total if build.point else 0.0
         height = self.fonts.base.height // 2
@@ -144,7 +149,11 @@ class UIPointModel(UIModule):
                 lines = [_("Error") + f" {model.rms_deg:.2f}°"]
             self._lines(_("Model ready"), lines)
         elif build.state == BUILD_FAILED:
-            self._lines(_("Model failed"), [])
+            lines = [_("Solved: {n}").format(n=build.solved)]
+            if build.solved < pointing_model.MIN_POINTS:
+                # Trees or clouds: too few places had a plate solve.
+                lines.append(_("Try an open place"))
+            self._lines(_("Model failed"), lines)
         else:
             self._lines(_("Stopped"), [_("No new model")])
         # TRANSLATORS: hint bar; {icon} is the SQUARE button glyph

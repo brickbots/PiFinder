@@ -1125,10 +1125,18 @@ class MountControlIndi(MountControlBase):
             return False
         low, high = self._build_altitudes()
         german = self.mount_type() == "EQ_GEM"
-        # From the home position, the azimuth starts in the north.
-        plan = pointing_model.plan(0.0, frame, low, high, german)
-        plan = plan[: adapter.max_points()]
-        total = len(plan)
+        horizon = pointing_model.Frame(True, frame.lat, frame.lst)
+        total = min(pointing_model.PLAN_POINTS, adapter.max_points())
+        places = pointing_model.Places(
+            horizon.from_radec(*first),
+            frame,
+            low,
+            high,
+            german,
+            enough=total,
+            start_counts=False,
+            most=total,
+        )
         if total < MOUNT_MODEL_MIN_POINTS or not adapter.start(total):
             logger.warning("Mount model: not started, %d points", total)
             return False
@@ -1140,17 +1148,23 @@ class MountControlIndi(MountControlBase):
             logger.warning("Mount model: the mount did not start it")
             return False
         measured = 0
-        for number, (az, alt) in enumerate(plan, start=1):
-            self._show_build_point(number, total)
-            solve = yield from self._build_place(az, alt, high)
+        last_place = None
+        while (place := places.next()) is not None:
+            solve = yield from self._build_place(places, place)
             if solve is None:
                 continue
             if not (yield from self._add_mount_point(adapter, solve, measured, total)):
                 return False
             measured += 1
-        # The mount waits for the number of points of the start. A second
-        # sync at the last place takes the place of a missing point.
+            last_place = solve
+        # The mount waits for the number of points of the start. More syncs
+        # at the last place with a solve take the place of missing points.
         filled = measured
+        if filled < total:
+            if last_place is None:
+                logger.warning("Mount model: no solve at any place")
+                return False
+            yield from self._build_visit(*horizon.from_radec(*last_place))
         while filled < total:
             self._refine_after = time.time()
             solve = yield from self._wait_build_solve()

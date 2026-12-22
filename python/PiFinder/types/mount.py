@@ -41,13 +41,16 @@ BUILD_STOPPED = "stopped"
 @dataclass(frozen=True)
 class ModelBuild:
     """The last build of a point model. ``point`` counts from 1 to
-    ``total``, and is 0 before the first goto. ``ends_at`` is the estimated
+    ``total``, and is 0 before the first goto. ``total`` can change when
+    trees hide some places. ``solved`` is the number of points with a plate
+    solve. ``ends_at`` is the estimated
     time.time() of the end."""
 
     state: str
     point: int = 0
     total: int = 0
     ends_at: float = 0.0
+    solved: int = 0
 
 
 @dataclass(frozen=True)

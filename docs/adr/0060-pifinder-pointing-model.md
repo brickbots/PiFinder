@@ -11,6 +11,7 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 - **The model has the terms of the mount geometry**: two index errors, two tilt angles, the cone error, the error between the axes, and a fixed declination shift. Some drivers keep a sync as a fixed shift, which does not change its sign at a pier flip.
 - **Each term has a usual size in the fit.** With few points, a term that the points do not show stays near zero. The fit does not become unstable.
 - **The points are at three altitudes.** At one altitude, a cone error and an azimuth index error look the same.
+- **Trees do not stop the build.** The plan goes around the sky. After three places in a row without a solve, or with fewer than six points at the end, the build looks for places near the ones that had a solve. Three failed places in a row end the search. In a simulation with 120° of open sky, the plan alone always failed, and with the search each build succeeded.
 - **The fit drops at most one wrong point.** A model with fewer than four points or an RMS above 0.5° is not used.
 - **A later solve changes only the index errors.** Above 0.5° the change is permanent: the mount restarted, or another program did a sync. Below it, the change applies near that solve only.
 - **A stored model is valid for 12 hours, and an RA rotation of the polar alignment removes it.** PiFinder cannot see that the tripod moved.

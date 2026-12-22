@@ -493,12 +493,18 @@ Point model
 
    The mount goes to six places between 35° and 65° altitude, and the PiFinder
    takes a plate solve at each one.  The page shows the place (**Point 3/6**), the
-   distance to it and the minutes left.  When you leave the page, the build goes on,
+   distance to it, the minutes left and the number of places with a solve.  When you leave the page, the build goes on,
    and the band of the mount page shows **MODEL 3/6**.  A place without
-   a plate solve, for example behind a tree, gets a second try 15° higher.  At the
+   a plate solve, for example behind a tree, gets a second try 15° higher.
+
+   Trees can hide a large part of the sky.  The PiFinder then looks for other places
+   near the ones that had a plate solve, and the total number of places can change.
+   An open part of about 60° of azimuth can be enough.  After three places in a row
+   without a plate solve, the search ends.  At the
    end the PiFinder shows **Model ready**.  With fewer than four good points, or
    when the points do not agree, it shows **Model failed** and keeps the last
-   model.
+   model.  With **Try an open place**, start again with the telescope at a more open
+   part of the sky.
 
    The **Mount** status page shows the number of points, the mean error, the tilt
    and the cone error.
@@ -510,8 +516,8 @@ Point model
    - The mount first goes to its home position, because OnStep starts its model
      there.  Set the home position correctly before you build.
    - The start removes the old model of the mount.
-   - The mount needs all its points.  When a place has no plate solve, the PiFinder
-     gives the last place a second time.
+   - The mount needs all its points.  When too few places have a plate solve, the
+     PiFinder goes back to the last good place and gives it again.
    - One minute after the build, the PiFinder stores the model in the mount.  OnStep
      loads a stored model at an unpark.  Park the mount before you switch it off.
    - After a stop or **Model failed**, the mount can wait for more points.  Build the

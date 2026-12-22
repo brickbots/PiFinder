@@ -14,6 +14,7 @@ from PiFinder.ui import menu_structure
 from PiFinder.ui.point_model import UIPointModel
 from PiFinder.types.mount import (
     BUILD_DONE,
+    BUILD_FAILED,
     BUILD_RUNNING,
     BUILD_STOPPED,
     ModelBuild,
@@ -195,6 +196,103 @@ def test_a_point_without_a_solve_gets_a_higher_try():
     assert _messages(mount)[-1] == "Model ready"
     assert mount._model.points == 7
     assert len(mount.gotos) == 7
+
+
+# Trees and clouds. The start of FakeMount is at azimuth 200°.
+
+
+@pytest.mark.parametrize("half_width", [90.0, 60.0, 30.0])
+def test_trees_around_a_part_of_the_sky(half_width):
+    """The build finds enough places in the part that is open, and the model
+    is good there and also in the rest of the sky."""
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: abs(pm.wrap180(az - 200.0)) > half_width
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert mount._model.points >= pm.MIN_POINTS
+    for place in ((200.0, 55.0), (180.0, 40.0), (20.0, 50.0)):
+        assert _first_goto_error(mount, *place) < 0.1
+
+
+def test_trees_all_around_leave_only_the_high_sky():
+    mount = FakeMount(start=(200.0, 65.0))
+    mount.clouds = lambda az, alt: alt < 60.0
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert _first_goto_error(mount, 90.0, 62.0) < 0.1
+
+
+def test_no_solves_end_the_build_early():
+    """The start had a solve, and then no place has one."""
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: bool(mount.gotos)
+    _build(mount)
+    assert _warnings(mount) == ["Model failed"]
+    assert mount._model is None
+    assert mount.state == PHASES.MOUNT_TRACKING
+    build = mount.mount_status(time.time()).build
+    assert build == ModelBuild(BUILD_FAILED, solved=1)
+    # Three places of the plan and three of the search, not twelve.
+    assert mount._build_point_number == 6
+    assert len(mount.gotos) <= 9
+
+
+def test_no_solve_at_the_start_moves_nothing():
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: True
+    _build(mount)
+    assert _warnings(mount) == ["No solve"]
+    assert mount.gotos == []
+
+
+def test_an_old_solve_is_not_a_point():
+    """Behind trees, the last good solve stays in the shared state."""
+    mount = FakeMount()
+    solve = mount.latest_solve
+    last = []
+
+    def stuck():
+        if len(mount.gotos) < 2:
+            last[:] = [solve()]
+            return last[0]
+        return last[0][0], last[0][1], time.time() - 1.0
+
+    mount.latest_solve = stuck
+    _build(mount)
+    assert _warnings(mount) == ["Model failed"]
+    assert mount._build_solved == 2
+
+
+def test_clouds_that_go_away():
+    mount = FakeMount()
+    mount.clouds = lambda az, alt: 1 <= len(mount.gotos) <= 5
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert _first_goto_error(mount, 100.0, 50.0) < 0.1
+
+
+def test_one_wrong_solve_does_not_change_the_model():
+    mount = FakeMount()
+    solve = mount.latest_solve
+
+    def wrong():
+        ra, dec, when = solve()
+        return (ra + 25.0 if len(mount.gotos) == 3 else ra), dec, when
+
+    mount.latest_solve = wrong
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    mount.latest_solve = solve
+    assert _first_goto_error(mount, 100.0, 50.0) < 0.1
+
+
+def test_the_search_goes_to_no_place_under_the_altitude_limit():
+    mount = FakeMount()
+    mount.altitude_limit = lambda: 40.0
+    mount.clouds = lambda az, alt: abs(pm.wrap180(az - 200.0)) > 30.0
+    _build(mount)
+    assert len(mount.sky_places) > 6
+    assert min(alt for _az, alt in mount.sky_places) > 43.0
 
 
 def test_too_few_solves_keep_the_last_model():
@@ -403,8 +501,8 @@ def test_the_status_tells_the_place_and_the_time_left():
     seen = []
     show = mount._show_build_point
 
-    def record(number, total):
-        show(number, total)
+    def record(places):
+        show(places)
         seen.append(mount.mount_status(time.time()).build)
 
     mount._show_build_point = record
@@ -415,7 +513,7 @@ def test_the_status_tells_the_place_and_the_time_left():
     assert seen[0].ends_at - time.time() == pytest.approx(6 * pm.PLACE_SECS, abs=20)
     # The places so far were quick, so the time left becomes short.
     assert seen[-1].ends_at < seen[0].ends_at
-    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE)
+    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE, solved=7)
 
 
 def test_a_stopped_build_is_not_a_failed_one():

@@ -756,6 +756,7 @@ class MountControlBase:
         self._build_ends_at = 0.0
         # BUILD_*, or empty before the first build.
         self._build_result = ""
+        self._build_solved = 0
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -1133,6 +1134,7 @@ class MountControlBase:
         )
         # A build that does not get to its end is a stopped one.
         self._build_result = BUILD_STOPPED
+        self._build_solved = 0
         # The first point uses a solve from after a new location or time of
         # the mount.
         self._refine_after = time.time()
@@ -1195,15 +1197,21 @@ class MountControlBase:
 
     def _build_place(
         self,
-        az: float,
-        alt: float,
-        high: float,
+        places: pointing_model.Places,
+        place: tuple[float, float],
         points: Optional[list[pointing_model.Point]] = None,
     ) -> Generator[None, None, Optional[tuple[float, float]]]:
-        """The solve at one place of the plan (_build_visit), with a second
-        try at a higher altitude, up to ``high``."""
-        for try_alt in sorted({alt, min(alt + MODEL_RETRY_UP_DEG, high)}):
+        """The solve at one place (_build_visit). A place of the plan gets a
+        second try at a higher altitude."""
+        self._show_build_point(places)
+        az, alt = place
+        tries = {alt}
+        if not places.searching:
+            tries.add(min(alt + MODEL_RETRY_UP_DEG, places.high))
+        for try_alt in sorted(tries):
             solve = yield from self._build_visit(az, try_alt, points)
+            places.report((az, try_alt), solve is not None)
+            self._build_solved = places.good()
             if solve is not None:
                 return solve
             logger.warning(
@@ -1211,9 +1219,11 @@ class MountControlBase:
                 az,
                 try_alt,
             )
+        places.failed()
         return None
 
-    def _show_build_point(self, number: int, total: int) -> None:
+    def _show_build_point(self, places: pointing_model.Places) -> None:
+        number, total = places.visited, places.total()
         self._build_point_number, self._build_point_count = number, total
         # The places up to now tell how long the next ones take.
         now = time.time()
@@ -1248,13 +1258,12 @@ class MountControlBase:
         self.align(*first)
         points = [self._model_point(frame, *first)]
         horizon = pointing_model.Frame(True, frame.lat, frame.lst)
-        start_az, _alt = horizon.from_radec(*first)
+        start = horizon.from_radec(*first)
         low, high = self._build_altitudes()
         german = self.mount_type() == "EQ_GEM"
-        plan = pointing_model.plan(start_az, frame, low, high, german)
-        for number, (az, alt) in enumerate(plan, start=1):
-            self._show_build_point(number, len(plan))
-            solve = yield from self._build_place(az, alt, high, points)
+        places = pointing_model.Places(start, frame, low, high, german)
+        while (place := places.next()) is not None:
+            solve = yield from self._build_place(places, place, points)
             now = self._mount_frame()
             if solve is not None and now is not None:
                 self.align(*solve)
@@ -2210,8 +2219,11 @@ class MountControlBase:
                 self._build_point_number,
                 self._build_point_count,
                 self._build_ends_at,
+                self._build_solved,
             )
-        return ModelBuild(self._build_result) if self._build_result else None
+        if not self._build_result:
+            return None
+        return ModelBuild(self._build_result, solved=self._build_solved)
 
     def publish_status(self) -> None:
         """Write the status to the shared state when it changed (see

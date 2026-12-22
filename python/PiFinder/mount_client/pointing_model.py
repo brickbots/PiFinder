@@ -66,6 +66,15 @@ PLAN_HIGH_DEG = 65.0
 # and the plate solve.
 PLAN_POINTS = 6
 PLACE_SECS = 40.0
+# With fewer points than this after the plan, the build looks for more places.
+ENOUGH_POINTS = 6
+# This many places in a row without a solve end the plan, and then the search.
+MAX_FAILS = 3
+# The search: the wanted and the smallest distance between two points, and the
+# distance from a place without a solve.
+_SPREAD_DEG = 14.0
+_MIN_APART_DEG = 8.0
+_BLOCKED_DEG = 10.0
 # An equatorial mount gets no point nearer than this to the pole or to the
 # meridian (degrees of declination and of hour angle).
 _POLE_GAP_DEG = 10.0
@@ -288,6 +297,115 @@ def usable(model: PointingModel) -> bool:
     )
 
 
+def _reachable(az: float, alt: float, frame: Frame, german: bool) -> bool:
+    """False near the pole of an equatorial mount, and near the meridian of
+    a German one."""
+    if frame.altaz:
+        return True
+    hour_angle, dec = _swap(az, alt, frame.lat)
+    return abs(dec) <= 90.0 - _POLE_GAP_DEG and (
+        not german or _MERIDIAN_GAP_DEG <= abs(hour_angle) <= 180.0 - _MERIDIAN_GAP_DEG
+    )
+
+
+def _sky_deg(one: tuple[float, float], two: tuple[float, float]) -> float:
+    """The angle between two places in the sky."""
+    dot = float(_vector(*one) @ _vector(*two))
+    return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
+
+
+class Places:
+    """The next place of a build. It starts with the plan around the sky.
+    When trees hide much of the sky, it looks for more places near the ones
+    that had a plate solve.
+
+    ``start`` is the (azimuth, altitude) of the solve at the start. It is a
+    point of the model when ``start_counts`` is True. ``enough`` is the
+    number of points at which no more places are necessary after the plan."""
+
+    def __init__(
+        self,
+        start: tuple[float, float],
+        frame: Frame,
+        low: float,
+        high: float,
+        german: bool = False,
+        enough: int = ENOUGH_POINTS,
+        start_counts: bool = True,
+        most: int = PLAN_POINTS,
+    ):
+        self.frame, self.low, self.high, self.german = frame, low, high, german
+        self.enough = enough
+        self._plan = plan(start[0], frame, low, high, german)[:most]
+        self._open = [start]
+        self._good = [start] if start_counts else []
+        self._blocked: list[tuple[float, float]] = []
+        self._fails = 0
+        self.searching = False
+        self.visited = 0
+
+    def total(self) -> int:
+        """The expected number of places, with the ones up to now."""
+        if self.searching:
+            return self.visited + max(1, self.enough - len(self._good))
+        return self.visited + len(self._plan)
+
+    def good(self) -> int:
+        """The number of points up to now."""
+        return len(self._good)
+
+    def report(self, place: tuple[float, float], solved: bool) -> None:
+        """The result at a place."""
+        if solved:
+            self._open.append(place)
+            self._good.append(place)
+            self._fails = 0
+        else:
+            self._blocked.append(place)
+
+    def failed(self) -> None:
+        """The last place of next() gave no point, also at a second try."""
+        self._fails += 1
+
+    def next(self) -> Optional[tuple[float, float]]:
+        """The next place, or None at the end."""
+        if not self.searching and (not self._plan or self._fails >= MAX_FAILS):
+            self.searching = True
+            self._fails = 0
+        if not self.searching:
+            place: Optional[tuple[float, float]] = self._plan.pop(0)
+        elif len(self._good) >= self.enough or self._fails >= MAX_FAILS:
+            place = None
+        else:
+            place = self._near_an_open_place()
+        if place is not None:
+            self.visited += 1
+        return place
+
+    def _near_an_open_place(self) -> Optional[tuple[float, float]]:
+        """The place that is the farthest from the points, up to
+        _SPREAD_DEG, and then the nearest to a place that had a solve."""
+        best, best_score = None, (0.0, 0.0)
+        for az, _alt in self._open:
+            for offset in (0, 10, -10, 20, -20, 30, -30, 40, -40):
+                for alt in (self.low, (self.low + self.high) / 2, self.high):
+                    place = ((az + offset) % 360.0, alt)
+                    if any(_sky_deg(place, b) < _BLOCKED_DEG for b in self._blocked):
+                        continue
+                    if not _reachable(*place, self.frame, self.german):
+                        continue
+                    apart = min(
+                        (_sky_deg(place, g) for g in self._good), default=_SPREAD_DEG
+                    )
+                    if apart < _MIN_APART_DEG:
+                        continue
+                    near = min(_sky_deg(place, o) for o in self._open)
+                    score = (min(apart, _SPREAD_DEG), -near)
+                    if best is None or score > best_score:
+                        best, best_score = place, score
+        return best
+
+
 def plan(
     start_az: float, frame: Frame, low: float, high: float, german: bool = False
 ) -> list[tuple[float, float]]:
@@ -300,16 +418,8 @@ def plan(
         alt = low + part * (high - low)
         for extra in (0, 10, -10, 20, -20):
             az = (start_az + step + extra) % 360.0
-            hour_angle, dec = _swap(az, alt, frame.lat)
-            clear = frame.altaz or (
-                abs(dec) <= 90.0 - _POLE_GAP_DEG
-                and (
-                    not german
-                    or _MERIDIAN_GAP_DEG <= abs(hour_angle) <= 180.0 - _MERIDIAN_GAP_DEG
-                )
-            )
-            if clear:
-                targets.append((az, alt, hour_angle))
+            if _reachable(az, alt, frame, german):
+                targets.append((az, alt, _swap(az, alt, frame.lat)[0]))
                 break
     if german and targets:
         first_east = _swap(start_az, (low + high) / 2, frame.lat)[0] < 0

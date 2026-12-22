@@ -176,20 +176,40 @@ def test_a_missing_place_gets_a_second_sync_at_the_last_one():
     assert _messages(mount)[-1] == "Model ready"
 
 
+def _only_the_first_place(mount) -> None:
+    """Trees hide all places but the first one."""
+    first = []
+
+    def hidden(gotos):
+        if gotos == 0:
+            return False
+        if not first:
+            first.append(mount.target_ra)
+        return mount.target_ra != pytest.approx(first[0], abs=1.0)
+
+    mount.clouds = hidden
+
+
 def test_too_few_places_fail_but_end_the_alignment_of_the_mount():
+    """The mount waits for six points: it goes back to the place that had a
+    solve and gets the rest there. A point behind trees is not possible."""
     mount = _mount()
-    # Only the last place has a solve.
-    show = mount._show_build_point
-    place = [0]
-    mount._show_build_point = lambda n, total: (
-        place.__setitem__(0, n),
-        show(n, total),
-    )
-    mount.clouds = lambda gotos: 1 <= place[0] <= 5
+    _only_the_first_place(mount)
     _build(mount)
     assert _warnings(mount) == ["Model failed"]
     assert mount.mount_status(time.time()).build.state == BUILD_FAILED
     assert mount.client.progress["6"] == "7"
+    assert mount.client.log[-6:] == ["goto"] + ["sync"] * 5
+
+
+def test_no_solve_at_any_place():
+    mount = _mount()
+    mount.clouds = lambda gotos: gotos >= 1
+    _build(mount)
+    assert _warnings(mount) == ["Model failed"]
+    # No sync without a solve, only the one before the home position.
+    assert mount.client.log.count("sync") == 1
+    assert mount.client.log.count("goto") <= 9
 
 
 @pytest.mark.parametrize("fault", ["home", "refused"])
