@@ -7756,6 +7756,25 @@ msgstr "Esperado"
 msgid "Last point"
 msgstr "Último punto"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:295
+msgid "Not used"
+msgstr "Sin uso"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:215
+msgid ""
+"Not used with\n"
+"point model"
+msgstr ""
+"Sin uso con\n"
+"modelo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html:160
+msgid "Not used with a point model."
+msgstr "No se usa con un modelo de apuntado."
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

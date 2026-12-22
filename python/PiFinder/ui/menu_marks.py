@@ -5,6 +5,8 @@
   characters. It has the select icon when the value is not known, has no
   short form, or does not fit beside the name.
 - A line that acts at once (``acts_at_once`` in the menu) has a flash.
+- A setting without effect now (``not_used_callback`` gives the reason) has a
+  dash, and its line is darker.
 - A line that opens a menu or a page has no mark. A ``group`` is a menu with
   a part of the values of one setting, so it has no mark too.
 """
@@ -120,6 +122,7 @@ class Kind(Enum):
     VALUE = "value"
     SELECT = "select"
     ACTION = "action"
+    NOT_USED = "not used"
 
 
 class Mark(NamedTuple):
@@ -131,6 +134,7 @@ class Mark(NamedTuple):
 
 
 SELECT = Mark(Kind.SELECT)
+NOT_USED = Mark(Kind.NOT_USED)
 
 
 def shown_text(mark: Mark) -> str:
@@ -183,6 +187,12 @@ def _value_mark(item: dict, value: Any) -> Mark:
     return Mark(Kind.VALUE, text) if len(text) <= MAX_CHARS else SELECT
 
 
+def not_used_reason(item: Optional[dict], menu) -> str:
+    """The message that tells why a line has no effect now, or ""."""
+    callback = item.get("not_used_callback") if item else None
+    return callback(menu) if callback else ""
+
+
 def has_live_value(item: dict) -> bool:
     """True when only the value_callback of the setting knows its value. It
     can be slow, so a menu calls it once when it opens."""
@@ -192,6 +202,8 @@ def has_live_value(item: dict) -> bool:
 def mark_of(item: dict, menu, live_value: Any = None) -> Optional[Mark]:
     """The mark of a line of ``menu`` (a UITextMenu), or None. ``live_value``
     is the result of the value_callback of the setting."""
+    if not_used_reason(item, menu):
+        return NOT_USED
     if checked := item.get("checked_callback"):
         return Mark(Kind.CHECKBOX, checked=bool(checked(menu)))
     if item.get("acts_at_once"):

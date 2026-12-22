@@ -492,7 +492,8 @@ Point model
    With **Point model** at **PiFinder**, the PiFinder calculates the model and
    applies it to each goto.  It works with every mount that reports its position.
    It does not change a pointing model inside the mount.  The PiFinder does not
-   sync the mount in this mode, also with **Mount sync** On.
+   sync the mount in this mode, also with **Mount sync** On.  The menu then shows a
+   dash at **Mount sync**, and the setting has no effect.
 
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
