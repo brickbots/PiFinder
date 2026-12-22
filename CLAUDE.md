@@ -48,7 +48,7 @@ scripts/check.sh lint         # ruff check + ruff format --check
 scripts/check.sh format       # ruff format (writes the files)
 scripts/check.sh types        # mypy PiFinder
 scripts/check.sh unit         # pytest -m unit (also: smoke, integration)
-scripts/check.sh indi         # mount tests with the device's INDI (x86_64, not in "all")
+scripts/check.sh indi         # mount tests with the device's INDI (not in "all")
 ```
 
 The integration stage skips the web tests, which need Selenium and a running
