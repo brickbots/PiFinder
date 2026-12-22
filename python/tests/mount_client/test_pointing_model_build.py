@@ -19,6 +19,7 @@ from PiFinder.types.mount import (
     BUILD_STOPPED,
     ModelBuild,
 )
+from PiFinder.mount_client import learning_model as lm
 from PiFinder.mount_client import pointing_model as pm
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.control import MountControlBase, MountControlPhases
@@ -42,9 +43,9 @@ class FakeMount(MountControlBase):
     """A mount with the errors ``truth``. A goto ends at once at the position
     that it gets. A plate solve shows where the telescope then points."""
 
-    def __init__(self, truth=TRUTH, mount_type="ALTAZ", start=(200.0, 40.0)):
+    def __init__(self, truth=TRUTH, mount_type="ALTAZ", start=(200.0, 40.0), lat=51.0):
         shared_state = Mock(spec=SharedStateObj)
-        shared_state.location.return_value = Mock(lock=True, lat=51.0, lon=4.0)
+        shared_state.location.return_value = Mock(lock=True, lat=lat, lon=4.0)
         shared_state.datetime.return_value = NOW
         super().__init__(Queue(), Queue(), shared_state)
         self.truth, self.type, self.model_on = truth, mount_type, True
@@ -194,7 +195,7 @@ def test_a_point_without_a_solve_gets_a_higher_try():
     mount.clouds = lambda az, alt: alt < 45.0 and 210.0 < az < 250.0
     _build(mount)
     assert _messages(mount)[-1] == "Model ready"
-    assert mount._model.points == 7
+    assert mount._known_model().points == 7
     assert len(mount.gotos) == 7
 
 
@@ -209,7 +210,7 @@ def test_trees_around_a_part_of_the_sky(half_width):
     mount.clouds = lambda az, alt: abs(pm.wrap180(az - 200.0)) > half_width
     _build(mount)
     assert _messages(mount)[-1] == "Model ready"
-    assert mount._model.points >= pm.MIN_POINTS
+    assert mount._known_model().points >= pm.MIN_POINTS
     for place in ((200.0, 55.0), (180.0, 40.0), (20.0, 50.0)):
         assert _first_goto_error(mount, *place) < 0.1
 
@@ -228,7 +229,7 @@ def test_no_solves_end_the_build_early():
     mount.clouds = lambda az, alt: bool(mount.gotos)
     _build(mount)
     assert _warnings(mount) == ["Model failed"]
-    assert mount._model is None
+    assert mount._known_model() is None
     assert mount.state == PHASES.MOUNT_TRACKING
     build = mount.mount_status(time.time()).build
     assert build == ModelBuild(BUILD_FAILED, solved=1, reason="Too few solves")
@@ -298,13 +299,13 @@ def test_the_search_goes_to_no_place_under_the_altitude_limit():
 def test_too_few_solves_keep_the_last_model():
     mount = FakeMount()
     _build(mount)
-    first = mount._model
+    first = mount._known_model()
     ra, dec = mount.true_position()
     az = mount._mount_frame().from_radec(ra, dec)[0] % 360.0
     mount.clouds = lambda a, alt: abs(pm.wrap180(a - az)) > 5.0
     _build(mount)
     assert _warnings(mount) == ["Model failed"]
-    assert mount._model == first
+    assert mount._known_model() == first
     assert mount.state == PHASES.MOUNT_TRACKING
 
 
@@ -318,7 +319,7 @@ def test_a_stop_ends_the_build():
     mount.stop_mount = Mock(side_effect=lambda: mount.mount_stopped() or True)
     _run(mount._process_command({"type": "stop_movement"}))
     assert mount.state == PHASES.MOUNT_STOPPED
-    assert mount._model is None
+    assert mount._known_model() is None
 
 
 def test_the_status_shows_the_point():
@@ -371,11 +372,12 @@ def test_a_mount_restart_gives_new_zero_points_and_keeps_tilt_and_cone():
 def test_a_small_local_error_does_not_move_a_distant_goto():
     mount = FakeMount()
     _build(mount)
-    model = mount._model
+    model = mount._known_model()
     ra, dec = mount.true_position()
-    mount.align(ra, dec - 0.2)
-    assert mount._model == model
-    assert mount.pointing()[1] == pytest.approx(dec - 0.2, abs=1e-3)
+    mount.align(ra, dec - 0.1)
+    # The place of the last point: nothing new for the rest of the sky.
+    assert mount._known_model() == model
+    assert mount.pointing()[1] == pytest.approx(dec - 0.1, abs=1e-3)
     mount._drop_far_shift(ra, dec)
     assert mount._model_shift != (0.0, 0.0)
     mount._drop_far_shift(ra + 90.0, dec)
@@ -383,7 +385,7 @@ def test_a_small_local_error_does_not_move_a_distant_goto():
 
 
 def test_the_model_stays_after_a_new_connect_for_some_hours(tmp_path):
-    store = pm.PointingModelStore(tmp_path / pm.FILE_NAME)
+    store = lm.ModelStore(tmp_path / lm.FILE_NAME)
     mount = FakeMount()
     mount.model_store = store
     _build(mount)
@@ -396,14 +398,72 @@ def test_the_model_stays_after_a_new_connect_for_some_hours(tmp_path):
         assert (later._active_model() is not None) is used
 
 
-def test_the_polar_alignment_removes_the_model():
+def _night(mount, places) -> list:
+    """The first slew error of a goto to each place, with a REFINE solve at
+    its end."""
+    errors = []
+    for minute, (az, alt) in enumerate(places):
+        mount.shared_state.datetime.return_value = NOW + datetime.timedelta(
+            minutes=8 * minute
+        )
+        # The mount tracks: it still points at its last place.
+        errors.append(_first_goto_error(mount, az, alt))
+        mount.state = PHASES.MOUNT_TRACKING
+        mount.align(*mount.true_position())
+    return errors
+
+
+PLACES = [(210, 60), (150, 35), (80, 55), (300, 45), (20, 65), (250, 30), (120, 70)]
+
+
+@pytest.mark.parametrize("lat", [51.0, 69.0, -35.0])
+@pytest.mark.parametrize("mount_type", ["ALTAZ", "EQ_FORK"])
+def test_the_model_learns_from_the_gotos(lat, mount_type):
+    mount = FakeMount(
+        pm.PointingModel(mount_type == "ALTAZ", 35.0, 2.0, 1.2, -0.7, 0.6),
+        mount_type,
+        lat=lat,
+    )
+    if mount_type != "ALTAZ":
+        frame = mount._mount_frame()
+        hour_angle, dec = pm._swap(200.0, 40.0, lat)
+        mount.current_ra, mount.current_dec = frame.to_radec(
+            *mount.truth.to_mount(hour_angle, dec)
+        )
+    assert mount.model_state() == "learning"
+    errors = _night(mount, PLACES)
+    assert errors[0] > 0.2
+    assert max(errors[4:]) < 0.05
+    assert mount.model_state() == "ready"
+
+
+def test_the_model_learns_again_after_the_tripod_moved():
+    mount = FakeMount()
+    assert max(_night(mount, PLACES)[4:]) < 0.05
+    mount.truth = pm.PointingModel(True, 37.0, 2.0, 0.6, -0.2, 0.6)
+    errors = _night(mount, PLACES)
+    assert max(errors) > 0.3
+    assert max(errors[4:]) < 0.05
+
+
+def test_with_the_setting_off_the_mount_learns_nothing():
+    mount = FakeMount()
+    mount.model_on = False
+    mount.align(*mount.true_position())
+    assert mount._learner is None
+
+
+def test_the_polar_alignment_keeps_only_the_errors_of_the_mount():
     mount = FakeMount()
     _build(mount)
     mount._rotation_fault = Mock(return_value="")
     mount.start_motion = Mock(return_value=True)
     mount._start_rotation(20.0)
-    assert mount._model is None
-    assert mount.model_store.load("") is None
+    assert mount._active_model() is None
+    kept = mount.model_store.load("")
+    assert kept.points == 0
+    assert kept.model.tilt_deg == 0.0
+    assert kept.model.cone == pytest.approx(0.6, abs=0.05)
 
 
 def test_without_a_location_the_offset_is_used():
@@ -545,12 +605,176 @@ def test_the_status_page_shows_the_model():
             )
         }
 
-    assert rows()["PiFinder model"] == {"State": "Not built"}
+    assert rows()["PiFinder model"] == {"State": "Learning"}
     _build(mount)
     shown = rows()
     assert shown["PiFinder model"]["State"] == "Ready"
     assert shown["PiFinder model"]["Last build"] == "Done"
     assert shown["PiFinder model"]["Points"] == "7"
     assert shown["PiFinder model"]["Tilt"] == "1.39°"
-    assert shown["PiFinder model"]["Cone"] in ("+0.59°", "+0.60°")
+    assert float(shown["PiFinder model"]["Cone"][:-1]) == pytest.approx(0.6, abs=0.05)
     assert shown["Settings"]["Point model"] == "PiFinder"
+
+
+def test_the_result_is_there_before_the_build_phase_ends(monkeypatch):
+    mount = FakeMount()
+    phases = []
+    learner_of = lm.learner_of
+
+    def slow(*args):
+        phases.append(mount.state)
+        return learner_of(*args)
+
+    monkeypatch.setattr(lm, "learner_of", slow)
+    _build(mount)
+    assert phases == [PHASES.MOUNT_MODEL_BUILD]
+    assert mount.state == PHASES.MOUNT_TRACKING
+
+
+def test_a_goto_that_ends_on_target_is_a_point():
+    mount = FakeMount()
+    _build(mount)
+    before = mount._learner.points
+    az, alt = 120.0, 40.0
+    _first_goto_error(mount, az, alt)
+    mount.target_ra, mount.target_dec = mount.true_position()
+    mount.state = PHASES.MOUNT_TARGET_ACQUISITION_REFINE
+    mount._refine_after = 0.0
+    mount._refine_count = 0
+    mount._sync_stale = False
+    _run(mount._process_phase())
+    assert mount.state == PHASES.MOUNT_DRIFT_COMPENSATION
+    assert mount._learner.points == before + 1
+
+
+class RateMount(FakeMount):
+    """A mount that takes custom rates. ``rates`` are the RA and the Dec
+    motion of the mount (degrees/second)."""
+
+    rates = None
+
+    def has_target_rates(self):
+        return self.rates is not None
+
+    def change_target_rates(self, ra_rate_deg_s, dec_rate_deg_s, error_deg_s):
+        assert 0.0 < error_deg_s < 0.1 / 3600.0
+        old = self.rates or (0.0, 0.0)
+        self.rates = (old[0] + ra_rate_deg_s, old[1] + dec_rate_deg_s)
+        return True
+
+    def track(self, minutes, now) -> float:
+        """The distance from the target after a time with these rates."""
+        ra_rate, dec_rate = self.rates or (0.0, 0.0)
+        self.current_ra += ra_rate * minutes * 60.0
+        self.current_dec += dec_rate * minutes * 60.0
+        self.shared_state.datetime.return_value = now + datetime.timedelta(
+            minutes=minutes
+        )
+        return angular_distance(*self.true_position(), self.target_ra, self.target_dec)
+
+
+def _on_target(mount, az, alt) -> None:
+    mount.rates = None
+    _first_goto_error(mount, az, alt)
+    mount.state = PHASES.MOUNT_DRIFT_COMPENSATION
+    mount.target_ra, mount.target_dec = mount.true_position()
+    mount._start_target_tracking()
+
+
+@pytest.mark.parametrize("lat", [51.0, -35.0])
+@pytest.mark.parametrize("mount_type", ["ALTAZ", "EQ_FORK"])
+@pytest.mark.parametrize("place", [(120.0, 40.0), (250.0, 60.0), (10.0, 35.0)])
+@pytest.mark.parametrize("index", [2.0, 130.0])
+def test_the_model_tracks_without_plate_solves(lat, mount_type, place, index):
+    truth = pm.PointingModel(mount_type == "ALTAZ", index, 0.5, 1.2, -0.7, 0.6)
+    mount = RateMount(truth, mount_type, lat=lat)
+    if mount_type != "ALTAZ":
+        mount.current_ra, mount.current_dec = mount._mount_frame().to_radec(
+            *truth.to_mount(*pm._swap(200.0, 40.0, lat))
+        )
+    _build(mount)
+    _on_target(mount, *place)
+    drifted = mount.track(10.0, NOW)
+    _on_target(mount, *place)
+    mount.clouds = lambda az, alt: True
+    for _minute in range(10):
+        mount._model_rates_due = 0.0
+        _run(mount._process_phase())
+        off = mount.track(1.0, mount.shared_state.datetime.return_value)
+    assert mount.rates is not None
+    assert off < min(0.015, drifted / 3)
+
+
+@pytest.mark.parametrize("index", [2.0, 130.0, -90.0])
+def test_a_measured_drift_goes_to_the_axes_of_the_mount(index):
+    mount = RateMount(pm.PointingModel(True, index, 0.5, 1.2, -0.7, 0.6))
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    (ra_ra, ra_dec), (dec_ra, dec_dec) = mount._sky_to_mount_motion()
+    ra, dec = mount.true_position()
+    mount.current_ra += 0.05 * ra_ra - 0.02 * ra_dec
+    mount.current_dec += 0.05 * dec_ra - 0.02 * dec_dec
+    moved = mount.true_position()
+    assert moved == pytest.approx((ra + 0.05, dec - 0.02), abs=0.001)
+
+
+@pytest.mark.parametrize("case", ["learning", "off", "lunar", "no tracking", "parked"])
+def test_the_model_sets_no_track_rates(case):
+    mount = RateMount()
+    if case != "learning":
+        _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    if case == "off":
+        mount.model_on = False
+    if case == "lunar":
+        mount.track_rate = "lunar"
+    if case == "no tracking":
+        mount.tracking_off = lambda: True
+    if case == "parked":
+        mount._parked = True
+    _run(mount._process_phase())
+    assert mount.rates is None
+
+
+def test_the_track_rates_follow_the_model_with_the_time(monkeypatch):
+    mount = RateMount()
+    _build(mount)
+    _on_target(mount, 120.0, 40.0)
+    clock = Mock(return_value=1000.0)
+    monkeypatch.setattr("PiFinder.mount_client.control.time.monotonic", clock)
+    mount._track_with_model()
+    first = mount.rates
+    assert mount.mount_info().pointing_model.track_rate_deg_s > 0.05 / 3600.0
+    # A measured drift changed the rates: the next step keeps that change.
+    mount.rates = (first[0] + 1e-5, first[1])
+    mount.shared_state.datetime.return_value = NOW + datetime.timedelta(hours=2)
+    mount._track_with_model()
+    assert mount.rates == (first[0] + 1e-5, first[1])
+    clock.return_value += 61.0
+    mount._track_with_model()
+    model = mount._model_rates
+    assert model != first
+    assert mount.rates == pytest.approx((model[0] + 1e-5, model[1]))
+
+
+def test_at_a_new_place_the_solves_tell_if_the_mount_moved():
+    mount = FakeMount()
+    _night(mount, PLACES)
+    cone = mount._learner.model.cone
+    # The next evening, 5 degrees further south, on another setup.
+    mount.shared_state.location.return_value.lat = 46.0
+    mount.truth = pm.PointingModel(True, -80.0, 1.0, -0.6, 0.4, 0.6)
+    evening = NOW + datetime.timedelta(hours=22)
+    mount.shared_state.datetime.return_value = evening
+    assert mount._active_model() is None
+    errors = []
+    for minute, (az, alt) in enumerate(PLACES):
+        mount.shared_state.datetime.return_value = evening + datetime.timedelta(
+            minutes=8 * minute
+        )
+        errors.append(_first_goto_error(mount, az, alt))
+        mount.state = PHASES.MOUNT_TRACKING
+        mount.align(*mount.true_position())
+    assert max(errors[4:]) < 0.05
+    assert mount._learner.lat == 46.0
+    assert mount._learner.model.cone == pytest.approx(cone, abs=0.05)

@@ -20,10 +20,10 @@ from PiFinder.types.mount import (
     BUILD_FAILED,
     BUILD_RUNNING,
     BUILD_STOPPED,
+    MODEL_LEARNING,
     MODEL_NONE,
     MODEL_NO_LOCATION,
     MODEL_NO_TIME,
-    MODEL_OLD,
     MODEL_OPEN,
     MODEL_READY,
     MODEL_UNKNOWN,
@@ -238,7 +238,7 @@ def _pointing_model(
     states = {
         MODEL_READY: _("Ready"),
         MODEL_NONE: _("Not built"),
-        MODEL_OLD: _("Too old"),
+        MODEL_LEARNING: _("Learning"),
         MODEL_NO_LOCATION: _("No location"),
         MODEL_NO_TIME: _("No time"),
         MODEL_UNKNOWN: _("Not known"),
@@ -260,12 +260,16 @@ def _pointing_model(
         rows += [
             (_("Points"), str(model.points)),
             (_("Error"), format_distance(model.rms_deg)),
+            (_("Expected"), format_distance(model.expected_deg)),
             (_("Tilt"), f"{model.tilt_deg:.2f}°"),
             (_("Cone"), f"{model.cone_deg:+.2f}°"),
         ]
-        if model.created and utc_now is not None:
-            age = utc_now.timestamp() - model.created
-            rows.append((_("Age"), format_duration(age)))
+        if model.track_rate_deg_s is not None:
+            rate = model.track_rate_deg_s * 3600.0
+            rows.append((_("Tracking"), f'+{rate:.2f}"/s'))
+        if model.learned and utc_now is not None:
+            age = utc_now.timestamp() - model.learned
+            rows.append((_("Last point"), format_duration(age)))
     if mount is not None and mount.state == MODEL_READY:
         if mount.total:
             rows.append((_("Points"), str(mount.total)))
