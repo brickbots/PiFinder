@@ -16,13 +16,16 @@ drives the mount with the standard INDI telescope properties.
 import datetime
 import logging
 import math
+import os
 import re
 import time
 from dataclasses import dataclass, replace
 from multiprocessing import Queue
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, List, Optional, Set, Tuple
 
 from PiFinder import config, utils
+from PiFinder.i18n import N_
 
 from PiFinder.mount_client import indi_drivers
 
@@ -71,6 +74,9 @@ POSITION = "EQUATORIAL_EOD_COORD"
 DEVICE_TIMEOUT_S = 10.0
 # Time for the driver to open the port and talk to the mount.
 CONNECT_TIMEOUT_S = 20.0
+# Time for the USB serial port of the mount to appear and open for
+# PiFinder, for a USB adapter that is ready after PiFinder starts.
+PORT_WAIT_S = 15.0
 # The connect waits in slices of this length, and checks for a STOP, an
 # exit or a settings change after each slice.
 WAIT_SLICE_S = 0.25
@@ -95,6 +101,24 @@ FIRMWARE_INFO = "Firmware Info"
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
+# Time for the driver to define DEVICE_PORT and DEVICE_BAUD_RATE. A new
+# driver defines them a moment after CONNECTION_MODE, and a driver defines
+# them again when it changes to its serial connection.
+PORT_PROPERTY_WAIT_S = 3.0
+# After an Alert, the connect waits this long for an Ok: the Alert can be
+# the late reply of the driver to an earlier command.
+CONNECT_ALERT_GRACE_S = 2.0
+# The INDI serial connection sends this message when another process has
+# the port open in exclusive mode.
+PORT_BUSY_TEXT = "is already used by another driver or process"
+# A connect to a busy port is sent again PORT_BUSY_RETRY_S apart, until
+# PORT_BUSY_WAIT_S after the first attempt. Then the connect fails with no
+# more attempts. A tester's port was busy for 11 to 20 s after the driver
+# started, for a reason that is not known yet.
+PORT_BUSY_WAIT_S = 120.0
+# The driver needs about 3 s for a busy reply (three opens, 1 s apart),
+# so a CONNECT goes to the driver about every 8 s.
+PORT_BUSY_RETRY_S = 5.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of the OnStep driver.
 ALTAZ_SWITCHES = (
@@ -191,6 +215,79 @@ ALTITUDE_LIMIT_PROPERTIES = (
 )
 
 
+def new_messages(before: list[str], after: list[str]) -> list[str]:
+    """The messages in after that came after the messages in before. The
+    client keeps only the last messages, so the start of before can be
+    gone from after."""
+    for start in range(len(before) + 1):
+        overlap = before[start:]
+        if after[: len(overlap)] == overlap:
+            return after[len(overlap) :]
+    return after
+
+
+# Processes that can open a mount port. port_users names them in the log.
+PORT_USER_NAMES = ("indi", "gpsd")
+
+
+def port_users(port: str, proc: Path = Path("/proc")) -> str:
+    """The processes that use the serial port, for the log: each process
+    with the port open, and each INDI or gpsd process. PiFinder sees the
+    open files only of processes of its own user, so a process of another
+    user shows only by its name."""
+    port = os.path.realpath(port)
+    holders = []
+    others = []
+    for pid_dir in sorted(proc.glob("[0-9]*"), key=lambda p: int(p.name)):
+        try:
+            cmdline = (pid_dir / "cmdline").read_bytes()
+        except OSError:
+            continue
+        command = cmdline.replace(b"\0", b" ").decode(errors="replace").strip()
+        try:
+            holds = any(os.readlink(fd) == port for fd in (pid_dir / "fd").iterdir())
+        except OSError:
+            holds = False
+        name = os.path.basename(command.split(" ", 1)[0]) if command else ""
+        if holds:
+            holders.append(f"{pid_dir.name} {command}")
+        elif name.startswith(PORT_USER_NAMES):
+            others.append(f"{pid_dir.name} {command}")
+    return "Port open in: %s. INDI and gpsd processes: %s." % (
+        "; ".join(holders) or "no process that PiFinder can see",
+        "; ".join(others) or "none",
+    )
+
+
+# The highest altitude of a goto, for the drivers that read it from the
+# mount: (property, element). OnStep (lx200_OnStep.cpp) reads it with :Go#
+# at the connect.
+UPPER_ALTITUDE_PROPERTIES = (("Slew elevation Limit", "maxAlt"),)
+
+# A part of the driver message of a refused goto, in lower case, and the
+# warning for it. The texts come from slewError in lx200_OnStep.cpp and
+# lx200telescope.cpp.
+GOTO_REFUSALS = (
+    ("above overhead", N_("Target too high")),
+    ("below the horizon", N_("Target too low")),
+    ("below horizon", N_("Target too low")),
+    ("minimum elevation", N_("Target too low")),
+    ("outside limits", N_("Outside mount limits")),
+    ("parked", N_("Mount parked")),
+)
+
+
+def goto_refusal(messages: list[str]) -> Optional[str]:
+    """The warning (not translated) for the newest driver message that
+    gives the reason of a refused goto, or None."""
+    for message in reversed(messages):
+        text = message.lower()
+        for part, warning in GOTO_REFUSALS:
+            if part in text:
+                return warning
+    return None
+
+
 class InitInterrupted(Exception):
     """A STOP, an exit or a settings change waits: the connect ends."""
 
@@ -244,9 +341,10 @@ class MountControlIndi(MountControlBase):
 
         self.client = self._new_client()
         self.device: Optional[str] = None
+        self.port_wait_s = PORT_WAIT_S
+        self.port_busy_wait_s = PORT_BUSY_WAIT_S
 
         self.current_time: float = 0.0  # Timestamp of last position update
-        self._current_position_update_threshold = 1.5  # seconds
 
         self._target_ra: Optional[float] = None
         self._target_dec: Optional[float] = None
@@ -256,6 +354,11 @@ class MountControlIndi(MountControlBase):
         self._slew_busy_seen = False
         self._slew_start = 0.0
         self._slew_target: Optional[Tuple[float, float]] = None
+        # The warning of a goto that ended without its target, from the
+        # reader thread. The mount loop ends that goto (check_slew_end).
+        self._slew_failed: Optional[str] = None
+        # The driver messages before the last goto.
+        self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
         # True when the driver got custom rates from PiFinder in this custom
@@ -440,7 +543,7 @@ class MountControlIndi(MountControlBase):
         self.current_dec = dec_deg
         self.current_time = time.time()
         self.mount_current_position(ra_deg, dec_deg)
-        if not self._slewing:
+        if not self._slewing or self._slew_failed is not None:
             return
         if state == "Busy":
             self._slew_busy_seen = True
@@ -453,19 +556,25 @@ class MountControlIndi(MountControlBase):
             # Not this goto's end yet, for example the reply to a sync. An
             # Alert is the driver's refusal of the goto: it ends at once.
             return
-        self._slewing = False
-        if self._slew_target is not None and state != "Alert":
+        if state == "Alert":
+            # The driver gives the reason only as a message. ERROR, so that
+            # the default log keeps it.
+            messages = new_messages(
+                self._slew_messages_before, self.client.messages(self.device or "")
+            )
+            logger.error("Goto failed: the mount reports Alert")
+            for message in messages:
+                logger.error("Driver message: %s", message)
+            reason = goto_refusal(messages)
+            self._slew_failed = _(reason) if reason else _("Goto failed!")
+            return
+        if self._slew_target is not None:
             off = angular_distance(ra_deg, dec_deg, *self._slew_target)
             if off > GOTO_END_TOLERANCE_DEG:
                 logger.warning("Slew ended %.2f° from its target: interrupted", off)
-                self.warn(_("Goto interrupted"))
-                self.mount_stopped()
+                self._slew_failed = _("Goto interrupted")
                 return
-        if state == "Alert":
-            logger.warning("Goto failed: the mount reports Alert")
-            self.warn(_("Goto failed!"))
-            self.mount_stopped()
-            return
+        self._slewing = False
         logger.info(
             "Target reached: RA=%.4f°, Dec=%.4f° (target RA=%s, Dec=%s)",
             ra_deg,
@@ -473,8 +582,6 @@ class MountControlIndi(MountControlBase):
             self._target_ra,
             self._target_dec,
         )
-        # Make is_mount_moving() False at once.
-        self.current_time -= self._current_position_update_threshold + 1.0
         self.mount_target_reached()
 
     #
@@ -530,10 +637,63 @@ class MountControlIndi(MountControlBase):
         or Ok with CONNECT=Off (previous clean disconnect). The wait ends at
         Ok+CONNECT=On, or at an Alert that the driver sent after the CONNECT
         of this attempt. A driver that opens the port without a Busy state
-        sends its reply only at the end.
+        sends its reply only at the end. When the driver says that another
+        process has the port, the CONNECT is sent again for up to
+        port_busy_wait_s.
         """
         if not self._configure_connection():
             return False
+        start = time.monotonic()
+        busy_end = start + self.port_busy_wait_s
+        busy_since: Optional[float] = None
+        port = self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
+        messages_at_start = self.client.messages(self.device or "")
+        while True:
+            messages_before = self.client.messages(self.device or "")
+            if self._send_connect():
+                if busy_since is not None:
+                    # ERROR, so that the default log keeps the time that
+                    # the port was busy.
+                    logger.error(
+                        "Mount port %s was busy, connected after %.0f s",
+                        port,
+                        time.monotonic() - start,
+                    )
+                return True
+            message = self._last_driver_message()
+            new_message = self.client.messages(self.device or "") != messages_before
+            busy = new_message and PORT_BUSY_TEXT in message
+            if not busy:
+                break
+            if time.monotonic() >= busy_end:
+                logger.error(
+                    "Mount port %s still busy after %.0f s. %s",
+                    port,
+                    time.monotonic() - start,
+                    port_users(str(port)),
+                )
+                self.init_final = True
+                break
+            if busy_since is None:
+                busy_since = time.monotonic()
+                logger.error(
+                    "Mount port %s is busy, connect again for up to %.0f s. %s",
+                    port,
+                    self.port_busy_wait_s,
+                    port_users(str(port)),
+                )
+            self._pause(PORT_BUSY_RETRY_S)
+        logger.error("Mount did not connect on %s: %s", self.where(), message)
+        for line in new_messages(
+            messages_at_start, self.client.messages(self.device or "")
+        ):
+            logger.error("Driver message: %s", line)
+        self.warn(_("Mount not found"))
+        return False
+
+    def _send_connect(self) -> bool:
+        """Send CONNECT and wait for the reply of the driver. True when the
+        driver is connected."""
         before = self.client.get_property(self.device or "", "CONNECTION")
         updates_before = before.updates if before is not None else 0
         if not self._set_switch("CONNECTION", "CONNECT"):
@@ -547,14 +707,24 @@ class MountControlIndi(MountControlBase):
                 return True
             return prop.state == "Alert" and prop.updates != updates_before
 
-        if (
-            not self._wait(finished, CONNECT_TIMEOUT_S)
-            or not self._is_driver_connected()
-        ):
-            logger.error("Mount did not connect on %s", self.where())
-            self.warn(_("Mount not found"))
-            return False
-        return True
+        if self._wait(finished, CONNECT_TIMEOUT_S) and not self._is_driver_connected():
+            self._wait(self._is_driver_connected, CONNECT_ALERT_GRACE_S)
+        return self._is_driver_connected()
+
+    def _pause(self, seconds: float) -> None:
+        """Wait in slices. Raise InitInterrupted when a STOP, an exit or a
+        settings change waits."""
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            time.sleep(min(WAIT_SLICE_S, max(0.0, end - time.monotonic())))
+            if self.interrupt_requested():
+                raise InitInterrupted
+
+    def _last_driver_message(self) -> str:
+        """The last message of the driver, for the log: the driver gives
+        the reason of a failed connect only as a message."""
+        messages = self.client.messages(self.device or "")
+        return messages[-1] if messages else "no message from the driver"
 
     def _has(self, name: str) -> bool:
         return self.device is not None and (
@@ -586,16 +756,23 @@ class MountControlIndi(MountControlBase):
         self._wait_property("CONNECTION_MODE", CONNECTION_MODE_WAIT_S)
         if self.connection == "wifi":
             return self._configure_network()
-        if (
+        serial = (
             self.client.get_value(self.device, "CONNECTION_MODE", "CONNECTION_SERIAL")
             is not None
-        ):
+        )
+        if serial:
             self._set_switch("CONNECTION_MODE", "CONNECTION_SERIAL")
         # The simulator has a port property but no real port: with "auto"
         # it keeps its own value.
         simulated = self.settings.usb_port is None
+        if serial or not simulated:
+            # Without the wait, a new driver can get the CONNECT before its
+            # port settings, and it then connects with the port and speed
+            # that it saved.
+            self._wait_property("DEVICE_PORT", PORT_PROPERTY_WAIT_S)
+            self._wait_property("DEVICE_BAUD_RATE", PORT_PROPERTY_WAIT_S)
         if self._has("DEVICE_PORT") and not (simulated and self.port == AUTO_PORT):
-            port = resolve_usb_port(self.port)
+            port = self._wait_for_port()
             if port is None:
                 logger.error("No single USB serial device for the port %s", self.port)
                 self.warn(_("Select USB port"))
@@ -606,6 +783,26 @@ class MountControlIndi(MountControlBase):
         if self.client.get_value(self.device, "DEVICE_BAUD_RATE", baud) is not None:
             self._set_switch("DEVICE_BAUD_RATE", baud)
         return True
+
+    def _wait_for_port(self) -> Optional[str]:
+        """The serial port of this connect. Wait up to port_wait_s until the
+        port exists and PiFinder can open it. At the end of the wait, return
+        the port also when it cannot open: the driver then reports why.
+        None when "auto" finds no single port."""
+        end = time.monotonic() + self.port_wait_s
+        waiting = False
+        while True:
+            port = resolve_usb_port(self.port)
+            if port is not None and os.access(port, os.R_OK | os.W_OK):
+                return port
+            if time.monotonic() >= end:
+                return port
+            if not waiting:
+                logger.info("Waiting for the mount port %s", self.port)
+                waiting = True
+            time.sleep(WAIT_SLICE_S)
+            if self.interrupt_requested():
+                raise InitInterrupted
 
     def _configure_network(self) -> bool:
         assert self.device is not None
@@ -774,6 +971,15 @@ class MountControlIndi(MountControlBase):
             return None
         return float(self.settings.min_alt)
 
+    def upper_altitude_limit(self) -> Optional[float]:
+        if self.device is None:
+            return None
+        for name, element in UPPER_ALTITUDE_PROPERTIES:
+            value = self.client.get_value(self.device, name, element)
+            if isinstance(value, (int, float)) and not isinstance(value, bool):
+                return float(value)
+        return None
+
     def write_altitude_limit(self) -> bool:
         """Write the altitude limit to the minimum altitude of the driver
         (ALTITUDE_LIMIT_PROPERTIES), when the override is on. The value is
@@ -932,6 +1138,17 @@ class MountControlIndi(MountControlBase):
         self._auto_reconnect = True
         self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
 
+    def check_slew_end(self) -> None:
+        """End a goto that failed. The reader thread only stores the
+        failure, and the goto stays active until this runs: the phase
+        changes in the thread of the mount loop only."""
+        warning, self._slew_failed = self._slew_failed, None
+        if warning is None or not self._slewing:
+            return
+        self._slewing = False
+        self.warn(warning)
+        self.mount_stopped()
+
     def on_manual_init(self) -> None:
         self._auto_reconnect = False
 
@@ -946,11 +1163,12 @@ class MountControlIndi(MountControlBase):
         self._slew_busy_seen = False
         self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
+        self._slew_failed = None
+        self._slew_messages_before = self.client.messages(self.device or "")
         self._slewing = True
         if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):
             self._slewing = False
             return False
-        self.current_time = time.time()
         return True
 
     def move_mount_to_target(self, target_ra_deg: float, target_dec_deg: float) -> bool:

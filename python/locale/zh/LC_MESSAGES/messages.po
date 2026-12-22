@@ -6973,6 +6973,17 @@ msgstr "时间不确定"
 msgid "uncertain times"
 msgstr "个时间不确定"
 
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid "Target too high"
+msgstr "目标过高"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid "Outside mount limits"
+msgstr "超出支架限制"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

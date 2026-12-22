@@ -24,7 +24,9 @@ git remote set-head origin main
 
 **No tetra3 submodule on this branch.** Unlike upstream `main`, the solver
 (`cedar-solve`/Tetra3) is an ordinary uv dependency (pinned git rev in
-`python/pyproject.toml`), so worktrees need no `git submodule` step.
+`python/pyproject.toml`), so worktrees need no `git submodule` step. A new
+rev needs `uv lock` and a new source hash in `nixos/pkgs/cedar-solve-src.nix`
+(that file gives the procedure).
 
 ## Development Commands
 

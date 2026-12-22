@@ -41,6 +41,7 @@ class MountControlPhasesTestable(MountControlBase):
         self.notify = Mock()
         self.refine_solve_timeout_s = 0.05
         self.refine_settle_s = 0.0
+        self.connect_retry_delay_s = 0.0
 
     def latest_solve(self):
         """Read the solve from the mock shared state as a plain dict."""
@@ -176,6 +177,20 @@ class TestMountControlPhases:
         # Verify no warning messages since it eventually succeeded
         assert self.console_queue.empty()
 
+    def test_a_final_init_failure_is_not_tried_again(self):
+        """init_mount sets init_final when a new attempt cannot help, for
+        example after the busy port wait: the connect fails at once."""
+        self.mount_control.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+        def fail_final(**_kwargs):
+            self.mount_control.init_final = True
+            return False
+
+        self.mount_control.init_mount.side_effect = fail_final
+        self._execute_phase_generator(retry_count=3, delay=0.001, timeout=1.0)
+        assert self.mount_control.init_mount.call_count == 1
+        assert self.mount_control.state == MountControlPhases.MOUNT_UNKNOWN
+
     def test_mount_init_telescope_total_failure(self):
         """Test MOUNT_INIT_TELESCOPE phase that fails all retries."""
         self.mount_control.state = MountControlPhases.MOUNT_INIT_TELESCOPE
@@ -290,11 +305,11 @@ class TestMountControlPhases:
         """Test MOUNT_TARGET_ACQUISITION_REFINE phase when target is acquired within tolerance."""
         self.mount_control.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
 
-        # Set target and solution to be within tolerance (0.01 degrees)
+        # Set target and solution to be within tolerance (0.05 degrees)
         self.mount_control.target_ra = 15.5
         self.mount_control.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.505  # Within 0.01 degrees
-        self.mock_solution["Dec_target"] = 45.205  # Within 0.01 degrees
+        self.mock_solution["RA_target"] = 15.52  # Within 0.05 degrees
+        self.mock_solution["Dec_target"] = 45.22  # Within 0.05 degrees
 
         # Execute the phase
         self._execute_phase_generator()
@@ -309,17 +324,17 @@ class TestMountControlPhases:
         """Test MOUNT_TARGET_ACQUISITION_REFINE phase with successful sync and move."""
         self.mount_control.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
 
-        # Set target and solution to be outside tolerance (> 0.01 degrees)
+        # Set target and solution to be outside tolerance (> 0.05 degrees)
         self.mount_control.target_ra = 15.5
         self.mount_control.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52  # Outside tolerance
-        self.mock_solution["Dec_target"] = 45.22  # Outside tolerance
+        self.mock_solution["RA_target"] = 15.6  # Outside tolerance
+        self.mock_solution["Dec_target"] = 45.3  # Outside tolerance
 
         # Execute the phase
         self._execute_phase_generator()
 
         # Verify sync_mount was called with solution coordinates
-        self.mount_control.sync_mount.assert_called_with(15.52, 45.22)
+        self.mount_control.sync_mount.assert_called_with(15.6, 45.3)
 
         # Verify move_mount_to_target was called with target coordinates
         self.mount_control.move_mount_to_target.assert_called_with(15.5, 45.2)
@@ -354,6 +369,25 @@ class TestMountControlPhases:
         mc.sync_mount.assert_not_called()
         assert mc.state == MountControlPhases.MOUNT_TRACKING
         assert self.console_queue.get_nowait() == ["WARNING", "Solve failed!"]
+
+    def _refine_without_solve(self, refine_count):
+        mc = self.mount_control
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc._refine_count = refine_count
+        mc._refine_after = time.time() + 10.0
+        self._execute_phase_generator(timeout=0.5)
+        mc.sync_mount.assert_not_called()
+        assert mc.state == MountControlPhases.MOUNT_TRACKING
+
+    def test_no_solve_before_the_first_round_is_a_failed_solve(self):
+        self._refine_without_solve(refine_count=0)
+        assert self.console_queue.get_nowait() == ["WARNING", "Solve failed!"]
+
+    def test_no_solve_after_a_round_stops_the_refine(self):
+        """An earlier round synced the mount: the mount points near the
+        target, and the user sees that the refine stopped."""
+        self._refine_without_solve(refine_count=2)
+        assert self.console_queue.get_nowait() == ["WARNING", "Refine stopped"]
 
     def test_site_change_in_refine_syncs_again_on_target(self):
         """The solve is on target, but the sync of the earlier rounds is in
@@ -392,7 +426,7 @@ class TestMountControlPhases:
         # Set target and solution to be outside tolerance
         self.mount_control.target_ra = 15.5
         self.mount_control.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52
+        self.mock_solution["RA_target"] = 15.6
         self.mock_solution["Dec_target"] = 15.22
 
         # Mock sync_mount to fail
@@ -419,8 +453,8 @@ class TestMountControlPhases:
         # Set target and solution to be outside tolerance
         self.mount_control.target_ra = 15.5
         self.mount_control.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52
-        self.mock_solution["Dec_target"] = 45.22
+        self.mock_solution["RA_target"] = 15.6
+        self.mock_solution["Dec_target"] = 45.3
 
         # Mock move_mount_to_target to fail
         self.mount_control.move_mount_to_target.return_value = False
@@ -782,7 +816,7 @@ class TestMountControlPhases:
         mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
         mc.target_ra, mc.target_dec = 15.5, 89.9
         self.mock_solution["RA_target"] = 15.5
-        self.mock_solution["Dec_target"] = 89.88
+        self.mock_solution["Dec_target"] = 89.8
         self._execute_phase_generator()
         mc.sync_mount.assert_called_once()
         mc.move_mount_to_target.assert_called_once()
@@ -863,8 +897,8 @@ class TestMountControlPhases:
         # Set up for refine phase that would normally succeed
         self.mount_control.target_ra = 15.5
         self.mount_control.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52
-        self.mock_solution["Dec_target"] = 45.22
+        self.mock_solution["RA_target"] = 15.6
+        self.mock_solution["Dec_target"] = 45.3
 
         def sync_side_effect(*args):
             self.mount_control.state = MountControlPhases.MOUNT_STOPPED
@@ -885,8 +919,8 @@ class TestMountControlPhases:
         mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
         mc.target_ra = 15.5
         mc.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52
-        self.mock_solution["Dec_target"] = 45.22
+        self.mock_solution["RA_target"] = 15.6
+        self.mock_solution["Dec_target"] = 45.3
         mc.sync_mount.return_value = False
 
         gen = mc._process_phase(retry_count=3, delay=1.0)
@@ -908,8 +942,8 @@ class TestMountControlPhases:
         mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
         mc.target_ra = 15.5
         mc.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52
-        self.mock_solution["Dec_target"] = 45.22
+        self.mock_solution["RA_target"] = 15.6
+        self.mock_solution["Dec_target"] = 45.3
         mc.move_mount_to_target.return_value = False
 
         gen = mc._process_phase(retry_count=3, delay=1.0)
@@ -930,8 +964,8 @@ class TestMountControlPhases:
         mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
         mc.target_ra = 15.5
         mc.target_dec = 45.2
-        self.mock_solution["RA_target"] = 15.52
-        self.mock_solution["Dec_target"] = 45.22
+        self.mock_solution["RA_target"] = 15.6
+        self.mock_solution["Dec_target"] = 45.3
         mc.loop_period = Mock(return_value=0.0)
 
         def fail_first_sync(*_args):

@@ -2,12 +2,19 @@ name: Dev shell
 description: >
   Sets up the dev shell, with its Nix store and its environment from the
   GitHub Actions cache. Use it after setup-nix. The key is a hash of the
-  files that define the dev shell. With a cache for the key, the job loads
-  the saved environment (nix print-dev-env) and does not evaluate flake.nix:
-  scripts/check.sh reads it from PIFINDER_DEV_ENV. With a new key, the job
+  files that define the dev shell and of the files that make the cache. The
+  cache holds the dev shell and the sources of the flake inputs; the job
+  removes all other store paths before the save. With a cache for the key,
+  the job loads the saved environment (nix print-dev-env) and does not
+  evaluate flake.nix: scripts/check.sh reads it from PIFINDER_DEV_ENV. With
+  a new key, the job
   restores the newest cache of the same system, builds the dev shell,
   downloads only the paths that changed, and saves a new cache before the
-  tests run. GitHub removes the caches that no job used for 7 days.
+  tests run. After a save, the job deletes the older dev shell caches of the
+  same system on the ref of the run, so each branch and each pull request
+  keeps one cache per system. For this, the job needs the permission
+  `actions: write`; without it, the older caches stay until GitHub removes
+  them. GitHub removes the caches that no job used for 7 days.
 inputs:
   system:
     description: The Nix system of the runner, for example aarch64-linux.
@@ -29,7 +36,7 @@ runs:
       if: inputs.lookup-only == 'true'
       uses: nix-community/cache-nix-action/restore@v7
       with:
-        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock', '.github/scripts/build_dev_shell.sh', '.github/actions/dev-shell-cache/action.yml') }}
         paths: ~/.cache/pifinder-ci
         lookup-only: true
 
@@ -37,7 +44,7 @@ runs:
       if: inputs.lookup-only != 'true'
       uses: nix-community/cache-nix-action/restore@v7
       with:
-        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock', '.github/scripts/build_dev_shell.sh', '.github/actions/dev-shell-cache/action.yml') }}
         restore-prefixes-first-match: dev-shell-${{ inputs.system }}-
         paths: ~/.cache/pifinder-ci
 
@@ -63,8 +70,15 @@ runs:
     - if: inputs.lookup-only != 'true' && steps.restore.outputs.hit-primary-key != 'true'
       uses: nix-community/cache-nix-action/save@v7
       with:
-        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock') }}
+        primary-key: dev-shell-${{ inputs.system }}-${{ hashFiles('flake.nix', 'flake.lock', 'shell.nix', 'nixos/pkgs/**', 'python/pyproject.toml', 'python/uv.lock', '.github/scripts/build_dev_shell.sh', '.github/actions/dev-shell-cache/action.yml') }}
         paths: ~/.cache/pifinder-ci
-        # Remove what the dev shell does not need. build_dev_shell.sh makes
+        # Remove all that the dev shell does not need: 0 is the store size
+        # at which the garbage collection stops. build_dev_shell.sh makes
         # the GC roots that keep the dev shell and the flake inputs.
-        gc-max-store-size-linux: 3G
+        gc-max-store-size-linux: 0
+        # Delete the older caches of this system on the ref of the run. The
+        # cache with the key of this run stays.
+        purge: true
+        purge-prefixes: dev-shell-${{ inputs.system }}-
+        purge-created: 0
+        purge-primary-key: never

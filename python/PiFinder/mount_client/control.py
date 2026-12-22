@@ -22,6 +22,7 @@ import time
 from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
+from PiFinder.keypad import HOLD_START_S
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.target_follow import (
@@ -42,6 +43,7 @@ from PiFinder.types.mount import (
     ROTATION_TURNING,
     MountInfo,
     MountStatus,
+    compass_letter,
     format_step,
 )
 
@@ -205,9 +207,9 @@ STATUS_HEARTBEAT_S = 2.0
 # The mount process reads the mount details for MountInfo at most this
 # often, and writes them only when one changed.
 INFO_PERIOD_S = 1.0
-# A goto is on target when the solve is at most this angle (degrees, 36
-# arcsec) from it: the resolution that the UI shows.
-REFINE_ON_TARGET_DEG = 0.01
+# A goto is on target when the solve is at most this angle (degrees, 3
+# arcmin) from it. A goto of an OnStep alt-az mount ends about this close.
+REFINE_ON_TARGET_DEG = 0.05
 # Keep centred: the target is off centre when a solve is more than this part
 # of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
 # of view.
@@ -633,6 +635,9 @@ class MountControlBase:
         self._pending: collections.deque = collections.deque()
         # Set by init_mount when a command ended the connect.
         self.init_interrupted = False
+        # Set by init_mount when a new attempt cannot help: the connect
+        # then fails with no more attempts.
+        self.init_final = False
         # The time.time() of the last good init while the first sync after
         # it waits, else None. The first plate solve after this time syncs
         # the mount.
@@ -677,6 +682,8 @@ class MountControlBase:
         # this time (see _start_drift_window).
         self._drift_used_until: Optional[float] = None
 
+        # A failed connect tries again after this many seconds.
+        self.connect_retry_delay_s: float = 3.0
         # REFINE uses only a plate solve whose exposure ended this many
         # seconds after the mount reached the target, so the frame has no
         # slew blur.
@@ -717,7 +724,9 @@ class MountControlBase:
         self._follow_offset_check = 0.0
         # System time since which the mount moves slowly, or None.
         self._follow_quiet_since: Optional[float] = None
-        # A held arrow during a follow: (north, east, last step, start).
+        # A pressed arrow during a follow: (north, east, moved to, start).
+        # The path has moved for the press up to the time "moved to". That
+        # time is later than now until the hold of the press starts.
         self._follow_motion: Optional[tuple[float, float, float, float]] = None
         # True while a follow keeps the tracking of the mount off.
         self._follow_tracking_off = False
@@ -1063,6 +1072,11 @@ class MountControlBase:
         subclasses."""
         pass
 
+    def check_slew_end(self) -> None:
+        """Called by the main loop: handle the end of a goto that another
+        thread saw. Override in subclasses."""
+        pass
+
     def can_park(self) -> bool:
         """True if the mount has a park position. Override in subclasses."""
         return True
@@ -1190,6 +1204,12 @@ class MountControlBase:
     def altitude_limit(self) -> Optional[float]:
         """The lowest altitude (degrees) for a goto or a manual move, or
         None for no limit. Override in subclasses."""
+        return None
+
+    def upper_altitude_limit(self) -> Optional[float]:
+        """The highest altitude (degrees) of a goto that the mount accepts,
+        or None if the mount does not report one. Override in
+        subclasses."""
         return None
 
     def altitude_deg(self, ra_deg: float, dec_deg: float) -> Optional[float]:
@@ -2314,20 +2334,39 @@ class MountControlBase:
 
     def _follow_nudge_command(self, command: dict, now: Optional[float]) -> None:
         """An arrow during a follow moves the path, not only the mount: the
-        follow then holds the target where the user put it."""
+        follow then holds the target where the user put it.
+
+        A short press is one step and a hold moves the path
+        (_follow_held_arrow). The keypad measures the press: it sends
+        manual_movement for a short press and motion_start when the hold
+        starts. A client sends motion_start, with "rate", when the press
+        starts: its hold starts HOLD_START_S later, and a motion_stop before
+        that time makes the press one step. A motion_start during a press
+        changes only the direction."""
         follow = self._follow
         if follow is None or now is None:
             return
         if command["type"] == "motion_stop":
-            self._follow_motion = None
-            return
-        north, east, step_size = self._command_offset(command)
+            press, self._follow_motion = self._follow_motion, None
+            if press is None:
+                return
+            north, east, moved_to, _started = press
+            if now >= moved_to:
+                return
+            step_size, label = self.step_size, compass_letter(north, east)
+        else:
+            north, east, step_size = self._command_offset(command)
+            label = command.get("label", "")
         if command["type"] == "motion_start":
-            self._follow_motion = (north, east, now, now)
+            if self._follow_motion is not None:
+                moved_to = self._follow_motion[2]
+            else:
+                moved_to = now + (HOLD_START_S if "rate" in command else 0.0)
+            self._follow_motion = (north, east, moved_to, now)
             return
         follow.nudge(north * step_size, east * step_size, now)
         self._follow_nudged(follow)
-        self._notify_step(command, step_size)
+        self._notify_step(label, step_size)
 
     def _command_offset(self, command: dict) -> tuple[float, float, float]:
         """The sky direction (north, east) and the step size of a move
@@ -2339,20 +2378,21 @@ class MountControlBase:
             north, east = command["north"], command["east"]
         return north, east, command.get("step_size", self.step_size)
 
-    def _notify_step(self, command: dict, step_size: float) -> None:
-        """Show the move: the "label" of the command and the step size."""
-        label = command.get("label", "")
+    def _notify_step(self, label: str, step_size: float) -> None:
+        """Show the move: its name on the screen and the step size."""
         self.notify(f"{label} {format_step(step_size)}".strip())
 
     def _follow_held_arrow(self, follow: TargetFollow, now: float) -> None:
         """A held arrow moves the path one step size per second."""
         if self._follow_motion is None:
             return
-        north, east, last, started = self._follow_motion
+        north, east, moved_to, started = self._follow_motion
         if now - started > MAX_MOTION_S:
             self._follow_motion = None
             return
-        angle = self.step_size * (now - last)
+        if now <= moved_to:
+            return
+        angle = self.step_size * (now - moved_to)
         follow.nudge(north * angle, east * angle, now)
         self._follow_motion = (north, east, now, started)
 
@@ -2875,16 +2915,28 @@ class MountControlBase:
                     command["ra"], command["dec"], dt
                 )
             limit = self.altitude_limit()
-            if limit is not None:
+            upper = self.upper_altitude_limit()
+            altitude = None
+            if limit is not None or upper is not None:
                 altitude = self.altitude_deg(target_ra, target_dec)
-                if altitude is not None and altitude < limit:
-                    logger.info(
-                        "Goto refused: target altitude %.1f° is below %.0f°",
-                        altitude,
-                        limit,
-                    )
-                    self.warn(_("Target too low"))
-                    return
+            if altitude is not None and limit is not None and altitude < limit:
+                logger.info(
+                    "Goto refused: target altitude %.1f° is below %.0f°",
+                    altitude,
+                    limit,
+                )
+                self.warn(_("Target too low"))
+                return
+            if altitude is not None and upper is not None and altitude > upper:
+                # ERROR, so that the default log keeps it.
+                logger.error(
+                    "Goto refused: target altitude %.1f° is above the mount "
+                    "limit %.0f°",
+                    altitude,
+                    upper,
+                )
+                self.warn(_("Target too high"))
+                return
             self.target_ra, self.target_dec = target_ra, target_dec
             logger.debug(
                 f"Mount: Goto target - RA={self.target_ra}, DEC={self.target_dec}"
@@ -2931,7 +2983,7 @@ class MountControlBase:
                 logger.warning("Mount: Manual movement failed")
                 self.warn(_("Mount did not move!"))
             else:
-                self._notify_step(command, step_size)
+                self._notify_step(command.get("label", ""), step_size)
 
         elif command["type"] == "manual_movement":
             logger.debug("Mount: manual_movement command received")
@@ -3087,6 +3139,7 @@ class MountControlBase:
             # The connect applies the tracking setting.
             self._rotation_tracking = False
             self.init_interrupted = False
+            self.init_final = False
             # With the sync setting off, the connect sends no sync: the first
             # solve after it sets the pointing offset.
             syncs = self.sync_enabled()
@@ -3104,13 +3157,15 @@ class MountControlBase:
                     ):
                         self.state = MountControlPhases.MOUNT_UNKNOWN
                     return
+                if self.init_final:
+                    retry_count = 1
                 start_time = (
                     time.monotonic()
                 )  # Used for determining timeouts for retries.
-                # Wait for delay before retrying. A command can end the
-                # connect during the wait.
+                # Wait before retrying. A command can end the connect
+                # during the wait.
                 init = MountControlPhases.MOUNT_INIT_TELESCOPE
-                while time.monotonic() - start_time <= delay:
+                while time.monotonic() - start_time <= self.connect_retry_delay_s:
                     yield
                     if self.state != init:
                         return
@@ -3215,8 +3270,16 @@ class MountControlBase:
                     )
                     return
                 if time.monotonic() - wait_start > self.refine_solve_timeout_s:
-                    logger.error("Phase REFINE: no solve after the move.")
-                    self.warn(_("Solve failed!"))
+                    logger.error(
+                        "Phase REFINE: no solve after the move (round %d).",
+                        self._refine_count,
+                    )
+                    if self._refine_count > 0 and not self._sync_stale:
+                        # An earlier round synced the mount to a solve: the
+                        # mount points near the target.
+                        self.warn(_("Refine stopped"))
+                    else:
+                        self.warn(_("Solve failed!"))
                     self.state = MountControlPhases.MOUNT_TRACKING
                     logger.debug("Phase: -> MOUNT_TRACKING")
                     return
@@ -3514,6 +3577,7 @@ class MountControlBase:
             urgent_running = False
             while True:
                 self.check_connection()
+                self.check_slew_end()
                 self.check_follow_phase()
                 self.periodic_mount_task()
                 self.refresh_track_rate()
