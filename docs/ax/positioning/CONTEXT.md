@@ -34,6 +34,10 @@ The positioning system tracks **two axes** (the camera optical axis, and the ali
 The pointing at the camera's optical centre. The IMU dead-reckoning anchor is `pointing.camera.solve` paired with `last_solve_imu`. Never `aligned.*` — the IMU is rigidly attached to the camera, not the eyepiece.
 _Avoid_: camera_center (legacy field name), optical axis pointing, image center.
 
+**IMU to camera rotation** (`q_imu2cam`):
+The rotation that turns an IMU sample into a camera direction. The fixed rotation comes from `screen_direction`. `ImuCameraAngle` learns the correction for this device from plate solves before and after a push of the telescope, and the integrator uses it only when it predicted the last pushes better ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
+_Avoid_: IMU alignment (alignment is the camera to the eyepiece).
+
 **Aligned axis** (`aligned`):
 The pointing at the calibrated eyepiece centre — i.e. RA/Dec at the **target pixel** (see below). What every downstream consumer ultimately reads.
 _Avoid_: eyepiece pointing (fine in user-facing copy; in dev prose say "aligned"), target_pixel (that name is now reserved for the image-space pixel coordinate, not the RA/Dec — see below).
