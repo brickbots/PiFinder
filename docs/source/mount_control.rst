@@ -342,7 +342,8 @@ Mount status
    The status page shows what the PiFinder knows about the mount.  Open it with
    **STATUS** in the Quick Menu of the mount page, or with **Mount status** in
    the Mount Control settings.  It opens as an overview, with one line for each group
-   and its state.  **UP** and **DOWN** select a line, and **RIGHT** opens the group.
+   and its state.  A triangle marks each group.  **UP** and **DOWN** select a line, and
+   **RIGHT** opens the group.
    **LEFT** closes the group, or leaves the page.  The groups are:
 
    - **Connection**: the state (**Connected**, **Not connected**, **Connecting** or
@@ -359,7 +360,8 @@ Mount status
      Dec**.
    - **Settings**: the minimum altitude, the mount limit, keep centred, mount
      sync, the point model and the slew rate of a held arrow.
-   - **Point model**: the state of the model, for example **Ready**, **Not built**,
+   - **PiFinder model** or **Mount model** (**Point model** when it is off): the state,
+     for example **Ready**, **Not built**,
      **Too old** (more than 12 hours) or **Not complete** (the mount waits for more
      points).  With the PiFinder model: the number of points, the mean error, the tilt,
      the cone error and the age.  With the model of the mount: the tilt that the mount
@@ -514,8 +516,8 @@ Point model
    near the ones that had a plate solve, and the total number of places can change.
    An open part of about 60° of azimuth can be enough.  After three places in a row
    without a plate solve, the search ends.  At the
-   end the PiFinder shows **Model ready**.  With fewer than four good points, or
-   when the points do not agree, it shows **Model failed** and keeps the last
+   end the PiFinder shows **PiFinder model** and **Ready**.  With fewer than four good points, or
+   when the points do not agree, it shows **Failed** and keeps the last
    model.  With **Try an open place**, start again with the telescope at a more open
    part of the sky.
 
@@ -533,7 +535,7 @@ Point model
      PiFinder goes back to the last good place and gives it again.
    - One minute after the build, the PiFinder stores the model in the mount.  OnStep
      loads a stored model at an unpark.  Park the mount before you switch it off.
-   - After a stop or **Model failed**, the mount has no model.  The gotos work as they
+   - After a stop or a failed build, the mount has no model.  The gotos work as they
      do without a point model.  The PiFinder sends no syncs while the mount waits for
      more points, also with **Point model** at **Off**.  A new build or a restart of
      the mount ends this.
