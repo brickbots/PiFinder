@@ -42,7 +42,6 @@ from PiFinder.mount_client.known_port import (
     KnownPort,
     KnownPortStore,
     identify,
-    uses_known_port,
 )
 from PiFinder.mount_client.port_search import PortSearch
 from PiFinder.mount_client.rate_signs import (
@@ -383,6 +382,8 @@ class MountControlIndi(MountControlBase):
         self.port_search = PortSearch()
         # More ports that can be the mount, when the first does not connect.
         self._other_ports: list[str] = []
+        # The connect uses the known port, without a search.
+        self._used_known_port = False
         self._rate_sample: Optional[tuple] = None
         # The lunar or solar rate as custom rates, for a driver without
         # TRACK_LUNAR or TRACK_SOLAR (see refresh_track_rate), or None.
@@ -462,20 +463,20 @@ class MountControlIndi(MountControlBase):
         )
 
     def _known_port(self) -> Optional[KnownPort]:
-        """The USB device of an earlier connect with these settings."""
-        return self.known_ports.load(self.settings.model, self.settings.usb_port)
+        """The USB device of an earlier connect, for the port "auto"."""
+        if self.settings.usb_port != AUTO_PORT:
+            return None
+        return self.known_ports.load(self.settings.model)
 
     def _remember_port(self) -> None:
-        """Store the USB device of this connect. The port comes from the
-        driver, because the driver can search the other ports."""
-        setting = self.settings.usb_port
+        """Store the USB device of this connect, for the port "auto"."""
         port = self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
-        if setting is None or not uses_known_port(setting) or not port:
+        if self.settings.usb_port != AUTO_PORT or not port:
             return
         known = identify(str(port))
         if known is None:
             return
-        known = self.known_ports.save(self.settings.model, setting, known)
+        known = self.known_ports.save(self.settings.model, known)
         logger.info("Mount device: %s", known.link)
         mount_service.set_mount_port(known)
 
@@ -661,11 +662,22 @@ class MountControlIndi(MountControlBase):
         )
 
     def _connect_driver(self) -> bool:
-        """Configure the link and connect. With more than one possible USB
-        port, try them one after the other."""
+        """Configure the link and connect. With the USB port "auto", try
+        each possible port. The mount can have another device than the known
+        one."""
         if not self._configure_connection():
             return False
         while not self._connect_port():
+            if self._used_known_port:
+                self._used_known_port = False
+                port = str(
+                    self.client.get_value(self.device or "", "DEVICE_PORT", "PORT")
+                )
+                self._other_ports = [
+                    other
+                    for other in self.port_search.find(self._check_interrupt)
+                    if os.path.realpath(other) != os.path.realpath(port)
+                ]
             if not self._other_ports:
                 self.warn(_("Mount not found"))
                 return False
@@ -795,6 +807,7 @@ class MountControlIndi(MountControlBase):
         each connect."""
         assert self.device is not None
         self._other_ports = []
+        self._used_known_port = False
         # The driver defines its connection properties a moment after
         # DRIVER_INFO. Drivers without a connection plugin have none.
         self._wait_property("CONNECTION_MODE", CONNECTION_MODE_WAIT_S)
@@ -836,19 +849,19 @@ class MountControlIndi(MountControlBase):
         """The serial port of this connect. Wait up to port_wait_s until the
         port exists and PiFinder can open it. At the end of the wait, return
         the port also when it cannot open: the driver then reports why.
-        None when the search finds no port.
 
-        The mount device of an earlier connect comes first. If it does not
+        A port that the user selected is the only port. For "auto", the
+        mount device of an earlier connect comes first. If it does not
         appear in this time, search the other devices, for example for a
-        new USB adapter."""
+        new USB adapter. None when the search finds no port."""
         known = self._known_port()
-        search = uses_known_port(self.settings.usb_port)
         end = time.monotonic() + self.port_wait_s
         waiting = False
         while True:
             last = time.monotonic() >= end
             port = known.find() if known is not None else None
-            if port is None and not search:
+            self._used_known_port = port is not None
+            if self.port != AUTO_PORT:
                 port = self.port
             elif port is None and (known is None or last):
                 port = self._search_port()
@@ -869,7 +882,7 @@ class MountControlIndi(MountControlBase):
     def _search_port(self) -> Optional[str]:
         """The best port of the search (port_search.py), and gpsd closes it.
         _other_ports gets the other ports."""
-        ports = self.port_search.find(self.port, self._check_interrupt)
+        ports = self.port_search.find(self._check_interrupt)
         self._other_ports = ports[1:]
         if not ports:
             return None

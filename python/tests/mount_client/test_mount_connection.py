@@ -12,6 +12,7 @@ from unittest.mock import Mock
 import jinja2
 import pytest
 
+from PiFinder.mount_client.known_port import KnownPort
 from PiFinder.mount_client import indi_drivers
 
 from PiFinder.mount_client import settings as mount_settings
@@ -1355,11 +1356,9 @@ def _set_ports(client):
     return [c[2]["PORT"] for c in client.sent if c[1] == "DEVICE_PORT"]
 
 
-@pytest.mark.parametrize("setting", ["auto", "/dev/ttyUSB0"])
-def test_connect_uses_the_port_of_the_search(monkeypatch, setting):
-    """Also with a port number: that device can be the GPS."""
+def test_connect_uses_the_port_of_the_search(monkeypatch):
     client = FakeClient(TCP_DRIVER)
-    mount = _mount(client, "usb", port=setting)
+    mount = _mount(client, "usb", port="auto")
     mount.port_wait_s = 0.0
     released = _search_finds(mount, monkeypatch, "/dev/ttyUSB1")
     assert mount._configure_connection()
@@ -1367,14 +1366,32 @@ def test_connect_uses_the_port_of_the_search(monkeypatch, setting):
     assert released == ["/dev/ttyUSB1"]
 
 
-def test_connect_does_not_search_with_a_device_link(monkeypatch):
+@pytest.mark.parametrize("selected", ["/dev/ttyUSB0", DEVICE_LINK])
+def test_a_selected_port_is_the_only_port(monkeypatch, selected):
+    """No search, no remembered device and no other port, also when the
+    mount does not reply."""
     client = FakeClient(TCP_DRIVER)
-    mount = _mount(client, "usb", port=DEVICE_LINK)
-    mount.port_wait_s = 0.0
+    mount = _mount(client, "usb", port=selected)
     _search_finds(mount, monkeypatch, "/dev/ttyUSB1")
-    assert mount._configure_connection()
-    assert _set_ports(client) == [DEVICE_LINK]
+    mount.known_ports.save("SAL-33", KnownPort(by_id="/dev/serial/by-id/usb-B"))
+    mount._connect_port = lambda: False
+    assert not mount._connect_driver()
+    assert _set_ports(client) == [selected]
     mount.port_search.find.assert_not_called()
+
+
+def test_connect_tries_the_other_ports_after_the_known_port(monkeypatch, tmp_path):
+    """The user connected the mount to another USB adapter."""
+    known = tmp_path / "ttyUSB0"
+    known.touch()
+    client = FakeClient(TCP_DRIVER)
+    client.get_value = lambda *_a: str(known)
+    mount = _mount(client, "usb", port="auto")
+    mount._known_port = lambda: KnownPort(by_id=str(known))
+    _search_finds(mount, monkeypatch, str(known), "/dev/ttyUSB1")
+    mount._connect_port = lambda: _set_ports(client)[-1] == "/dev/ttyUSB1"
+    assert mount._connect_driver()
+    assert _set_ports(client) == [str(known), "/dev/ttyUSB1"]
 
 
 def test_connect_without_a_port_fails(monkeypatch):
@@ -1405,7 +1422,6 @@ def test_connect_waits_for_a_late_port(monkeypatch):
     waits for its port, then sets it."""
     client = FakeClient(TCP_DRIVER)
     mount = _mount(client, "usb", port="/dev/ttyUSB0")
-    _search_finds(mount, monkeypatch, "/dev/ttyUSB0")
     mount.port_wait_s = 2.0
     checks = []
 
@@ -1423,7 +1439,6 @@ def test_connect_waits_for_a_late_port(monkeypatch):
 def test_a_stop_ends_the_wait_for_the_port(monkeypatch):
     client = FakeClient(TCP_DRIVER)
     mount = _mount(client, "usb", port="/dev/ttyUSB0")
-    _search_finds(mount, monkeypatch, "/dev/ttyUSB0")
     mount.port_wait_s = 5.0
     monkeypatch.setattr(mountcontrol_indi.os, "access", lambda path, mode: False)
     monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)

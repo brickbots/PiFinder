@@ -119,13 +119,11 @@ def test_gpsd_closes_the_mount_port(tmp_path):
 
 
 def test_gpsd_keeps_the_devices_until_the_search(tmp_path):
-    """With "auto" or a port number, the connect finds the mount. The
-    device can be a GPS."""
+    """With "auto", the connect finds the mount. The device can be a GPS."""
     markers = tmp_path / "markers"
     markers.mkdir()
     run = FakeRun()
-    for setting in ("auto", "/dev/ttyUSB0"):
-        mount_service.apply(True, setting, markers, run, lambda: [str(tmp_path)])
+    mount_service.apply(True, "auto", markers, run, lambda: [str(tmp_path)])
     assert run.removed == []
 
 
@@ -139,7 +137,7 @@ def test_no_gpsd_command_for_a_missing_port(tmp_path):
 def test_a_failed_gpsd_command_still_starts_indiserver(tmp_path):
     markers = tmp_path / "markers"
     markers.mkdir()
-    device = tmp_path / "usb-A"
+    device = tmp_path / "ttyUSB0"
     device.touch()
     calls = []
 
@@ -165,11 +163,10 @@ def test_the_known_mount_frees_the_other_devices(tmp_path):
     link.symlink_to(mount)
     known = KnownPort(by_id=str(link))
     both = [str(mount), str(gps)]
-    for setting in ("auto", str(gps)):
-        run = FakeRun()
-        mount_service.apply(True, setting, markers, run, lambda: both, known)
-        assert run.removed == [str(mount)]
-        assert _markers(markers)["usb"] == f"{link}\n"
+    run = FakeRun()
+    mount_service.apply(True, "auto", markers, run, lambda: both, known)
+    assert run.removed == [str(mount)]
+    assert _markers(markers)["usb"] == f"{link}\n"
     # The mount is not plugged in: gpsd keeps the only device.
     link.unlink()
     run = FakeRun()

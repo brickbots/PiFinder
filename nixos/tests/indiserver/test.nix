@@ -40,7 +40,7 @@ let
     import logging
     from PiFinder.mount_client.port_search import PortSearch
     logging.basicConfig(level=logging.INFO)
-    print(*PortSearch().find("auto"))
+    print(*PortSearch().find())
     '
   '';
   fakeDevice = pkgs.writeShellScript "fake-pifinder-device" ''

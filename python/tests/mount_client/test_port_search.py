@@ -105,7 +105,6 @@ class Bench:
         self.kinds = {str(path / name): kind for name, kind in kinds.items()}
         for port in self.kinds:
             open(port, "w").close()
-        self.path = path
         self.held = {str(path / name) for name in held}
         self.listened = []
         self.search = PortSearch(
@@ -128,10 +127,8 @@ class Bench:
     def give(self, port):
         self.held.add(port)
 
-    def find(self, setting="auto", **kwargs):
-        if setting != "auto":
-            setting = str(self.path / setting)
-        return [os.path.basename(p) for p in self.search.find(setting, **kwargs)]
+    def find(self, **kwargs):
+        return [os.path.basename(p) for p in self.search.find(**kwargs)]
 
     def gpsd(self):
         return sorted(os.path.basename(p) for p in self.held)
@@ -167,12 +164,6 @@ def test_another_device_gets_the_number_of_the_gps(tmp_path):
 def test_the_order_of_the_ports(tmp_path):
     bench = Bench(tmp_path, ttyUSB0=OTHER, ttyUSB1=SILENT, ttyUSB2=SILENT)
     assert bench.find() == ["ttyUSB1", "ttyUSB2", "ttyUSB0"]
-    assert bench.find("ttyUSB2") == ["ttyUSB2", "ttyUSB1", "ttyUSB0"]
-
-
-def test_the_port_of_the_setting_is_a_gps(tmp_path):
-    bench = Bench(tmp_path, ttyUSB0=GPS, ttyUSB1=SILENT)
-    assert bench.find("ttyUSB0") == ["ttyUSB1"]
 
 
 def test_a_stop_gives_the_device_back_to_gpsd(tmp_path):

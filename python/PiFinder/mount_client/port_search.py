@@ -1,4 +1,4 @@
-"""Find the USB port of the mount among the USB serial devices.
+"""Find the USB port of the mount for the port setting "auto".
 
 A GPS receiver sends data each second. A mount sends nothing until it gets
 a command. PiFinder listens on each device and sends nothing. A device that
@@ -16,7 +16,7 @@ import tty
 from typing import Callable, Optional
 
 from PiFinder.mount_client import service
-from PiFinder.mount_client.settings import AUTO_PORT, auto_port_candidates
+from PiFinder.mount_client.settings import auto_port_candidates
 
 logger = logging.getLogger("MountControl.PortSearch")
 
@@ -143,17 +143,11 @@ class PortSearch:
         except OSError:
             return None
 
-    def find(self, setting: str, check: Callable[[], None] = lambda: None) -> list[str]:
-        """The ports that can be the mount, the best one first. A port
-        number of the setting comes first, then the silent devices."""
-        ports = self._candidates()
-        if setting != AUTO_PORT and os.path.exists(setting):
-            device = os.path.realpath(setting)
-            others = [p for p in ports if os.path.realpath(p) != device]
-            ports = [setting, *others]
+    def find(self, check: Callable[[], None] = lambda: None) -> list[str]:
+        """The ports that can be the mount, the silent devices first."""
         silent: list[str] = []
         talking: list[str] = []
-        for port in ports:
+        for port in self._candidates():
             kind = self._identify(os.path.realpath(port), check)
             logger.info("USB serial device %s: %s", port, kind)
             if kind != GPS:

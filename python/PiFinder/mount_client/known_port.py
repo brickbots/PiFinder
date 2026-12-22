@@ -1,25 +1,22 @@
 """The USB device of the mount, remembered after a good connect.
 
-The port settings "auto" and /dev/ttyUSBn do not name one device. "auto" is
-not clear when a second USB serial device is plugged in, and the ttyUSB
-numbers can change at boot. After a good connect, PiFinder stores the
-/dev/serial links of the mount port. The next connect uses that device, and
-the udev rule keeps gpsd off only that device (service.py).
+Only for the port setting "auto". A port that the user selects is used as it
+is. After a good connect, PiFinder stores the /dev/serial links of the mount
+port. The next connect uses that device first, and the udev rule keeps gpsd
+off only that device (service.py).
 
-The device belongs to one mount model and one port setting: after a change
-of one of them, PiFinder finds the mount port again (port_search.py).
+The device belongs to one mount model: after a change of the model, PiFinder
+finds the mount port again (port_search.py).
 """
 
 import json
 import logging
 import os
-import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Optional
 
 from PiFinder.mount_client.settings import (
-    AUTO_PORT,
     BY_ID_DIR,
     DEV_GLOBS,
     PORT_RE,
@@ -31,7 +28,6 @@ logger = logging.getLogger("MountControl.KnownPort")
 
 FILE_NAME = "mount_usb_port.json"
 BY_PATH_DIR = "/dev/serial/by-path"
-_NUMBERED_RE = re.compile(r"^/dev/tty(USB|ACM)[0-9]+$")
 
 
 @dataclass(frozen=True)
@@ -69,13 +65,6 @@ class KnownPort:
             if device not in linked:
                 return self.by_path
         return self.by_id
-
-
-def uses_known_port(port: Optional[str]) -> bool:
-    """True for a port setting that does not name one device."""
-    return port is not None and (
-        port == AUTO_PORT or _NUMBERED_RE.match(port) is not None
-    )
 
 
 def identify(
@@ -118,12 +107,10 @@ class KnownPortStore:
             return {}
         return data if isinstance(data, dict) else {}
 
-    def load(self, model: str, port: Optional[str]) -> Optional[KnownPort]:
-        """The known port of this model and port setting."""
-        if not uses_known_port(port):
-            return None
+    def load(self, model: str) -> Optional[KnownPort]:
+        """The known port of this model."""
         data = self._read()
-        if (data.get("model"), data.get("port")) != (model, port):
+        if data.get("model") != model:
             return None
         by_id, by_path = data.get("by_id"), data.get("by_path")
         if not isinstance(by_id, str) or not isinstance(by_path, str):
@@ -134,15 +121,15 @@ class KnownPortStore:
             return None
         return KnownPort(by_id, by_path, data.get("shared_id") is True)
 
-    def save(self, model: str, port: str, known: KnownPort) -> KnownPort:
+    def save(self, model: str, known: KnownPort) -> KnownPort:
         """Store the known port and return it. In the same USB socket,
         ``shared_id`` stays set when the other device is unplugged."""
-        old = self.load(model, port)
+        old = self.load(model)
         if old is not None and old.link == old.by_path == known.by_path:
             known = KnownPort(known.by_id, known.by_path, True)
         if known == old:
             return known
-        data = {"model": model, "port": port, **asdict(known)}
+        data = {"model": model, **asdict(known)}
         if self.path is None:
             self._memory = data
             return known

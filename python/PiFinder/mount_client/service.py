@@ -27,7 +27,7 @@ import subprocess
 from pathlib import Path
 from typing import Callable, Optional
 
-from PiFinder.mount_client.known_port import KnownPort, uses_known_port
+from PiFinder.mount_client.known_port import KnownPort
 from PiFinder.mount_client.settings import AUTO_PORT, auto_port_candidates
 
 logger = logging.getLogger("MountControl.Service")
@@ -153,10 +153,10 @@ def apply(
     mount port with a USB connection, else None. Does nothing where the
     marker directory does not exist (not the NixOS image).
 
-    ``known`` is the mount device of an earlier connect with these
-    settings. Then the marker holds its link. gpsd closes the known device,
-    or the port of the setting if that names one device. For the other
-    settings, the connect finds the port (port_search.py).
+    gpsd closes the port that the user selected. With the port "auto",
+    ``known`` is the mount device of an earlier connect: the marker holds
+    its link, and gpsd closes it. Without a known device, the connect finds
+    the port (port_search.py).
 
     Return the devices that were a mount port and are not now, without the
     known mount. One of them can be a GPS. ``candidates`` gives the devices
@@ -172,7 +172,7 @@ def apply(
     changed = _set_marker(usb_file, new_port)
     found = known.find() if known is not None else None
     mount = {os.path.realpath(found)} if found is not None else set()
-    if known is None and not uses_known_port(new_port):
+    if known is None and new_port != AUTO_PORT:
         mount = _devices(new_port, candidates)
     if new_port is not None:
         for device in sorted(mount):

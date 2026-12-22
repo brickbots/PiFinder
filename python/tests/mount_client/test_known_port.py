@@ -97,22 +97,20 @@ def test_a_second_adapter_with_the_same_name_later(usb):
 LINKS = KnownPort("/dev/serial/by-id/usb-A", "/dev/serial/by-path/s1")
 
 
-def test_the_store_belongs_to_one_model_and_setting(tmp_path):
+def test_the_store_belongs_to_one_model(tmp_path):
     path = tmp_path / "port.json"
-    KnownPortStore(path).save("OnStep", "auto", LINKS)
+    KnownPortStore(path).save("OnStep", LINKS)
     store = KnownPortStore(path)
-    assert store.load("OnStep", "auto") == LINKS
-    assert store.load("SAL-33", "auto") is None
-    assert store.load("OnStep", "/dev/ttyUSB0") is None
-    assert store.load("OnStep", None) is None
+    assert store.load("OnStep") == LINKS
+    assert store.load("SAL-33") is None
 
 
 def test_the_shared_name_stays_in_the_store():
     store = KnownPortStore()
     # The other device has the by-id link.
-    store.save("OnStep", "auto", KnownPort("", LINKS.by_path, True))
+    store.save("OnStep", KnownPort("", LINKS.by_path, True))
     # The other device is unplugged: the mount gets the by-id link.
-    assert store.save("OnStep", "auto", LINKS).link == LINKS.by_path
+    assert store.save("OnStep", LINKS).link == LINKS.by_path
 
 
 @pytest.mark.parametrize(
@@ -120,17 +118,17 @@ def test_the_shared_name_stays_in_the_store():
     [
         "no json",
         "[]",
-        '{"model": "OnStep", "port": "auto"}',
-        '{"model": "OnStep", "port": "auto", "by_id": "/etc/x", "by_path": ""}',
+        '{"model": "OnStep"}',
+        '{"model": "OnStep", "by_id": "/etc/x", "by_path": ""}',
     ],
 )
 def test_a_bad_file_gives_no_port(tmp_path, text):
     path = tmp_path / "port.json"
     path.write_text(text)
-    assert KnownPortStore(path).load("OnStep", "auto") is None
+    assert KnownPortStore(path).load("OnStep") is None
 
 
-def _control(setting="/dev/ttyUSB0"):
+def _control(setting="auto"):
     mount = control_indi.MountControlIndi(
         Mock(),
         Mock(),
@@ -158,7 +156,7 @@ def test_a_connect_uses_the_known_device(tmp_path):
 
 @pytest.mark.parametrize(
     "setting, stored",
-    [("auto", True), ("/dev/ttyUSB0", True), (LINKS.by_id, False)],
+    [("auto", True), ("/dev/ttyUSB0", False), (LINKS.by_id, False)],
 )
 def test_a_good_connect_stores_the_device(monkeypatch, setting, stored):
     marker = Mock()

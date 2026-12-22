@@ -35,8 +35,8 @@ home WiFi for updates.
 USB
    Connect a USB cable from the mount controller to the PiFinder.  The port is
    **Auto** by default: the PiFinder finds the USB device of the mount itself, also
-   when a USB GPS is plugged in.  You can also select a port.  The PiFinder then tries
-   that port first.  It is usually ``/dev/ttyUSB0`` (most USB-serial cables and ESP32
+   when a USB GPS is plugged in.  You can also select a port.  The PiFinder then uses
+   only that port.  It is usually ``/dev/ttyUSB0`` (most USB-serial cables and ESP32
    boards) or ``/dev/ttyACM0`` (boards with native USB, such as a Teensy).  OnStep
    uses 9600 baud.
 
@@ -625,14 +625,19 @@ Troubleshooting
    connects again.  Check the mount position before the next goto.
 
 A USB GPS and a USB mount at the same time
-   You can plug in both.  At the first connect, the PiFinder listens on each USB-serial
-   device for a few seconds.  A GPS sends data all the time, and a mount does not.  The
+   You can plug in both.  Use the port **Auto**.  At the first connect, the PiFinder
+   listens on each USB-serial device for a few seconds.  A GPS sends data all the time, and a mount does not.  The
    GPS software gets the GPS.  The PiFinder tries the other devices until the mount
    replies.  The built-in GPS of the PiFinder is not affected.
 
    After a good connect, the PiFinder remembers the USB device of the mount.  It uses
-   that device again, also when the numbers ``ttyUSB0`` and ``ttyUSB1`` change.  With
-   a new cable or adapter, the PiFinder searches again.
+   that device again, also when the numbers ``ttyUSB0`` and ``ttyUSB1`` change.  If
+   the mount is not on that device, the PiFinder searches again.
+
+   If you select a port, the PiFinder uses only that port and does not search.  The
+   numbers ``ttyUSB0`` and ``ttyUSB1`` can change when two devices are plugged in.
+   Then use **Auto**, or select the ``/dev/serial/by-id/...`` link of the mount on the
+   web page.
 
    If the mount and the GPS have two adapters with the same name, keep each one in its
    own USB socket.  If a USB GPS gives no position, check that it has power and sends
