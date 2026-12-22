@@ -11,6 +11,7 @@ import quaternion
 import PiFinder.pointing_model.quaternion_transforms as qt
 from PiFinder.integrator import _update_imu_rotation
 from PiFinder.pointing_model.imu_camera_angle import (
+    BLEND_STEP,
     MAX_PUSHES,
     MIN_PROOF,
     ImuCameraAngle,
@@ -78,14 +79,14 @@ def off_deg(angle, device):
 def test_learns_the_rotation_of_the_device():
     angle, device = ImuCameraAngle(FIXED), Device()
     assert off_deg(angle, device) == pytest.approx(3.95, abs=0.05)
-    feed(angle, device, 20, noise_deg=0.3)
+    feed(angle, device, 25, noise_deg=0.3)
     assert angle.in_use()
     assert off_deg(angle, device) < 0.6
 
 
 def test_the_position_after_a_push_is_better():
     angle, device = ImuCameraAngle(FIXED), Device()
-    feed(angle, device, 15, noise_deg=0.2)
+    feed(angle, device, 25, noise_deg=0.2)
     fixed, learned = ImuDeadReckoning("left"), ImuDeadReckoning("left")
     learned.q_imu2cam = angle.rotation()
     camera, imu, _when = device.solve()
@@ -114,8 +115,18 @@ def test_not_in_use_before_the_proof():
     feed(angle, device, MIN_PROOF)
     assert not angle.in_use()
     assert angle.rotation() == FIXED
-    feed(angle, device, 1)
-    assert angle.in_use()
+
+
+def test_the_correction_blends_in_slowly():
+    angle, device = ImuCameraAngle(FIXED), Device()
+    weights = []
+    for _push in range(25):
+        feed(angle, device, 1)
+        weights.append(angle.weight)
+    assert max(np.diff(weights)) <= BLEND_STEP + 1e-9
+    assert weights[-1] == 1.0
+    half = weights.index(next(w for w in weights if w >= 0.45))
+    assert MIN_PROOF < half < 15
 
 
 def test_a_device_without_an_error_keeps_the_fixed_rotation():
@@ -131,7 +142,7 @@ def test_a_bad_imu_does_not_get_worse(noise):
     for seed in range(20):
         angle, device = ImuCameraAngle(FIXED), Device([0.0, 0.0, 0.0], seed)
         for _push in range(40):
-            used += angle.in_use()
+            used += angle.weight
             pushes += 1
             feed(angle, device, 1, noise_deg=noise)
     assert used / pushes < 0.02
@@ -169,7 +180,7 @@ def test_learns_again_after_the_camera_turned():
     angle, device = ImuCameraAngle(FIXED), Device()
     feed(angle, device, 30, noise_deg=0.2)
     device.real = FIXED * quaternion.from_rotation_vector(np.radians([0.4, 2.0, 0.5]))
-    feed(angle, device, 40, noise_deg=0.2)
+    feed(angle, device, 60, noise_deg=0.2)
     assert angle.in_use()
     assert off_deg(angle, device) < 0.6
     assert angle.pushes == MAX_PUSHES
@@ -203,9 +214,10 @@ def test_no_push(case):
 def test_kept_for_the_next_night(tmp_path):
     path = tmp_path / "angle.json"
     angle, device = ImuCameraAngle(FIXED, "left", path), Device()
-    feed(angle, device, 20, noise_deg=0.2)
+    feed(angle, device, 25, noise_deg=0.2)
     again = ImuCameraAngle(FIXED, "left", path)
     assert again.in_use() and again.pushes == angle.pushes
+    assert again.weight == pytest.approx(angle.weight, abs=0.01)
     assert np.allclose(again.correction, angle.correction, atol=1e-4)
     # Another geometry does not use it.
     assert ImuCameraAngle(FIXED, "right", path).pushes == 0
@@ -217,8 +229,9 @@ def test_kept_for_the_next_night(tmp_path):
         "",
         "[]",
         "{}",
-        '{"key": "left", "pushes": [[1, 2]], "proof": []}',
-        '{"key": "left", "pushes": [[[1, 2, 3], [NaN, 1, 1]]], "proof": []}',
+        '{"key": "left", "weight": 1, "pushes": [[1, 2]], "proof": []}',
+        '{"key": "left", "pushes": [], "proof": []}',
+        '{"key": "left", "weight": 1, "pushes": [[[1, 2, 3], [NaN, 1, 1]]], "proof": []}',
     ],
 )
 def test_a_bad_file_gives_the_fixed_rotation(tmp_path, text):
@@ -240,7 +253,7 @@ def test_a_file_that_cannot_be_written(tmp_path):
 
 def test_replay_and_simulator_use_the_fixed_rotation():
     angle, device = ImuCameraAngle(FIXED), Device()
-    feed(angle, device, 20)
+    feed(angle, device, 25)
     reckoner = ImuDeadReckoning("left")
     pushes = angle.pushes
 

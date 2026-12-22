@@ -21,9 +21,10 @@ A wrong rotation makes the position worse, so there are four checks:
   has a wrong IMU sample or a wrong solve, and does not count (_same_size).
 * The fit starts from the fixed rotation, and one bad push has little weight.
 * A correction above MAX_CORRECTION_DEG is not in use.
-* The correction predicts each push before it learns from it. It is in use
-  only when it was clearly better than the fixed rotation (in_use). A
-  correction that gets worse stops after some pushes.
+* The correction predicts each push before it learns from it. The errors of
+  these predictions are the proof. PiFinder starts with the fixed rotation and
+  blends the correction in slowly, as far as the proof goes (_proven_part). A
+  correction that gets worse stops at once.
 
 See docs/adr/0063-learn-the-imu-to-camera-rotation.md.
 """
@@ -61,16 +62,18 @@ PUSH_NOISE_PART = 0.01
 SIZE_NOISE_DEG = 1.0
 SIZE_NOISE_PART = 0.1
 MAX_CORRECTION_DEG = 10.0
-# The correction must be better in the last PROOF_PUSHES, or in all when there
-# are fewer, but not fewer than MIN_PROOF.
+# The proof is over the last PROOF_PUSHES, or over all when there are fewer, but
+# not fewer than MIN_PROOF.
 PROOF_PUSHES = 30
-MIN_PROOF = 10
-# It must decrease the typical error to this part or less.
-PROOF_PART = 0.9
-# The mean gain must be this number of times its own uncertainty. One push
-# counts for PROOF_CLIP_DEG at most.
-PROOF_SURE = 2.5
+MIN_PROOF = 5
+# The mean gain, as a number of times its own uncertainty: the blend starts at
+# SURE_START and is complete at SURE_FULL. One push counts for PROOF_CLIP_DEG
+# at most.
+SURE_START = 1.5
+SURE_FULL = 3.0
 PROOF_CLIP_DEG = 2.0
+# The blend grows by this part for each push.
+BLEND_STEP = 0.1
 # The gain over this number of the last pushes must not be negative.
 STOP_PUSHES = 4
 
@@ -157,6 +160,8 @@ class ImuCameraAngle:
         # The errors of the last pushes (degrees): fixed, with correction.
         self._proof: list[tuple[float, float]] = []
         self.correction = np.zeros(3)
+        # The part of the correction in use, from 0 to 1.
+        self.weight = 0.0
         self._last: Optional[tuple] = None
         self._rest: Optional[tuple] = None
         self._load()
@@ -169,30 +174,33 @@ class ImuCameraAngle:
         return math.degrees(float(np.linalg.norm(self.correction)))
 
     def in_use(self) -> bool:
-        """The correction is proven: see the checks at the top."""
-        if len(self._proof) < MIN_PROOF:
-            return False
-        if self.correction_deg() > MAX_CORRECTION_DEG:
-            return False
-        fixed, corrected = np.array(self._proof).T
-        gain = np.clip(fixed - corrected, -PROOF_CLIP_DEG, PROOF_CLIP_DEG)
-        uncertainty = np.std(gain, ddof=1) / math.sqrt(len(gain))
-        return bool(
-            np.median(corrected) <= PROOF_PART * np.median(fixed)
-            and np.mean(corrected < fixed) > 0.5
-            and np.mean(gain) > PROOF_SURE * uncertainty
-            # The large errors must not grow either.
-            and np.percentile(corrected, 80) <= np.percentile(fixed, 80)
-            and np.sum(gain[-STOP_PUSHES:]) > 0.0
-        )
+        return self.weight > 0.0
 
     def rotation(self) -> quaternion.quaternion:
-        """The IMU to camera rotation to use now."""
+        """The IMU to camera rotation to use now: the fixed one, with the
+        part ``weight`` of the correction."""
         if not self.in_use():
             return self.fixed
         return (
-            self.fixed * quaternion.from_rotation_vector(self.correction)
+            self.fixed * quaternion.from_rotation_vector(self.weight * self.correction)
         ).normalized()
+
+    def _proven_part(self) -> float:
+        """The part of the correction (0 to 1) that the last pushes prove."""
+        if len(self._proof) < MIN_PROOF:
+            return 0.0
+        if self.correction_deg() > MAX_CORRECTION_DEG:
+            return 0.0
+        fixed, corrected = np.array(self._proof).T
+        gain = np.clip(fixed - corrected, -PROOF_CLIP_DEG, PROOF_CLIP_DEG)
+        # The gain got negative, or the large errors grew.
+        if np.sum(gain[-STOP_PUSHES:]) <= 0.0:
+            return 0.0
+        if np.percentile(corrected, 80) > np.percentile(fixed, 80):
+            return 0.0
+        uncertainty = float(np.std(gain, ddof=1)) / math.sqrt(len(gain))
+        sure = float(np.mean(gain)) / max(uncertainty, 1e-9)
+        return min(1.0, max(0.0, (sure - SURE_START) / (SURE_FULL - SURE_START)))
 
     def observe(
         self,
@@ -247,7 +255,6 @@ class ImuCameraAngle:
                 math.degrees(float(np.linalg.norm(imu))),
             )
             return False
-        was_in_use = self.in_use()
         fixed = push_error_deg(np.zeros(3), camera, imu)
         corrected = push_error_deg(self.correction, camera, imu)
         if self._pushes:
@@ -257,19 +264,16 @@ class ImuCameraAngle:
             np.array([push[0] for push in self._pushes]),
             np.array([push[1] for push in self._pushes]),
         )
+        self.weight = min(self.weight + BLEND_STEP, self._proven_part())
         logger.info(
-            "Push of %.1f°: error %.2f° fixed, %.2f° corrected. Correction %.1f°, %s",
+            "Push of %.1f°: error %.2f° fixed, %.2f° corrected. "
+            "Correction %.1f°, %.0f %% in use",
             math.degrees(float(np.linalg.norm(camera))),
             fixed,
             corrected,
             self.correction_deg(),
-            "in use" if self.in_use() else "not in use",
+            100.0 * self.weight,
         )
-        if was_in_use != self.in_use():
-            logger.info(
-                "IMU to camera rotation: %s",
-                "learned" if self.in_use() else "fixed",
-            )
         self._save()
         return True
 
@@ -282,6 +286,7 @@ class ImuCameraAngle:
                 return
             pushes = np.array(data["pushes"], dtype=float).reshape(-1, 2, 3)
             proof = np.array(data["proof"], dtype=float).reshape(-1, 2)
+            weight = float(data["weight"])
             if not (np.all(np.isfinite(pushes)) and np.all(np.isfinite(proof))):
                 raise ValueError("not a number")
         except FileNotFoundError:
@@ -295,12 +300,15 @@ class ImuCameraAngle:
             self.correction = fit_correction(
                 pushes[-MAX_PUSHES:, 0], pushes[-MAX_PUSHES:, 1]
             )
+        # Not more than the pushes in the file prove.
+        self.weight = min(max(weight, 0.0), self._proven_part())
 
     def _save(self) -> None:
         if self.path is None:
             return
         data = {
             "key": self.key,
+            "weight": round(self.weight, 3),
             "pushes": [
                 [np.round(camera, 6).tolist(), np.round(imu, 6).tolist()]
                 for camera, imu in self._pushes
