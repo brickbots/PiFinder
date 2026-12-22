@@ -550,6 +550,24 @@ def test_resync_does_not_replay_valid_elements_before_bad_xml(
     assert len([e for e in seen if e[0] == "message"]) == 2
 
 
+@pytest.mark.unit
+def test_bytes_that_are_not_xml_text_do_not_stop_the_stream(
+    server: FakeIndiServer, client: IndiClient
+) -> None:
+    """An OnStep text with the LX200 degree sign (0xDF) or a control byte
+    arrives with U+FFFD, and so do the elements after it."""
+    server.send(b'<message device="Mount" message="Lat +50\xdf52 \x06 ok"/>')
+    # A degree sign in UTF-8, split over two recv calls.
+    server.send(b'<message device="Mount" message="Alt 10\xc2')
+    time.sleep(0.1)
+    server.send(b'\xb0"/><message device="Mount" message="after"/>')
+    assert client.wait_for(lambda: len(client.messages("Mount")) >= 3, 2.0)
+    msgs = client.messages("Mount")
+    assert msgs[0].endswith("Lat +50�52 � ok")
+    assert msgs[1].endswith("Alt 10°")
+    assert msgs[2].endswith("after")
+
+
 # Integration test with a real indiserver and the telescope simulator.
 
 SIMULATOR = "Telescope Simulator"

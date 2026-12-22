@@ -44,8 +44,9 @@ class DebugDump:
         # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
         uid = str(uuid.uuid1()).split("-")[0]
 
-        # wait two seconds for any vibration from
-        # pressing the button to pass.
+        # Wait three seconds, so that the vibration of the key press can
+        # pass before the image. The loop waits too, on purpose: a key of
+        # the wait runs on the next pass.
         menu_manager.message("Saving: 2", 1)
         time.sleep(1)
         menu_manager.message("Saving: 1", 1)
@@ -74,7 +75,7 @@ class DebugDump:
             with open(f"{dump_dir}/{uid}_solution.dbg", "w") as f:
                 f.write(str(debug_solution))
 
-            with open(f"{dump_dir}/{uid}_location.dgb", "w") as f:
+            with open(f"{dump_dir}/{uid}_location.dbg", "w") as f:
                 f.write(str(debug_location))
 
             if debug_dt is not None:

@@ -351,12 +351,40 @@ it is kept current by the people who run it. What a Track A release manager need
 2.6.4 is the first Pi OS release that can migrate a unit to NixOS (#657). From it on, a 2.x
 cut is also a release of the migration, so these belong to Track A.
 
-**The contract freezes when the release ships.** A unit on 2.6.4 reads the gate from
+**The contract freezes when the release ships.** A unit reads the gate from
 `migration_gate.json` on `release` (flag `nixos_migration`), finds its target in the update
-manifest (keys `migration_v2_url` and `migration_v2_sha256_url`, lists read in the order
+manifest (one key pair for each Pi OS release line, see the table; lists read in the order
 stable, beta, unstable), and expects one tarball layout. None of that can change for units
-on 2.6.4 after they have it. A change needs a new 2.x release that reads a new key.
+on a release after they have it. A change needs a new 2.x release that reads a new key.
 `nixos/RELEASE.md` holds the exact list. Read it before the cut, not after.
+
+| Pi OS release | Manifest keys it reads | State |
+|---|---|---|
+| 2.6.3 and older | `migration_url`, `migration_sha256_url` | Dead. Never write them. |
+| 2.6.4 | `migration_v2_url`, `migration_v2_sha256_url` | Dead from the 2.6.5 cut. Remove them. |
+| 2.6.5 | `migration_v3_url`, `migration_v3_sha256_url` | Current. The release workflow writes them. |
+
+**A dead key pair is how an old release is stopped.** A unit that finds no tarball under its
+keys does not offer the migration. It reads `version.txt` and offers the newest 2.x. So a
+unit on 2.6.4 must update to 2.6.5 before it can migrate, with the gate open or closed and
+with seven presses of SQUARE. The app treats a missing key, a `null` key and a missing
+entry the same: no tarball. No release fails on a manifest that lost keys.
+
+**Removing a key pair.** `update_manifest.py release` writes only the current pair. The
+entries that are in the manifest keep the pair they have, until this removes it:
+
+```bash
+git fetch origin nixos-manifest
+git checkout nixos-manifest
+python3 <path to main>/.github/scripts/update_manifest.py drop-keys \
+    --manifest update-manifest.json \
+    --key migration_v2_url --key migration_v2_sha256_url
+git commit -am "chore: remove the migration keys of 2.6.4" && git push
+```
+
+`drop-keys` accepts only the dead keys. A manifest without them stays as it is. Do this at
+the 2.6.5 cut, after a NixOS release with the current pair is in the manifest. Before that
+release exists, the removal stops each migration, also the one of a tester on 2.6.4.
 
 **Two names stay dead for ever.** 2.6.3 and older read the flag `nixos_for_everyone` and the
 manifest key `migration_url`, and then run an ext4 migration. Keep the flag `false` and never
@@ -381,12 +409,12 @@ After that the cache has deleted the system, and a migration fails at its first 
 - [ ] The change goes through `main` and a promotion when the trees match. If they don't, it
       is the one case for a pull request straight to `release`.
 
-One consequence to plan around. With the gate open, the Software screen on 2.6.4 or later
-offers the migration before it reads `version.txt`, and it never shows a release version. A
-later 2.x release cannot be offered in the app to those units while the gate is open. Units
-on 2.6.3 or older still read `version.txt`, so they update to the newest 2.x first and migrate
-second. This is from reading `ui/software.py`; nobody has tried it on a device yet. If a 2.x
-hotfix is needed after the gate opens, close the gate first.
+One consequence to plan around. With the gate open, the Software screen offers the migration
+before it reads `version.txt`. A unit on 2.6.4 that finds a tarball under its keys never
+shows a release version, so remove its key pair (above) before the gate opens. A unit on
+2.6.5 offers the migration one time for each visit of the screen. After Cancel it reads
+`version.txt` and offers a newer 2.x as usual. Units on 2.6.3 or older read `version.txt`, so
+they update to the newest 2.x first and migrate second.
 
 ### Decided for 2.6.4 (2026-11-16)
 

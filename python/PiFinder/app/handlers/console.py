@@ -29,7 +29,9 @@ DEGRADED_MESSAGES = {
 # Seconds on screen of a [kind, text] console message, by kind.
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
 
-# Seconds on screen of a DEGRADED_OPS warning. The loop waits as long.
+# Seconds on screen of a DEGRADED_OPS warning. The handler reads no other
+# console message as long, so the next warning or status message does not
+# replace it. The rest of the loop runs.
 DEGRADED_SECONDS = 5
 
 
@@ -55,8 +57,9 @@ class ConsoleHandler:
     """Takes one message from the console queue each pass.
 
     A [kind, text] list or tuple is a status message. "DEGRADED_OPS <part>"
-    shows a warning and waits DEGRADED_SECONDS. Other text goes to the
-    console. With an empty queue the pass waits for the frame rate.
+    shows a warning, and the next message waits DEGRADED_SECONDS. Other text
+    goes to the console. A message of another type goes to the log only. With an empty
+    queue the pass waits for the frame rate.
     `snapshot` gives the shared state snapshot of the current frame.
     """
 
@@ -71,17 +74,25 @@ class ConsoleHandler:
         self.menu_manager = menu_manager
         self.console = console
         self.snapshot = snapshot
+        # The time.monotonic() at which a DEGRADED_OPS warning ends.
+        self.hold_until = 0.0
 
     def tick(self) -> None:
+        if time.monotonic() < self.hold_until:
+            sleep_for_framerate(self.snapshot())
+            return
         try:
             console_msg = self.console_queue.get(block=False)
-            if isinstance(console_msg, (list, tuple)):
+            if isinstance(console_msg, (list, tuple)) and len(console_msg) >= 2:
                 show_status_message(self.menu_manager, self.console, console_msg)
+            elif not isinstance(console_msg, str):
+                # A fault in a child process must not stop the UI.
+                logger.warning("Skipped a console message: %r", console_msg)
             elif console_msg.startswith("DEGRADED_OPS"):
                 self.menu_manager.message(
                     degraded_message(console_msg), DEGRADED_SECONDS
                 )
-                time.sleep(DEGRADED_SECONDS)
+                self.hold_until = time.monotonic() + DEGRADED_SECONDS
             else:
                 self.console.write(console_msg)
         except queue.Empty:

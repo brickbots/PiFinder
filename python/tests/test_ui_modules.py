@@ -484,10 +484,9 @@ def catalogs(_sandbox_data_dir, _no_comet_download) -> Iterator[Catalogs]:
     """Build the real catalogs once from the bundled DB.
 
     Teardown stops the perpetual catalog timers. The planet and comet catalogs
-    run a self-rescheduling, *non-daemon* threading.Timer (via TimerMixin);
-    left running they keep the interpreter alive at shutdown,
-    so `nox -s ui_tests` would never exit.
-    Stopping them on teardown lets the process end cleanly.
+    run a self-rescheduling threading.Timer (via TimerMixin). The timers are
+    daemon threads, so they do not keep the interpreter alive, but they would
+    run their tasks for the rest of the test session.
     """
     boot_state = SharedStateObj()
     boot_state.set_ui_state(UIState())

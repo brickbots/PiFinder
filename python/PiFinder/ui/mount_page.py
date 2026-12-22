@@ -34,6 +34,7 @@ from PiFinder.cat_images import cardinal_vectors
 from PiFinder.types.mount import (
     DISTANCE_PHASES,
     MountStatus,
+    compass_letter,  # noqa: F401 (the screens import it from here)
     format_distance,
     format_step,
     is_connected,  # noqa: F401 (the screens import it from here)
@@ -281,13 +282,6 @@ def sky_directions(
         key: (dx * n[0] + dy * n[1], dx * e[0] + dy * e[1])
         for key, (dx, dy) in ARROW_KEYS.items()
     }
-
-
-def compass_letter(north: float, east: float) -> str:
-    """The compass point nearest to a (north, east) move."""
-    if abs(north) >= abs(east):
-        return _("N") if north > 0 else _("S")
-    return _("E") if east > 0 else _("W")
 
 
 @dataclass(frozen=True)

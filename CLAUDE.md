@@ -24,7 +24,9 @@ git remote set-head origin main
 
 **No tetra3 submodule on this branch.** Unlike upstream `main`, the solver
 (`cedar-solve`/Tetra3) is an ordinary uv dependency (pinned git rev in
-`python/pyproject.toml`), so worktrees need no `git submodule` step.
+`python/pyproject.toml`), so worktrees need no `git submodule` step. A new
+rev needs `uv lock` and a new source hash in `nixos/pkgs/cedar-solve-src.nix`
+(that file gives the procedure).
 
 ## Development Commands
 
@@ -112,8 +114,8 @@ When a `CONTEXT.md` defines a term, prefer that term over synonyms in code comme
 
 **Multi-Process Design:** PiFinder uses a process-based architecture where each major subsystem runs in its own process, communicating via queues and shared state objects:
 
-- **Main Process** (`main.py`) - UI event loop, menu system, user interaction
-- **Camera Process** - Image capture from various camera types (Pi, ASI, debug)
+- **Main Process** (`main.py` and the `PiFinder.app` package, ADR 0059) - UI event loop, menu system, user interaction. `main.py` reads the options and the log setup, `app/hardware.py` selects the hardware, `app/processes.py` holds the table of the child processes, and `app/app.py` runs the loop with the handlers of `app/handlers/`
+- **Camera Process** - Image capture from various camera types (Pi, debug)
 - **Solver Process** - Plate solving using Tetra3/Cedar libraries for star pattern recognition
 - **GPS Process** - Location/time via GPSD or UBlox direct interface
 - **IMU Process** - Motion tracking with BNO055 sensor
@@ -157,7 +159,7 @@ When a `CONTEXT.md` defines a term, prefer that term over synonyms in code comme
 - Display, camera, GPS, and solver parameters
 
 **Hardware Configuration:**
-- Camera selection: Pi Camera, ASI cameras, debug mode
+- Camera selection: Pi Camera, debug mode, no camera
 - Display type: OLED vs LCD with brightness/orientation settings
 - Input method: hardware keypad, local keyboard, web interface
 - GPS receiver: GPSD daemon vs direct UBlox protocol

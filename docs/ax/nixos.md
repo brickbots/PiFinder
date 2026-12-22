@@ -15,6 +15,16 @@ A PiFinder never builds. It downloads each store path from a binary cache, or it
 
 The server is a small VPS. It runs Attic, the differ and Caddy. The code and the NixOS modules of both services are in [mrosseel/pifinder-server](https://github.com/mrosseel/pifinder-server).
 
+A device names itself in the `User-Agent` of its requests, so the server logs can count upgrades and tell a device from a CI runner. The text has no device identifier.
+
+| Request | `User-Agent` ends with | Set in |
+|---|---|---|
+| An upgrade: Nix and the Python requests of the upgrade service | `PiFinder/<version>`, the version that the device upgrades from | `nixos_upgrade.identify_requests` |
+| The first-boot download of a migration | `PiFinder/migration` | `nix.settings.user-agent-suffix` in `nixos/device.nix` |
+| Each other Nix request of a device | `PiFinder` | `nix.settings.user-agent-suffix` in `nixos/services.nix` |
+
+Nix sends the same text to `cache.nixos.org`. The version is not in `nix.conf`, because a build does not know its own label: two labels can name one store path.
+
 ```mermaid
 flowchart LR
     subgraph CI[GitHub Actions]

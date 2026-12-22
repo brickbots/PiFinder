@@ -39,6 +39,8 @@ from PiFinder.app.backlight import Backlight
 from PiFinder.app.handlers.gps import apply_test_mode_gps
 from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.hardware import (
+    CAMERA_CHOICES,
+    KEYBOARD_CHOICES,
     HardwareProfile,
     HardwareSelectionError,
     select_hardware,
@@ -52,6 +54,8 @@ from PiFinder.app.startup import (
     StateManager,
     setup_dirs,
     show_rollback_notice,
+    start_profiling,
+    stop_profiling,
 )
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
@@ -86,7 +90,10 @@ def main(
     if not utils.acquire_single_instance_lock():
         return
 
-    # Start log consolidation process first.
+    # The log sink opens PiFinder_data/pifinder.log at its start, so the data
+    # folders come first. Then the log sink starts, before the other
+    # processes.
+    setup_dirs()
     log_helper.start()
 
     backlight = Backlight(
@@ -94,7 +101,6 @@ def main(
         profile.keypad_pwm_class,
     )
     display_device = backlight.display_device
-    setup_dirs()
 
     os_detail, platform, arch = utils.get_os_info()
     logger.info("PiFinder running on %s, %s, %s", os_detail, platform, arch)
@@ -185,158 +191,142 @@ def main(
                 sky_sim=sky_sim,
             )
         )
-        supervisor.start_all(console)
-        camera_image = shared_image()
+        # A fault from here on stops the started child processes, so they
+        # do not run on after the main process ends.
+        with supervisor.terminate_on_error():
+            supervisor.start_all(console)
+            camera_image = shared_image()
 
-        # Initialize Catalogs
-        console.write("   Catalogs")
-        logger.info("   Catalogs")
-        console.update()
+            # Initialize Catalogs
+            console.write("   Catalogs")
+            logger.info("   Catalogs")
+            console.update()
 
-        # Start profiling (uncomment to enable performance analysis; the
-        # functions are in PiFinder.app.startup)
-        # profiler, startup_profile_start = start_profiling()
+            # --profile-startup: profile the catalog and menu loading.
+            profiling = start_profiling() if profile_startup else None
 
-        # The UI thread waits for a shared-state answer many times per frame.
-        # After each wait it needs the GIL back, and a busy thread in this
-        # process (the catalog loader) keeps it for up to the switch
-        # interval. The 5 ms default cut the frame rate to a few FPS while
-        # catalogs loaded. All worker processes are already started, so this
-        # applies to the UI process only.
-        sys.setswitchinterval(UI_SWITCH_INTERVAL)
+            # The UI thread waits for a shared-state answer many times per frame.
+            # After each wait it needs the GIL back, and a busy thread in this
+            # process (the catalog loader) keeps it for up to the switch
+            # interval. The 5 ms default cut the frame rate to a few FPS while
+            # catalogs loaded. All worker processes are already started, so this
+            # applies to the UI process only.
+            sys.setswitchinterval(UI_SWITCH_INTERVAL)
 
-        # Open the catalogs (numpy columns, see catalog_arrays)
-        catalogs: Catalogs = CatalogBuilder().build(shared_state)
+            # Open the catalogs (numpy columns, see catalog_arrays)
+            catalogs: Catalogs = CatalogBuilder().build(shared_state)
 
-        # Establish the common catalog filter object
-        _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
-        _new_filter.load_from_config(cfg)
-        catalogs.set_catalog_filter(_new_filter)
-        console.write("   Menus")
-        console.update()
+            # Establish the common catalog filter object
+            _new_filter = CatalogFilter(shared_state=CurrentSnapshot())
+            _new_filter.load_from_config(cfg)
+            catalogs.set_catalog_filter(_new_filter)
+            console.write("   Menus")
+            console.update()
 
-        # Initialize menu manager
-        menu_manager = MenuManager(
-            display_device,
-            camera_image,
-            shared_state,
-            command_queues,
-            cfg,
-            catalogs,
-        )
+            # Initialize menu manager
+            menu_manager = MenuManager(
+                display_device,
+                camera_image,
+                shared_state,
+                command_queues,
+                cfg,
+                catalogs,
+            )
 
-        # Initialize power manager
-        power_manager = PowerManager(
-            cfg, shared_state, backlight, lambda: UIModule.snapshot.imu()
-        )
+            # Initialize power manager
+            power_manager = PowerManager(
+                cfg, shared_state, backlight, lambda: UIModule.snapshot.imu()
+            )
 
-        # Start main event loop
-        console.write("   Event Loop")
-        logger.info("   Event Loop")
-        console.update()
+            # Start main event loop
+            console.write("   Event Loop")
+            logger.info("   Event Loop")
+            console.update()
 
-        # Everything is constructed and the display is live: declare readiness
-        # to systemd. This is the health signal the boot watchdog keys off —
-        # a build that dies before this line never reports READY and fails its
-        # trial. No-op outside systemd (development runs).
-        utils.sd_notify("READY=1")
+            # Everything is constructed and the display is live: declare readiness
+            # to systemd. This is the health signal the boot watchdog keys off —
+            # a build that dies before this line never reports READY and fails its
+            # trial. No-op outside systemd (development runs).
+            utils.sd_notify("READY=1")
 
-        # Load the UI modules in the background. All child processes are
-        # forked now, so a background import cannot deadlock a child. A start
-        # before READY slows the catalog load, because both need the GIL.
-        lazy_import.preload(UI_PRELOAD_MODULES)
+            # Load the UI modules in the background. All child processes are
+            # forked now, so a background import cannot deadlock a child. A start
+            # before READY slows the catalog load, because both need the GIL.
+            lazy_import.preload(UI_PRELOAD_MODULES)
 
-        # Stop profiling (uncomment to analyze startup performance)
-        # stop_profiling(profiler, startup_profile_start)
+            if profiling is not None:
+                stop_profiling(*profiling)
 
-        # A pygame window gives its keys to the main loop, see
-        # docs/adr/0004-pygame-keyboard-in-main-loop.md.
-        pygame_input = PygameInput.for_display(
-            profile.display_hardware, queues.keyboard, display_device
-        )
+            # A pygame window gives its keys to the main loop, see
+            # docs/adr/0004-pygame-keyboard-in-main-loop.md.
+            pygame_input = PygameInput.for_display(
+                profile.display_hardware, queues.keyboard, display_device
+            )
 
-        # Start the recording only now: a child process forked after this
-        # keeps the ffmpeg pipe open, and the video file does not end.
-        if record_path:
-            display_device.start_recording(Path(record_path), record_audio)
+            # Start the recording only now: a child process forked after this
+            # keeps the ffmpeg pipe open, and the video file does not end.
+            if record_path:
+                display_device.start_recording(Path(record_path), record_audio)
 
-        app = App(
-            platform=profile.platform,
-            queues=queues,
-            shared_state=shared_state,
-            ui_state=ui_state,
-            state_reader=state_reader,
-            console=console,
-            cfg=cfg,
-            catalogs=catalogs,
-            menu_manager=menu_manager,
-            power_manager=power_manager,
-            backlight=backlight,
-            camera_image=camera_image,
-            location=location,
-            pygame_input=pygame_input,
-        )
+            app = App(
+                platform=profile.platform,
+                queues=queues,
+                shared_state=shared_state,
+                ui_state=ui_state,
+                state_reader=state_reader,
+                console=console,
+                cfg=cfg,
+                catalogs=catalogs,
+                menu_manager=menu_manager,
+                power_manager=power_manager,
+                backlight=backlight,
+                camera_image=camera_image,
+                location=location,
+                pygame_input=pygame_input,
+            )
 
-        # Start of main except handler / loop
-        try:
-            app.run()
-
-        except KeyboardInterrupt:
-            logger.info("KeyboardInterrupt received: shutting down.")
-            logger.info("SHUTDOWN")
-            display_device.stop_recording()
+            # Start of main except handler / loop
             try:
-                logger.debug("\tClearing console queue...")
-                while True:
-                    queues.console.get(block=False)
-            except queue.Empty:
-                pass
+                app.run()
 
-            supervisor.stop_all()
+            except KeyboardInterrupt:
+                logger.info("KeyboardInterrupt received: shutting down.")
+                logger.info("SHUTDOWN")
+                display_device.stop_recording()
+                try:
+                    logger.debug("\tClearing console queue...")
+                    while True:
+                        queues.console.get(block=False)
+                except queue.Empty:
+                    pass
 
-            state_reader.close()
-            snapshot_block.close()
-            log_helper.join()
-            exit()
+                supervisor.stop_all()
+
+                state_reader.close()
+                snapshot_block.close()
+                log_helper.join()
+                exit()
 
 
-if __name__ == "__main__":
-    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
-    if debug_no_file_logs:
-        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
-
-    print("Bootstrap logging configuration ...")
-    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
-    rlogger = logging.getLogger()
-    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
-
-    if debug_no_file_logs:
-        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
+def make_log_helper(console_only: bool) -> MultiprocLogging:
+    """The log helper, with the active log configuration applied to this
+    process. With `console_only` the log goes to the console, else to
+    PiFinder_data/pifinder.log. Each process reads the log configuration,
+    so without it PiFinder stops here with a message."""
+    logconf = utils.active_logconf_path()
+    try:
+        if console_only:
+            log_helper = MultiprocLogging(logconf, console_only=True)
+        else:
+            log_helper = MultiprocLogging(logconf, utils.data_dir / "pifinder.log")
         MultiprocLogging.configurer(log_helper.get_queue())
-    else:
-        log_path = utils.data_dir / "pifinder.log"
-        try:
-            log_helper = MultiprocLogging(
-                utils.active_logconf_path(),
-                log_path,
-            )
-            MultiprocLogging.configurer(log_helper.get_queue())
-        except FileNotFoundError:
-            rlogger.warning(
-                "Cannot find log configuration file, proceeding with basic configuration."
-            )
-            rlogger.warning("Logs will not be stored on disk, unless you use --log")
-            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
-            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
-            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
+    except FileNotFoundError as e:
+        raise SystemExit(f"Cannot read the log configuration {logconf}: {e}")
+    return log_helper
 
-    rlogger.info("Starting PiFinder ...")
-    # The device and the Nix dev shell both run Python from the Nix store.
-    if not sys.prefix.startswith("/nix/store/"):
-        rlogger.warning(
-            "Python does not come from the Nix dev shell. Start PiFinder with "
-            "./run-dev.sh (or run-dev.ps1 on Windows)."
-        )
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line options of PiFinder.main."""
     parser = argparse.ArgumentParser(description="eFinder")
     parser.add_argument(
         "-fh",
@@ -358,7 +348,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-c",
         "--camera",
-        help="Specify which camera to use: pi, asi, debug or none",
+        help="Specify which camera to use: pi, debug or none. "
+        "The default is pi, and debug with --fakehardware",
+        type=str.lower,
+        choices=CAMERA_CHOICES,
         default=None,
         required=False,
     )
@@ -372,7 +365,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-k",
         "--keyboard",
-        help="Specify which keyboard to use: pi, local or server",
+        help="Specify which keyboard to use: pi, local or none. With none "
+        "the keys come from the remote page of the web server only",
+        type=str.lower,
+        choices=KEYBOARD_CHOICES,
         default="pi",
         required=False,
     )
@@ -400,18 +396,8 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
-        "-n",
-        "--notmp",
-        help="Don't use the /dev/shm temporary directory.\
-                (usefull if not on pi)",
-        default=False,
-        action="store_true",
-        required=False,
-    )
-    parser.add_argument(
         "-x", "--verbose", help="Set logging to debug mode", action="store_true"
     )
-    parser.add_argument("-l", "--log", help="Log to file", action="store_true")
     parser.add_argument(
         "--sky-sim",
         help="Take plate solves from the sky simulator: a tour or scenario "
@@ -432,7 +418,8 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--profile-startup",
-        help="Profile startup performance (catalog/menu loading)",
+        help="Profile the catalog and menu loading of the startup. The "
+        "results go to PiFinder_data/startup_profile.prof and .txt",
         default=False,
         action="store_true",
         required=False,
@@ -450,6 +437,29 @@ if __name__ == "__main__":
         action="store_true",
         required=False,
     )
+    return parser
+
+
+if __name__ == "__main__":
+    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
+    if debug_no_file_logs:
+        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
+
+    print("Bootstrap logging configuration ...")
+    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
+    rlogger = logging.getLogger()
+    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
+
+    log_helper = make_log_helper(debug_no_file_logs)
+
+    rlogger.info("Starting PiFinder ...")
+    # The device and the Nix dev shell both run Python from the Nix store.
+    if not sys.prefix.startswith("/nix/store/"):
+        rlogger.warning(
+            "Python does not come from the Nix dev shell. Start PiFinder with "
+            "./run-dev.sh (or run-dev.ps1 on Windows)."
+        )
+    parser = build_parser()
     args = parser.parse_args()
     # add the handlers to the logger
     if args.verbose:
@@ -486,5 +496,8 @@ if __name__ == "__main__":
         # and flush every handler so the cause is never lost on a hard abort.
         traceback.print_exc()
         sys.stderr.flush()
+        # main() stopped the child processes that it started. The log sink
+        # writes the queued records, the traceback too, and ends.
+        log_helper.stop()
         logging.shutdown()
         os._exit(1)

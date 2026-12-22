@@ -1,5 +1,5 @@
-"""The ui queue of the main loop (PiFinder.app.handlers.ui_commands): one
-command each pass, the string commands, the tuple commands of the sky
+"""The ui queue of the main loop (PiFinder.app.handlers.ui_commands): the
+commands of each pass, the string commands, the tuple commands of the sky
 simulator page, the shutdown chokepoint and the commands that do nothing.
 forward_dev_command has its tests in test_server_dev."""
 
@@ -115,12 +115,30 @@ def test_the_string_commands_are_in_the_table(rig):
     ]
 
 
-def test_one_command_each_pass(rig):
-    rig.ui_queue.put("push_object")
-    rig.ui_queue.put("push_object")
+def test_a_pass_runs_the_commands_that_are_in_the_queue(rig):
+    for _ in range(3):
+        rig.ui_queue.put("push_object")
     rig.handler.tick()
-    assert rig.menu_manager.jump_to_label.call_count == 1
-    assert rig.ui_queue.qsize() == 1
+    assert rig.menu_manager.jump_to_label.call_count == 3
+    assert rig.ui_queue.empty()
+
+
+def test_a_pass_runs_at_most_a_limit_of_commands(rig):
+    for _ in range(ui_module.MAX_COMMANDS_EACH_PASS + 2):
+        rig.ui_queue.put("push_object")
+    rig.handler.tick()
+    assert rig.menu_manager.jump_to_label.call_count == (
+        ui_module.MAX_COMMANDS_EACH_PASS
+    )
+    assert rig.ui_queue.qsize() == 2
+
+
+def test_a_command_that_a_command_puts_runs_on_the_next_pass(rig):
+    # The final low battery warning shows on one frame before the shutdown.
+    rig.ui_queue.put("low_battery_shutdown")
+    rig.handler.tick()
+    rig.sys_utils.shutdown.assert_not_called()
+    assert queued(rig.ui_queue) == ["play_shutdown_sound"]
 
 
 def test_an_empty_queue_does_nothing(rig):
@@ -134,6 +152,19 @@ def test_an_unknown_command_does_nothing(rig, command):
     assert rig.menu_manager.mock_calls == []
     assert rig.shared_state.mock_calls == []
     assert rig.mount_queue.empty()
+
+
+@pytest.mark.parametrize(
+    "command",
+    [["set_brightness"], {"type": "x"}, (), ("unknown", 1, 2), ({"a": 1}, 1, 2)],
+)
+def test_a_bad_command_is_logged_and_skipped(rig, caplog, command):
+    rig.ui_queue.put(command)
+    rig.ui_queue.put("push_object")
+    rig.handler.tick()
+    assert "Skipped a ui command" in caplog.text
+    rig.menu_manager.jump_to_label.assert_called_once_with("recent")
+    assert rig.integrator_queue.empty() and rig.mount_queue.empty()
 
 
 def test_set_brightness_applies_the_user_level(rig):
@@ -262,16 +293,6 @@ def test_an_align_tuple_aligns(rig, monkeypatch):
     monkeypatch.setattr(ui_module, "align_on_radec", lambda *args: sent.append(args))
     send(rig, ("align_on_radec", 83.8, -5.4))
     assert sent == [(83.8, -5.4, rig.command_queues, rig.cfg, rig.shared_state)]
-    assert rig.integrator_queue.empty() and rig.mount_queue.empty()
-
-
-@pytest.mark.parametrize(
-    "command",
-    [["set_brightness"], {"type": "x"}, (), ("unknown", 1, 2), ({"a": 1}, 1, 2)],
-)
-def test_a_bad_command_is_logged_and_skipped(rig, caplog, command):
-    send(rig, command)
-    assert "Skipped a ui command" in caplog.text
     assert rig.integrator_queue.empty() and rig.mount_queue.empty()
 
 

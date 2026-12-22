@@ -7,7 +7,7 @@ The code is in `python/PiFinder/mount_client/`, the tests are in `python/tests/m
 ## Language
 
 **Mount process**:
-The `multiprocessing.Process` named `"MountControl"` that `main.py` starts at every boot (`mount_client.control_indi.run`). It is idle while mount control is off. It receives commands on `command_queues["mountcontrol"]` and sends screen messages on `console_queue`.
+The `multiprocessing.Process` named `"MountControl"` that the main process starts at every boot (process table in `PiFinder/app/processes.py`) (`mount_client.control_indi.run`). It is idle while mount control is off. It receives commands on `command_queues["mountcontrol"]` and sends screen messages on `console_queue`.
 _Avoid_: mount thread, mount service (the service is `indiserver`).
 
 **Mount model**:

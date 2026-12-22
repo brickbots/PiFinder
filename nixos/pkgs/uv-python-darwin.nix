@@ -14,7 +14,9 @@ let
   pyprojectOverrides = final: prev: {
     # cedar-solve (the tetra3 plate-solver) is installed from git source and
     # uses setup.py but doesn't declare setuptools as a build dependency.
+    # The source has a hash, so an evaluation does not fetch it from GitHub.
     cedar-solve = prev.cedar-solve.overrideAttrs (old: {
+      src = import ./cedar-solve-src.nix { inherit pkgs lib; };
       nativeBuildInputs =
         (old.nativeBuildInputs or [])
         ++ final.resolveBuildSystem { setuptools = []; };

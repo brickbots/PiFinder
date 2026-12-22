@@ -77,6 +77,9 @@ class FakeProcess:
     def terminate(self):
         self.recorder.events.append(("terminate", self.name))
 
+    def kill(self):
+        self.recorder.events.append(("kill", self.name))
+
     def is_alive(self):
         self.recorder.events.append(("is_alive", self.name))
         return self.recorder.alive.get(self.name, False)
@@ -134,7 +137,10 @@ def rig(monkeypatch):
     monkeypatch.setattr(
         processes,
         "time",
-        SimpleNamespace(sleep=lambda s: recorder.events.append(("sleep", s))),
+        SimpleNamespace(
+            sleep=lambda s: recorder.events.append(("sleep", s)),
+            monotonic=lambda: 100.0,
+        ),
     )
     queues = Queues.create(FakeLogHelper(), make_queue=queue.Queue)
     monkeypatch.setattr(
@@ -415,6 +421,8 @@ def test_the_shutdown_order_and_style(rig, caplog):
     caplog.set_level("INFO", logger="main")
     supervisor.stop_all()
     assert stops(rig.recorder) == [
+        ("terminate", "Script"),
+        ("join", "Script", None),
         ("join", "Keyboard", None),
         ("join", "Webserver", None),
         ("join", "SkySafariServer", None),
@@ -424,12 +432,15 @@ def test_the_shutdown_order_and_style(rig, caplog):
         ("terminate", "GPS"),
         ("join", "Camera", None),
         ("join", "IMU", None),
+        ("terminate", "Battery"),
+        ("join", "Battery", None),
         ("join", "Integrator", None),
         ("join", "Solver", None),
         ("terminate", "Sound"),
         ("join", "Sound", None),
     ]
     assert [r.getMessage() for r in caplog.records if r.name == "main"] == [
+        "\tScript...",
         "\tKeyboard...",
         "\tServer...",
         "\tPos Server...",
@@ -438,6 +449,7 @@ def test_the_shutdown_order_and_style(rig, caplog):
         "\tGPS...",
         "\tImaging...",
         "\tIMU...",
+        "\tBattery...",
         "\tIntegrator...",
         "\tSolver...",
         "\tSound...",
@@ -461,15 +473,6 @@ def test_a_mount_process_that_does_not_exit_is_terminated(rig):
         ("terminate", "MountControl"),
         ("join", "MountControl", None),
     ]
-
-
-def test_the_script_and_battery_processes_are_not_stopped(rig):
-    supervisor = rig.build(script_name="test")
-    supervisor.start_all(rig.console)
-    supervisor.stop_all()
-    stopped = {event[1] for event in stops(rig.recorder)}
-    assert "Script" not in stopped
-    assert "Battery" not in stopped
 
 
 def test_without_sound_the_shutdown_skips_it(rig, caplog):
@@ -554,3 +557,57 @@ def test_the_main_process_does_not_load_the_child_modules(module):
         check=True,
     )
     assert result.stdout.strip().splitlines()[-1] == "[]"
+
+
+def test_a_fault_after_the_start_terminates_the_running_processes(rig):
+    supervisor = rig.build(make_profile(camera=None))
+    rig.recorder.alive.update({"GPS": True, "Webserver": True})
+    with pytest.raises(RuntimeError, match="Camera"):
+        with supervisor.terminate_on_error():
+            supervisor.start_all(rig.console)
+    process_calls = ("is_alive", "terminate", "join", "kill")
+    assert [e for e in stops(rig.recorder) if e[0] in process_calls] == [
+        ("is_alive", "GPS"),
+        ("is_alive", "Keyboard"),
+        ("is_alive", "Webserver"),
+        ("terminate", "GPS"),
+        ("terminate", "Webserver"),
+        ("join", "GPS", 5.0),
+        ("join", "Webserver", 5.0),
+        ("is_alive", "GPS"),
+        ("kill", "GPS"),
+        ("join", "GPS", None),
+        ("is_alive", "Webserver"),
+        ("kill", "Webserver"),
+        ("join", "Webserver", None),
+    ]
+
+
+@pytest.mark.parametrize("stop", [KeyboardInterrupt, SystemExit])
+def test_a_stop_does_not_terminate_the_processes(rig, stop):
+    supervisor = rig.build()
+    supervisor.start_all(rig.console)
+    rig.recorder.events.clear()
+    with pytest.raises(stop):
+        with supervisor.terminate_on_error():
+            raise stop
+    assert rig.recorder.events == []
+
+
+def test_terminate_all_waits_for_all_processes_at_most_the_timeout(monkeypatch):
+    recorder = Recorder()
+    clock = SimpleNamespace(now=100.0)
+    monkeypatch.setattr(processes, "time", SimpleNamespace(monotonic=lambda: clock.now))
+
+    class SlowProcess(FakeProcess):
+        def join(self, timeout=None):
+            super().join(timeout)
+            clock.now += 3.0
+
+    supervisor = Supervisor([], make_process=recorder.make_process)
+    for name in ("A", "B", "C"):
+        supervisor.processes[name] = SlowProcess(recorder, name, None, (), {})
+        recorder.alive[name] = True
+    supervisor.terminate_all(timeout=5.0)
+    joins = [e for e in recorder.events if e[0] == "join" and e[2] is not None]
+    assert joins == [("join", "A", 5.0), ("join", "B", 2.0), ("join", "C", 0.0)]

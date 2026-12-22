@@ -38,9 +38,13 @@ class FakeClient:
             for name, elements in props.items()
         }
         self.sent: list[tuple] = []
+        self.driver_messages: list[str] = []
 
     def get_property(self, device, name):
         return self.props.get(name)
+
+    def messages(self, device=""):
+        return list(self.driver_messages)
 
     def get_value(self, device, name, element):
         prop = self.props.get(name)
@@ -72,6 +76,7 @@ def _mount(client, connection, address="", port="/dev/ttyACM0", baud=115200):
     )
     mount.client = client
     mount.device = "Mount"
+    mount.port_wait_s = 0.0
     return mount
 
 
@@ -85,6 +90,36 @@ TCP_DRIVER = {
 
 def test_usb_sets_serial_mode_port_and_baud():
     client = FakeClient(TCP_DRIVER)
+    assert _mount(client, "usb")._configure_connection()
+    assert client.sent == [
+        ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
+        ("text", "DEVICE_PORT", {"PORT": "/dev/ttyACM0"}),
+        ("switch", "DEVICE_BAUD_RATE", "115200"),
+    ]
+
+
+def test_usb_waits_for_the_port_settings_of_a_new_driver(monkeypatch):
+    """A new driver defines DEVICE_PORT and DEVICE_BAUD_RATE a moment after
+    CONNECTION_MODE: the connect waits for them and sets both."""
+    client = FakeClient(
+        {"CONNECTION_MODE": {"CONNECTION_SERIAL": True, "CONNECTION_TCP": False}}
+    )
+    later = FakeClient(
+        {
+            "DEVICE_PORT": {"PORT": "/dev/ttyUSB1"},
+            "DEVICE_BAUD_RATE": {"9600": True, "115200": False},
+        }
+    ).props
+    waits = []
+
+    def wait_for(predicate, _timeout):
+        waits.append(1)
+        if len(waits) == 3:
+            client.props.update(later)
+        return predicate()
+
+    client.wait_for = wait_for
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
     assert _mount(client, "usb")._configure_connection()
     assert client.sent == [
         ("switch", "CONNECTION_MODE", "CONNECTION_SERIAL"),
@@ -337,15 +372,19 @@ def _slewing_mount(target):
     mount = _mount(FakeClient({}), "usb")
     mount._slewing = True
     mount._slew_busy_seen = True
+    mount._slew_start = time.monotonic()
     mount._slew_target = target
     return mount
 
 
 def test_slew_end_at_target_is_target_reached():
     mount = _slewing_mount((84.0, 22.0))
+    before = time.time()
     mount._mount_current_position(84.001, 22.0, "Ok")
     assert mount.target_reached
     assert mount.console_queue.empty()
+    # The position keeps the time of its report.
+    assert mount.current_time >= before
 
 
 def test_slew_end_far_from_target_is_interrupted():
@@ -355,8 +394,33 @@ def test_slew_end_far_from_target_is_interrupted():
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
     mount._mount_current_position(325.8, 22.0, "Ok")
     assert not mount.target_reached
+    # The reader thread only stores the failure: the goto stays active and
+    # the mount loop sets the phase.
+    assert mount.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    assert mount.is_mount_moving()
+    assert mount.console_queue.empty()
+    mount.check_slew_end()
+    assert not mount.is_mount_moving()
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto interrupted"]
+    # The failure is used once.
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.check_slew_end()
+    assert mount.state == MountControlPhases.MOUNT_TRACKING
+    assert mount.console_queue.empty()
+
+
+def test_a_stop_drops_the_failure_of_its_goto():
+    """A stop that comes between the failure and the next pass of the
+    mount loop ends the goto: no warning follows the stop."""
+    mount = _slewing_mount((84.0, 22.0))
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._mount_current_position(325.8, 22.0, "Ok")
+    # The state after stop_mount().
+    mount._slewing = False
+    mount.state = MountControlPhases.MOUNT_STOPPED
+    mount.check_slew_end()
+    assert mount.console_queue.empty()
 
 
 def test_an_alert_right_after_the_goto_ends_it():
@@ -372,9 +436,57 @@ def test_an_alert_right_after_the_goto_ends_it():
     mount._mount_current_position(10.0, 0.0, "Ok")
     assert mount._slewing
     mount._mount_current_position(10.0, 0.0, "Alert")
+    mount.check_slew_end()
     assert not mount._slewing
     assert mount.state == MountControlPhases.MOUNT_STOPPED
     assert mount.console_queue.get_nowait() == ["WARNING", "Goto failed!"]
+
+
+def test_a_refused_goto_shows_the_reason_of_the_driver(caplog):
+    """OnStep refuses a target above its overhead limit: the driver sends
+    the reason as a message, then the Alert."""
+    client = FakeClient({})
+    client.driver_messages = ["2026-12-21T20:00:00: an old message"]
+    mount = _mount(client, "usb")
+    mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
+    mount._slewing = True
+    mount._slew_busy_seen = False
+    mount._slew_start = time.monotonic()
+    mount._slew_target = (84.0, 22.0)
+    mount._slew_messages_before = client.messages()
+    client.driver_messages.append(
+        "2026-12-21T20:01:00: OnStep slew/syncError: Above Overhead limit"
+    )
+    mount._mount_current_position(10.0, 0.0, "Alert")
+    mount.check_slew_end()
+    assert mount.console_queue.get_nowait() == ["WARNING", "Target too high"]
+    assert "Above Overhead limit" in caplog.text
+    assert "an old message" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    "message, warning",
+    [
+        ("OnStep slew/syncError: Above Overhead limit", "Target too high"),
+        ("OnStep slew/syncError: Below the horizon limit", "Target too low"),
+        ("Object below horizon.", "Target too low"),
+        ("Object below the minimum elevation limit.", "Target too low"),
+        (
+            "OnStep slew/syncError: Outside limits: Max/Min Dec, Under Pole Limit",
+            "Outside mount limits",
+        ),
+        ("OnStep slew/syncError: Mount is Parked", "Mount parked"),
+        ("OnStep slew/syncError: Hardware Fault", None),
+    ],
+)
+def test_goto_refusal(message, warning):
+    assert mountcontrol_indi.goto_refusal(["Slewing to RA", message]) == warning
+
+
+def test_the_upper_altitude_limit_comes_from_the_driver():
+    client = FakeClient({"Slew elevation Limit": {"minAlt": 0.0, "maxAlt": 85.0}})
+    assert _mount(client, "usb").upper_altitude_limit() == 85.0
+    assert _mount(FakeClient({}), "usb").upper_altitude_limit() is None
 
 
 class SlewProbe(MountControlIndi):
@@ -407,8 +519,11 @@ def test_the_goto_values_are_ready_when_the_slew_flag_goes_up():
     # The values of the goto before this one.
     mount._slew_target = (1.0, 2.0)
     mount._slew_busy_seen = True
+    mount.current_time = 1000.0
     assert mount._goto(84.0, 22.0)
     assert mount.at_start == ((84.0, 22.0), False)
+    # A goto is not a position report.
+    assert mount.current_time == 1000.0
 
 
 @pytest.mark.parametrize(
@@ -868,6 +983,8 @@ def _connecting_mount(monkeypatch, state, connected=False):
     monkeypatch.setattr(mountcontrol_indi, "CONNECT_TIMEOUT_S", 0.1)
     monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.02)
     monkeypatch.setattr(mountcontrol_indi, "CONNECTION_MODE_WAIT_S", 0.0)
+    monkeypatch.setattr(mountcontrol_indi, "PORT_PROPERTY_WAIT_S", 0.0)
+    monkeypatch.setattr(mountcontrol_indi, "CONNECT_ALERT_GRACE_S", 0.1)
     return _mount(client, "usb"), client
 
 
@@ -920,15 +1037,149 @@ def test_connect_waits_past_a_stale_alert_without_a_busy_state(monkeypatch):
     assert mount._connect_driver()
 
 
-def test_connect_fails_at_a_new_alert(monkeypatch):
-    """An Alert that the driver sends after the CONNECT ends the wait at
-    once, also when CONNECTION was Alert before."""
+def test_connect_fails_at_a_new_alert_without_an_ok(monkeypatch, caplog):
+    """An Alert that the driver sends after the CONNECT, and no Ok after
+    it, fails the connect, also when CONNECTION was Alert before. The log
+    has the last message of the driver."""
     mount, client = _connecting_mount(monkeypatch, "Alert")
-    _driver_replies(client, [("Alert", False), ("Ok", True)])
+    client.driver_messages = ["2026-12-21T04:03:57: Failed to connect to port"]
+    _driver_replies(client, [("Alert", False)])
     assert not mount._connect_driver()
-    # The wait ended at the Alert: the Ok never came.
     assert client.props["CONNECTION"].state == "Alert"
     assert ["WARNING", "Mount not found"] in list(mount.console_queue.queue)
+    assert "Failed to connect to port" in caplog.text
+
+
+def test_an_ok_after_a_new_alert_connects(monkeypatch):
+    """An Alert that is the late reply to an earlier command, then the Ok
+    of this CONNECT: the connect waits for the Ok."""
+    mount, client = _connecting_mount(monkeypatch, "Alert")
+    _driver_replies(client, [("Alert", False), ("Ok", True)])
+    assert mount._connect_driver()
+
+
+BUSY = "2026-12-21T05:13:03: Port /dev/ttyUSB0 is already used by another driver or process."
+
+
+def _reply_per_connect(client, replies):
+    """Each CONNECT gets the next (state, CONNECT, message) reply of the
+    driver for CONNECTION, once."""
+    replies = iter(replies)
+    client.sent.clear()
+    answered = [0]
+
+    def wait_for(predicate, _timeout):
+        connects = client.sent.count(("switch", "CONNECTION", "CONNECT"))
+        if connects > answered[0]:
+            answered[0] = connects
+            reply = next(replies, None)
+            if reply is not None:
+                state, connected, message = reply
+                prop = client.props["CONNECTION"]
+                prop.state = state
+                prop.elements["CONNECT"] = connected
+                prop.elements["DISCONNECT"] = not connected
+                prop.updates += 1
+                client.driver_messages.append(message)
+        return predicate()
+
+    client.wait_for = wait_for
+
+
+def test_a_busy_port_connects_at_a_later_attempt(monkeypatch, caplog):
+    """The driver says that another process has the port: the connect
+    sends CONNECT again, and the log names the users of the port."""
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    monkeypatch.setattr(mountcontrol_indi, "PORT_BUSY_RETRY_S", 0.0)
+    monkeypatch.setattr(mountcontrol_indi, "port_users", lambda port: "USERS")
+    _reply_per_connect(
+        client, [("Alert", False, BUSY), ("Alert", False, BUSY), ("Ok", True, "Ok")]
+    )
+    assert mount._connect_driver()
+    assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 3
+    assert caplog.text.count("is busy") == 1
+    assert "USERS" in caplog.text
+    assert "was busy, connected after" in caplog.text
+    assert not mount.init_final
+
+
+def test_a_busy_port_fails_after_the_busy_wait(monkeypatch, caplog):
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    mount.port_busy_wait_s = 0.0
+    _reply_per_connect(client, [("Alert", False, BUSY), ("Ok", True, "Ok")])
+    monkeypatch.setattr(mountcontrol_indi, "port_users", lambda port: "USERS")
+    assert not mount._connect_driver()
+    assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
+    assert "already used by another driver" in caplog.text
+    assert "still busy after" in caplog.text
+    assert "USERS" in caplog.text
+    # More attempts of the connect cannot help.
+    assert mount.init_final
+    assert ["WARNING", "Mount not found"] in list(mount.console_queue.queue)
+
+
+def test_an_other_failure_is_not_tried_again(monkeypatch):
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    monkeypatch.setattr(mountcontrol_indi, "PORT_BUSY_RETRY_S", 0.0)
+    _reply_per_connect(
+        client,
+        [("Alert", False, "Failed to communicate with the mount"), ("Ok", True, "")],
+    )
+    assert not mount._connect_driver()
+    assert client.sent.count(("switch", "CONNECTION", "CONNECT")) == 1
+    assert not mount.init_final
+
+
+def test_a_failed_connect_logs_each_message_of_the_driver(monkeypatch, caplog):
+    mount, client = _connecting_mount(monkeypatch, "Idle")
+    client.driver_messages = ["old message"]
+    mount.port_busy_wait_s = 0.0
+    _reply_per_connect(client, [("Alert", False, BUSY)])
+    assert not mount._connect_driver()
+    assert "Driver message: old message" not in caplog.text
+    assert f"Driver message: {BUSY}" in caplog.text
+
+
+@pytest.mark.parametrize(
+    "before, after, new",
+    [
+        ([], ["a"], ["a"]),
+        (["a", "b"], ["a", "b", "c"], ["c"]),
+        (["a", "b"], ["a", "b"], []),
+        # The client keeps the last messages: "a" is gone.
+        (["a", "b", "c"], ["b", "c", "d"], ["d"]),
+        (["a", "b"], ["x", "y"], ["x", "y"]),
+    ],
+)
+def test_new_messages(before, after, new):
+    assert mountcontrol_indi.new_messages(before, after) == new
+
+
+def test_port_users_names_the_holders_and_the_drivers(tmp_path):
+    def process(pid, command, fds=()):
+        pid_dir = tmp_path / str(pid)
+        (pid_dir / "fd").mkdir(parents=True)
+        (pid_dir / "cmdline").write_bytes(command.replace(" ", "\0").encode() + b"\0")
+        for number, target in enumerate(fds):
+            (pid_dir / "fd" / str(number)).symlink_to(target)
+
+    process(10, "/nix/store/x/bin/indiserver -p 7625")
+    process(11, "indi_lx200_OnStep -n LX200_OnStep", ["/dev/null", "/dev/ttyUSB0"])
+    process(12, "python -m PiFinder.main", ["/dev/ttyUSB1"])
+    process(13, "/nix/store/y/sbin/gpsd -n")
+    users = mountcontrol_indi.port_users("/dev/ttyUSB0", proc=tmp_path)
+    assert users == (
+        "Port open in: 11 indi_lx200_OnStep -n LX200_OnStep. INDI and gpsd "
+        "processes: 10 /nix/store/x/bin/indiserver -p 7625; "
+        "13 /nix/store/y/sbin/gpsd -n."
+    )
+
+
+def test_port_users_with_no_process(tmp_path):
+    assert mountcontrol_indi.port_users("/dev/ttyUSB0", proc=tmp_path) == (
+        "Port open in: no process that PiFinder can see. "
+        "INDI and gpsd processes: none."
+    )
 
 
 def test_replug_warning_is_not_overwritten_by_settings_notice(monkeypatch):
@@ -1116,6 +1367,37 @@ def test_connect_without_an_auto_port_fails(monkeypatch):
     monkeypatch.setattr(mountcontrol_indi, "resolve_usb_port", lambda port: None)
     assert not mount._configure_connection()
     assert mount.console_queue.get_nowait() == ["WARNING", "Select USB port"]
+    assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
+
+
+def test_connect_waits_for_a_late_port(monkeypatch):
+    """A USB adapter that is ready only after PiFinder starts: the connect
+    waits for its port, then sets it."""
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="/dev/ttyUSB0")
+    mount.port_wait_s = 2.0
+    checks = []
+
+    def ready(path, mode):
+        checks.append(path)
+        return len(checks) >= 3
+
+    monkeypatch.setattr(mountcontrol_indi.os, "access", ready)
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
+    assert mount._configure_connection()
+    assert len(checks) == 3
+    assert ("text", "DEVICE_PORT", {"PORT": "/dev/ttyUSB0"}) in client.sent
+
+
+def test_a_stop_ends_the_wait_for_the_port(monkeypatch):
+    client = FakeClient(TCP_DRIVER)
+    mount = _mount(client, "usb", port="/dev/ttyUSB0")
+    mount.port_wait_s = 5.0
+    monkeypatch.setattr(mountcontrol_indi.os, "access", lambda path, mode: False)
+    monkeypatch.setattr(mountcontrol_indi, "WAIT_SLICE_S", 0.01)
+    mount.interrupt_requested = Mock(return_value=True)
+    with pytest.raises(mountcontrol_indi.InitInterrupted):
+        mount._configure_connection()
     assert not any(c[1] == "DEVICE_PORT" for c in client.sent)
 
 

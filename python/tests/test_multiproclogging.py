@@ -2,9 +2,14 @@ import pytest
 import tempfile
 import os
 import logging
+import signal
+import subprocess
+import sys
+import time
 import PiFinder.multiproclogging as mpl
 
 from io import StringIO
+from types import SimpleNamespace
 from multiprocessing import Queue, Process
 
 pytestmark = pytest.mark.unit
@@ -211,3 +216,90 @@ def test_join_writes_the_last_main_process_records():
         text = open(log_file, "r").read()
         for i in range(100):
             assert f"record {i}\n" in text
+
+
+def test_stop_before_start_does_nothing():
+    mpl.MultiprocLogging().stop()
+
+
+def test_stop_writes_the_records_and_ends_the_sink():
+    with tempfile.TemporaryDirectory() as d:
+        log_file = os.path.join(d, "test.log")
+        Mpl = mpl.MultiprocLogging(out_file=log_file)
+        q = Mpl.get_queue()
+        mpl.MultiprocLogging.configurer(q)
+        Mpl.start()
+        logging.getLogger().setLevel(logging.DEBUG)
+        logging.getLogger("fault").error("the last record")
+        Mpl.stop(timeout=10)
+        assert Mpl._proc is not None and not Mpl._proc.is_alive()
+        assert "the last record" in open(log_file).read()
+
+
+def test_stop_terminates_a_sink_that_does_not_end(monkeypatch):
+    Mpl = mpl.MultiprocLogging()
+    proc = SimpleNamespace(
+        calls=[],
+        join=lambda timeout=None: proc.calls.append(("join", timeout)),
+        is_alive=lambda: True,
+        terminate=lambda: proc.calls.append(("terminate",)),
+    )
+    Mpl._proc = proc  # type: ignore[assignment]
+    Mpl._main_queue = Queue()
+    Mpl.stop(timeout=2)
+    assert Mpl._main_queue.get(timeout=1) is None
+    assert proc.calls == [("join", 2), ("terminate",), ("join", None)]
+
+
+def test_the_sink_keeps_writing_after_a_sigint():
+    # A Ctrl+C reaches the whole process group. The sink must write the
+    # shutdown records of the other processes until join().
+    with tempfile.TemporaryDirectory() as d:
+        log_file = os.path.join(d, "test.log")
+        Mpl = mpl.MultiprocLogging(out_file=log_file)
+        q = Mpl.get_queue()
+        mpl.MultiprocLogging.configurer(q)
+        Mpl.start()
+        logging.getLogger().setLevel(logging.DEBUG)
+        logging.getLogger("before").info("before the sigint")
+        time.sleep(0.5)
+        assert Mpl._proc is not None
+        os.kill(Mpl._proc.pid, signal.SIGINT)
+        time.sleep(0.5)
+        assert Mpl._proc.is_alive()
+        logging.getLogger("after").info("after the sigint")
+        Mpl.stop(timeout=10)
+        text = open(log_file).read()
+        assert "before the sigint" in text and "after the sigint" in text
+
+
+def test_the_sink_ends_when_its_parent_ends(tmp_path):
+    # The parent ends without join(): the sink must not run on as an orphan.
+    code = (
+        "import os, sys\n"
+        "import PiFinder.multiproclogging as mpl\n"
+        "m = mpl.MultiprocLogging(out_file=sys.argv[1])\n"
+        "m.get_queue()\n"
+        "m.start()\n"
+        "print(m._proc.pid, flush=True)\n"
+        "os._exit(0)\n"
+    )
+    # The sink keeps the stdout pipe open, so read only the first line.
+    parent = subprocess.Popen(
+        [sys.executable, "-c", code, str(tmp_path / "test.log")],
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    assert parent.stdout is not None
+    with parent.stdout:
+        pid = int(parent.stdout.readline())
+        assert parent.wait(timeout=60) == 0
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)
+    os.kill(pid, signal.SIGKILL)
+    pytest.fail("the log sink ran on after its parent ended")
