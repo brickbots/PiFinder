@@ -1328,6 +1328,60 @@ def test_lunar_rate_as_custom_rates_without_the_track_mode(
         indi_drivers.stop_driver()
 
 
+def test_the_model_rates_for_the_moon_replace_the_lunar_mode(indi: int) -> None:
+    """The mount goes from TRACK_LUNAR to the rates of the pointing model.
+    The motion that the mount reports turns an axis with a wrong direction."""
+    mount = _simulator_mount(indi)
+    wanted = (2.5 / 3600.0, -1.5 / 3600.0)
+    try:
+        assert mount.init_mount()
+        assert mount.move_mount_to_target(40.0, 10.0)
+        assert _wait(lambda: mount.target_reached, 60)
+        mount._set_track_rate(track_rates.LUNAR)
+        mount._active_model = lambda: ("model", "frame")
+        mount._target_rates = lambda motion: wanted
+        # The right directions of the simulator, from the follow.
+        signs = (-1.0, -1.0)
+        mount.rate_signs.ra.sign = -signs[0]
+        mount.rate_signs.dec.sign = -signs[1]
+        end = time.time() + 50.0
+        while time.time() < end:
+            mount._track_with_model()
+            mount.refresh_track_rate()
+            time.sleep(0.1)
+            if (mount.rate_signs.ra.sign, mount.rate_signs.dec.sign) == signs:
+                # The driver gets the new rates.
+                mount._track_with_model()
+                time.sleep(2.0)
+                break
+        assert mount.rate_signs.ra.sign == signs[0]
+        assert mount.rate_signs.dec.sign == signs[1]
+        assert mount.client.get_value(
+            mount.device, "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"
+        )
+        start = (mount.current_time, mount.current_ra, mount.current_dec)
+        time.sleep(8.0)
+        seconds = mount.current_time - start[0]
+        ra_rate = (mount.current_ra - start[1]) / seconds * 3600.0
+        dec_rate = (mount.current_dec - start[2]) / seconds * 3600.0
+        assert ra_rate == pytest.approx(2.5, abs=0.3)
+        assert dec_rate == pytest.approx(-1.5, abs=0.3)
+        # The model goes off: the lunar mode of the mount comes back.
+        mount._active_model = lambda: None
+        mount._model_rates_due = 0.0
+        mount._track_with_model()
+        assert _wait(
+            lambda: mount.client.get_value(
+                mount.device, "TELESCOPE_TRACK_MODE", "TRACK_LUNAR"
+            )
+            is True,
+            5,
+        )
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 def _solve_drift(solves: list, seconds: float) -> tuple[float, float]:
     """RA and Dec drift in arcseconds per second of the solves of the last
     ``seconds``, by a straight line fit."""
