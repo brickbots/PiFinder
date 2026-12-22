@@ -8573,6 +8573,21 @@ msgstr "Petits corps"
 msgid "Outside mount limits"
 msgstr "Hors limites"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:241
+msgid "Learning"
+msgstr "Apprend"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:263
+msgid "Expected"
+msgstr "Attendu"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:269
+msgid "Last point"
+msgstr "Dernier point"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

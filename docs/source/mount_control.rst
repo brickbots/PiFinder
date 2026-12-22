@@ -364,9 +364,10 @@ Mount status
      sync, the point model and the slew rate of a held arrow.
    - **PiFinder model** or **Mount model** (**Point model** when it is off): the state,
      for example **Ready**, **Not built**,
-     **Too old** (more than 12 hours) or **Not complete** (the mount waits for more
-     points).  With the PiFinder model: the number of points, the mean error, the tilt,
-     the cone error and the age.  With the model of the mount: the tilt that the mount
+     **Learning** (not yet good for the whole sky) or **Not complete** (the mount
+     waits for more points).  With the PiFinder model: the number of points, the mean
+     error, the expected error, the tilt, the cone error and the time since the last
+     point.  With the model of the mount: the tilt that the mount
      reports, and if the mount has stored the new model.  After a build: the result,
      the time, the number of places with a plate solve, and the reason of a failure.
      **First slew** is how far the last goto ended from its target, before a refine
@@ -495,6 +496,11 @@ Point model
    It does not change a pointing model inside the mount.  The PiFinder does not
    sync the mount in this mode, also with **Mount sync** On.
 
+   This model learns from each goto.  You do not have to build it: after about four
+   gotos to different parts of the sky, the first slew ends close.  A build is a
+   quick start.  It gives the model points around the whole sky before the first
+   goto.
+
    To build the model:
 
    #. Put the mount in its place for the night.  Do the polar alignment first.
@@ -524,7 +530,9 @@ Point model
    part of the sky.
 
    The **Mount** status page shows the number of points, the mean error, the tilt
-   and the cone error.
+   and the cone error.  **Expected** is the error that you can expect in the part of
+   the sky that the model knows least.  The state is **Learning** until the model is
+   good enough for the whole sky, then **Ready**.
 
    With **Point model** at **Mount**, the mount calculates and keeps the model.  This
    works with OnStep and OnStepX.  With another mount, the PiFinder shows **Mount
@@ -546,14 +554,20 @@ Point model
 
    These rules apply to the model of the PiFinder:
 
-   - The model stays for 12 hours, also after a restart of the PiFinder or of the
-     mount.  Build a new model when you move the mount.
+   - The model stays after a restart of the PiFinder or of the mount.  After 12
+     hours, the first plate solve tells if the mount moved.  On a fixed pier the
+     model stays.  After a new setup, the tilt starts again.  The PiFinder keeps the
+     errors of the mount itself, such as the cone error, for the next nights.
+   - When the mount moves, the first two gotos can be far off.  The model then
+     corrects itself.  A new build does this faster.
    - An RA turn of the :ref:`polar alignment <user_guide:polar alignment>` removes
-     the model, because the polar alignment changes the tilt.
+     the tilt from the model, because the polar alignment changes it.
    - The model needs a location and a time.  Without them, the PiFinder uses the
      offset (see **Mount sync** above).
-   - The model corrects the gotos, not the tracking.  Drift compensation corrects
-     the tracking.
+   - When the model is **Ready**, it also corrects the tracking after a goto.  The
+     correction starts at once and continues when clouds stop the plate solves.
+     Drift compensation corrects the rest.  The mount must accept custom track rates.
+     **Tracking** on the status page shows the correction.
 
 Track rate
    Tracking on uses the stored track rate.  A GoTo stores the rate of its object.

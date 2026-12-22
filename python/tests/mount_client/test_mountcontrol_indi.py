@@ -3,6 +3,7 @@ simulator. indiserver starts with no driver; the mount code starts the
 simulator through the FIFO, as on the device."""
 
 import datetime
+import math
 import os
 import shutil
 import socket
@@ -1866,6 +1867,7 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
         replace(SIMULATOR_SETTINGS, pointing_model=MODEL_PIFINDER),
         indi_port=indi,
     )
+    mount.drift_compensation_window = 1000.0
     sim = SkySimulator(
         SkySimSettings(
             rate_hz=2.0,
@@ -1913,16 +1915,17 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
         mount.mount_queue.put({"type": "build_model"})
         assert until(lambda: mount.state != on_target, 10)
         assert until(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 600)
-        assert mount._model is not None, list(mount.console_queue.queue)
-        assert mount._model.points >= 6
-        assert mount._model.rms_deg < 0.1
+        assert mount._learner is not None, list(mount.console_queue.queue)
+        assert mount._learner.points >= 6
+        assert mount._learner.rms_deg() < 0.1
         for az, alt in ((100.0, 40.0), (250.0, 55.0)):
             target = horizon_radec(az, alt)
             mount.mount_queue.put(
                 {"type": "goto_target", "ra": target[0], "dec": target[1]}
             )
             assert until(
-                lambda: mount.state != MountControlPhases.MOUNT_TRACKING
+                # The phase of the last goto can still show with the new target.
+                lambda: mount.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
                 and (mount.target_ra, mount.target_dec) == target,
                 10,
             )
@@ -1938,6 +1941,19 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
             refine_rounds.append(mount._refine_count)
         # With the 0.05° tolerance, a good model needs no refine round.
         assert refine_rounds == [0, 0]
+        # Only the model corrects the tracking: no drift window is long enough.
+        until(lambda: False, 5.0)
+        since = len(latest)
+        until(lambda: False, 60.0)
+        info = mount.mount_info().pointing_model
+        assert info is not None and info.track_rate_deg_s is not None
+        rate = info.track_rate_deg_s * 3600.0
+        assert rate > 0.15
+        ra_drift, dec_drift = _solve_drift(latest[since:], 60.0)
+        assert math.hypot(ra_drift, dec_drift) < rate / 2, (ra_drift, dec_drift, rate)
+        # The two gotos are points too.
+        assert mount._learner.points >= 9
+        assert mount.model_state() == "ready"
         assert sim.source.sync_jumps == []
     finally:
         _stop_closed_loop([(mount, runner)])
