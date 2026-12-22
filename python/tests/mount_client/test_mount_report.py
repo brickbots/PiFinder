@@ -398,7 +398,8 @@ def _point_model(info=None, choice=MODEL_PIFINDER, build=None):
     sections = report_sections(
         _status(build=build), info or MountInfo(), settings, None, utc, None, NOW
     )
-    section = next(s for s in sections if s.header == "Point model")
+    name = "PiFinder model" if choice == MODEL_PIFINDER else "Mount model"
+    section = next(s for s in sections if s.header == name)
     return section.summary, dict(section.rows)
 
 
@@ -432,7 +433,6 @@ def test_the_model_in_the_mount():
     assert summary == "Ready"
     assert rows == {
         "State": "Ready",
-        "Model in": "Mount",
         "Points": "6",
         "Tilt alt": "+0.50°",
         "Tilt az": "-0.25°",
