@@ -545,12 +545,12 @@ def test_the_status_page_shows_the_model():
             )
         }
 
-    assert rows()["Point model"] == {"State": "Not built", "Model in": "PiFinder"}
+    assert rows()["PiFinder model"] == {"State": "Not built"}
     _build(mount)
     shown = rows()
-    assert shown["Point model"]["State"] == "Ready"
-    assert shown["Point model"]["Last build"] == "Done"
-    assert shown["Point model"]["Points"] == "7"
-    assert shown["Point model"]["Tilt"] == "1.39°"
-    assert shown["Point model"]["Cone"] in ("+0.59°", "+0.60°")
+    assert shown["PiFinder model"]["State"] == "Ready"
+    assert shown["PiFinder model"]["Last build"] == "Done"
+    assert shown["PiFinder model"]["Points"] == "7"
+    assert shown["PiFinder model"]["Tilt"] == "1.39°"
+    assert shown["PiFinder model"]["Cone"] in ("+0.59°", "+0.60°")
     assert shown["Settings"]["Point model"] == "PiFinder"
