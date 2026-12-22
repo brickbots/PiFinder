@@ -547,9 +547,10 @@ Point model
 
    These rules apply to the model of the PiFinder:
 
-   - The PiFinder keeps the tilt for 12 hours after the last goto, also after a
-     restart of the PiFinder or of the mount.  It keeps the errors of the mount
-     itself, such as the cone error, for the next nights.
+   - The model stays after a restart of the PiFinder or of the mount.  After 12
+     hours, the first plate solve tells if the mount moved.  On a fixed pier the
+     model stays.  After a new setup, the tilt starts again.  The PiFinder keeps the
+     errors of the mount itself, such as the cone error, for the next nights.
    - When the mount moves, the first two gotos can be far off.  The model then
      corrects itself.  A new build does this faster.
    - An RA turn of the :ref:`polar alignment <user_guide:polar alignment>` removes

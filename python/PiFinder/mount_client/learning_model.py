@@ -9,7 +9,11 @@ This is an extended Kalman filter.
 
 The tilt and the zero points belong to the setup of the mount: they are new
 after the mount moved (new_setup). The other terms belong to the mount and
-stay.
+stay. The cone error is between them: it changes when the camera or the tube
+comes off the mount.
+
+A model from an earlier night is stale. The first solve tells if the mount
+still stands as it was. If it does, the model stays, but is less sure.
 """
 
 import copy
@@ -28,7 +32,7 @@ from PiFinder.mount_client.pointing_model import Point, PointingModel, wrap180
 logger = logging.getLogger("MountControl")
 
 FILE_NAME = "pointing_model.json"
-# After this time without a point, the mount is on a new setup.
+# After this time without a point, the model is stale.
 MAX_AGE_S = 12 * 3600.0
 # A model with fewer points than this, or a larger expected error, still
 # learns.
@@ -70,6 +74,7 @@ _DRIFT = np.array([term.drift for term in _TERMS])
 _SETUP = [i for i, term in enumerate(_TERMS) if term.setup]
 _ZEROS = [_NAMES.index("index_a"), _NAMES.index("index_b")]
 _TILTS = [_NAMES.index("tilt_x"), _NAMES.index("tilt_y")]
+_CONE = _NAMES.index("cone")
 
 # The noise of one point: the plate solve, the play of the gears, and errors
 # that no term describes.
@@ -79,6 +84,18 @@ _NOISE_DEG = 0.04
 _SURPRISE = 25.0
 # The tilt can then have changed by this angle.
 _MOVED_TILT_DEG = 1.0
+# Above this, the model is a little off: a small bump, or the camera moved.
+# The terms can then have changed by these angles. The error must also be
+# larger than this many times the usual error of the mount, which is large with
+# much play in the gears.
+_DOUBT = 9.0
+_DOUBT_RMS = 3.0
+_DOUBT_SETUP_DEG = 0.25
+_DOUBT_CONE_DEG = 0.25
+# A stale model stays when the first solve is this near to it.
+_STALE_FIT_DEG = 0.5
+# The cone error can change by this angle between two nights.
+_NIGHT_CONE_DEG = 0.3
 # A solve nearer than this to the last point, and sooner, is no new point.
 _NEAR_DEG = 2.0
 _NEAR_S = 600.0
@@ -146,8 +163,13 @@ class ModelLearner:
     def ready(self) -> bool:
         return self.points >= READY_POINTS and self.expected_deg() <= READY_DEG
 
+    def stale(self, now: float) -> bool:
+        """The last point is from an earlier night, or the clock changed."""
+        return self.points > 0 and not 0.0 <= now - self.learned <= MAX_AGE_S
+
     def new_setup(self) -> None:
         """The mount moved: forget the tilt and the zero points."""
+        self._cov[_CONE, _CONE] += _NIGHT_CONE_DEG**2
         self._reopen(_SETUP, _USUAL[_SETUP])
         self._x[_SETUP] = 0.0
         self.points = 0
@@ -183,6 +205,9 @@ class ModelLearner:
         values = (point.a, point.b, point.mount_a, point.mount_b)
         if not all(math.isfinite(v) for v in values):
             return False
+        if self.stale(now):
+            self._new_night(point)
+            self.learned = now
         hours = max(0.0, now - self.learned) / 3600.0 if self.points else 0.0
         cov = self._cov + np.diag((_DRIFT * hours) ** 2)
         noise = np.eye(2) * _NOISE_DEG**2
@@ -191,12 +216,15 @@ class ModelLearner:
             self._x[_ZEROS] = self.model.shift_at(point)
         off, slope = self._compare(self._x, point)
         spread = slope @ cov @ slope.T + noise
-        surprise = float(off @ np.linalg.solve(spread, off)) > _SURPRISE
-        if not surprise and self._is_near(point, now):
+        distance = float(off @ np.linalg.solve(spread, off))
+        if distance <= _SURPRISE and self._is_near(point, now):
             return False
         self._cov = cov
-        if surprise:
+        if distance > _SURPRISE:
             self._moved(point)
+        elif distance > _DOUBT and self._is_unusual(off):
+            self._cov[_SETUP, _SETUP] += _DOUBT_SETUP_DEG**2
+            self._cov[_CONE, _CONE] += _DOUBT_CONE_DEG**2
         self._update(point, noise)
         self.points += 1
         self.learned = now
@@ -204,12 +232,32 @@ class ModelLearner:
         self._expected = None
         return True
 
+    def _is_unusual(self, off: np.ndarray) -> bool:
+        if len(self._last) < READY_POINTS:
+            return False
+        return float(np.hypot(*off)) > _DOUBT_RMS * self.rms_deg()
+
     def _is_near(self, point: Point, now: float) -> bool:
         if not self._last or not 0.0 <= now - self.learned < _NEAR_S:
             return False
         last = self._last[-1]
         d_a = wrap180(point.a - last.a) * math.cos(math.radians(point.b))
         return point.side == last.side and math.hypot(d_a, point.b - last.b) < _NEAR_DEG
+
+    def _new_night(self, point: Point) -> None:
+        """The model is stale. A mount that did not move is still near the
+        old model, but a mount that moved can also be there by chance. So
+        the old values stay, and the next points must confirm them."""
+        if self.model.residual_deg(point) > _STALE_FIT_DEG:
+            logger.info("Pointing model: a new setup of the mount")
+            self.new_setup()
+            return
+        logger.info("Pointing model: the mount stands as in the last night")
+        self._reopen(_SETUP, np.full(len(_SETUP), _MOVED_TILT_DEG))
+        self._cov[_CONE, _CONE] += _NIGHT_CONE_DEG**2
+        self.points = 0
+        self._last = []
+        self._expected = None
 
     def _moved(self, point: Point) -> None:
         """The mount moved or restarted, or the solve is wrong. Move only the

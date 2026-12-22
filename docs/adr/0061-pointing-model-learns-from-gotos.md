@@ -9,11 +9,26 @@
 - **The terms become less sure with the time.** A new point then counts more than an old one.
 - **The model has eight more terms**: the bend of the tube, an error with the sine of the altitude, the gear errors that repeat one and two times in a turn, and a wave of the altitude. Each one has a small usual size, so it stays near zero until the points show it.
 - **A solve that does not fit moves the zero points at once and makes the tilt less sure.** The mount moved, or it restarted. The errors of the mount itself do not change. A wrong solve costs one goto, because the next solve corrects it.
-- **The tilt and the zero points belong to one setup of the mount, the other terms belong to the mount.** After 12 hours, at another site, or after an RA rotation of the polar alignment, only the setup terms start again.
+- **The tilt and the zero points belong to one setup of the mount, the other terms belong to the mount.** At another site, or after an RA rotation of the polar alignment, only the setup terms start again.
+- **After 12 hours the model is stale: the first solve tells if the mount still stands there.** Within 0.5° of the old model, all terms stay, but the tilt is less sure and the next points must confirm it. Else the setup terms start again. PiFinder uses the stale model only after this solve.
+- **The cone error is less sure after a night**, because the camera or the tube can come off the mount.
+- **A solve that is a little off makes the tilt and the cone error less sure.** This finds a small bump, for example 0.25°, that is too small for a moved mount.
 - **A build stays possible.** It starts a new setup and gives points around the whole sky. Without it, the model learns from the first goto.
 - **The status page shows the expected error**, at the place in the sky where the model is the least sure. Below 0.25°, with three points or more, the model is "Ready", else "Learning".
 
 A simulation compared the fixed model with this one, with a bent tube, gear errors and 3' of play. The typical first slew error after ten gotos was 6.5' with the fixed model and 2.6' with this one. After a tripod move, it was 34' and 2.4'. No real mount confirmed these numbers yet.
+
+A second simulation used a stale model. Typical error of the first, the second and the third goto, after a solve at the place where the telescope points:
+
+| Event | Goto 1 | Goto 2 | Goto 3 |
+|---|---|---|---|
+| Same night, bump of 0.25° | 15' | 3' | 3' |
+| Same night, bump of 2° | 151' | 4' | 3' |
+| Same night, only the mount restarted | 2' | 3' | 3' |
+| Next night, fixed pier | 2' | 3' | 3' |
+| Next night, fixed pier, the mount lost its position | 80' | 3' | 3' |
+| Next night, new setup | 78' | 3' | 3' |
+| Next night, new setup and the camera mounted again | 71' | 14' | 4' |
 
 ## Considered options
 

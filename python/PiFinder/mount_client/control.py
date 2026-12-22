@@ -748,8 +748,6 @@ class MountControlBase:
         self.model_store = learning_model.ModelStore()
         # What PiFinder knows of the mount, or None before the first solve.
         self._learner: Optional[learning_model.ModelLearner] = None
-        # True until the first use of a learner from the file checks its age.
-        self._model_age_unknown = False
         # The local change of the two index errors from the last solve.
         self._model_shift: tuple[float, float] = (0.0, 0.0)
         # The pier side at the last solve in the east (True) and in the west
@@ -992,21 +990,13 @@ class MountControlBase:
         return pointing_model.Frame(self.is_altaz(), location.lat, lst % 360.0)
 
     def _known_model(self) -> Optional[pointing_model.PointingModel]:
-        """The model, or None before the first solve on this setup."""
+        """The model, or None before the first solve of this night."""
         if self._learner is None or self._learner.points == 0:
             return None
-        return self._learner.model
-
-    def _check_model_age(self) -> None:
-        """After a night, the mount is on a new setup."""
         dt = self.shared_state.datetime()
-        if self._learner is None or not self._model_age_unknown or dt is None:
-            return
-        self._model_age_unknown = False
-        age = dt.timestamp() - self._learner.learned
-        if self._learner.points and not 0.0 <= age <= learning_model.MAX_AGE_S:
-            logger.info("Pointing model: new setup, it is %.1f h old", age / 3600.0)
-            self._learner.new_setup()
+        if dt is not None and self._learner.stale(dt.timestamp()):
+            return None
+        return self._learner.model
 
     def _active_model(
         self,
@@ -1019,7 +1009,6 @@ class MountControlBase:
         frame = self._mount_frame()
         if frame is None or frame.altaz != self._learner.altaz:
             return None
-        self._check_model_age()
         model = self._known_model()
         return None if model is None else (model, frame)
 
@@ -1073,7 +1062,6 @@ class MountControlBase:
         dt = self.shared_state.datetime()
         if frame is None or dt is None:
             return
-        self._check_model_age()
         point = self._model_point(frame, ra_deg, dec_deg)
         # A build learns from all its points at its end.
         if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
@@ -1117,7 +1105,6 @@ class MountControlBase:
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
         self._learner = self.model_store.load(self.model_key())
-        self._model_age_unknown = self._learner is not None
 
     def _forget_setup(self) -> None:
         """The mount gets another tilt: keep only the errors of the mount
@@ -1338,7 +1325,6 @@ class MountControlBase:
         self._learner = learning_model.learner_of(
             used, self._usable_learner(frame), dt.timestamp()
         )
-        self._model_age_unknown = False
         self._model_shift = (0.0, 0.0)
         self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE

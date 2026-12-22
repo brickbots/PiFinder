@@ -112,6 +112,69 @@ def test_a_new_setup_keeps_the_errors_of_the_mount():
     assert learner.model.cone == pytest.approx(0.5, abs=0.05)
 
 
+DAY = 22 * 3600.0
+
+
+def test_the_model_of_a_mount_that_did_not_move_stays_the_next_night():
+    learner = lm.ModelLearner(True, 51.0)
+    _teach(learner, TRUTH, _places(15))
+    evening = learner.learned + DAY
+    assert learner.stale(evening) and not learner.stale(learner.learned + 3600.0)
+    first, second, third = _measure(TRUTH, _places(3, 8))
+    learner.learn(first, evening)
+    assert learner.points == 1
+    assert not learner.stale(evening)
+    assert _worst(TRUTH, learner.model) < 0.15
+    # More points must confirm it.
+    unsure = learner.expected_deg()
+    assert unsure > 0.5 and not learner.ready()
+    learner.learn(second, evening + 480.0)
+    learner.learn(third, evening + 960.0)
+    assert learner.expected_deg() < unsure / 2
+
+
+def test_a_new_setup_the_next_night_forgets_the_tilt():
+    learner = lm.ModelLearner(True, 51.0)
+    _teach(learner, TRUTH, _places(15))
+    evening = learner.learned + DAY
+    moved = replace(TRUTH, index_a=-30.0, index_b=5.0, tilt_x=-0.5, tilt_y=0.6)
+    learner.learn(_measure(moved, [(20.0, 50.0)])[0], evening)
+    assert learner.points == 1
+    assert learner.model.tilt_deg < 0.1
+    assert learner.model.cone == pytest.approx(0.5, abs=0.05)
+
+
+def test_a_mount_that_only_seems_to_stand_still_gets_its_new_tilt():
+    learner = lm.ModelLearner(True, 51.0)
+    _teach(learner, TRUTH, _places(15))
+    evening = learner.learned + DAY
+    place = pm.Point(20.0, 50.0, *TRUTH.to_mount(20.0, 50.0))
+    moved = replace(TRUTH, tilt_x=-0.3, tilt_y=0.9)
+    d_a, d_b = moved.shift_at(place)
+    moved = replace(moved, index_a=moved.index_a + d_a, index_b=moved.index_b + d_b)
+    learner.learn(place, evening)
+    _teach(learner, moved, _places(5, 9), evening + 480.0)
+    assert _worst(moved, learner.model) < 0.2
+
+
+def test_a_camera_mounted_again_gets_a_new_cone_error():
+    learner = lm.ModelLearner(True, 51.0)
+    _teach(learner, TRUTH, _places(15))
+    evening = learner.learned + DAY
+    truth = replace(TRUTH, index_a=10.0, tilt_x=0.2, cone=0.0)
+    _teach(learner, truth, _places(6, 10), evening)
+    assert learner.model.cone == pytest.approx(0.0, abs=0.12)
+    assert _worst(truth, learner.model) < 0.2
+
+
+def test_a_small_bump_is_corrected_in_some_gotos():
+    learner = lm.ModelLearner(True, 51.0)
+    _teach(learner, TRUTH, _places(15))
+    bumped = replace(TRUTH, tilt_x=TRUTH.tilt_x + 0.25, index_a=TRUTH.index_a + 0.1)
+    _teach(learner, bumped, _places(5, 11), learner.learned + 480.0)
+    assert _worst(bumped, learner.model) < 0.12
+
+
 def test_a_bad_number_is_no_point():
     learner = lm.ModelLearner(True, 51.0)
     assert not learner.learn(pm.Point(float("nan"), 40.0, 10.0, 40.0), START)
