@@ -112,7 +112,7 @@ def test_deep_sky_catalog_opens_in_locate_mode(catalog_code, catalogs):
 
 @pytest.mark.unit
 def test_satellite_list_opens_in_info_mode():
-    # The menu item of Satellites... > Satellites. The satellite catalog is
+    # The menu item of Satellites > Satellites. The satellite catalog is
     # built at run time; before and after, its list opens in INFO mode.
     item = {"objects": "catalog", "value": "SA"}
     before = _object_list(item, Catalogs([]))

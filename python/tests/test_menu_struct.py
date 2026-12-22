@@ -50,18 +50,18 @@ def test_important_catalog_entries_exist():
         "Messier",
         "NGC",
         "Planets",
-        "DSO...",
-        "Stars...",
-        "Small bodies...",
-        "Satellites...",
+        "DSO",
+        "Stars",
+        "Small bodies",
+        "Satellites",
     ]
     submenus = {item["name"]: item for item in by_catalog_menu["items"]}
-    small_bodies = submenus["Small bodies..."]["items"]
+    small_bodies = submenus["Small bodies"]["items"]
     assert [(i["name"], i["value"]) for i in small_bodies] == [
         ("Comets", "CM"),
         ("Asteroids", "MP"),
     ]
-    satellite_items = submenus["Satellites..."]["items"]
+    satellite_items = submenus["Satellites"]["items"]
     assert [i["name"] for i in satellite_items] == ["Satellites", "Sat groups"]
     assert satellite_items[0]["value"] == "SA"
     # "Update now" is the first item of Sat groups.
@@ -73,7 +73,7 @@ def test_important_catalog_entries_exist():
 
     stars_menu = None
     for item in by_catalog_menu["items"]:
-        if item["name"] == "Stars...":
+        if item["name"] == "Stars":
             stars_menu = item
             break
 

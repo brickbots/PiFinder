@@ -586,6 +586,19 @@
     # VM test of the space guard that frees a full SD card at boot.
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
+    # VM test of the full app with fake hardware. No workflow runs it.
+    checks.x86_64-linux.app-smoke = let
+      pkgs = import nixpkgs {
+        system = "x86_64-linux";
+        overlays = [ (import ./nixos/libcamera-overlay.nix) ];
+      };
+      pyPkgs = import ./nixos/pkgs/uv-python.nix {
+        inherit pkgs pyproject-nix uv2nix pyproject-build-systems;
+      };
+    in pkgs.testers.runNixOSTest (import ./nixos/tests/app-smoke/test.nix {
+      inherit pkgs;
+      inherit (pyPkgs) pifinderEnv;
+    });
     # VM test of the card health verdict on a real btrfs file system (ADR 0058).
     checks.x86_64-linux.card-health =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/card-health/test.nix;
