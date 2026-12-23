@@ -87,10 +87,11 @@ Match the Settings to Your PiFinder
 
 A new SD card starts with these settings:
 
-* **PiFinder Type** is ``Right``.
+* **PiFinder Type** is ``Rev4 Right`` on a rev4 PiFinder.  It is ``Right`` on all other
+  PiFinders.
 * **Camera Type** is ``v3 - imx462``.
 
-Correct these settings after the first boot.  From the main menu, select Settings, scroll down
+Check these settings after the first boot.  From the main menu, select Settings, scroll down
 to Advanced, then:
 
 * Select PiFinder Type and select the entry for your PiFinder and its position.  On a rev4
