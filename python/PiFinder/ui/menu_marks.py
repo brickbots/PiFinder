@@ -80,6 +80,9 @@ SHORT_VALUES = {
     "1 GB": "1G",
     "2 GB": "2G",
     "Unlimited": N_("Unl"),
+    "SD card": "SD",
+    "Server": N_("Srv"),
+    "Both": N_("Bth"),
 }
 
 

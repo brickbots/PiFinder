@@ -35,16 +35,12 @@ def _make_quat(w=1.0, x=0.0, y=0.0, z=0.0):
     return quaternion_module.quaternion(w, x, y, z)
 
 
-def _make_imu_sample(
-    quat=None, timestamp=1000.0, status=3, moving=False, gyro=None, accel=None
-):
+def _make_imu_sample(quat=None, timestamp=1000.0, status=3, moving=False):
     return ImuSample(
         quat=quat or _make_quat(),
         timestamp=timestamp,
         status=status,
         moving=moving,
-        gyro=gyro,
-        accel=accel,
     )
 
 
@@ -96,7 +92,7 @@ def _make_shared_state(location=None, dt=None):
     return ss
 
 
-_ALL_SECTIONS = ["imu", "sqm", "solve", "target", "images"]
+_ALL_SECTIONS = ["imu", "imu_raw", "sqm", "solve", "target", "images"]
 
 
 def _make_cfg(
@@ -388,6 +384,7 @@ class TestTelemetryRecorder:
             try:
                 assert rec.sections == {
                     "imu": True,
+                    "imu_raw": True,
                     "sqm": True,
                     "solve": True,
                     "target": True,
@@ -505,8 +502,6 @@ class TestTelemetryRecorder:
                         quat=_make_quat(1, 0, 0, 0),
                         moving=True,
                         status=3,
-                        gyro=(0.01, -0.02, 0.03),
-                        accel=(0.1, 0.2, -0.3),
                     )
                 )
                 assert len(rec._buffer) == 2  # header + imu
@@ -514,8 +509,6 @@ class TestTelemetryRecorder:
                 assert line["e"] == "imu"
                 assert line["q"] == [1.0, 0.0, 0.0, 0.0]
                 assert line["mv"] is True
-                assert line["gyro"] == [0.01, -0.02, 0.03]
-                assert line["accel"] == [0.1, 0.2, -0.3]
             finally:
                 rec.stop()
 
@@ -967,19 +960,16 @@ class TestTelemetryPlayer:
         result = TelemetryPlayer.event_to_imu_sample(event)
         assert result.moving is False
         assert result.status == 0
-        assert result.gyro is None
-        assert result.accel is None
 
-    def test_event_to_imu_sample_with_raw_sensors(self):
+    def test_event_to_imu_sample_of_an_old_recording(self):
+        """Old recordings have a gyro and an accel value in the event."""
         event = {
             "t": 1000.0,
             "q": [1.0, 0.0, 0.0, 0.0],
-            "gyro": [0.01, -0.02, 0.03],
-            "accel": [0.1, 0.2, -0.3],
+            "gyro": None,
+            "accel": [1, 2, 3],
         }
-        result = TelemetryPlayer.event_to_imu_sample(event)
-        assert result.gyro == (0.01, -0.02, 0.03)
-        assert result.accel == (0.1, 0.2, -0.3)
+        assert TelemetryPlayer.event_to_imu_sample(event).timestamp == 1000.0
 
 
 # ── TelemetryManager ────────────────────────────────────────────────
@@ -1518,8 +1508,6 @@ class TestRecordReplayRoundTrip:
                 quat=_make_quat(0.5, 0.5, 0.5, 0.5),
                 moving=True,
                 status=3,
-                gyro=(0.01, -0.02, 0.03),
-                accel=(0.1, 0.2, -0.3),
             )
             rec.record_imu(original)
             rec._do_flush()
@@ -1533,5 +1521,3 @@ class TestRecordReplayRoundTrip:
             assert replayed.quat == original.quat
             assert replayed.moving is True
             assert replayed.status == 3
-            assert replayed.gyro == original.gyro
-            assert replayed.accel == original.accel
