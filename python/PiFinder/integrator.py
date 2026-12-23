@@ -324,11 +324,11 @@ def integrator(
                 telemetry.record_imu(imu)
 
             # 2b. Record the camera-side radiometer sample (exposure, sky
-            #     background, MAD, quadrant gradient). record_radio dedupes
-            #     on frame sequence, rate-limits to ~1 Hz, and is a no-op
+            #     background, MAD, quadrant gradient). record_radio reads the
+            #     sample itself, at most about once per second, and is a no-op
             #     while replaying or when recording is off.
             try:
-                telemetry.record_radio(shared_state.sqm_radiometer_sample())
+                telemetry.record_radio()
             except (BrokenPipeError, ConnectionResetError, AttributeError):
                 pass
 
