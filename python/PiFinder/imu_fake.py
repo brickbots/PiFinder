@@ -28,8 +28,6 @@ class Imu:
         # the hardware-fallback: never calibrated, never any readings.
         self.calibration = 0
         self.avg_quat = (1.0, 0.0, 0.0, 0.0)
-        self.gyro = None
-        self.accel = None
         self.last_read_time = 0.0
 
     def moving(self):
