@@ -385,6 +385,20 @@ def test_a_small_local_error_does_not_move_a_distant_goto():
     assert mount._model_shift == (0.0, 0.0)
 
 
+def test_a_status_with_the_model_reads_the_site_one_time_in_a_loop_pass():
+    mount = FakeMount()
+    _build(mount)
+    state = mount.shared_state
+    state.location.reset_mock()
+    state.datetime.reset_mock()
+    mount.site.start_pass()
+    mount.publish_status()
+    mount.publish_info()
+    assert mount._active_model() is not None
+    assert state.location.call_count == 1
+    assert state.datetime.call_count == 1
+
+
 def test_the_model_stays_after_a_new_connect_for_some_hours(tmp_path):
     store = lm.ModelStore(tmp_path / lm.FILE_NAME)
     mount = FakeMount()

@@ -586,10 +586,9 @@ def test_the_default_screen_layouts():
         ("headless_320", "base"),
     ):
         d = get_display(display)
-        draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
         box = keypad_boxes(d, d.fonts)[1]
         rows = two_word_rows(
-            draw, "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
+            "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
         )
         words = [[text for text, _font in row] for row in rows]
         assert words in ([["Next"], ["Prev"]], [["Next", "Prev"]]), display
@@ -717,13 +716,21 @@ def test_one_word_uses_the_base_font_then_the_small_font_then_cuts():
     d = get_display("headless")
     draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
     fonts = d.fonts
-    assert one_word(draw, "Unpark", fonts, 100) == ("Unpark", fonts.base)
+    assert one_word("Unpark", fonts, 100) == ("Unpark", fonts.base)
     base_w = draw.textlength("Unpark", font=fonts.base.font)
     small_w = draw.textlength("Unpark", font=fonts.small.font)
     assert small_w < base_w
-    assert one_word(draw, "Unpark", fonts, int(small_w)) == ("Unpark", fonts.small)
-    text, font = one_word(draw, "Unpark", fonts, int(small_w) - 1)
+    assert one_word("Unpark", fonts, int(small_w)) == ("Unpark", fonts.small)
+    text, font = one_word("Unpark", fonts, int(small_w) - 1)
     assert font is fonts.small and text.endswith("…")
+
+
+def test_the_next_frame_measures_no_key_again(monkeypatch):
+    d = get_display("headless")
+    _texts, _popups, first = _drawn(d, _parked(), MountPageState())
+    monkeypatch.setattr(mount_page, "_MEASURE", None)
+    _texts, _popups, second = _drawn(d, _parked(), MountPageState())
+    assert second.tobytes() == first.tobytes()
 
 
 def test_the_long_press_words():

@@ -617,6 +617,51 @@ class RaRotation:
     still_since: float = 0.0
 
 
+class SiteReader:
+    """The location and the time of the shared state for the mount process.
+
+    Each read of the shared state is a call to another process, and many
+    steps of the loop need the location and the time. In a loop pass
+    (start_pass) the first read of each goes to the shared state, and later
+    reads use that value. The time moves on with the monotonic clock. Before
+    the first pass each read goes to the shared state."""
+
+    def __init__(self, shared_state: SharedStateObj) -> None:
+        self._shared_state = shared_state
+        self._in_pass = False
+        # The reads of this pass. The value of a read can be None, so each
+        # is in a tuple.
+        self._location: Optional[tuple[Any]] = None
+        # (time, time.monotonic() of the read)
+        self._time: Optional[tuple[Optional[datetime.datetime], float]] = None
+
+    def start_pass(self) -> None:
+        self._in_pass = True
+        self._location = None
+        self._time = None
+
+    def location(self) -> Any:
+        """The location, or None."""
+        if self._location is None:
+            location = self._shared_state.location()
+            if not self._in_pass:
+                return location
+            self._location = (location,)
+        return self._location[0]
+
+    def datetime(self) -> Optional[datetime.datetime]:
+        """The UTC time now, or None."""
+        if self._time is None:
+            dt = self._shared_state.datetime()
+            if not self._in_pass:
+                return dt
+            self._time = (dt, time.monotonic())
+        dt, read_at = self._time
+        if dt is None:
+            return None
+        return dt + datetime.timedelta(seconds=time.monotonic() - read_at)
+
+
 class MountControlBase:
     """
     Base class for mount control interfaces.
@@ -676,6 +721,11 @@ class MountControlBase:
         self.mount_queue = mount_queue
         self.console_queue = console_queue
         self.shared_state = shared_state
+        self.site = SiteReader(shared_state)
+        # The last solve that latest_solve() converted: what it depends on,
+        # and the JNow position.
+        self._solve_key: Optional[tuple] = None
+        self._solve_jnow = (0.0, 0.0)
 
         self.current_ra: Optional[float] = (
             None  # Mount current Right Ascension in degrees, or None
@@ -1040,10 +1090,10 @@ class MountControlBase:
     def _mount_frame(self) -> Optional[pointing_model.Frame]:
         """The frame of the mount axes now, or None without a location lock
         or a time."""
-        location = self.shared_state.location()
+        location = self.site.location()
         if location is None or not location.lock:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is None:
             return None
         last = self._sidereal
@@ -1061,7 +1111,7 @@ class MountControlBase:
         """The model, or None before the first solve of this night."""
         if self._learner is None or self._learner.points == 0:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is not None and self._learner.stale(dt.timestamp()):
             return None
         return self._learner.model
@@ -1112,8 +1162,8 @@ class MountControlBase:
         location or a time."""
         if self.track_rate == track_rates.SIDEREAL:
             return 0.0, 0.0
-        location = self.shared_state.location()
-        dt = self.shared_state.datetime()
+        location = self.site.location()
+        dt = self.site.datetime()
         if location is None or not location.lock or dt is None:
             return None
         return track_rates.body_rates(
@@ -1970,10 +2020,10 @@ class MountControlBase:
         It ignores nutation and aberration. These are below 0.01°, which
         does not matter for a limit.
         """
-        location = self.shared_state.location()
+        location = self.site.location()
         if location is None or not location.lock:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is None:
             return None
         altaz = calc_utils.FastAltAz(location.lat, location.lon, dt)
@@ -2572,10 +2622,10 @@ class MountControlBase:
         if self._active_model() is not None:
             assert self._learner is not None
             return MODEL_READY if self._learner.ready() else MODEL_LEARNING
-        location = self.shared_state.location()
+        location = self.site.location()
         if location is None or not location.lock:
             return MODEL_NO_LOCATION
-        if self.shared_state.datetime() is None:
+        if self.site.datetime() is None:
             return MODEL_NO_TIME
         # The next solve is the first point.
         return MODEL_LEARNING
@@ -3413,8 +3463,8 @@ class MountControlBase:
     def _hour_angle(self) -> Optional[float]:
         """The hour angle of the mount position in degrees, or None
         without the time, a located site or a mount position."""
-        dt = self.shared_state.datetime()
-        location = self.shared_state.location()
+        dt = self.site.datetime()
+        location = self.site.location()
         if dt is None or location is None or not location.lock:
             return None
         if self.current_ra is None:
@@ -3718,7 +3768,9 @@ class MountControlBase:
 
         Returns (ra_deg, dec_deg, exposure_end) or None. Only a camera solve
         counts, never an IMU estimate. Mounts use the coordinates of date,
-        so the J2000 solve is converted with the current datetime.
+        so the J2000 solve is converted with the current datetime. The
+        conversion changes by less than 0.2" in a day, so it runs one time
+        for each solve and date.
         """
         solution = self.shared_state.solution()
         if solution is None or solution.last_solve_success is None:
@@ -3726,10 +3778,14 @@ class MountControlBase:
         solve = solution.pointing.aligned.solve
         if solve is None:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is None:
             return None
-        ra, dec = calc_utils.j2000_to_jnow(solve.RA, solve.Dec, dt)
+        key = (solve.RA, solve.Dec, dt.date())
+        if key != self._solve_key:
+            self._solve_jnow = calc_utils.j2000_to_jnow(solve.RA, solve.Dec, dt)
+            self._solve_key = key
+        ra, dec = self._solve_jnow
         return ra, dec, solution.last_solve_success
 
     def periodic_mount_task(self) -> None:
@@ -4598,6 +4654,7 @@ class MountControlBase:
             phase_state = self.state
             urgent_running = False
             while True:
+                self.site.start_pass()
                 self.check_connection()
                 self.check_slew_end()
                 self.check_follow_phase()

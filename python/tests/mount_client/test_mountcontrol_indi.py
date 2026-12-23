@@ -914,8 +914,7 @@ def test_gps_lock_during_a_slew_does_not_stop_it(indi: int) -> None:
     the slew, so the goto ends at the target."""
     shared_state = _shared_state()
     shared_state.location.return_value = Location(lock=False)
-    mount = _simulator_mount(indi)
-    mount.shared_state = shared_state
+    mount = _simulator_mount(indi, shared_state=shared_state)
     runner = threading.Thread(target=mount.run, daemon=True)
     runner.start()
     try:
