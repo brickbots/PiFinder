@@ -856,6 +856,8 @@ def main(
         "integrator": integrator_command_queue,
     }
     cfg = config.Config()
+    # Before the camera and integrator processes read the config.
+    cfg.save_board_screen_direction(capabilities.is_rev4)
 
     # init screen
     screen_brightness = cfg.get_option("display_brightness")
