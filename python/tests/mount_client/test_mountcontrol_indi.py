@@ -1342,8 +1342,9 @@ def test_the_model_rates_for_the_moon_replace_the_lunar_mode(indi: int) -> None:
         mount._learner = Mock()
         mount._learner.expected_deg.return_value = 0.1
         mount._target_rates = lambda motion: wanted
-        # The right directions of the simulator, from the follow.
-        signs = (-1.0, -1.0)
+        # The right directions of the simulator. Dec turns with the pier
+        # side, and the pier side depends on the time of the day.
+        signs = (-1.0, -1.0 if mount.pier_side() == PIER_WEST else 1.0)
         mount.rate_signs.ra.sign = -signs[0]
         mount.rate_signs.dec.sign = -signs[1]
         end = time.time() + 50.0
