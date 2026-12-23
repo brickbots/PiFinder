@@ -17,6 +17,7 @@ import pytest
 
 from PiFinder.types.positioning import AlignOnRaDec
 from PiFinder.ui import menu_structure
+from PiFinder.ui.base import UIModule
 from tools.ui_fuzz.coverage import BranchCoverage, Coverage, LineCoverage
 from tools.ui_fuzz.fuzzer import (
     ENTRY_PHRASES,
@@ -528,9 +529,11 @@ def test_a_kept_log_record_is_not_a_leak(harness, caplog):
 
 
 @pytest.mark.integration
-def test_harness_tells_what_each_key_found():
+def test_harness_tells_what_each_key_found(monkeypatch):
     with Coverage() as coverage, UIHarness(coverage=coverage.take_new) as ui:
         first = ui.run(["RIGHT", "LEFT"], warm=False)
+        # The second of the frame counter ends during the next key.
+        monkeypatch.setattr(UIModule.frame_rate, "_window_start", 0.0)
         second = ui.run(["RIGHT", "LEFT"], warm=False)
     assert [step.key for step in first.trace] == ["RIGHT", "LEFT"]
     assert first.trace[0].new_coverage > 0
