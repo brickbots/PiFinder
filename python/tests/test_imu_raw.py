@@ -11,6 +11,7 @@ import pytest
 from PiFinder.imu_raw import (
     BATCH_LEN,
     PUBLISH_EVERY,
+    READ_PERIOD_S,
     RawImuReader,
     new_readings,
     read_block,
@@ -54,19 +55,40 @@ class State:
         self.batches.append(batch)
 
 
+class Clock:
+    """The time module for the reader. Each sleep takes ``late`` seconds more
+    than asked, as on a busy computer."""
+
+    def __init__(self, late=0.0):
+        self.late = late
+        self.now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    time = monotonic
+
+    def sleep(self, seconds):
+        self.now += seconds + self.late
+
+
 def test_one_block_has_the_acceleration_and_the_turn_rate():
     assert read_block(Sensor())[1:] == (1, -2, 981, 16, -32, 48)
 
 
-def test_reads_during_the_wait_and_publishes_batches():
-    sensor, state = Sensor(), State()
+@pytest.mark.parametrize("late", [0.0, 0.004])
+def test_reads_during_the_wait_and_publishes_batches(late):
+    sensor, state, clock = Sensor(), State(), Clock(late)
     reader = RawImuReader(sensor, state)
-    start = time.monotonic()
-    for _cycle in range(30):
-        reader.wait(1 / 30)
-    assert time.monotonic() - start == pytest.approx(1.0, abs=0.3)
-    # A slow test computer gives fewer readings, but never more.
-    assert 2 * PUBLISH_EVERY <= sensor.reads <= 110
+    start = clock.now
+    with patch("PiFinder.imu_raw.time", clock):
+        for _cycle in range(30):
+            reader.wait(1 / 30)
+    elapsed = clock.now - start
+    # Only the last sleep of a wait can end after the wait.
+    assert 1.0 - 1e-6 <= elapsed <= 1.0 + 30 * late + 1e-6
+    # Late sleeps give fewer readings, but never more.
+    assert 0.9 / (READ_PERIOD_S + late) <= sensor.reads <= elapsed / READ_PERIOD_S + 1
     assert len(state.batches) == sensor.reads // PUBLISH_EVERY
     assert len(state.batches[-1]) <= BATCH_LEN
 
