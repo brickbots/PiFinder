@@ -19,10 +19,12 @@ import signal
 import sys
 import threading
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
-from PiFinder import calc_utils
+from PiFinder import calc_utils, satellites
 from PiFinder.keypad import HOLD_START_S
+from PiFinder.observing_nights import zone_for
 from PiFinder.mount_client import learning_model
 from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
@@ -34,6 +36,7 @@ from PiFinder.mount_client.target_follow import (
     angular_distance,
 )
 from PiFinder.state import SharedStateObj
+from PiFinder.utils import satellite_data_dir
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
@@ -107,8 +110,8 @@ class MountControlPhases(Enum):
         MOUNT_SPIRAL_SEARCH:
             The mount has been commanded to a spiral search pattern to find a target.
         MOUNT_TARGET_FOLLOW:
-            The mount follows a moving target (see mount_client/target_follow.py): a goto
-            to the target, then custom track rates or repeated gotos.
+            The mount follows a moving target (see mount_client/target_follow.py): a goto ahead
+            of the satellite, then custom track rates or repeated gotos.
         MOUNT_RA_ROTATION:
             The mount turns only its RA axis by a set angle, for the polar
             alignment. Then it returns to MOUNT_TRACKING, or to
@@ -356,6 +359,38 @@ def step_rate(step_deg: float) -> float:
 def track_rate_label(rate: str) -> str:
     """Short label of a non-sidereal track rate, for the status line."""
     return {track_rates.LUNAR: _("Lunar"), track_rates.SOLAR: _("Solar")}.get(rate, "")
+
+
+def meet_text(seconds: float, meet: target_follow.MeetPoint) -> str:
+    """The wait at a meet point: "Meet 2:13 20°SE". Short, for the status
+    band of the 128 px screen."""
+    minutes, rest = divmod(int(math.ceil(max(0.0, seconds))), 60)
+    return (
+        _("Meet")
+        + f" {minutes}:{rest:02d} {meet.alt:.0f}°{satellites.compass(meet.az)}"
+    )
+
+
+def next_pass_text(
+    item: Optional[satellites.SatPass], now: float, zone: Optional[str]
+) -> str:
+    """The next pass for a satellite without a meet point in the wait time,
+    in three short lines: "Next pass 21:43", "in 2h05", "max 38° SE". The
+    time is the meet time, in the time zone of the location."""
+    if item is None:
+        return _("No pass in 24 h")
+    when = target_follow.meet_time(item)
+    clock = datetime.datetime.fromtimestamp(when, zone_for(zone)).strftime("%H:%M")
+    minutes = max(0, int(round((when - now) / 60.0)))
+    hours, rest = divmod(minutes, 60)
+    wait = f"{hours}h{rest:02d}" if hours else f"{rest} min"
+    return "\n".join(
+        (
+            _("Next pass") + f" {clock}",
+            _("in") + f" {wait}",
+            _("max") + f" {item.max_alt:.0f}° {satellites.compass(item.max_alt_az)}",
+        )
+    )
 
 
 def _follow_correction(offset_deg: float) -> float:
@@ -623,6 +658,9 @@ class MountControlBase:
         handling graceful shutdown on interruption.
     """
 
+    # The directory where a follow stores corrected element sets.
+    corrected_directory: Path = satellite_data_dir
+
     def __init__(
         self, mount_queue: Queue, console_queue: Queue, shared_state: SharedStateObj
     ):
@@ -821,6 +859,11 @@ class MountControlBase:
         # The aim (TargetFollow.aim_count) after which the follow last turned
         # tracking off. Many drivers track again at the end of a goto.
         self._follow_tracking_off_aim = -1
+        # The longest wait at a meet point, in minutes (the setting
+        # mount_control_max_wait_min).
+        self.max_wait_min: float = target_follow.MEET_SEARCH_MINUTES
+        # The pointing offset of the last follow goto.
+        self._follow_aim_offset: tuple[float, float] = (0.0, 0.0)
         # The track rate: track_rates.SIDEREAL, LUNAR or SOLAR.
         self.track_rate: str = track_rates.SIDEREAL
         # The track rate of the running goto_target command.
@@ -1912,6 +1955,13 @@ class MountControlBase:
         subclasses."""
         return None
 
+    def meet_altitude(self) -> float:
+        """The meet altitude of a satellite follow (degrees), from the
+        altitude limit now. Without a connected mount the limit does not
+        count."""
+        limit = self.altitude_limit() if self.mount_connected() else None
+        return target_follow.meet_altitude(limit)
+
     def altitude_deg(self, ra_deg: float, dec_deg: float) -> Optional[float]:
         """The altitude (degrees) of a JNow position now, or None without a
         location lock or a time.
@@ -2638,6 +2688,11 @@ class MountControlBase:
         """Show mount control progress on the PiFinder screen."""
         self.console_queue.put(["MOUNT", text])
 
+    def confirm(self, text: str) -> None:
+        """Show that the mount accepted a user input. Each screen shows it,
+        the mount page too."""
+        self.console_queue.put(["CONFIRM", text])
+
     def _stop_mount(self) -> bool:
         """Send the stop in every phase: the phase can show STOPPED while
         the mount still moves, for example after a stop that the driver
@@ -2773,7 +2828,7 @@ class MountControlBase:
         """Unix time from the time of PiFinder (GPS), or None without it.
 
         The system clock of a PiFinder without a network can be wrong by
-        seconds or more.
+        seconds or more, and a satellite moves a degree in one second.
         """
         now = time.time()
         if (
@@ -2803,8 +2858,8 @@ class MountControlBase:
             logger.warning("Bad follow_target command: %s", exc)
             self.warn(_("Bad target data"))
             return
-        if follow.point(now).alt < target_follow.MIN_ALT_DEG:
-            self.warn(_("Target too low"))
+        meet_alt = self.meet_altitude()
+        if not self._plan_meet(follow, now, meet_alt):
             return
         # The follow and its pointing offset start in the frame of the
         # current location and time. No site change comes during it.
@@ -2835,9 +2890,85 @@ class MountControlBase:
         logger.info("Following %s", follow.name)
         self.notify(_("Follow") + " " + follow.name)
         self._follow_aim(now)
+        if (
+            self._follow is follow
+            and follow.meet is not None
+            and meet_alt > target_follow.MEET_ALT_DEG
+        ):
+            # The altitude limit raised the meet altitude. A CONFIRM shows
+            # on every screen, the mount page too.
+            self.confirm(_("Meet") + f" {follow.meet.alt:.0f}°\n" + _("Altitude limit"))
+
+    def _plan_meet(self, follow: TargetFollow, now: float, meet_alt: float) -> bool:
+        """Give a satellite below the meet altitude ``meet_alt`` its meet
+        point. False, with a warning, for a target that the mount cannot
+        follow now.
+
+        A satellite at the meet altitude or higher is past its meet point.
+        The meet point must be in ``max_wait_min``. A satellite that is
+        higher than MIN_ALT_DEG but has no meet point gets the follow without
+        one. So does a satellite with a meet point closer than the lead, at
+        an altitude where a follow continues (``_follow_too_low``): the goto
+        ahead by the lead is past the meet point. A satellite below
+        MIN_ALT_DEG without a meet point gets no follow: the PiFinder tells
+        the next pass in NEXT_PASS_HOURS. With a meet altitude above
+        MEET_ALT_DEG (from the altitude limit), a higher satellite without a
+        meet point also gets no follow: "Target too low".
+
+        The first search covers only the wait. The search of NEXT_PASS_HOURS
+        comes only for the text of the next pass, or for a pass that is not
+        over at the end of the wait: its visible part can come later.
+        """
+        alt = follow.point(now).alt
+        target = follow.target
+        meet = None
+        if isinstance(target, target_follow.SatelliteTarget) and alt < meet_alt:
+            long_min = target_follow.NEXT_PASS_HOURS * 60.0
+            wait_min = min(self.max_wait_min, long_min)
+            item = target_follow.find_pass(target, now, wait_min, meet_alt)
+            searched_min = wait_min
+            if (
+                item is not None
+                and wait_min < long_min
+                and item.set.timestamp() >= now + wait_min * 60.0 - 1.0
+            ):
+                item = target_follow.find_pass(target, now, long_min, meet_alt)
+                searched_min = long_min
+            if item is not None and (
+                target_follow.meet_time(item) - now <= self.max_wait_min * 60.0
+            ):
+                meet = target_follow.meet_point(target, item)
+            elif alt < target_follow.MIN_ALT_DEG:
+                if searched_min < long_min:
+                    item = target_follow.find_pass(target, now, long_min, meet_alt)
+                self.warn(self._next_pass_text(item, now))
+                return False
+            elif meet_alt > target_follow.MEET_ALT_DEG:
+                self.warn(_("Target too low"))
+                return False
+        if meet is not None and (
+            self._follow_too_low(alt) or meet.time - now > follow.lead_s
+        ):
+            follow.set_meet(meet)
+            logger.info(
+                "Follow: meet %s in %.0f s at %.0f° az %.0f°",
+                follow.name,
+                meet.time - now,
+                meet.alt,
+                meet.az,
+            )
+            return True
+        if alt < target_follow.MIN_ALT_DEG:
+            self.warn(_("Target too low"))
+            return False
+        return True
+
+    def _next_pass_text(self, item: Optional[satellites.SatPass], now: float) -> str:
+        location = self.shared_state.location()
+        return next_pass_text(item, now, getattr(location, "timezone", None))
 
     def _follow_aim(self, now: float) -> None:
-        """Goto the target, ahead of it if it is fast.
+        """Goto the target: ahead of it if it is fast, or to the meet point.
         An aim point below the altitude limit, at the aim time, ends the
         follow."""
         follow = self._follow
@@ -2859,6 +2990,7 @@ class MountControlBase:
         self.target_ra, self.target_dec = target.ra, target.dec
         self.target_reached = False
         d_ra, d_dec = self._follow_offset
+        self._follow_aim_offset = (d_ra, d_dec)
         if self.move_mount_to_target((target.ra - d_ra) % 360.0, target.dec - d_dec):
             self.state = MountControlPhases.MOUNT_TARGET_FOLLOW
             logger.debug(
@@ -2889,6 +3021,9 @@ class MountControlBase:
         if follow is None:
             return
         logger.info("Follow of %s ends", follow.name)
+        elements = follow.corrected_elements()
+        if elements is not None:
+            self._save_corrected(follow, elements)
         self._follow = None
         self._follow_motion = None
         # The follow moved the mount: a plate solve from before this time
@@ -2903,6 +3038,30 @@ class MountControlBase:
             self._set_track_rate(self.track_rate)
         if self.state == MountControlPhases.MOUNT_TARGET_FOLLOW:
             self.state = MountControlPhases.MOUNT_TRACKING
+
+    def _save_corrected(
+        self, follow: TargetFollow, elements: satellites.SatElements
+    ) -> None:
+        """Store the elements with the correction of the user. The catalog
+        uses them for the next follow and the next passes."""
+        now = self.clock()
+        if now is None:
+            now = time.time()
+        when = datetime.datetime.fromtimestamp(now, datetime.timezone.utc)
+        logger.info(
+            "Follow: %s was %+.1f s ahead of its elements. Corrected:\n%s",
+            follow.name,
+            follow.time_offset_s,
+            elements.to_tle(),
+        )
+        try:
+            saved = satellites.save_corrected_element(
+                elements, when, self.corrected_directory
+            )
+        except OSError as exc:
+            logger.warning("Cannot store the corrected elements: %s", exc)
+            return
+        self.notify(_("Saved") + " " + saved.name)
 
     def _follow_pointing(self) -> Optional[tuple[float, float]]:
         """Where the telescope points: the mount position plus the offset
@@ -2963,7 +3122,8 @@ class MountControlBase:
     def _follow_pass(self, point: target_follow.FollowPoint) -> None:
         """Follow with gotos, for a mount without custom rates.
 
-        A target that is almost fixed in alt-az stays in view with tracking off. Then a goto is necessary
+        A target that is almost fixed in alt-az, as a geostationary
+        satellite, stays in view with tracking off. Then a goto is necessary
         only for its small motion.
         """
         follow = self._follow
@@ -2992,6 +3152,7 @@ class MountControlBase:
             self._end_follow()
             return
         self._follow_held_arrow(follow, now)
+        follow.settle(now)
         # The point of the target now, computed at most once in a pass. AIM
         # and WAIT need it only for the altitude check, once per
         # RATE_UPDATE_S. TRACK checks the altitude at its rate update.
@@ -3029,6 +3190,7 @@ class MountControlBase:
 
         if follow.stage == FollowStage.WAIT:
             if not follow.arrived(now):
+                self._follow_meet_refresh(follow, now)
                 return
             if point is None:
                 point = follow.point(now)
@@ -3092,10 +3254,9 @@ class MountControlBase:
         self, follow: TargetFollow, point: target_follow.FollowPoint, now: float
     ) -> bool:
         """End the follow when the target is below MIN_ALT_DEG or below the
-        altitude limit. True when the follow ended."""
-        limit = self.altitude_limit()
-        below_limit = limit is not None and point.alt < limit
-        if point.alt >= target_follow.MIN_ALT_DEG and not below_limit:
+        altitude limit, and no meet point waits for it. True when the follow
+        ended."""
+        if not self._follow_too_low(point.alt) or follow.meet_pending(now):
             return False
         if point.alt < target_follow.MIN_ALT_DEG:
             # TRANSLATORS: the followed object is below the horizon now
@@ -3106,9 +3267,43 @@ class MountControlBase:
         self._stop_mount()
         return True
 
+    def _follow_too_low(self, alt: float) -> bool:
+        """True for a target altitude where a follow ends without a meet
+        point: below MIN_ALT_DEG or below the altitude limit."""
+        limit = self.altitude_limit()
+        return alt < target_follow.MIN_ALT_DEG or (limit is not None and alt < limit)
+
+    def _follow_meet_refresh(self, follow: TargetFollow, now: float) -> None:
+        """Shortly before the meet time, goto the meet point again if a plate
+        solve changed the pointing offset during the wait."""
+        if (
+            follow.meet_refreshed
+            or not follow.meet_pending(now)
+            or follow.seconds_to_arrival(now) > target_follow.MEET_REFRESH_S
+        ):
+            return
+        follow.meet_refreshed = True
+        old, new = self._follow_aim_offset, self._follow_offset
+        if max(abs(new[0] - old[0]), abs(new[1] - old[1])) > (
+            target_follow.MEET_REFRESH_MIN_DEG
+        ):
+            logger.info("Follow: goto the meet point with the new offset")
+            self._follow_aim(now)
+
+    def _follow_seen(self, follow: TargetFollow, now: float) -> None:
+        """The user sees the satellite at the meet point: track it now."""
+        if not follow.see_it(now):
+            self.warn(_("Too early"))
+            return
+        logger.info("Follow: seen, %+.1f s ahead", follow.time_offset_s)
+        # TRANSLATORS: The user saw the satellite; the time correction follows
+        self.confirm(_("Seen") + f" {follow.time_offset_s:+.1f}s")
+        self._follow_step(now)
+
     def _follow_nudge_command(self, command: dict, now: Optional[float]) -> None:
         """An arrow during a follow moves the path, not only the mount: the
-        follow then holds the target where the user put it.
+        follow then holds the target where the user put it. During the wait
+        at a meet point the first arrow says "I see it".
 
         A short press is one step and a hold moves the path
         (_follow_held_arrow). The keypad measures the press: it sends
@@ -3116,9 +3311,18 @@ class MountControlBase:
         starts. A client sends motion_start, with "rate", when the press
         starts: its hold starts HOLD_START_S later, and a motion_stop before
         that time makes the press one step. A motion_start during a press
-        changes only the direction."""
+        changes only the direction. The end of a hold makes the target of
+        the time offset."""
         follow = self._follow
         if follow is None or now is None:
+            return
+        if (
+            command["type"] != "motion_stop"
+            and follow.stage == FollowStage.WAIT
+            and follow.meet_pending(now)
+        ):
+            self._follow_motion = None
+            self._follow_seen(follow, now)
             return
         if command["type"] == "motion_stop":
             press, self._follow_motion = self._follow_motion, None
@@ -3126,6 +3330,7 @@ class MountControlBase:
                 return
             north, east, moved_to, _started = press
             if now >= moved_to:
+                follow.shift_now(now)
                 return
             step_size, label = self.step_size, compass_letter(north, east)
         else:
@@ -3163,6 +3368,7 @@ class MountControlBase:
         north, east, moved_to, started = self._follow_motion
         if now - started > MAX_MOTION_S:
             self._follow_motion = None
+            follow.shift_now(now)
             return
         if now <= moved_to:
             return
@@ -3174,7 +3380,9 @@ class MountControlBase:
         # The mount moves to the new path at the next rate update.
         follow.last_rate_update = 0.0
         logger.debug(
-            "Follow: correction N %+.3f° E %+.3f°",
+            "Follow: correction %+.1f s, across %+.3f°, N %+.3f° E %+.3f°",
+            follow.time_offset_s,
+            follow.cross_deg,
             follow.offset_north,
             follow.offset_east,
         )
@@ -3185,13 +3393,18 @@ class MountControlBase:
             return ""
         if follow.stage == FollowStage.AIM:
             return _("Follow slew")
+        correction = ""
+        if abs(follow.time_offset_s) >= target_follow.MIN_TIME_OFFSET_S:
+            correction = f" {follow.time_offset_s:+.1f}s"
         if follow.stage == FollowStage.WAIT:
             now = self.clock()
             seconds = 0.0 if now is None else follow.seconds_to_arrival(now)
-            return _("Follow in") + f" {seconds:.0f}s"
+            if follow.meet is not None and now is not None and follow.meet_pending(now):
+                return meet_text(seconds, follow.meet)
+            return _("Follow in") + f" {seconds:.0f}s" + correction
         if follow.stage == FollowStage.TRACK:
-            return _("Following")
-        return _("Follow pass")
+            return _("Follow") + correction if correction else _("Following")
+        return _("Follow pass") + correction
 
     #
     # RA rotation for the polar alignment

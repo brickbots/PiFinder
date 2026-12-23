@@ -2133,7 +2133,7 @@ class UIObjectDetails(UIModule):
 
     def _goto_object(self) -> None:
         """GOTO the object on the screen, or follow it when it moves (a
-        comet), and watch the slew and correct it on the mount page."""
+        satellite), and watch the slew and correct it on the mount page."""
         follow = follow_command(self.object, self.snapshot.datetime())
         if follow is not None:
             # The mount process computes the position of a moving target

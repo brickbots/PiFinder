@@ -19,7 +19,7 @@ from unittest.mock import Mock
 import numpy as np
 import pytest
 
-from PiFinder import calc_utils
+from PiFinder import calc_utils, satellites
 from PiFinder.mount_client.settings import MODEL_PIFINDER
 from PiFinder.mount_client import control_indi as mountcontrol_indi
 from PiFinder.mount_client import indi_drivers, pointing_model, track_rates
@@ -40,9 +40,12 @@ from PiFinder.mount_client.control import (
     wrap180,
 )
 from PiFinder.mount_client.target_follow import (
+    MEET_SEARCH_MINUTES,
     FollowPoint,
     FollowStage,
-    SampledTarget,
+    SatelliteTarget,
+    find_pass,
+    meet_point,
 )
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
 from PiFinder.types.positioning import (
@@ -1076,7 +1079,7 @@ def test_fast_dec_rate_has_one_sign_for_each_pier_side(
         indi_drivers.stop_driver()
 
 
-def test_custom_track_rates_move_the_mount_at_those_rates(indi: int) -> None:
+def test_satellite_track_rates_move_the_mount_at_those_rates(indi: int) -> None:
     """set_track_rates gives absolute RA/Dec rates in both directions; it
     learns the sign convention of the driver from the motion."""
     mount = _simulator_mount(indi)
@@ -1118,18 +1121,24 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
             alt=45.0,
         )
 
-    monkeypatch.setattr(SampledTarget, "point", point)
+    monkeypatch.setattr(SatelliteTarget, "point", point)
     mount = _simulator_mount(indi)
     try:
         assert mount.init_mount()
         mount.state = MountControlPhases.MOUNT_TRACKING
         mount.clock = time.time
+        element = satellites.parse_elements(
+            (
+                Path(__file__).parents[1] / "data" / "satellites" / "25544.3le"
+            ).read_text()
+        )[0][0]
         for _step in mount._process_command(
             {
                 "type": "follow_target",
-                "kind": "samples",
+                "kind": "satellite",
                 "name": "TEST",
-                "samples": [(t0, 60.0, 20.0), (t0 + 60.0, 61.8, 20.6)],
+                "line1": element.line1,
+                "line2": element.line2,
             }
         ):
             pass
@@ -1151,6 +1160,107 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
         )
         assert error < 0.05
         assert mount._follow is follow and follow.aim_count <= 2
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
+def _set_simulator_longitude(
+    mount: MountControlIndi, location: Location, shift: float
+) -> None:
+    """Move the site of the simulator in longitude, so that its sidereal
+    time (from the system clock) is the sidereal time at the location for
+    a follow clock that is shift seconds after the system clock."""
+    now = datetime.datetime.now(datetime.timezone.utc)
+    lon = (
+        location.lon
+        + local_sidereal_deg(now + datetime.timedelta(seconds=shift), 0.0)
+        - local_sidereal_deg(now, 0.0)
+    ) % 360.0
+    assert mount.client.set_number(
+        mount.device,
+        "GEOGRAPHIC_COORD",
+        {"LAT": location.lat, "LONG": lon, "ELEV": location.altitude},
+    )
+
+    def applied() -> bool:
+        value = mount.client.get_value(mount.device, "GEOGRAPHIC_COORD", "LONG")
+        return value is not None and abs(wrap180(value - lon)) < 0.01
+
+    assert _wait(applied, 5)
+
+
+def test_follow_waits_at_the_meet_point_then_tracks(indi: int) -> None:
+    """The ISS of the fixture elements, low and rising at the press: the
+    mount slews to the meet point, waits there with the sidereal tracking,
+    and tracks at the meet time. The follow clock is some seconds before
+    the meet time of a known pass, and the simulator site moves in
+    longitude to the sidereal time of that clock."""
+    element = satellites.parse_elements(
+        (Path(__file__).parents[1] / "data" / "satellites" / "25544.3le").read_text()
+    )[0][0]
+    location = _shared_state().location()
+    target = SatelliteTarget(element, location.lat, location.lon, location.altitude)
+    search = datetime.datetime(2026, 11, 11, 20, 38, tzinfo=datetime.timezone.utc)
+    item = find_pass(target, search.timestamp(), MEET_SEARCH_MINUTES)
+    assert item is not None
+    meet = meet_point(target, item)
+    shift = meet.time - 50.0 - time.time()
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        mount.state = MountControlPhases.MOUNT_TRACKING
+        mount.clock = lambda: time.time() + shift
+        assert 0.0 < target.point(mount.clock()).alt < 15.0
+        # The meet point must have the same hour angle in the simulator as
+        # in PiFinder, else the pier side and the Dec direction of the
+        # simulator depend on the time of the run.
+        _set_simulator_longitude(mount, location, shift)
+        for _step in mount._process_command(
+            {
+                "type": "follow_target",
+                "kind": "satellite",
+                "name": element.name,
+                "line1": element.line1,
+                "line2": element.line2,
+            }
+        ):
+            pass
+        assert mount.state == MountControlPhases.MOUNT_TARGET_FOLLOW
+        follow = mount._follow
+        assert follow.meet is not None
+        assert follow.meet.time == pytest.approx(meet.time)
+        texts = set()
+        at_meet = None
+        tracking_since = None
+        deadline = time.time() + 120
+        while time.time() < deadline:
+            now = mount.clock()
+            stage = follow.stage
+            if stage == FollowStage.WAIT:
+                # Before the step: the step that starts the track moves the
+                # mount at the rate of the satellite.
+                at_meet = angular_distance(
+                    mount.current_ra, mount.current_dec, follow.aim_ra, follow.aim_dec
+                )
+            mount._follow_step(now)
+            texts.add(mount.status_text().split(" ")[0])
+            if stage == FollowStage.WAIT and follow.stage == FollowStage.TRACK:
+                tracking_since = time.time()
+            if tracking_since and time.time() - tracking_since > 15:
+                break
+            time.sleep(0.1)
+        assert tracking_since is not None, follow.stage
+        assert "Meet" in texts
+        # The sidereal tracking held the meet point during the wait: the
+        # position at the last step of the wait.
+        assert at_meet is not None and at_meet < 0.05
+        assert mount._follow is follow and follow.aim_count == 1
+        point = follow.point(mount._position_time(mount.clock()))
+        error = angular_distance(
+            mount.current_ra, mount.current_dec, point.ra, point.dec
+        )
+        assert error < 0.2
     finally:
         mount.disconnect_mount()
         indi_drivers.stop_driver()

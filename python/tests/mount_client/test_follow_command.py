@@ -1,6 +1,7 @@
 """The follow_target command of a catalog object that moves."""
 
 import datetime
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +17,28 @@ def comet() -> CompositeObject:
     return CompositeObject(
         catalog_code="CM", sequence=3, names=["C/2026 A1"], ra=80.0, dec=30.0
     )
+
+
+def test_satellite_command_has_the_elements(monkeypatch):
+    elements = SimpleNamespace(norad_id=25544, name="ISS", line1="1 ...", line2="2 ...")
+    catalog = SimpleNamespace(
+        tracked=lambda sequence: SimpleNamespace(elements=elements)
+    )
+    monkeypatch.setattr(
+        follow_command.satellite_catalog, "is_satellite", lambda obj: True
+    )
+    monkeypatch.setattr(
+        follow_command.satellite_catalog, "active_catalog", lambda: catalog
+    )
+    command = follow_command.follow_command(comet(), None)
+    assert command == {
+        "type": "follow_target",
+        "kind": "satellite",
+        "norad_id": 25544,
+        "name": "ISS",
+        "line1": "1 ...",
+        "line2": "2 ...",
+    }
 
 
 def test_fast_comet_gets_samples_in_jnow(monkeypatch):
@@ -35,12 +58,14 @@ def test_fast_comet_gets_samples_in_jnow(monkeypatch):
     assert samples[1][1] - samples[0][1] == pytest.approx(0.05, abs=1e-3)
 
 
-def test_slow_comet_gets_a_normal_goto(monkeypatch):
-    def track(name, datetimes):
+def test_slow_asteroid_gets_a_normal_goto(monkeypatch):
+    def track(number, datetimes):
+        assert number == 4
         return [(80.0 + 0.001 * i, 30.0) for i in range(len(datetimes))]
 
-    monkeypatch.setattr(follow_command.comets, "comet_track", track)
-    assert follow_command.follow_command(comet(), DT) is None
+    monkeypatch.setattr(follow_command.asteroids, "asteroid_track", track)
+    vesta = CompositeObject(catalog_code="MP", sequence=4, names=["Vesta"])
+    assert follow_command.follow_command(vesta, DT) is None
 
 
 def test_object_without_motion_or_data_gets_a_normal_goto(monkeypatch):

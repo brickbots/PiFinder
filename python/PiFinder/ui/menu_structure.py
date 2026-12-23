@@ -30,6 +30,7 @@ import PiFinder.ui.callbacks as callbacks
 import PiFinder.ui.sat_groups as sat_groups
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
 
 
@@ -214,6 +215,21 @@ _mount_control_menu = {
                 {"name": _("Sidereal"), "value": "sidereal"},
                 {"name": _("Lunar"), "value": "lunar"},
                 {"name": _("Solar"), "value": "solar"},
+            ],
+        },
+        {
+            # The longest wait of a satellite follow at its meet point.
+            "name": _("Max wait"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": mount_settings.MAX_WAIT_OPTION,
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {
+                    "name": f"{minutes // 60} h" if minutes >= 60 else f"{minutes} min",
+                    "value": minutes,
+                }
+                for minutes in mount_settings.MAX_WAIT_CHOICES_MIN
             ],
         },
         {
