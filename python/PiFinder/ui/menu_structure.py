@@ -1059,6 +1059,10 @@ pifinder_menu = {
                                             "post_callback": callbacks.telemetry_section_toggle,
                                             "items": [
                                                 {"name": _("IMU"), "value": "imu"},
+                                                {
+                                                    "name": _("Raw IMU"),
+                                                    "value": "imu_raw",
+                                                },
                                                 {"name": _("SQM"), "value": "sqm"},
                                                 {"name": _("Solves"), "value": "solve"},
                                                 {

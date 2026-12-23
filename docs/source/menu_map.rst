@@ -397,7 +397,9 @@ Experimental
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally
-         including camera Images.  Load a saved recording to replay it.  This
+         including camera Images.  The section Raw IMU adds the readings of the
+         gyroscope and the accelerometer, 100 each second (about 15 MB for each
+         hour).  Load a saved recording to replay it.  This
          is intended for diagnosing and developing the PiFinder.
 Power
    Shut down or restart the PiFinder.
