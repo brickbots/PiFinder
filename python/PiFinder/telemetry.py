@@ -86,6 +86,9 @@ SERVER, BOTH = "server", "both"
 # Seconds between two looks at the raw IMU readings. A batch has 0.6 s of them.
 RAW_IMU_POLL_S = 0.1
 
+# Seconds between two recorded radiometer samples. The sky changes slowly.
+RADIO_INTERVAL_S = 1.0
+
 
 def _rf(v):
     """Round a float for compact serialization."""
@@ -377,6 +380,25 @@ class TelemetryRecorder:
             }
         )
 
+    def radio_due(self, now):
+        """True when the SQM section records and the last radiometer sample is
+        at least RADIO_INTERVAL_S old at ``now``."""
+        return (
+            self.enabled
+            and self.sections["sqm"]
+            and now - self._last_radio_time >= RADIO_INTERVAL_S
+        )
+
+    def is_new_radio(self, sample):
+        """True when record_radio would record this sample."""
+        if not sample:
+            return False
+        seq = sample.get("sequence")
+        t = sample.get("captured_at")
+        if seq is None or t is None or seq == self._last_radio_sequence:
+            return False
+        return self.radio_due(t)
+
     def record_radio(self, sample, sqm=None, floor=None):
         """Record one radiometer sample event (camera-side sky background).
 
@@ -396,14 +418,10 @@ class TelemetryRecorder:
         ~1 Hz: the integrator loop polls far faster than frames arrive at
         night, and daytime short exposures produce many frames per second.
         """
-        if not self.enabled or not self.sections["sqm"] or not sample:
+        if not self.is_new_radio(sample):
             return
-        seq = sample.get("sequence")
-        t = sample.get("captured_at")
-        if seq is None or t is None or seq == self._last_radio_sequence:
-            return
-        if t - self._last_radio_time < 1.0:
-            return
+        seq = sample["sequence"]
+        t = sample["captured_at"]
         self._last_radio_sequence = seq
         self._last_radio_time = t
         self._append(
@@ -878,14 +896,21 @@ class TelemetryManager:
             logger.warning("Skipping malformed replay event: %s", e)
         return None
 
-    def record_radio(self, sample):
-        """Record a radiometer sample event (no-op while replaying).
+    def record_radio(self):
+        """Record the last radiometer sample (no-op while replaying).
 
         Pulls the last published SQM value and applied airglow floor from
         shared state so each camera-side background frame is stamped with the
         sky brightness the device was reporting at the time.
+
+        The integrator calls this 30 times per second, and each read of the
+        shared state is a call to another process. So nothing is read until a
+        sample is due, and the SQM values only for a sample to record.
         """
-        if self.replaying:
+        if self.replaying or not self._recorder.radio_due(time.time()):
+            return
+        sample = self._shared_state.sqm_radiometer_sample()
+        if not self._recorder.is_new_radio(sample):
             return
         sqm_value = None
         floor = None
