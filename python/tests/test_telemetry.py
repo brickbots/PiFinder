@@ -1025,17 +1025,16 @@ class TestTelemetryManager:
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, cq)
             try:
-                mgr.record_radio(
-                    {
-                        "sequence": 1,
-                        "captured_at": 100.0,
-                        "exposure_sec": 1.0,
-                        "background_per_pixel": 515.0,
-                        "background_mad": 28.0,
-                        "background_gradient": 12.0,
-                        "background_red": 540.0,
-                    }
-                )
+                ss.sqm_radiometer_sample.return_value = {
+                    "sequence": 1,
+                    "captured_at": 100.0,
+                    "exposure_sec": 1.0,
+                    "background_per_pixel": 515.0,
+                    "background_mad": 28.0,
+                    "background_gradient": 12.0,
+                    "background_red": 540.0,
+                }
+                mgr.record_radio()
                 event = json.loads(mgr._recorder._buffer[-1])
                 assert event["e"] == "radio"
                 assert event["red"] == 540.0
@@ -1053,19 +1052,63 @@ class TestTelemetryManager:
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, cq)
             try:
-                mgr.record_radio(
-                    {
-                        "sequence": 1,
-                        "captured_at": 100.0,
-                        "exposure_sec": 1.0,
-                        "background_per_pixel": 515.0,
-                        "background_mad": 28.0,
-                        "background_gradient": 12.0,
-                    }
-                )
+                ss.sqm_radiometer_sample.return_value = {
+                    "sequence": 1,
+                    "captured_at": 100.0,
+                    "exposure_sec": 1.0,
+                    "background_per_pixel": 515.0,
+                    "background_mad": 28.0,
+                    "background_gradient": 12.0,
+                }
+                mgr.record_radio()
                 event = json.loads(mgr._recorder._buffer[-1])
                 assert event["sqm"] is None
                 assert event["floor"] is None
+            finally:
+                mgr.stop()
+
+    def test_record_radio_reads_nothing_when_not_recording(self):
+        ss = _make_shared_state()
+        mgr = TelemetryManager(_make_cfg(), ss, queue.Queue())
+        ss.reset_mock()
+        mgr.record_radio()
+        assert ss.mock_calls == []
+
+    def test_record_radio_reads_the_sqm_only_for_a_new_sample(self, tmp_path):
+        """30 calls per second give one read of the SQM state per sample."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
+            ss = _make_shared_state()
+            ss.sqm.return_value = MagicMock(value=20.9)
+            ss.sqm_details.return_value = {"skyglow_floor": 51.5}
+            mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
+            sample = {
+                "sequence": 1,
+                "captured_at": 1000.0,
+                "background_per_pixel": 515.0,
+                "background_mad": 28.0,
+                "background_gradient": 12.0,
+            }
+            ss.sqm_radiometer_sample.return_value = sample
+            try:
+                with patch("PiFinder.telemetry.time.time") as now:
+                    for step in range(30):
+                        now.return_value = 1000.0 + step / 30
+                        mgr.record_radio()
+                    assert ss.sqm_radiometer_sample.call_count == 1
+                    assert ss.sqm_details.call_count == 1
+
+                    # A long exposure: the same sample is still the last one.
+                    now.return_value = 1002.0
+                    mgr.record_radio()
+                    assert ss.sqm_details.call_count == 1
+
+                    ss.sqm_radiometer_sample.return_value = {
+                        **sample,
+                        "sequence": 2,
+                        "captured_at": 1002.0,
+                    }
+                    mgr.record_radio()
+                    assert ss.sqm_details.call_count == 2
             finally:
                 mgr.stop()
 
