@@ -30,8 +30,8 @@ class NamedCatalog:
     designation: Optional[str] = None
 
 
-DSO = _("DSO...")
-STARS = _("Stars...")
+DSO = _("DSO")
+STARS = _("Stars")
 
 # One row per catalog. In a group the rows are in menu order, and the groups
 # are in the order of their first row.
@@ -88,7 +88,7 @@ def catalog_menu_items(
     """
     Menu items for all catalogs: the TOP_LEVEL catalogs, then one submenu per
     group. ``leaf`` holds the extra keys of a catalog item, ``submenu`` the
-    extra keys of a group item ("DSO..."). Names stay msgids: UITextMenu
+    extra keys of a group item ("DSO"). Names stay msgids: UITextMenu
     translates them when it draws them.
     """
 

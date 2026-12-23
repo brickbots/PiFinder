@@ -183,7 +183,7 @@ def log() -> List[Page]:
             (
                 Key("updown", _("Choose")),
                 Key("right", _("Select")),
-                Key("0-5", _("Stars")),
+                Key("0-5", _("Rating")),
             ),
         ),
         TextPage(

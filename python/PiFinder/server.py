@@ -13,6 +13,7 @@ import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
+from PiFinder import telemetry_remote
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
@@ -759,8 +760,7 @@ class Server:
             new_passwordb = request.form.get("new_passwordb")
 
             if new_passworda == "" or current_password == "" or new_passwordb == "":
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"),
+                return render_tools(
                     error_message=_("You must fill in all password fields"),
                 )
 
@@ -768,17 +768,11 @@ class Server:
                 if sys_utils.change_password(
                     "pifinder", current_password, new_passworda
                 ):
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), status_message=_("Password Changed")
-                    )
+                    return render_tools(status_message=_("Password Changed"))
                 else:
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), error_message=_("Incorrect current password")
-                    )
+                    return render_tools(error_message=_("Incorrect current password"))
             else:
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"), error_message=_("New passwords do not match")
-                )
+                return render_tools(error_message=_("New passwords do not match"))
 
         @app.route("/system/restart")
         @auth_required
@@ -1250,7 +1244,22 @@ class Server:
         @app.route("/tools")
         @auth_required
         def tools():
-            return app.jinja_env.get_template("tools.html").render(title=_("Tools"))
+            return render_tools()
+
+        def render_tools(**messages):
+            return app.jinja_env.get_template("tools.html").render(
+                title=_("Tools"),
+                telemetry_server=telemetry_remote.server_address() or "",
+                **messages,
+            )
+
+        @app.route("/tools/telemetry_server", methods=["POST"])
+        @auth_required
+        def tools_telemetry_server():
+            address = request.form.get("telemetry_server", "")
+            if telemetry_remote.set_server_address(address):
+                return render_tools(status_message=_("Telemetry server saved"))
+            return render_tools(error_message=_("Telemetry server not saved"))
 
         @app.route("/logs")
         @auth_required

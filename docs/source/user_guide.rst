@@ -82,6 +82,16 @@ the same as the **SQUARE** key, and holding it in opens the Quick Menu.  To conf
 
 The status bar at the top of the screen shows the name of the menu you're viewing.
 
+A mark at the right of a menu item shows what the item does:
+
+- **A checkbox**: a setting that is on or off
+- **A short value**, such as Med for Medium: the present value of a setting.  A setting where
+  you can select more than one value shows how many are selected
+- **Two small triangles**: a setting with a list of values.  You see these when the value is
+  too long or does not fit next to the name
+- **A flash**: **RIGHT** does the action at once, for example Reset Location
+- **No mark**: the item opens a menu or a screen
+
 For a bird's-eye view of every menu and what each menu item does, see the
 :doc:`menu_map`.
 
@@ -390,7 +400,7 @@ Deep-sky objects show as small symbols, one shape per object type.  Near where y
 the chart marks the objects your :ref:`filters <user_guide:filters>` allow.  It reveals
 fainter ones as you zoom in and keeps only the brightest as you zoom out, so the field never
 crowds.  The chart also marks objects on a loaded observing list.  To dim these markers, or
-switch them off, use the DSO Display setting under Chart... in the
+switch them off, use the DSO Display setting under Chart in the
 :ref:`user_guide:settings menu`.
 
 A brighter cross marks the object you last opened in :ref:`user_guide:object details`,
@@ -415,9 +425,9 @@ readout never names something you cannot see.  With DSO Display off, the cross i
 marker left, so the line goes blank once the cross drifts off the edge.  The readout also
 holds its choice until another marker comes clearly closer, so it does not flicker between
 two markers as your aim drifts.  To switch the line off, set Center Object to Off under
-Chart... in the :ref:`user_guide:settings menu`.  **RIGHT** then does nothing on the chart.
+Chart in the :ref:`user_guide:settings menu`.  **RIGHT** then does nothing on the chart.
 
-You decide how the chart is turned.  Select Coordinate Sys. under Chart... in the
+You decide how the chart is turned.  Select Coordinate Sys. under Chart in the
 :ref:`user_guide:settings menu`:
 
 - **Horizontal** (the default) keeps the horizon level and the zenith up, matching what you
@@ -483,7 +493,7 @@ The PiFinder has many catalogs, so this menu groups them by category.
 Common catalogs appear at the top level for quick reference.  Less common ones sit in
 sub-categories marked with an ellipsis (...).
 
-Here's the DSO... category as an example:
+Here's the DSO category as an example:
 
 .. image:: images/user_guide/filter_catalogs_dso.png
 
@@ -722,7 +732,7 @@ Two overlays help you read the image.  Letters near the edge of the field mark t
 directions, so you can relate the view to a chart.  You see two of N, S, E, and W,
 depending on how the image is rotated.  A thin outline traces the object's cataloged size
 and orientation.  When only the bright core shows in the eyepiece, that outline gives you a
-feel for the object's full extent.  You can switch both overlays off under Image... in the
+feel for the object's full extent.  You can switch both overlays off under Image in the
 :ref:`user_guide:settings menu`.
 
 .. image:: images/user_guide/object_image_overlays_docs.png
