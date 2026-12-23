@@ -42,6 +42,7 @@ let
     global(
       workDirectory="/var/lib/pifinder-telemetry"
       maxMessageSize="64k"
+      net.ipprotocol="ipv4-only"
     )
     module(load="imuxsock" SysSock.Use="off")
     input(

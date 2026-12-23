@@ -42,7 +42,7 @@ in
     imports = [ ../../telemetry-server.nix ];
     users.users.dev.isNormalUser = true;
     environment.systemPackages = [ python ];
-    services.pifinder-telemetry-server = { enable = true; user = "dev"; };
+    services.pifinder-telemetry-server = { enable = true; user = "dev"; network = "192.168.1.0/24"; };
     # The test starts it.
     systemd.services.pifinder-telemetry-server.wantedBy = lib.mkForce [ ];
   };
@@ -110,7 +110,7 @@ in
 
     # A name that is not a name writes nothing.
     device.succeed(
-        "echo '<134>1 2026-01-01T00:00:00Z .. pifinder-telemetry 1_1 event - x' > /dev/tcp/server/5140"
+        "echo '<134>1 2026-01-01T00:00:00Z .. pifinder-telemetry 1_1 event - x' > /dev/tcp/$(getent ahostsv4 server | head -1 | cut -d' ' -f1)/5140"
     )
     save("")
     server.fail("test -e /var/lib/1_1")

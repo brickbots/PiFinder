@@ -35,6 +35,11 @@ in
       type = lib.types.port;
       default = 5140;
     };
+    network = lib.mkOption {
+      type = lib.types.str;
+      example = "192.168.1.0/24";
+      description = "The IPv4 network that can use the port.";
+    };
     user = lib.mkOption {
       type = lib.types.str;
       description = "The user that owns the files.";
@@ -42,7 +47,9 @@ in
   };
 
   config = lib.mkIf cfg.enable {
-    networking.firewall.allowedTCPPorts = [ cfg.port ];
+    networking.firewall.extraCommands = ''
+      iptables -A nixos-fw -p tcp -s ${cfg.network} --dport ${toString cfg.port} -j nixos-fw-accept
+    '';
     systemd.services.pifinder-telemetry-server = {
       description = "Receive PiFinder telemetry";
       wantedBy = [ "multi-user.target" ];
