@@ -118,6 +118,9 @@ SHORT_VALUES = {
     "/dev/ttyUSB1": "U1",
     "/dev/ttyACM0": "A0",
     "/dev/ttyACM1": "A1",
+    "SD card": "SD",
+    "Server": N_("Srv"),
+    "Both": N_("Bth"),
 }
 
 
