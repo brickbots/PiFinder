@@ -70,7 +70,7 @@ from PiFinder.types.positioning import (
 )
 import PiFinder.ui as ui_pkg
 from PiFinder.ui import callbacks, console, menu_structure, sqm_calibration
-from PiFinder.ui.base import UIModule
+from PiFinder.ui.base import FrameRate, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui.text_menu import UITextMenu
 
@@ -619,6 +619,9 @@ class UIHarness:
 
         enter(mock.patch("builtins.open", side_effect=fake_open))
         enter(mock.patch.object(MenuManager, "preload_modules", lambda self: None))
+        # The counter runs some lines only once per second of real time, so
+        # these lines would count as new code of a random key.
+        enter(mock.patch.object(FrameRate, "tick", lambda self: None))
 
         # One Config object for each run. Each Config() reads and decodes two
         # files, and a new shared state alone makes two.
