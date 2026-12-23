@@ -8019,6 +8019,71 @@ msgid "Lo"
 msgstr "Baj"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1063
+msgid "Raw IMU"
+msgstr "IMU en bruto"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1261
+msgid "Telemetry server saved"
+msgstr "Servidor de telemetría guardado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1262
+msgid "Telemetry server not saved"
+msgstr "Servidor de telemetría no guardado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:578
+msgid "Set address\non web page"
+msgstr "Ponga dirección\nen la web"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Srv"
+msgstr "Srv"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Bth"
+msgstr "Amb"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "Save to"
+msgstr "Guardar en"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1085
+msgid "SD card"
+msgstr "Tarjeta SD"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1087
+msgid "Server"
+msgstr "Servidor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1090
+msgid "Both"
+msgstr "Ambos"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:92
+msgid "Telemetry Server"
+msgstr "Servidor de telemetría"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:94
+msgid "A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted."
+msgstr "Un ordenador de su red con rsyslog, por ejemplo mycomputer.local:5140. PiFinder le envía la telemetría cuando Telemetría > Guardar en es Servidor o Ambos. Los datos no están cifrados."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:100
+msgid "Address"
+msgstr "Dirección"
+
+# AI-TRANSLATED (claude): needs human review
 #: views/obs_nights.html:27 views/obs_nights.html:62
 msgid "uncertain times"
 msgstr "horas inciertas"
