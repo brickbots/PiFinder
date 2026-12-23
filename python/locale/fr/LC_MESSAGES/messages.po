@@ -4996,6 +4996,66 @@ msgid "Raw IMU"
 msgstr "IMU brut"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1261
+msgid "Telemetry server saved"
+msgstr "Serveur de télémétrie enregistré"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1262
+msgid "Telemetry server not saved"
+msgstr "Serveur de télémétrie non enregistré"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:578
+msgid "Set address\non web page"
+msgstr "Adresse à mettre\nsur page web"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Srv"
+msgstr "Srv"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Bth"
+msgstr "2"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "Save to"
+msgstr "Enreg. sur"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1085
+msgid "SD card"
+msgstr "Carte SD"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1087
+msgid "Server"
+msgstr "Serveur"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1090
+msgid "Both"
+msgstr "Les deux"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:92
+msgid "Telemetry Server"
+msgstr "Serveur de télémétrie"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:94
+msgid "A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted."
+msgstr "Un ordinateur de votre réseau avec rsyslog, par exemple mycomputer.local:5140. PiFinder lui envoie la télémétrie quand Télémétrie > Enreg. sur est Serveur ou Les deux. Les données ne sont pas chiffrées."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:100
+msgid "Address"
+msgstr "Adresse"
+
+# AI-TRANSLATED (claude): needs human review
 #: views/obs_nights.html:27 views/obs_nights.html:62
 msgid "uncertain times"
 msgstr "heures incertaines"

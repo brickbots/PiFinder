@@ -184,6 +184,7 @@
     "dev_mode": false,
     "show_fps": false,
     "telemetry_record": false,
+    "telemetry_destination": "card",
     "telemetry_sections": ["imu", "sqm", "solve", "target"],
     "telemetry_max_session_mb": 1024
 }

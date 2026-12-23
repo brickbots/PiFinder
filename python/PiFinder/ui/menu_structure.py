@@ -1076,6 +1076,21 @@ pifinder_menu = {
                                             ],
                                         },
                                         {
+                                            "name": _("Save to"),
+                                            "class": UITextMenu,
+                                            "select": "single",
+                                            "config_option": "telemetry_destination",
+                                            "post_callback": callbacks.telemetry_destination_changed,
+                                            "items": [
+                                                {"name": _("SD card"), "value": "card"},
+                                                {
+                                                    "name": _("Server"),
+                                                    "value": "server",
+                                                },
+                                                {"name": _("Both"), "value": "both"},
+                                            ],
+                                        },
+                                        {
                                             "name": _("Max Size"),
                                             "class": UITextMenu,
                                             "select": "single",

@@ -23,6 +23,7 @@ from PiFinder.state import Location
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
+from PiFinder.telemetry_remote import server_address
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 
 if TYPE_CHECKING:
@@ -566,6 +567,17 @@ def telemetry_record_toggle(ui_module: UIModule) -> None:
 def telemetry_record_on(ui_module: UIModule) -> bool:
     """The checkbox of the Record menu line."""
     return bool(ui_module.config_object.get_option("telemetry_record"))
+
+
+def telemetry_destination_changed(ui_module: UIModule) -> None:
+    """A recording that runs continues as a new session at the new place."""
+    if (
+        ui_module.config_object.get_option("telemetry_destination") != "card"
+        and server_address() is None
+    ):
+        ui_module.message(_("Set address\non web page"), 3)
+    if telemetry_record_on(ui_module) and "integrator" in ui_module.command_queues:
+        ui_module.command_queues["integrator"].put(("telemetry_record_on", None))
 
 
 def telemetry_section_toggle(ui_module: UIModule) -> None:
