@@ -1478,6 +1478,10 @@ pifinder_menu = {
                                             "post_callback": callbacks.telemetry_section_toggle,
                                             "items": [
                                                 {"name": _("IMU"), "value": "imu"},
+                                                {
+                                                    "name": _("Raw IMU"),
+                                                    "value": "imu_raw",
+                                                },
                                                 {"name": _("SQM"), "value": "sqm"},
                                                 {"name": _("Solves"), "value": "solve"},
                                                 {
@@ -1488,6 +1492,21 @@ pifinder_menu = {
                                                     "name": _("Images"),
                                                     "value": "images",
                                                 },
+                                            ],
+                                        },
+                                        {
+                                            "name": _("Save to"),
+                                            "class": UITextMenu,
+                                            "select": "single",
+                                            "config_option": "telemetry_destination",
+                                            "post_callback": callbacks.telemetry_destination_changed,
+                                            "items": [
+                                                {"name": _("SD card"), "value": "card"},
+                                                {
+                                                    "name": _("Server"),
+                                                    "value": "server",
+                                                },
+                                                {"name": _("Both"), "value": "both"},
                                             ],
                                         },
                                         {
