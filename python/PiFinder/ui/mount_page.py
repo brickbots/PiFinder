@@ -28,7 +28,10 @@ page fits the 128, 176 and 320 pixel screens.
 import math
 import time
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import TYPE_CHECKING, Any, Optional
+
+from PIL import Image, ImageDraw
 
 from PiFinder.cat_images import cardinal_vectors
 from PiFinder.types.mount import (
@@ -345,19 +348,19 @@ def _split_band(text: str, font, width: int) -> tuple[str, str]:
     return head, " ".join(words[index:])
 
 
-def _cut(draw, text: str, font, width: int) -> str:
+def _cut(text: str, font, width: int) -> str:
     """Cut text to the measured width in pixels, with "…" at the end. It
     also fits wide characters, such as Chinese."""
-    if draw.textlength(text, font=font.font) <= width:
+    if _text_width(text, font) <= width:
         return text
-    while text and draw.textlength(text + "…", font=font.font) > width:
+    while text and _text_width(text + "…", font) > width:
         text = text[:-1]
     return text + "…"
 
 
 def _centered(draw, box, text: str, font, fill) -> None:
     x0, y0, x1, y1 = box
-    width = draw.textlength(text, font=font.font)
+    width = _text_width(text, font)
     draw.text(
         (x0 + (x1 - x0 - width) / 2, y0 + (y1 - y0 - font.height) / 2),
         text,
@@ -407,13 +410,29 @@ def keypad_boxes(display_class, fonts) -> dict[int, tuple[int, int, int, int]]:
 # Pixels between the rows of a cell with two rows.
 ROW_GAP = 1
 
+# The page draws the same few labels in each frame, so the functions that
+# measure them keep their results. This drawing only measures text. It has
+# the image mode of the screens.
+_MEASURE = ImageDraw.Draw(Image.new("RGB", (1, 1)))
+# A text and its font.
+Part = tuple[str, Any]
+# The text of one key.
+Rows = tuple[tuple[Part, ...], ...]
+
+
+@lru_cache(maxsize=256)
+def _text_width(text: str, font) -> float:
+    """The width of a text in pixels."""
+    return _MEASURE.textlength(text, font=font.font)
+
 
 def _gap(fonts) -> int:
     """Pixels between the word and the offset on one row."""
     return max(2, fonts.small.width // 2)
 
 
-def _row_ink(draw, row: list[tuple[str, Any]], gap: int) -> tuple[int, int, int, int]:
+@lru_cache(maxsize=64)
+def _row_ink(row: tuple[Part, ...], gap: int) -> tuple[int, int, int, int]:
     """The ink box (left, top, right, bottom) of a row of (text, font) parts
     drawn from x 0 on a baseline at y 0, with ``gap`` pixels between the
     parts."""
@@ -422,24 +441,23 @@ def _row_ink(draw, row: list[tuple[str, Any]], gap: int) -> tuple[int, int, int,
     for index, (text, font) in enumerate(row):
         if index:
             x += gap
-        ink = draw.textbbox((x, 0), text, font=font.font, anchor="ls")
+        ink = _MEASURE.textbbox((x, 0), text, font=font.font, anchor="ls")
         left, top = min(left, ink[0]), min(top, ink[1])
         right, bottom = max(right, ink[2]), max(bottom, ink[3])
-        x += draw.textlength(text, font=font.font)
+        x += _text_width(text, font)
     return int(left), int(top), int(math.ceil(right)), int(bottom)
 
 
-def _rows_size(draw, rows, gap: int) -> tuple[int, int]:
+def _rows_size(rows: Rows, gap: int) -> tuple[int, int]:
     """The width and the height of the ink of rows of parts."""
-    boxes = [_row_ink(draw, row, gap) for row in rows]
+    boxes = [_row_ink(row, gap) for row in rows]
     width = max(box[2] - box[0] for box in boxes)
     height = sum(box[3] - box[1] for box in boxes) + ROW_GAP * (len(rows) - 1)
     return width, height
 
 
-def two_word_rows(
-    draw, word: str, long_word: str, fonts, room_w: int, room_h: int
-) -> list[list[tuple[str, Any]]]:
+@lru_cache(maxsize=32)
+def two_word_rows(word: str, long_word: str, fonts, room_w: int, room_h: int) -> Rows:
     """The text of a key with a long press: rows of (text, font) parts, the
     word of the short press first ("Next", "Park") and the word of the long
     press second ("Prev", "Track"). The first word uses the base font, as
@@ -451,45 +469,45 @@ def two_word_rows(
     half the width."""
     gap = _gap(fonts)
     first = (word, fonts.base)
-    layouts = [
-        [[first, (long_word, fonts.base)]],
-        [[first, (long_word, fonts.small)]],
-        [[first], [(long_word, fonts.base)]],
-        [[first], [(long_word, fonts.small)]],
-        [
-            [(_cut(draw, word, fonts.small, room_w), fonts.small)],
-            [(_cut(draw, long_word, fonts.small, room_w), fonts.small)],
-        ],
+    layouts: list[Rows] = [
+        ((first, (long_word, fonts.base)),),
+        ((first, (long_word, fonts.small)),),
+        ((first,), ((long_word, fonts.base),)),
+        ((first,), ((long_word, fonts.small),)),
+        (
+            ((_cut(word, fonts.small, room_w), fonts.small),),
+            ((_cut(long_word, fonts.small, room_w), fonts.small),),
+        ),
     ]
     for rows in layouts:
-        width, height = _rows_size(draw, rows, gap)
+        width, height = _rows_size(rows, gap)
         if width <= room_w and height <= room_h:
             return rows
     half = (room_w - gap) // 2
-    return [
-        [
-            (_cut(draw, word, fonts.small, half), fonts.small),
-            (_cut(draw, long_word, fonts.small, half), fonts.small),
-        ]
-    ]
+    return (
+        (
+            (_cut(word, fonts.small, half), fonts.small),
+            (_cut(long_word, fonts.small, half), fonts.small),
+        ),
+    )
 
 
-def one_word(draw, word: str, fonts, room_w: int) -> tuple[str, Any]:
+def one_word(word: str, fonts, room_w: int) -> Part:
     """(text, font) of a single word in room_w pixels: the base font, the
     small font, or the small font cut to the width."""
     for font in (fonts.base, fonts.small):
-        if draw.textlength(word, font=font.font) <= room_w:
+        if _text_width(word, font) <= room_w:
             return word, font
-    return _cut(draw, word, fonts.small, room_w), fonts.small
+    return _cut(word, fonts.small, room_w), fonts.small
 
 
-def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fills) -> None:
+def _draw_rows(draw, box, rows: Rows, fonts, fills) -> None:
     """Draw rows of (text, font) parts with their ink centred in the box.
     ``fills`` has the colour of each part, in reading order."""
     gap = _gap(fonts)
     x0, y0, x1, y1 = box
-    inks = [_row_ink(draw, row, gap) for row in rows]
-    _width, height = _rows_size(draw, rows, gap)
+    inks = [_row_ink(row, gap) for row in rows]
+    _width, height = _rows_size(rows, gap)
     top = y0 + (y1 - y0 + 1 - height) // 2
     colours = iter(fills)
     for row, (left, ink_top, right, ink_bottom) in zip(rows, inks):
@@ -500,7 +518,7 @@ def _draw_rows(draw, box, rows: list[list[tuple[str, Any]]], fonts, fills) -> No
                 x += gap
             fill = next(colours)
             draw.text((x, baseline), text, font=font.font, fill=fill, anchor="ls")
-            x += draw.textlength(text, font=font.font)
+            x += _text_width(text, font)
         top += ink_bottom - ink_top + ROW_GAP
 
 
@@ -782,12 +800,12 @@ def draw_mount_page(
                 short_ink = long_ink = ink
             # Inside the outline, with one pixel of air at each side.
             room_w, room_h = box[2] - box[0] - 3, box[3] - box[1] - 1
-            rows = two_word_rows(draw, label, long_labels[key], fonts, room_w, room_h)
+            rows = two_word_rows(label, long_labels[key], fonts, room_w, room_h)
             words = (label, long_labels[key])
             cut = any(text not in words for row in rows for text, _font in row)
             if key == PARK_KEY and parked and cut:
                 # "Unpark" and "Track" do not both fit: "Unpark" alone.
-                rows = [[one_word(draw, label, fonts, room_w)]]
+                rows = ((one_word(label, fonts, room_w),),)
                 _draw_rows(draw, box, rows, fonts, (short_ink,))
                 return
             _draw_rows(draw, box, rows, fonts, (short_ink, long_ink))
@@ -801,7 +819,7 @@ def draw_mount_page(
             (label, fonts.base),
             (label, fonts.small),
         ):
-            if draw.textlength(text, font=font.font) <= room:
+            if _text_width(text, font) <= room:
                 break
         else:
             text = _fit(label, fonts.small, room)
