@@ -9,7 +9,11 @@ from unittest.mock import Mock
 import pytest
 
 from PiFinder import calc_utils
-from PiFinder.mount_client.control import MountControlBase, MountControlPhases
+from PiFinder.mount_client.control import (
+    MountControlBase,
+    MountControlPhases,
+    SiteReader,
+)
 from PiFinder.state import SharedStateObj
 from PiFinder.types.positioning import (
     Pointing,
@@ -92,6 +96,69 @@ def test_latest_solve_none_without_datetime():
     shared_state = _shared_state(_estimate(1.0, 2.0, 5.0))
     shared_state.datetime.return_value = None
     assert _Mount(shared_state).latest_solve() is None
+
+
+def test_latest_solve_converts_a_solve_one_time(monkeypatch):
+    convert = Mock(side_effect=calc_utils.j2000_to_jnow)
+    monkeypatch.setattr(calc_utils, "j2000_to_jnow", convert)
+    mount = _Mount(_shared_state(_estimate(100.0, 20.0, 1.0)))
+    first = mount.latest_solve()
+    assert mount.latest_solve() == first
+    assert convert.call_count == 1
+    # The same position from a later solve: the new time, no conversion.
+    mount.shared_state.solution.return_value = _estimate(100.0, 20.0, 2.0)
+    assert mount.latest_solve() == (*first[:2], 2.0)
+    assert convert.call_count == 1
+    # A new position, then a corrected date.
+    mount.shared_state.solution.return_value = _estimate(101.0, 20.0, 3.0)
+    ra, dec, _t = mount.latest_solve()
+    assert (ra, dec) == convert(101.0, 20.0, NOW)
+    later = NOW + datetime.timedelta(days=3650)
+    mount.shared_state.datetime.return_value = later
+    ra, dec, _t = mount.latest_solve()
+    assert (ra, dec) == convert(101.0, 20.0, later)
+
+
+def test_a_loop_pass_reads_the_location_and_the_time_one_time():
+    shared_state = _shared_state(None)
+    site = SiteReader(shared_state)
+    # Outside the loop each read is a new one.
+    site.location(), site.location(), site.datetime(), site.datetime()
+    assert shared_state.location.call_count == 2
+    assert shared_state.datetime.call_count == 2
+    for passes in (1, 2):
+        site.start_pass()
+        for _ in range(3):
+            site.location()
+            site.datetime()
+        assert shared_state.location.call_count == 2 + passes
+        assert shared_state.datetime.call_count == 2 + passes
+
+
+def test_the_time_moves_on_in_a_loop_pass(monkeypatch):
+    clock = Mock(return_value=100.0)
+    monkeypatch.setattr(time, "monotonic", clock)
+    site = SiteReader(_shared_state(None))
+    site.start_pass()
+    assert site.datetime() == NOW
+    clock.return_value = 102.5
+    assert site.datetime() == NOW + datetime.timedelta(seconds=2.5)
+
+
+def test_a_loop_pass_without_a_location_or_a_time():
+    shared_state = _shared_state(None)
+    shared_state.location.return_value = None
+    shared_state.datetime.return_value = None
+    site = SiteReader(shared_state)
+    site.start_pass()
+    for _ in range(2):
+        assert site.location() is None and site.datetime() is None
+    assert shared_state.location.call_count == 1
+    assert shared_state.datetime.call_count == 1
+    # The next pass sees the values that arrive.
+    shared_state.datetime.return_value = NOW
+    site.start_pass()
+    assert site.datetime() is not None
 
 
 def test_refine_ignores_a_solve_from_before_the_move():

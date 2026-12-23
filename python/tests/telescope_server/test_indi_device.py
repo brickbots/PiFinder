@@ -224,6 +224,12 @@ def shown(device: IndiDevice) -> tuple[float, float]:
 
 
 @pytest.mark.unit
+def test_an_update_reads_the_mount_status_one_time(device):
+    device.updates()
+    assert device.shared_state.mount_status.call_count == 1
+
+
+@pytest.mark.unit
 def test_position_follows_the_mount_while_it_moves(device, clock):
     # The mount reports 0.5 deg east and 0.2 deg north of the solve.
     solve = calc_utils.j2000_to_jnow(SOLVE_RA_DEG, SOLVE_DEC_DEG, DT)
