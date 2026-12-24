@@ -17,6 +17,7 @@ import pytz
 from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import utils, calc_utils
 from PiFinder import timez
+from PiFinder.location_log import log_position
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
@@ -353,9 +354,10 @@ def set_location(ui_module: UIModule) -> None:
     lat = ui_module.item_definition.get("lat", 0.0)
     lon = ui_module.item_definition.get("lon", 0.0)
     alt = ui_module.item_definition.get("alt", 0)
-    logger.info(f"Setting location to: lat={lat}, lon={lon}, alt={alt}")
+    fix = Location.make_fix(lat, lon, alt, "MANUAL")
+    log_position(logger, logging.INFO, "Setting location", fix[1])
 
-    ui_module.command_queues["gps"].put(Location.make_fix(lat, lon, alt, "MANUAL"))
+    ui_module.command_queues["gps"].put(fix)
     ui_module.message(
         _("{lat:.2f}, {lon:.2f}\n{alt}m alt").format(lat=lat, lon=lon, alt=alt),
         2,

@@ -192,6 +192,7 @@ Tests use pytest with custom markers for different test types. The smoke tests p
 - **Type Checking:** MyPy with gradual typing adoption
 - **Code Style:** 88-character line length, double quotes, space indentation
 - **Comments:** describe what the code does now, not how it changed. No "previously / no longer / used to / moved from" — history lives in git/jj, not in comments.
+- **No position in the log:** users share the log and the diagnostics records. Log a GPS message or a location with `PiFinder/location_log.py`: `quality()` for the state and the accuracy, `log_position()` for the position (it goes to `location.log`). This applies to `print` and `console.write` too, because they go to the system journal.
 - **I18n Support:** Babel integration for multi-language UI
 
 ## NixOS Development

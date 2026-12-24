@@ -64,7 +64,7 @@ def test_a_lock_goes_to_the_shared_state_and_skyfield(sky):
     )
     assert location.source == "GPS"
     assert shared_state.stored.last_gps_lock == "21:30:15"
-    console.write.assert_called_once_with("GPS: Location 50.0 4.0 12.0 10.0")
+    console.write.assert_called_once_with("GPS: Location set, error 10.0 m")
     sky.set_location.assert_called_once_with(50.0, 4.0, 12.0)
 
 

@@ -980,9 +980,6 @@ class CameraInterface:
 
                                 # Get observer location
                                 location = shared_state.location()
-                                logger.debug(
-                                    f"Location: lat={location.lat}, lon={location.lon}, alt={location.altitude}"
-                                )
 
                                 # Get current solve with RA/Dec/Alt/Az
                                 solve_state = shared_state.solution()
@@ -1000,9 +997,7 @@ class CameraInterface:
                                     dec_deg = aligned.Dec
                                     altitude_deg = solve_state.Alt
                                     azimuth_deg = solve_state.Az
-                                    logger.debug(
-                                        f"Solve: RA={ra_deg}, Dec={dec_deg}, Alt={altitude_deg}, Az={azimuth_deg}"
-                                    )
+                                    logger.debug(f"Solve: RA={ra_deg}, Dec={dec_deg}")
 
                                 # Save metadata
                                 logger.info(
