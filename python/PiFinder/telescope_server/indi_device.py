@@ -445,7 +445,11 @@ class IndiDevice:
 
     def handle(self, elem: ET.Element) -> list[str]:
         """The answer to one top-level element from indiserver."""
-        logger.info("INDI in: %s", ET.tostring(elem, encoding="unicode").strip())
+        if elem.get("name") == "GEOGRAPHIC_COORD":
+            # The values are the site: they do not go to the log.
+            logger.info("INDI in: %s GEOGRAPHIC_COORD", elem.tag)
+        else:
+            logger.info("INDI in: %s", ET.tostring(elem, encoding="unicode").strip())
         if elem.tag == "getProperties":
             device = elem.get("device")
             if device and device != DEVICE:
@@ -507,8 +511,8 @@ class IndiDevice:
         if name == "TELESCOPE_PARK":
             return self._new_park(vector, values)
         # GEOGRAPHIC_COORD and TIME_UTC come from PiFinder (GPS or manual
-        # entry). A client value is logged and answered with PiFinder's.
-        logger.info("Client sets %s to %s, PiFinder keeps its own", name, values)
+        # entry). A client value is answered with PiFinder's.
+        logger.info("Client sets %s, PiFinder keeps its own", name)
         self._refresh()
         vector.state = "Ok"
         return [self.set_vector(vector)]

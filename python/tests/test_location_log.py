@@ -107,6 +107,37 @@ def test_a_manual_location_is_not_in_the_log(records, caplog):
     assert "51.4321" in records[0]
 
 
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (
+            "Site location updated to Lat 51:25:00 - Long 4:52:00",
+            "Site location updated to Lat ...",
+        ),
+        (
+            "Observer location updated: Latitude -51.4",
+            "Observer location updated: Latitude ...",
+        ),
+        ("Mount longitude 4.8 latitude 51.4", "Mount longitude ..."),
+        (
+            "Slewing to RA: 5:35:17 - DEC: -5:23:28",
+            "Slewing to RA: 5:35:17 - DEC: -5:23:28",
+        ),
+        ("Site location updated", "Site location updated"),
+    ],
+)
+def test_a_driver_text_has_no_site_in_the_log(text, expected):
+    assert location_log.without_site(text) == expected
+
+
+def test_a_position_alone_gives_only_the_text_in_the_log(records, caplog):
+    logger = logging.getLogger("test_location_log")
+    logger.setLevel(logging.INFO)
+    location_log.log_position(logger, logging.INFO, "Goto refused", {"alt": 9.5})
+    assert log_text(caplog) == "Goto refused"
+    assert records == ["Goto refused: {'alt': 9.5}"]
+
+
 def test_the_site_of_a_planetarium_app_has_no_value_in_the_log():
     text = lx200._SITE_VALUE_PATTERN.sub(r"\1...", "#:St+51*25#:Sg355*07#:GR#")
     assert text == "#:St...#:Sg...#:GR#"
@@ -135,8 +166,10 @@ def test_the_sink_writes_the_position_to_its_own_file(tmp_path):
     assert "51.4321" in (tmp_path / location_log.FILE_NAME).read_text()
 
 
-# Names that hold a position. A log call must not use them.
+# Names that hold a position. A log call must not use them. The altitude and
+# the azimuth of a target give the position, together with its RA and Dec.
 _POSITION_NAMES = {"lat", "lon", "latitude", "longitude", "ecefX", "ecefY", "ecefZ"}
+_POSITION_NAMES |= {"alt", "az", "altitude", "azimuth"}
 _LOG_METHODS = set("debug info warning error exception critical log write".split())
 
 

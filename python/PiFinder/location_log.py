@@ -7,6 +7,7 @@ through log_position() to a separate file, which the log download leaves out.
 """
 
 import logging
+import re
 from typing import Any
 
 # The log sink writes the records of this logger to FILE_NAME only.
@@ -34,6 +35,15 @@ _QUALITY_FIELDS = frozenset(
     + ("svid", "signal", "ss", "used", "quality", "health")
 )
 
+# The part of a text that gives the site: a word such as "Lat" or "Site
+# location", and the text from the first number after it. The local sidereal
+# time (LST) gives the longitude.
+_SITE_TEXT = re.compile(
+    r"(\b(?:lat|latitude|long?|longitude|elevation|location|site|lst)\b\D*?)"
+    r"[-+]?\d.*",
+    re.IGNORECASE,
+)
+
 
 def quality(msg: Any) -> Any:
     """`msg` with only the fields that do not show the position."""
@@ -48,9 +58,19 @@ def quality(msg: Any) -> Any:
     return msg
 
 
+def without_site(text: str) -> str:
+    """A text of a mount driver, without the values of the site."""
+    return _SITE_TEXT.sub(r"\1...", text)
+
+
 def log_position(logger: logging.Logger, level: int, text: str, fix: dict) -> None:
     """Log `fix` in two parts: the quality to `logger`, and all of it to the
-    location file. The level of `logger` decides for both."""
+    location file. The level of `logger` decides for both. Without a quality
+    field in `fix`, `logger` gets only the text."""
     if logger.isEnabledFor(level):
-        logger.log(level, "%s: %s", text, quality(fix))
+        fields = quality(fix)
+        if fields:
+            logger.log(level, "%s: %s", text, fields)
+        else:
+            logger.log(level, "%s", text)
         location_logger.log(level, "%s: %s", text, fix)
