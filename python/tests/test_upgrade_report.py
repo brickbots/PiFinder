@@ -11,11 +11,42 @@ OTHER = "/nix/store/def456-nixos-system-pifinder"
 URL = "https://deltas.example"
 
 
+def _set_option(value):
+    upgrade_report.CONFIG_FILE.write_text(json.dumps({"reports": value}))
+
+
+def _boot(boot_id):
+    upgrade_report.BOOT_ID_FILE.write_text(boot_id + "\n")
+
+
 @pytest.fixture(autouse=True)
-def _files(monkeypatch, tmp_path):
-    monkeypatch.setattr(upgrade_report, "REPORT_FILE", tmp_path / "upgrade-report.json")
-    monkeypatch.setattr(upgrade_report, "CONFIRMED_FILE", tmp_path / "confirmed")
+def _device(monkeypatch, tmp_path):
+    """A rev3 PiFinder that sends reports, in its first boot."""
+    for name in (
+        "REPORT_DIR",
+        "CONFIRMED_FILE",
+        "ROLLBACK_CAUSE_FILE",
+        "BOOT_ID_FILE",
+        "CONFIG_FILE",
+    ):
+        monkeypatch.setattr(upgrade_report, name, tmp_path / name)
     monkeypatch.setenv("PIFINDER_DELTA_URL", URL + "/")
+    monkeypatch.setattr(
+        upgrade_report.hardware_detect, "board_model", lambda: "Raspberry Pi 4 Model B"
+    )
+    monkeypatch.setattr(
+        upgrade_report.hardware_detect, "is_compute_module", lambda: False
+    )
+    _set_option("upgrades")
+    _boot("boot-1")
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The monotonic clock of the module. A test sets clock[0]."""
+    now = [100.0]
+    monkeypatch.setattr(upgrade_report.time, "monotonic", lambda: now[0])
+    return now
 
 
 class _Resp:
@@ -52,6 +83,14 @@ def _running(monkeypatch, store_path):
     monkeypatch.setattr(utils, "build_is_running", lambda path: path == store_path)
 
 
+def _begin(target=TARGET):
+    return upgrade_report.begin("v3.1.2", "v3.1.3", target, "imx462")
+
+
+def _results():
+    return [record.result for record in upgrade_report.records()]
+
+
 @pytest.mark.unit
 def test_report_url(monkeypatch):
     assert upgrade_report.report_url() == URL + "/update-result"
@@ -60,94 +99,184 @@ def test_report_url(monkeypatch):
 
 
 @pytest.mark.unit
-def test_begin_and_finish_keep_the_record():
-    upgrade_report.begin("v3.1.2", "v3.1.3", TARGET)
-    assert upgrade_report.load() == {"from": "v3.1.2", "to": "v3.1.3", "target": TARGET}
-
-    upgrade_report.finish(upgrade_report.FAILED)
-    assert upgrade_report.load()["result"] == "failed"
-
-    upgrade_report.clear()
-    assert upgrade_report.load() == {}
+@pytest.mark.parametrize(
+    "config, expected",
+    [
+        ('{"reports": "upgrades"}', True),
+        ('{"reports": "off"}', False),
+        ("{}", False),
+        ("[]", False),
+        ("not json", False),
+        (None, False),
+    ],
+)
+def test_enabled_needs_the_setting(config, expected):
+    upgrade_report.CONFIG_FILE.unlink()
+    if config is not None:
+        upgrade_report.CONFIG_FILE.write_text(config)
+    assert upgrade_report.enabled() is expected
 
 
 @pytest.mark.unit
-def test_finish_without_a_record_writes_nothing():
-    upgrade_report.finish(upgrade_report.FAILED)
-    assert not upgrade_report.REPORT_FILE.exists()
+def test_enabled_needs_a_delta_server(monkeypatch):
+    monkeypatch.delenv("PIFINDER_DELTA_URL")
+    assert upgrade_report.enabled() is False
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("content", ["", "not json", "[1, 2]"])
-def test_load_ignores_a_bad_file(content):
-    upgrade_report.REPORT_FILE.write_text(content)
-    assert upgrade_report.load() == {}
+def test_report_has_only_the_listed_fields(clock):
+    record = _begin()
+    clock[0] += 12.4
+    record.step(upgrade_report.STEP_DOWNLOAD)
+    record.add(new_bytes=1000, patched_bytes=400)
+    clock[0] += 60
+    record.finish(upgrade_report.FAILED)
+
+    (stored,) = upgrade_report.records()
+    assert stored.report == {
+        "v": 1,
+        "from": "v3.1.2",
+        "to": "v3.1.3",
+        "model": "Raspberry Pi 4 Model B",
+        "rev4": False,
+        "camera": "imx462",
+        "step": "download",
+        "seconds": {"check": 12, "download": 60},
+        "new_bytes": 1000,
+        "patched_bytes": 400,
+        "result": "failed",
+    }
+    assert stored.target == TARGET
+    assert stored.boot_id == "boot-1"
+
+
+@pytest.mark.unit
+def test_each_step_is_stored_when_it_starts():
+    record = _begin()
+    assert upgrade_report.records()[0].report["step"] == "check"
+    record.step(upgrade_report.STEP_ACTIVATE)
+    assert upgrade_report.records()[0].report["step"] == "activate"
+
+
+@pytest.mark.unit
+def test_a_record_without_a_path_stores_nothing():
+    record = upgrade_report.UpgradeReport()
+    record.step(upgrade_report.STEP_CHECK)
+    record.finish(upgrade_report.FAILED)
+    record.delete()
+    assert not upgrade_report.REPORT_DIR.exists()
+
+
+@pytest.mark.unit
+def test_a_record_that_cannot_be_stored_does_not_raise():
+    upgrade_report.REPORT_DIR.write_text("a file")
+    record = upgrade_report.UpgradeReport(upgrade_report.REPORT_DIR / "1.json")
+    record.step(upgrade_report.STEP_CHECK)
+    record.finish(upgrade_report.FAILED)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("content", ["", "not json", "[1, 2]", "{}", '{"report": 1}'])
+def test_records_deletes_a_bad_file(content):
+    upgrade_report.REPORT_DIR.mkdir()
+    path = upgrade_report.REPORT_DIR / "1.json"
+    path.write_text(content)
+    assert upgrade_report.records() == []
+    assert not path.exists()
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "running, confirmed, result",
+    "step, running, confirmed, cause, result",
     [
         # The target runs and the watchdog confirmed it.
-        (TARGET, [OTHER, TARGET], "ok"),
+        ("reboot", TARGET, [OTHER, TARGET], None, "ok"),
+        # The power went off after the switch, and the target started.
+        ("activate", TARGET, [TARGET], None, "ok"),
         # The target runs, and the watchdog has not confirmed it.
-        (TARGET, [OTHER], None),
-        (TARGET, None, None),
+        ("reboot", TARGET, [OTHER], None, None),
+        ("reboot", TARGET, None, None, None),
         # The old system runs again.
-        (OTHER, [OTHER], "rolled-back"),
+        ("reboot", OTHER, [OTHER], "trial", "rolled-back"),
+        ("activate", OTHER, [OTHER], "boot counter", "rolled-back"),
+        ("reboot", OTHER, [OTHER], None, "rolled-back"),
+        # The power went off before the switch.
+        ("download", OTHER, [OTHER], None, "interrupted"),
         # /run/current-system cannot be read.
-        (None, [TARGET], None),
+        ("reboot", None, [TARGET], None, None),
     ],
 )
-def test_result_after_boot(monkeypatch, running, confirmed, result):
+def test_settle_after_a_boot(monkeypatch, step, running, confirmed, cause, result):
+    record = _begin()
+    record.step(step)
+    _boot("boot-2")
     _running(monkeypatch, running)
     if confirmed is not None:
         upgrade_report.CONFIRMED_FILE.write_text("\n".join(confirmed) + "\n")
-    report = {"from": "a", "to": "b", "target": TARGET}
-    assert upgrade_report.result_after_boot(report) == result
+    if cause is not None:
+        upgrade_report.ROLLBACK_CAUSE_FILE.write_text(cause + "\n")
+
+    (record,) = upgrade_report.records()
+    upgrade_report.settle(record)
+
+    assert record.result == result
+    expected = (cause or "unknown") if result == "rolled-back" else None
+    assert record.report.get("cause") == expected
 
 
 @pytest.mark.unit
-def test_send_pending_posts_the_report_without_the_store_path(monkeypatch):
-    requests = _server(monkeypatch)
-    upgrade_report.begin("v3.1.2", "PR-700-381c91f", TARGET)
-    upgrade_report.finish(upgrade_report.OK)
-
-    assert upgrade_report.send_pending() is True
-
-    (request,) = requests
-    assert request.full_url == URL + "/update-result"
-    assert request.get_method() == "POST"
-    assert json.loads(request.data) == {
-        "from": "v3.1.2",
-        "to": "PR-700-381c91f",
-        "result": "ok",
-    }
-    assert not upgrade_report.REPORT_FILE.exists()
+def test_settle_waits_for_an_upgrade_of_this_boot(monkeypatch):
+    _running(monkeypatch, OTHER)
+    record = _begin()
+    upgrade_report.settle(record)
+    assert record.result is None
 
 
 @pytest.mark.unit
-def test_send_pending_without_a_result_sends_nothing(monkeypatch):
-    requests = _server(monkeypatch)
-    upgrade_report.begin("a", "b", TARGET)
+def test_begin_settles_the_upgrades_before_it(monkeypatch):
+    _running(monkeypatch, OTHER)
+    # The new system of this upgrade ran, and nothing confirmed it.
+    _begin(OTHER).step(upgrade_report.STEP_REBOOT)
+    _boot("boot-2")
+    # The runner of this upgrade stopped, in the same boot.
+    _begin()
+    _begin()
 
-    assert upgrade_report.send_pending() is True
-
-    assert requests == []
-    assert upgrade_report.REPORT_FILE.exists()
+    assert _results() == ["unconfirmed", "interrupted", None]
 
 
 @pytest.mark.unit
-def test_send_pending_without_a_server_deletes_the_record(monkeypatch):
+def test_begin_deletes_the_cause_of_an_earlier_rollback():
+    upgrade_report.ROLLBACK_CAUSE_FILE.write_text("trial\n")
+    _begin()
+    assert not upgrade_report.ROLLBACK_CAUSE_FILE.exists()
+
+
+@pytest.mark.unit
+def test_begin_keeps_the_newest_records(monkeypatch):
+    monkeypatch.setattr(upgrade_report, "MAX_RECORDS", 3)
+    for number in range(5):
+        _begin().finish(f"result-{number}")
+    assert _results() == ["result-2", "result-3", "result-4"]
+
+
+@pytest.mark.unit
+def test_send_pending_posts_the_reports_in_order(monkeypatch):
     requests = _server(monkeypatch)
-    monkeypatch.delenv("PIFINDER_DELTA_URL")
-    upgrade_report.begin("a", "b", TARGET)
-    upgrade_report.finish(upgrade_report.FAILED)
+    _begin().finish(upgrade_report.UNREACHABLE)
+    record = _begin()
+    record.finish(upgrade_report.OK)
+    running = _begin()
 
     assert upgrade_report.send_pending() is True
 
-    assert requests == []
-    assert not upgrade_report.REPORT_FILE.exists()
+    assert [json.loads(r.data)["result"] for r in requests] == ["unreachable", "ok"]
+    # The store path and the boot id stay on the device.
+    assert json.loads(requests[1].data) == record.report
+    assert requests[0].full_url == URL + "/update-result"
+    assert requests[0].get_method() == "POST"
+    # The upgrade without a result stays.
+    assert [r.path for r in upgrade_report.records()] == [running.path]
 
 
 @pytest.mark.unit
@@ -156,37 +285,32 @@ def test_send_pending_without_a_server_deletes_the_record(monkeypatch):
     [
         urllib.error.URLError("no network"),
         TimeoutError(),
-        _http_error(503),
+        _http_error(404),
         _http_error(429),
+        _http_error(503),
     ],
 )
-def test_send_pending_keeps_the_record_for_a_later_try(monkeypatch, outcome):
-    _server(monkeypatch, outcome)
-    upgrade_report.begin("a", "b", TARGET)
-    upgrade_report.finish(upgrade_report.FAILED)
+def test_send_pending_keeps_the_reports_for_a_later_try(monkeypatch, outcome):
+    requests = _server(monkeypatch, outcome)
+    _begin().finish(upgrade_report.FAILED)
+    _begin().finish(upgrade_report.NO_SPACE)
 
     assert upgrade_report.send_pending() is False
 
-    assert upgrade_report.load()["result"] == "failed"
+    # The first failure ends the try.
+    assert len(requests) == 1
+    assert _results() == ["failed", "no-space"]
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize("code", [400, 404])
+@pytest.mark.parametrize("code", [400, 413])
 def test_send_pending_does_not_repeat_a_refused_report(monkeypatch, code):
     _server(monkeypatch, _http_error(code))
-    upgrade_report.begin("a", "b", TARGET)
-    upgrade_report.finish(upgrade_report.FAILED)
+    _begin().finish(upgrade_report.FAILED)
 
     assert upgrade_report.send_pending() is True
 
-    assert not upgrade_report.REPORT_FILE.exists()
-
-
-@pytest.mark.unit
-def test_main_without_a_record(monkeypatch):
-    requests = _server(monkeypatch)
-    assert upgrade_report.main() == 0
-    assert requests == []
+    assert upgrade_report.records() == []
 
 
 @pytest.mark.unit
@@ -194,56 +318,32 @@ def test_main_reports_a_confirmed_upgrade(monkeypatch):
     requests = _server(monkeypatch)
     _running(monkeypatch, TARGET)
     upgrade_report.CONFIRMED_FILE.write_text(TARGET + "\n")
-    upgrade_report.begin("v3.1.2", "v3.1.3", TARGET)
+    _begin().step(upgrade_report.STEP_REBOOT)
+    _boot("boot-2")
 
     assert upgrade_report.main() == 0
 
     assert json.loads(requests[0].data)["result"] == "ok"
-    assert not upgrade_report.REPORT_FILE.exists()
+    assert upgrade_report.records() == []
 
 
 @pytest.mark.unit
-def test_main_reports_a_rollback(monkeypatch):
-    requests = _server(monkeypatch)
-    _running(monkeypatch, OTHER)
-    upgrade_report.begin("v3.1.2", "v3.1.3", TARGET)
+def test_main_fails_when_a_report_does_not_go(monkeypatch):
+    _server(monkeypatch, urllib.error.URLError("no network"))
+    _begin().finish(upgrade_report.NO_SPACE)
 
-    assert upgrade_report.main() == 0
+    assert upgrade_report.main() == 1
 
-    assert json.loads(requests[0].data)["result"] == "rolled-back"
+    assert _results() == ["no-space"]
 
 
 @pytest.mark.unit
-def test_main_waits_for_the_watchdog(monkeypatch):
+def test_main_with_reports_off_deletes_what_waits(monkeypatch):
     requests = _server(monkeypatch)
-    _running(monkeypatch, TARGET)
-    upgrade_report.begin("v3.1.2", "v3.1.3", TARGET)
+    _begin().finish(upgrade_report.FAILED)
+    _set_option("off")
 
     assert upgrade_report.main() == 0
 
     assert requests == []
-    assert "result" not in upgrade_report.load()
-
-
-@pytest.mark.unit
-def test_main_sends_a_result_from_before_the_reboot(monkeypatch):
-    requests = _server(monkeypatch)
-    upgrade_report.begin("v3.1.2", "v3.1.3", TARGET)
-    upgrade_report.finish(upgrade_report.NO_SPACE)
-
-    assert upgrade_report.main() == 0
-
-    assert json.loads(requests[0].data)["result"] == "no-space"
-
-
-@pytest.mark.unit
-def test_main_fails_when_the_report_does_not_go(monkeypatch):
-    _server(monkeypatch, urllib.error.URLError("no network"))
-    _running(monkeypatch, TARGET)
-    upgrade_report.CONFIRMED_FILE.write_text(TARGET + "\n")
-    upgrade_report.begin("v3.1.2", "v3.1.3", TARGET)
-
-    assert upgrade_report.main() == 1
-
-    # The result stays, so the next start sends it without a new check.
-    assert upgrade_report.load()["result"] == "ok"
+    assert upgrade_report.records() == []

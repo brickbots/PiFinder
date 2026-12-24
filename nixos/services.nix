@@ -602,18 +602,18 @@ in {
   # ---------------------------------------------------------------------------
   # Upgrade result report (ADR 0057)
   # ---------------------------------------------------------------------------
-  # Sends the result of the last upgrade to the delta server. The upgrade
-  # writes the report file only when the user set Upd Report to On, so this
+  # Sends the results of the last upgrades to the delta server. The upgrade
+  # writes a report file only when the user set Reports to Upgrades, so this
   # service does not start on other devices. It runs after the watchdog, which
   # confirms the new system or goes back to the old one. A send that fails
   # starts again 3 times, 10 minutes apart. After that, the next boot sends
-  # the report.
+  # the reports.
   systemd.services.pifinder-upgrade-report = lib.mkIf (cfg.deltaUrl != "") {
     description = "PiFinder upgrade result report";
     after = [ "multi-user.target" "pifinder-watchdog.service" ];
     wantedBy = [ "multi-user.target" ];
     unitConfig = {
-      ConditionPathExists = "/var/lib/pifinder/upgrade-report.json";
+      ConditionDirectoryNotEmpty = "/var/lib/pifinder/upgrade-reports";
       StartLimitIntervalSec = "2h";
       StartLimitBurst = 4;
     };
@@ -784,6 +784,8 @@ in {
         jq -n --arg failed "$1" --arg reverted_to "''${2:-none}" --arg at "$TS" --arg by "$3" \
           '{failed: $failed, reverted_to: $reverted_to, at: $at, by: $by}' \
           | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
+        # The app deletes the notice. The upgrade report reads this file.
+        echo "$3" > /var/lib/pifinder/rollback-cause || true
       }
 
       # Make $1 the boot default and reboot into it.

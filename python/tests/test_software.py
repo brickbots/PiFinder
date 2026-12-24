@@ -1040,28 +1040,3 @@ class TestUserLabels:
         )
         assert entry is not None
         assert entry["subtitle"] == "<v3.1.3 (invalid build)>"
-
-
-@pytest.mark.unit
-@pytest.mark.parametrize("option", [True, False])
-def test_update_software_passes_the_report_option(option):
-    ui = UISoftware.__new__(UISoftware)
-    ui.config_object = MagicMock()
-    ui.config_object.get_option.return_value = option
-    ui._selected_version = {
-        "ref": "/nix/store/abc-system",
-        "label": "PR#700",
-        "version": "PR#700-381c91f",
-        "channel": "unstable",
-    }
-    ui.clear_screen = MagicMock()
-    ui._draw_upgrading = MagicMock()
-    ui.screen_update = MagicMock()
-
-    with patch("PiFinder.ui.software.sys_utils") as sys_utils:
-        sys_utils.update_software.return_value = True
-        ui.update_software()
-
-    ui.config_object.get_option.assert_called_once_with("upgrade_report", False)
-    selection = sys_utils.update_software.call_args.kwargs["selection"]
-    assert selection["report"] is option

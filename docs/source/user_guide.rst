@@ -1721,23 +1721,6 @@ On battery, **Install** shows only when the battery has 20% charge or more.  Bel
 screen asks you to plug in USB-C power.  An update keeps the running version until the
 switch, so a flat battery during the download leaves the PiFinder as it was.
 
-Update Report
-^^^^^^^^^^^^^^^^^^
-
-You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
-select User Pref..., then set Upd Report to On.  The setting is Off until you change it.
-
-When it is On, the PiFinder sends one short message to the PiFinder update server after each
-update.  The message has three items:
-
-* the version before the update,
-* the version that you selected,
-* the result: the update worked, it failed, the SD card was full, or the PiFinder went back
-  to the old version.
-
-The message has no name, no location and no number that identifies your PiFinder.  As with
-each download, the server sees the internet address that the message comes from.
-
 Press **SQUARE** in the list to check for new versions again.
 
 .. note::
@@ -1756,6 +1739,36 @@ for information about each release and a download link.
 
 Instructions for writing release images to an SD card are on the :doc:`software setup<software>`
 page.
+
+Reports
+^^^^^^^
+
+You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
+select User Pref..., then Reports, then Upgrades.  The setting is Off until you change it.
+When you select Upgrades, a page shows what the PiFinder sends and when.
+
+The PiFinder sends the report automatically.  There is no button to press.
+
+* **A failed update:** the PiFinder sends the report at once.
+* **A good update, or a return to the old version:** the PiFinder sends the report after the
+  restart.
+* **No internet:** the PiFinder keeps the report and sends it at a later start.
+
+The report has these items:
+
+* the version before the update and the version that you selected,
+* the result, for example: the update worked, it failed, the SD card was full, or the
+  PiFinder went back to the old version,
+* the last step of the update, and the cause of a return to the old version,
+* the time of each step and the size of the update,
+* the Raspberry Pi model, the PiFinder board type and the camera type.
+
+The report has no name, no location, no WiFi data, no logs and no number that identifies your
+PiFinder.  The server stores the report without your internet address.  As with each download,
+the access log of the server keeps the address for 30 days.
+
+Set Reports to Off to stop.  At the next start, the PiFinder deletes the reports that it did
+not send yet.
 
 Polar Alignment
 ---------------------------

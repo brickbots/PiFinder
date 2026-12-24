@@ -487,20 +487,23 @@ pifinder_menu = {
                             ],
                         },
                         {
-                            # TRANSLATORS: setting: send the result of a
-                            # software update to the PiFinder server
-                            "name": _("Upd Report"),
+                            # TRANSLATORS: setting: what PiFinder sends to the
+                            # PiFinder project by itself
+                            "name": _("Reports"),
                             "class": UITextMenu,
                             "select": "single",
-                            "config_option": "upgrade_report",
+                            "config_option": "reports",
+                            "post_callback": callbacks.explain_reports,
                             "items": [
                                 {
                                     "name": _("Off"),
-                                    "value": False,
+                                    "value": "off",
                                 },
                                 {
-                                    "name": _("On"),
-                                    "value": True,
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update
+                                    "name": _("Upgrades"),
+                                    "value": "upgrades",
                                 },
                             ],
                         },

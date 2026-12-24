@@ -240,9 +240,9 @@ User Pref
       this to match how you read the arrows at the telescope.
    Language
       Interface language.  Values: English, German, French, Spanish, Chinese.
-   Upd Report
+   Reports
       Tell the PiFinder project how each software update ends.  Values: Off,
-      On.  The default is Off.  See :ref:`user_guide:update report`.
+      Upgrades.  The default is Off.  See :ref:`user_guide:reports`.
 Chart
    How the Chart screen draws the sky.
 

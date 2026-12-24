@@ -1,15 +1,26 @@
 """Upgrade result report (ADR 0057).
 
-When the user sets Upd Report to On, the device tells the delta server how an
-upgrade ended. A report has the version before the upgrade, the target
-version and the result. It has no device identifier.
+When the user sets Reports to Upgrades, the device tells the delta server how
+an upgrade ended. The list below has each field of a report. A report has no device
+identifier, no error text and no logs.
 
-The upgrade runner writes REPORT_FILE when an upgrade starts (begin). A
-failure before the reboot sets the result there (finish) and sends the
-report. After the reboot, pifinder-upgrade-report.service runs main(): it
-reads the result from the running system and sends the report. The file
-stays until the server answers, so a device without a network sends the
-report at a later boot.
+The upgrade runner makes one record file for each upgrade (begin) and stores
+each step in it. A failure before the reboot sets the result there (finish).
+After a reboot, pifinder-upgrade-report.service runs main(): it finds the
+result of an upgrade that has none, and sends the reports. A record stays
+until the server takes it, so a device without a network sends it later.
+
+The fields of a report:
+  v              format number of the report
+  from, to       the version before the upgrade and the target version
+  model, rev4    the Raspberry Pi model, and whether it is a rev4 PiFinder
+  camera         the camera type
+  step           the last step that the upgrade started (a STEP_ value)
+  seconds        the time that each step took
+  new_bytes      unpacked size of the paths that the device did not have
+  patched_bytes  the part of new_bytes that came as patches
+  result         how the upgrade ended (OK and the values below it)
+  cause          for rolled-back: what went back to the old system
 
 Standard library only: the upgrade runner imports it.
 """
@@ -19,28 +30,54 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Optional
 
-from PiFinder import utils
+from PiFinder import data_packs, hardware_detect, utils
 
 logger = logging.getLogger("PiFinder.upgrade_report")
 
-REPORT_FILE = Path("/var/lib/pifinder/upgrade-report.json")
+# One file for each upgrade that has no answer from the server yet.
+REPORT_DIR = Path("/var/lib/pifinder/upgrade-reports")
+MAX_RECORDS = 20
 # The systems that the boot watchdog confirmed, one store path on each line.
 CONFIRMED_FILE = Path("/var/lib/pifinder/confirmed-generations")
+# The boot watchdog writes the cause of a rollback here: "trial" (the app did
+# not start), "boot counter" (the system did not boot) or "recovery".
+ROLLBACK_CAUSE_FILE = Path("/var/lib/pifinder/rollback-cause")
+BOOT_ID_FILE = Path("/proc/sys/kernel/random/boot_id")
+# The settings of the app. The upgrade and the report service run as root, so
+# this is not the home directory of the process.
+CONFIG_FILE = Path("/home/pifinder/PiFinder_data/config.json")
+
+FORMAT = 1
+
+STEP_CHECK = "check"
+STEP_SPACE = "space"
+STEP_PATCH = "patch"
+STEP_DOWNLOAD = "download"
+STEP_ACTIVATE = "activate"
+STEP_REBOOT = "reboot"
 
 OK = "ok"
 FAILED = "failed"
 NO_SPACE = "no-space"
+# The build is gone from the caches, or no cache answers.
+UNAVAILABLE = "unavailable"
+UNREACHABLE = "unreachable"
+# The upgrade stopped without a result: a power cut, for example.
+INTERRUPTED = "interrupted"
 ROLLED_BACK = "rolled-back"
-RESULTS = (OK, FAILED, NO_SPACE, ROLLED_BACK)
+# The new system started, but a new upgrade began before the watchdog
+# confirmed it.
+UNCONFIRMED = "unconfirmed"
 
 SEND_TIMEOUT = 15
-# The server limits the requests of one address.
-HTTP_TOO_MANY_REQUESTS = 429
+# The server cannot use this report: a second try gets the same answer.
+HTTP_REFUSED = (400, 413)
 
 
 def report_url() -> Optional[str]:
@@ -50,112 +87,215 @@ def report_url() -> Optional[str]:
     return f"{base}/update-result" if base else None
 
 
-def load() -> dict:
-    """The recorded upgrade, or {} when there is none."""
+def enabled() -> bool:
+    """Whether the user set Reports to Upgrades, on a build with a delta
+    server. Without a readable setting, nothing is reported."""
+    if report_url() is None:
+        return False
     try:
-        data = json.loads(REPORT_FILE.read_text())
-    except (OSError, ValueError):
-        return {}
-    return data if isinstance(data, dict) else {}
+        return json.loads(CONFIG_FILE.read_text())["reports"] == "upgrades"
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
 
 
-def _store(report: dict) -> None:
+def _read_text(path: Path) -> str:
     try:
-        REPORT_FILE.parent.mkdir(parents=True, exist_ok=True)
-        tmp = REPORT_FILE.with_name(f".{REPORT_FILE.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(report, sort_keys=True) + "\n")
-        os.replace(tmp, REPORT_FILE)
-    except OSError as exc:
-        logger.warning("Could not store the upgrade report: %s", exc)
+        return path.read_text().strip()
+    except OSError:
+        return ""
+
+
+class UpgradeReport:
+    """The record of one upgrade. `report` goes to the server. `target` (the
+    store path of the new system) and `boot_id` stay on the device. Without a
+    path, nothing is stored: the upgrade then has no report."""
+
+    def __init__(self, path: Optional[Path] = None, record: Optional[dict] = None):
+        self.path = path
+        record = record or {}
+        self.report: dict = record.get("report") or {}
+        self.target: str = record.get("target") or ""
+        self.boot_id: str = record.get("boot_id") or ""
+        self._step_start = time.monotonic()
+
+    @property
+    def result(self) -> Optional[str]:
+        return self.report.get("result")
+
+    def step(self, name: str) -> None:
+        """The upgrade starts step `name`: store it, and the time that the
+        step before it took."""
+        self._end_step()
+        self.report["step"] = name
+        self._store()
+
+    def add(self, **facts: object) -> None:
+        self.report.update(facts)
+        self._store()
+
+    def finish(self, result: str) -> None:
+        """Set the result at the end of the step that runs now."""
+        self._end_step()
+        self.add(result=result)
+
+    def delete(self) -> None:
+        if self.path is None:
+            return
+        try:
+            self.path.unlink(missing_ok=True)
+        except OSError as exc:
+            logger.warning("Could not delete an upgrade report: %s", exc)
+
+    def _end_step(self) -> None:
+        now = time.monotonic()
+        step = self.report.get("step")
+        if step:
+            seconds = self.report.setdefault("seconds", {})
+            seconds[step] = seconds.get(step, 0) + round(now - self._step_start)
+        self._step_start = now
+
+    def _store(self) -> None:
+        if self.path is None:
+            return
+        record = {
+            "report": self.report,
+            "target": self.target,
+            "boot_id": self.boot_id,
+        }
+        try:
+            # On the card before the step starts: a power cut must not lose it.
+            data_packs.write_json(self.path, record)
+        except OSError as exc:
+            logger.warning("Could not store the upgrade report: %s", exc)
+
+
+def records() -> list[UpgradeReport]:
+    """The stored records, oldest first. A file that is not a record is
+    deleted."""
+    found = []
+    for path in sorted(REPORT_DIR.glob("*.json")):
+        try:
+            record = json.loads(path.read_text())
+            if not isinstance(record["report"], dict):
+                raise ValueError("no report object")
+        except (OSError, ValueError, KeyError, TypeError) as exc:
+            logger.warning("%s is not an upgrade report: %s", path, exc)
+            UpgradeReport(path).delete()
+            continue
+        found.append(UpgradeReport(path, record))
+    return found
 
 
 def clear() -> None:
-    try:
-        REPORT_FILE.unlink(missing_ok=True)
-    except OSError as exc:
-        logger.warning("Could not delete the upgrade report: %s", exc)
+    """Delete the reports that wait, for a user who set Reports to Off."""
+    for record in records():
+        record.delete()
 
 
-def begin(from_version: str, to_version: str, target: str) -> None:
-    """Record an upgrade that starts now. `target` is the store path of the
-    new system; it stays on the device. Never raises."""
-    _store({"from": from_version, "to": to_version, "target": target})
+def begin(
+    from_version: str, to_version: str, target: str, camera: str
+) -> UpgradeReport:
+    """Make the record of an upgrade that starts now. Upgrades before it that
+    have no result get one."""
+    earlier = records()
+    for record in earlier:
+        settle(record, new_upgrade=True)
+    for record in earlier[: -(MAX_RECORDS - 1)]:
+        record.delete()
+    # A cause that is there after this upgrade then belongs to this upgrade.
+    ROLLBACK_CAUSE_FILE.unlink(missing_ok=True)
+
+    path = REPORT_DIR / f"{time.time_ns():020d}.json"
+    record = UpgradeReport(
+        path, {"target": target, "boot_id": _read_text(BOOT_ID_FILE)}
+    )
+    record.report = {
+        "v": FORMAT,
+        "from": from_version,
+        "to": to_version,
+        "model": hardware_detect.board_model(),
+        "rev4": hardware_detect.is_compute_module(),
+        "camera": camera,
+    }
+    record.step(STEP_CHECK)
+    return record
 
 
-def finish(result: str) -> None:
-    """Set the result of the recorded upgrade. Without a record, do nothing."""
-    report = load()
-    if report:
-        report["result"] = result
-        _store(report)
-
-
-def result_after_boot(report: dict) -> Optional[str]:
-    """The result that the running system shows, or None when it is not known.
-
-    The target runs and the boot watchdog confirmed it: OK. Another system
-    runs: the watchdog or U-Boot went back to it. The target runs without a
-    confirmation: the watchdog has not decided, or it found no system to go
-    back to.
-    """
+def settle(record: UpgradeReport, new_upgrade: bool = False) -> None:
+    """Give `record` the result that the running system shows. Without
+    `new_upgrade`, a record of the present boot stays as it is: its upgrade
+    can still run. So does a system that the watchdog has not confirmed."""
+    if record.result is not None:
+        return
+    same_boot = record.boot_id == _read_text(BOOT_ID_FILE)
+    if same_boot and not new_upgrade:
+        return
     running = utils.running_system_store_path()
-    if running is None:
-        return None
-    if not utils.build_is_running(report.get("target")):
-        return ROLLED_BACK
-    try:
-        confirmed = CONFIRMED_FILE.read_text().splitlines()
-    except OSError:
-        confirmed = []
-    return OK if running in confirmed else None
+    if same_boot:
+        result = INTERRUPTED
+    elif running is None:
+        return
+    elif utils.build_is_running(record.target):
+        if running in _read_text(CONFIRMED_FILE).splitlines():
+            result = OK
+        elif new_upgrade:
+            result = UNCONFIRMED
+        else:
+            return
+    else:
+        cause = _read_text(ROLLBACK_CAUSE_FILE)
+        # The boot default changes before the last step, so a power cut there
+        # can also start the new system.
+        if cause or record.report.get("step") == STEP_REBOOT:
+            result = ROLLED_BACK
+            record.report["cause"] = cause or "unknown"
+        else:
+            result = INTERRUPTED
+    # Not finish(): the time of the last step is not known here.
+    record.add(result=result)
 
 
-def send_pending(timeout: int = SEND_TIMEOUT) -> bool:
-    """Send the recorded upgrade when it has a result, then delete the record.
-
-    Returns False when a later try can succeed: no network, or a server that
-    is busy. A server that refuses the report gets no second try.
-    """
-    report = load()
-    if report.get("result") not in RESULTS:
-        return True
-    url = report_url()
-    if url is None:
-        clear()
-        return True
-    body = {key: report.get(key) for key in ("from", "to", "result")}
+def _send(record: UpgradeReport, url: str) -> bool:
+    """Send one report. Returns False when a later try can succeed."""
     request = urllib.request.Request(
         url,
-        data=json.dumps(body).encode(),
+        data=json.dumps(record.report).encode(),
         headers={"content-type": "application/json"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout):
-            pass
+        with urllib.request.urlopen(request, timeout=SEND_TIMEOUT):
+            return True
     except urllib.error.HTTPError as exc:
-        if exc.code >= 500 or exc.code == HTTP_TOO_MANY_REQUESTS:
-            logger.warning("The server did not take the upgrade report: %s", exc)
-            return False
-        logger.warning("The server refused the upgrade report: %s", exc)
+        logger.warning("The server did not take an upgrade report: %s", exc)
+        return exc.code in HTTP_REFUSED
     except (OSError, ValueError) as exc:
-        logger.warning("Could not send the upgrade report: %s", exc)
+        logger.warning("Could not send an upgrade report: %s", exc)
         return False
-    clear()
+
+
+def send_pending() -> bool:
+    """Send the reports that have a result, oldest first, and delete them.
+    Returns False when a report stays for a later try."""
+    url = report_url()
+    if url is None:
+        return True
+    for record in records():
+        if record.result is None:
+            continue
+        if not _send(record, url):
+            return False
+        record.delete()
     return True
 
 
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
-    report = load()
-    if not report:
+    if not enabled():
+        clear()
         return 0
-    if report.get("result") not in RESULTS:
-        result = result_after_boot(report)
-        if result is None:
-            logger.info("The result of the upgrade is not known yet")
-            return 0
-        finish(result)
+    for record in records():
+        settle(record)
     return 0 if send_pending() else 1
 
 

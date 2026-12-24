@@ -30,7 +30,9 @@ def _no_host_btrfs(monkeypatch, tmp_path):
         nixos_upgrade, "FAILURE_ATTACHMENT", tmp_path / "upgrade-failure.txt"
     )
     monkeypatch.setattr(nixos_upgrade, "UPGRADE_LOG_FILE", tmp_path / "nix.log")
-    monkeypatch.setattr(upgrade_report, "REPORT_FILE", tmp_path / "upgrade-report.json")
+    monkeypatch.setattr(upgrade_report, "REPORT_DIR", tmp_path / "upgrade-reports")
+    monkeypatch.setattr(upgrade_report, "ROLLBACK_CAUSE_FILE", tmp_path / "cause")
+    monkeypatch.setattr(upgrade_report, "CONFIG_FILE", tmp_path / "config.json")
     monkeypatch.setattr(
         nixos_upgrade, "UPGRADE_SELECTION_FILE", tmp_path / "upgrade-selection.json"
     )
@@ -514,151 +516,130 @@ def test_run_upgrade_reboot_failure_writes_failed(tmp_path, monkeypatch):
     assert statuses == ["starting", "checking", "rebooting", "failed"]
 
 
-def _reporting_upgrade(monkeypatch, selection, build_rc=1):
-    """A run_upgrade with a delta server, a running version and `selection`,
-    where the build ends with `build_rc`. Returns the list of the results
-    that end_report gets."""
+@pytest.fixture
+def reporting_upgrade(monkeypatch, tmp_path):
+    """run_upgrade on a device that sends reports. The build fails; a test
+    changes the step that it needs. Calling it gives the exit code."""
+    upgrade_report.CONFIG_FILE.write_text('{"reports": "upgrades"}')
     monkeypatch.setenv("PIFINDER_DELTA_URL", "https://deltas.example")
     monkeypatch.setattr(utils, "get_version", lambda: "PR#700-381c91f")
-    monkeypatch.setattr(nixos_upgrade, "load_selection", lambda: selection)
+    monkeypatch.setattr(nixos_upgrade, "CAMERA_TYPE_FILE", tmp_path / "camera")
+    monkeypatch.setattr(
+        nixos_upgrade, "load_selection", lambda: {"version": "v3.1.3 beta"}
+    )
     monkeypatch.setattr(nixos_upgrade, "write_status", lambda *_a: None)
     monkeypatch.setattr(
         nixos_upgrade,
         "estimate_download",
         lambda _store: nixos_upgrade.DownloadEstimate(()),
     )
-    monkeypatch.setattr(
-        nixos_upgrade, "run_build", lambda _store, _estimate, **_kw: build_rc
-    )
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *_a, **_kw: 1)
     monkeypatch.setattr(
         nixos_upgrade, "classify_store_path", lambda _store: nixos_upgrade.AVAILABLE
     )
-    ended = []
-    monkeypatch.setattr(nixos_upgrade, "end_report", ended.append)
-    return ended
+    monkeypatch.setattr(upgrade_report, "send_pending", lambda: True)
+    ref_file = tmp_path / "ref"
+    ref_file.write_text(STORE)
+    return lambda: nixos_upgrade.run_upgrade(ref_file, "imx462")
 
 
 @pytest.mark.unit
-def test_run_upgrade_reports_a_failed_build(tmp_path, monkeypatch):
-    ref_file = tmp_path / "ref"
-    ref_file.write_text(STORE)
-    ended = _reporting_upgrade(
-        monkeypatch, {"version": "v3.1.3 beta", "label": "x", "report": True}
-    )
+def test_run_upgrade_reports_a_failed_build(reporting_upgrade):
+    assert reporting_upgrade() == 1
 
-    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 1
-
-    assert ended == ["failed"]
-    assert upgrade_report.load() == {
-        "from": "PR-700-381c91f",
-        "to": "v3.1.3-beta",
-        "target": STORE,
-    }
+    (record,) = upgrade_report.records()
+    assert record.target == STORE
+    assert record.report["from"] == "PR-700-381c91f"
+    assert record.report["to"] == "v3.1.3-beta"
+    assert record.report["camera"] == "imx462"
+    assert record.report["result"] == "failed"
+    assert record.report["step"] == "download"
+    assert set(record.report["seconds"]) == {"check", "space", "patch", "download"}
+    assert record.report["new_bytes"] == 0
+    assert record.report["patched_bytes"] == 0
 
 
 @pytest.mark.unit
-def test_run_upgrade_reports_a_full_disk(tmp_path, monkeypatch):
-    ref_file = tmp_path / "ref"
-    ref_file.write_text(STORE)
-    ended = _reporting_upgrade(monkeypatch, {"version": "v3.1.3", "report": True})
-    monkeypatch.setattr(nixos_upgrade, "is_no_space", lambda _exc: True)
+def test_run_upgrade_reports_a_full_disk(reporting_upgrade, monkeypatch):
+    monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 0)
     monkeypatch.setattr(nixos_upgrade, "collect_garbage", lambda: None)
 
-    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 1
+    assert reporting_upgrade() == 1
 
-    assert ended == ["no-space"]
+    (record,) = upgrade_report.records()
+    assert record.result == "no-space"
+    assert record.report["step"] == "space"
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "availability", [nixos_upgrade.ABSENT, nixos_upgrade.UNREACHABLE]
+    "availability, result, sends",
+    [
+        (nixos_upgrade.ABSENT, "unavailable", 1),
+        # The report goes later: the server does not answer now.
+        (nixos_upgrade.UNREACHABLE, "unreachable", 0),
+    ],
 )
-def test_run_upgrade_does_not_report_a_build_that_it_cannot_get(
-    tmp_path, monkeypatch, availability
+def test_run_upgrade_reports_a_build_that_it_cannot_get(
+    reporting_upgrade, monkeypatch, availability, result, sends
 ):
-    ref_file = tmp_path / "ref"
-    ref_file.write_text(STORE)
-    ended = _reporting_upgrade(monkeypatch, {"version": "v3.1.3", "report": True})
     monkeypatch.setattr(
         nixos_upgrade, "classify_store_path", lambda _store: availability
     )
+    sent = []
+    monkeypatch.setattr(upgrade_report, "send_pending", lambda: sent.append(1))
 
-    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 1
+    assert reporting_upgrade() == 1
 
-    assert ended == [None]
+    assert [r.result for r in upgrade_report.records()] == [result]
+    assert len(sent) == sends
 
 
 @pytest.mark.unit
-def test_run_upgrade_keeps_the_record_for_the_boot_check(tmp_path, monkeypatch):
-    ref_file = tmp_path / "ref"
-    ref_file.write_text(STORE)
-    ended = _reporting_upgrade(
-        monkeypatch, {"version": "v3.1.3", "report": True}, build_rc=0
-    )
+def test_run_upgrade_keeps_the_record_for_the_boot_check(
+    reporting_upgrade, tmp_path, monkeypatch
+):
+    monkeypatch.setattr(nixos_upgrade, "run_build", lambda *_a, **_kw: 0)
     monkeypatch.setattr(nixos_upgrade, "CURRENT_BUILD_FILE", tmp_path / "current")
     monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
     monkeypatch.setattr(nixos_upgrade, "activate_system", lambda _store, _camera: None)
     monkeypatch.setattr(nixos_upgrade, "cleanup_old_generations", lambda: None)
     monkeypatch.setattr(nixos_upgrade, "command", lambda _args, **_kw: None)
 
-    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 0
+    assert reporting_upgrade() == 0
 
-    assert ended == []
-    assert upgrade_report.load()["target"] == STORE
-    assert "result" not in upgrade_report.load()
+    (record,) = upgrade_report.records()
+    assert record.result is None
+    assert record.report["step"] == "reboot"
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "selection, delta_url",
-    [
-        # Upd Report is Off.
-        ({"version": "v3.1.3", "report": False}, "https://deltas.example"),
-        # A selection from an app without the option.
-        ({"version": "v3.1.3"}, "https://deltas.example"),
-        # A build without a delta server.
-        ({"version": "v3.1.3", "report": True}, ""),
-    ],
-)
-def test_run_upgrade_without_a_report_deletes_an_old_record(
-    tmp_path, monkeypatch, selection, delta_url
+def test_run_upgrade_with_reports_off_deletes_the_old_records(reporting_upgrade):
+    upgrade_report.begin("old", "older", "/nix/store/old", "imx462")
+    upgrade_report.CONFIG_FILE.write_text('{"reports": "off"}')
+
+    assert reporting_upgrade() == 1
+
+    assert upgrade_report.records() == []
+
+
+@pytest.mark.unit
+def test_begin_report_names_a_build_without_a_label_by_its_hash(
+    reporting_upgrade, monkeypatch
 ):
-    ref_file = tmp_path / "ref"
-    ref_file.write_text(STORE)
-    ended = _reporting_upgrade(monkeypatch, selection)
-    monkeypatch.setenv("PIFINDER_DELTA_URL", delta_url)
-    upgrade_report.begin("old", "older", "/nix/store/old")
-
-    assert nixos_upgrade.run_upgrade(ref_file, "imx462") == 1
-
-    assert ended == []
-    assert upgrade_report.load() == {}
+    monkeypatch.setattr(nixos_upgrade, "load_selection", dict)
+    assert nixos_upgrade.begin_report(STORE, "imx462").report["to"] == "abc123-n"
 
 
 @pytest.mark.unit
-def test_begin_report_names_a_build_without_a_label_by_its_hash(monkeypatch):
-    monkeypatch.setenv("PIFINDER_DELTA_URL", "https://deltas.example")
-    monkeypatch.setattr(utils, "get_version", lambda: "v3.1.2")
-    monkeypatch.setattr(nixos_upgrade, "load_selection", lambda: {"report": True})
+def test_a_report_fault_does_not_stop_the_upgrade(reporting_upgrade, monkeypatch):
+    def fault(*_a, **_kw):
+        raise RuntimeError("fault")
 
-    assert nixos_upgrade.begin_report(STORE) is True
-
-    assert upgrade_report.load()["to"] == "abc123-n"
-
-
-@pytest.mark.unit
-def test_end_report_sends_a_result_and_deletes_without_one(monkeypatch):
-    sent = []
-    monkeypatch.setattr(upgrade_report, "send_pending", lambda: sent.append(1))
-    upgrade_report.begin("a", "b", STORE)
-
-    nixos_upgrade.end_report("failed")
-    assert upgrade_report.load()["result"] == "failed"
-    assert sent == [1]
-
-    nixos_upgrade.end_report(None)
-    assert upgrade_report.load() == {}
-    assert sent == [1]
+    monkeypatch.setattr(upgrade_report, "begin", fault)
+    monkeypatch.setattr(upgrade_report, "send_pending", fault)
+    report = nixos_upgrade.begin_report(STORE, "imx462")
+    nixos_upgrade.end_report(report, upgrade_report.FAILED)
 
 
 @pytest.mark.unit

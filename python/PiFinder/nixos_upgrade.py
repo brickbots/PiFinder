@@ -78,7 +78,7 @@ STORE_PATH_RE = re.compile(r"/nix/store/[a-z0-9]+-[A-Za-z0-9._+=?,-]+")
 # The characters that a version keeps when it goes to a server. A label such
 # as "PR#700-381c91f" has a "#", which starts a comment in a nix.conf value.
 _VERSION_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._+-]+")
-# The delta server refuses a longer version in an upgrade report.
+# The longest version that goes to a server.
 MAX_VERSION_TOKEN = 64
 
 # nix's --dry-run prints e.g. "(0.0 KiB download, 894.9 MiB unpacked)". Attic
@@ -725,39 +725,35 @@ def persist_current_build(store_path: str, selection: dict) -> None:
         logger.warning("Could not persist current build metadata: %s", exc)
 
 
-def begin_report(store_path: str) -> bool:
-    """Record this upgrade for the result report (upgrade_report) when the
-    user set Upd Report to On: the app then puts "report" in the selection.
-    Without it, delete the record of an earlier upgrade. Returns whether this
-    upgrade has a record. Never raises."""
+def begin_report(store_path: str, camera: str) -> upgrade_report.UpgradeReport:
+    """The record of this upgrade for the result report (upgrade_report).
+    When the user does not send reports, the record stores nothing, and the
+    records of earlier upgrades go. Never raises."""
     try:
-        selection = load_selection()
-        if not selection.get("report") or upgrade_report.report_url() is None:
+        if not upgrade_report.enabled():
             upgrade_report.clear()
-            return False
+            return upgrade_report.UpgradeReport()
+        selection = load_selection()
         target = selection.get("version") or selection.get("label")
         # A build without a label reports the start of its store hash.
         target = target or store_path.rsplit("/", 1)[-1][:8]
-        upgrade_report.begin(
-            running_version_token(), version_token(str(target)), store_path
+        return upgrade_report.begin(
+            running_version_token(), version_token(str(target)), store_path, camera
         )
-        return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not record the upgrade report: %s", exc)
-        return False
+        return upgrade_report.UpgradeReport()
 
 
-def end_report(result: str | None) -> None:
-    """Send the report of an upgrade that ends before the reboot. With no
-    result, delete the record: the upgrade did not fail on this device. A
-    report that cannot go now stays for pifinder-upgrade-report.service.
-    Never raises."""
+def end_report(report: upgrade_report.UpgradeReport, result: str) -> None:
+    """Set the result of an upgrade that ends before the reboot, and send the
+    reports. A report that cannot go now stays for the end of the next upgrade
+    or for pifinder-upgrade-report.service. Never raises."""
     try:
-        if result is None:
-            upgrade_report.clear()
-            return
-        upgrade_report.finish(result)
-        upgrade_report.send_pending()
+        report.finish(result)
+        # No cache answers, so the delta server does not answer either.
+        if result != upgrade_report.UNREACHABLE:
+            upgrade_report.send_pending()
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not send the upgrade report: %s", exc)
 
@@ -961,6 +957,14 @@ def stop_pack_service() -> None:
         logger.warning("cannot stop %s: %s", PACK_SERVICE_UNIT, exc)
 
 
+def selected_camera(default_camera: str) -> str:
+    """The camera type that the user selected, or `default_camera`."""
+    try:
+        return CAMERA_TYPE_FILE.read_text().strip()
+    except OSError:
+        return default_camera
+
+
 def activate_system(store_path: str, default_camera: str) -> None:
     write_status("activating")
     previous_profile: str | None = None
@@ -974,10 +978,7 @@ def activate_system(store_path: str, default_camera: str) -> None:
     command(["nix-env", "-p", SYSTEM_PROFILE, "--set", store_path])
 
     try:
-        try:
-            camera = CAMERA_TYPE_FILE.read_text().strip()
-        except OSError:
-            camera = default_camera
+        camera = selected_camera(default_camera)
 
         # Whether the chosen camera boots via a specialisation entry is a property
         # of the NEW build, so ask the new store path — never compare against
@@ -1252,7 +1253,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
     terminal = False
     selected_unavailable = False
     store_path = ""
-    reporting = False
+    report = upgrade_report.UpgradeReport()
     try:
         write_status("starting")
         stop_btrfs_tidy()
@@ -1260,7 +1261,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         store_path = ref_file.read_text().strip()
         if not valid_store_path(store_path):
             raise UpgradeError(f"invalid store path: {store_path!r}")
-        reporting = begin_report(store_path)
+        report = begin_report(store_path, selected_camera(default_camera))
 
         write_status("checking")
         # Open the delta session first: the server starts to patch this step
@@ -1279,7 +1280,10 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 write_status("checking")
         if estimate is None:
             estimate = estimate_download(store_path)
+        report.add(new_bytes=estimate.total_bytes)
+        report.step(upgrade_report.STEP_SPACE)
         ensure_space(estimate.total_bytes)
+        report.step(upgrade_report.STEP_PATCH)
         staged = delta_updates.prefetch_deltas(
             store_path,
             estimate.paths,
@@ -1297,6 +1301,8 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
             staged.cleanup()
             staged = delta_updates.StagedCache()
             ensure_space(estimate.total_bytes)
+        report.add(patched_bytes=staged.nar_bytes)
+        report.step(upgrade_report.STEP_DOWNLOAD)
         try:
             build_rc = run_build(
                 store_path,
@@ -1328,6 +1334,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 raise UpgradeError(f"caches unreachable for {store_path}")
             raise UpgradeError(f"nix build failed rc={build_rc}")
 
+        report.step(upgrade_report.STEP_ACTIVATE)
         selection = load_selection()
         check_root_mountable(Path(store_path))
         snapshot_user_data(store_path)
@@ -1335,21 +1342,20 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         arm_boot_counter(boot_target=store_path)
         persist_current_build(store_path, selection)
         cleanup_old_generations()
+        report.step(upgrade_report.STEP_REBOOT)
         write_status("rebooting")
         command(["systemctl", "reboot"])
         terminal = True
         return 0
     except UnavailableError:
-        if reporting:
-            end_report(None)
+        end_report(report, upgrade_report.UNAVAILABLE)
         return 1
     except Exception as exc:
         logger.exception("upgrade failed: %s", exc)
         # A build that is gone or a cache that cannot be reached is not a
         # fault of the device: the status says it, and no record is written.
         if terminal or selected_unavailable:
-            if reporting:
-                end_report(None)
+            end_report(report, upgrade_report.UNREACHABLE)
             return 1
         if is_no_space(exc):
             # Delete what the failed download left, so that the app and the
@@ -1360,13 +1366,11 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
             status = f"nospace {needed} {free}"
             write_status(status)
             write_diagnostics("update-nospace", status, store_path, exc)
-            if reporting:
-                end_report(upgrade_report.NO_SPACE)
+            end_report(report, upgrade_report.NO_SPACE)
             return 1
         write_status("failed")
         write_diagnostics("update-failed", "failed", store_path, exc)
-        if reporting:
-            end_report(upgrade_report.FAILED)
+        end_report(report, upgrade_report.FAILED)
         return 1
 
 

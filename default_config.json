@@ -182,10 +182,10 @@
     },
     "imu_threshold_scale": 1,
     "dev_mode": false,
-    "upgrade_report": false,
     "show_fps": false,
     "telemetry_record": false,
     "telemetry_destination": "card",
     "telemetry_sections": ["imu", "sqm", "solve", "target"],
-    "telemetry_max_session_mb": 1024
+    "telemetry_max_session_mb": 1024,
+    "reports": "off"
 }
