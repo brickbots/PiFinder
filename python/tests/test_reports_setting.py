@@ -32,7 +32,7 @@ def test_full_names_the_private_data_in_the_logs():
     ui_module = _select("full")
     (page,) = ui_module.add_to_stack.call_args.args
     sent, not_sent = page["notes_text"].split("\nNOT SENT\n")
-    for data in ("location", "WiFi names", "network addresses"):
+    for data in ("WiFi names", "network addresses", "device names"):
         assert data in sent
         assert data not in not_sent
 

@@ -1779,9 +1779,9 @@ the access log of the server keeps the address for 30 days.
 With **Full**, the PiFinder also sends its diagnostics record when an update fails, when the SD
 card is full, or when the PiFinder goes back to the old version.  The record is a text file of at
 most 1 MB with the errors and the system logs.  It helps the PiFinder team to find the cause.
-The logs can contain your location, the names of WiFi networks, network addresses and device
-names.  They do not contain your WiFi passwords, your pictures or your observing log.  The server
-deletes the record after 90 days.  You can read the record first: it is in the folder
+The logs can contain the names of WiFi networks, network addresses and device names.  They do
+not contain your WiFi passwords, your pictures or your observing log.  The server deletes the
+record after 90 days.  You can read the record first: it is in the folder
 **PiFinder_data/diagnostics**.
 
 Set Reports to Off to stop.  At the next start, the PiFinder deletes the reports that it did
