@@ -108,6 +108,8 @@ def main(
     # init UI Modes
     command_queues = queues.command_queues()
     cfg = config.Config()
+    # Before the camera and integrator processes read the config.
+    cfg.save_board_screen_direction(profile.capabilities.is_rev4)
 
     # Advanced > Mount Network: the firewall follows the marker file.
     mount_network.set_mount_network(cfg.get_option("mount_network"))
