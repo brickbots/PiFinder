@@ -50,6 +50,7 @@ from PiFinder.battery_bq25895 import (
     LowBatteryWarner,
 )
 
+from PiFinder.location_log import log_position
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.calc_utils import sf_utils
@@ -165,7 +166,7 @@ def apply_test_mode_gps(shared_state, location, console):
     location.lock = True
     location.lock_type = 3
     location.last_gps_lock = timez.local_now().time().isoformat()[:8]
-    console.write(f"GPS: Location {location.lat} {location.lon} {location.altitude}")
+    console.write("GPS: Location set for test mode")
     shared_state.set_location(location)
     sf_utils.set_location(
         location.lat,
@@ -753,9 +754,7 @@ def apply_gps_fix(gps_content, location, shared_state, console):
             < float(location.error_in_m)  # Only if new error is smaller
         )
     ):
-        logger.debug(
-            f"Updating GPS location: new content: {gps_content}, old content: {location}"
-        )
+        log_position(logger, logging.DEBUG, "Updating GPS location", gps_content)
         location.lat = gps_content["lat"]
         location.lon = gps_content["lon"]
         location.altitude = gps_content["altitude"]
@@ -774,9 +773,8 @@ def apply_gps_fix(gps_content, location, shared_state, console):
                 location.last_gps_lock = "--"
             else:
                 location.last_gps_lock = dt.time().isoformat()[:8]
-            console.write(
-                f"GPS: Location {location.lat} {location.lon} {location.altitude} {location.error_in_m}"
-            )
+            # The console also prints to the system journal: no position here.
+            console.write(f"GPS: Location set, error {location.error_in_m} m")
             shared_state.set_location(location)
             sf_utils.set_location(
                 location.lat,
