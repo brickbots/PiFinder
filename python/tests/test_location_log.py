@@ -169,7 +169,7 @@ def test_the_sink_writes_the_position_to_its_own_file(tmp_path):
 # Names that hold a position. A log call must not use them. The altitude and
 # the azimuth of a target give the position, together with its RA and Dec.
 _POSITION_NAMES = {"lat", "lon", "latitude", "longitude", "ecefX", "ecefY", "ecefZ"}
-_POSITION_NAMES |= {"alt", "az", "altitude", "azimuth"}
+_POSITION_NAMES |= {"alt", "az", "altitude", "azimuth", "observer_lat"}
 _LOG_METHODS = set("debug info warning error exception critical log write".split())
 
 
