@@ -22,6 +22,10 @@ _LEGACY_SCREEN_DIRECTIONS = {
     "v4_straight": "rev4_straight",
 }
 
+# The screen_direction of a new rev4 PiFinder, which ships in the Right
+# position. The other boards use the value in default_config.json.
+REV4_SCREEN_DIRECTION = "rev4_right"
+
 
 # The target pixel lives in the square native camera frame the solver works
 # in (see SharedStateObj.target_pixel); (Y, X) centre means "no alignment
@@ -347,6 +351,22 @@ class Config:
             # A copy: a caller that edits a list in place must not change
             # the defaults that reset_filters goes back to.
             return copy.deepcopy(self._default_config_dict.get(option, default))
+
+    def save_board_screen_direction(self, is_rev4: bool) -> None:
+        """Save the screen direction of a rev4 board that has none saved.
+
+        The IMU is on the other side of a rev4 board, so the default of the
+        older boards is never correct for it. The value goes into config.json
+        because the camera and the integrator read their own Config. A saved
+        value stays. A board that is not a rev4 saves nothing, so a missed
+        detection has no effect on the next start.
+        """
+        if not is_rev4 or "screen_direction" in self._config_dict:
+            return
+        try:
+            self.set_option("screen_direction", REV4_SCREEN_DIRECTION)
+        except OSError:
+            logger.exception("Could not save the rev4 screen direction")
 
     def active_target_pixel(self) -> tuple[float, float]:
         """The alignment point the solver should use now, as (Y, X).
