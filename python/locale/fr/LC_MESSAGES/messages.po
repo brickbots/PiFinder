@@ -7132,8 +7132,12 @@ msgstr "Serveur de télémétrie non enregistré"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py:578
-msgid "Set address\non web page"
-msgstr "Adresse à mettre\nsur page web"
+msgid ""
+"Set address\n"
+"on web page"
+msgstr ""
+"Adresse à mettre\n"
+"sur page web"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_marks.py:84
@@ -7172,8 +7176,14 @@ msgstr "Serveur de télémétrie"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:94
-msgid "A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted."
-msgstr "Un ordinateur de votre réseau avec rsyslog, par exemple mycomputer.local:5140. PiFinder lui envoie la télémétrie quand Télémétrie > Enreg. sur est Serveur ou Les deux. Les données ne sont pas chiffrées."
+msgid ""
+"A computer on your network with rsyslog, for example "
+"mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > "
+"Save to is Server or Both. The data is not encrypted."
+msgstr ""
+"Un ordinateur de votre réseau avec rsyslog, par exemple "
+"mycomputer.local:5140. PiFinder lui envoie la télémétrie quand Télémétrie"
+" > Enreg. sur est Serveur ou Les deux. Les données ne sont pas chiffrées."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:100
@@ -7184,7 +7194,6 @@ msgstr "Adresse"
 #: views/obs_nights.html:27 views/obs_nights.html:62
 msgid "uncertain times"
 msgstr "heures incertaines"
-
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
@@ -7203,6 +7212,7 @@ msgstr "Création du modèle"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:1203
+#, python-brace-format
 msgid "Model point {n}/{total}"
 msgstr "Point {n}/{total}"
 
@@ -7242,10 +7252,8 @@ msgid "Not built"
 msgstr "Non créé"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py:185
-#: PiFinder/mount_client/report.py:196
-#: PiFinder/ui/menu_structure.py:140
-#: views/mount.html:166
+#: PiFinder/mount_client/report.py:185 PiFinder/mount_client/report.py:196
+#: PiFinder/ui/menu_structure.py:140 views/mount.html:166
 msgid "Point model"
 msgstr "Modèle pointage"
 
@@ -7281,6 +7289,7 @@ msgstr "VA BOUGER"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:103
+#, python-brace-format
 msgid "To {n} places"
 msgstr "Vers {n} points"
 
@@ -7291,6 +7300,7 @@ msgstr "autour du ciel"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:105
+#, python-brace-format
 msgid "About {n} min"
 msgstr "Environ {n} min"
 
@@ -7301,22 +7311,24 @@ msgstr "Vérifiez câbles"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:110
+#, python-brace-format
 msgid "{icon} START  0 CANCEL"
 msgstr "{icon} DÉPART 0 ANNUL"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:115
+#, python-brace-format
 msgid "Point {n}/{total}"
 msgstr "Point {n}/{total}"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:120
-#: PiFinder/ui/point_model.py:158
+#: PiFinder/ui/point_model.py:120 PiFinder/ui/point_model.py:158
 msgid "Please wait"
 msgstr "Patientez"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:122
+#, python-brace-format
 msgid "Moving {angle}"
 msgstr "Bouge {angle}"
 
@@ -7327,12 +7339,12 @@ msgstr "Résolution"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:126
+#, python-brace-format
 msgid "{n} min left"
 msgstr "Reste {n} min"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:136
-#: PiFinder/ui/point_model.py:159
+#: PiFinder/ui/point_model.py:136 PiFinder/ui/point_model.py:159
 msgid "0 STOP"
 msgstr "0 ARRÊT"
 
@@ -7343,12 +7355,21 @@ msgstr "Pas de modèle"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
-msgid "PiFinder: PiFinder corrects each goto for the tilt and the cone error of the mount. Mount: the mount does this with its own model (OnStep). Start Build model in the Mount Control menu of the PiFinder to measure the errors. With a point model, PiFinder does not sync the mount."
-msgstr "PiFinder : PiFinder corrige chaque GoTo pour l'inclinaison et l'erreur de cône de la monture. Monture : la monture le fait avec son propre modèle (OnStep). Lancez Créer modèle dans le menu Contrôle monture du PiFinder pour mesurer les erreurs. Avec un modèle de pointage, PiFinder ne synchronise pas la monture."
+msgid ""
+"PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
+"the mount. Mount: the mount does this with its own model (OnStep). Start "
+"Build model in the Mount Control menu of the PiFinder to measure the "
+"errors. With a point model, PiFinder does not sync the mount."
+msgstr ""
+"PiFinder : PiFinder corrige chaque GoTo pour l'inclinaison et l'erreur de"
+" cône de la monture. Monture : la monture le fait avec son propre modèle "
+"(OnStep). Lancez Créer modèle dans le menu Contrôle monture du PiFinder "
+"pour mesurer les erreurs. Avec un modèle de pointage, PiFinder ne "
+"synchronise pas la monture."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/point_model.py:129
-#: PiFinder/ui/point_model.py:152
+#: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
+#, python-brace-format
 msgid "Solved: {n}"
 msgstr "Résolus : {n}"
 
@@ -7557,8 +7578,12 @@ msgstr "Non utilisé"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py:215
-msgid "Not used with\npoint model"
-msgstr "Non utilisé\navec modèle"
+msgid ""
+"Not used with\n"
+"point model"
+msgstr ""
+"Non utilisé\n"
+"avec modèle"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:160
@@ -7569,6 +7594,119 @@ msgstr "Non utilisé avec un modèle de pointage."
 #: PiFinder/mount_client/control_indi.py
 msgid "Outside mount limits"
 msgstr "Hors limites"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Reports"
+msgstr "Rapports"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Upgrades"
+msgstr "Mises à jour"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"Nothing is\n"
+"sent"
+msgstr ""
+"Rien n'est\n"
+"envoyé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a short report automatically after each software "
+"update.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi "
+"model, camera. Your nickname, if you set one.\n"
+"\n"
+"NOT SENT\n"
+"Location, WiFi, logs, serial number.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder envoie maintenant un court rapport après chaque mise à jour. Il "
+"le fait automatiquement.\n"
+"\n"
+"QUAND\n"
+"Mise à jour échouée : tout de suite. Mise à jour réussie : après le "
+"redémarrage. Sans internet : à un démarrage suivant.\n"
+"\n"
+"ENVOYÉ\n"
+"Ancienne et nouvelle version, résultat, dernière étape, durée et taille "
+"de la mise à jour, modèle de Pi, caméra. Pseudo, s'il est défini.\n"
+"\n"
+"NON ENVOYÉ\n"
+"Position, WiFi, journaux, numéro de série.\n"
+"\n"
+"Mettez Rapports sur Arret pour arrêter."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a report automatically after each software update. "
+"After a failure it also sends the system logs.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi "
+"model, camera. Your nickname, if you set one.\n"
+"\n"
+"SENT AFTER A FAILURE\n"
+"Failed update or return to the old version: the diagnostics record, up to"
+" 1 MB. It has the errors and the system logs. The logs can contain WiFi "
+"names, network addresses and device names. The server deletes the record "
+"after 90 days.\n"
+"\n"
+"NOT SENT\n"
+"WiFi passwords, pictures, observing log.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder envoie maintenant un rapport après chaque mise à jour. Il le "
+"fait automatiquement. Après un échec, il envoie aussi les journaux du "
+"système.\n"
+"\n"
+"QUAND\n"
+"Mise à jour échouée : tout de suite. Mise à jour réussie : après le "
+"redémarrage. Sans internet : à un démarrage suivant.\n"
+"\n"
+"ENVOYÉ\n"
+"Ancienne et nouvelle version, résultat, dernière étape, durée et taille "
+"de la mise à jour, modèle de Pi, caméra. Pseudo, s'il est défini.\n"
+"\n"
+"ENVOYÉ APRÈS UN ÉCHEC\n"
+"Mise à jour échouée ou retour à l'ancienne version : le rapport de "
+"diagnostic, 1 Mo au maximum. Il contient les erreurs et les journaux du "
+"système. Les journaux peuvent contenir des noms WiFi, des adresses réseau"
+" et des noms d'appareils. Le serveur l'efface après 90 jours.\n"
+"\n"
+"NON ENVOYÉ\n"
+"Mots de passe WiFi, images, journal d'observation.\n"
+"\n"
+"Mettez Rapports sur Arret pour arrêter."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "Pseudo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "Aucun pseudo"
 
 #~ msgid "Integrator"
 #~ msgstr ""
@@ -7598,10 +7736,6 @@ msgstr "Hors limites"
 
 #~ msgid "Quaternion"
 #~ msgstr "Mise à jour maintenant"
-
-# AI-TRANSLATED (claude): needs human review
-#~ msgid "Age"
-#~ msgstr "Âge"
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "chk"

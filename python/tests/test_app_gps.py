@@ -148,7 +148,7 @@ def test_a_locked_fix_goes_to_the_shared_state_and_skyfield(rig):
     assert (stored.source, stored.error_in_m) == ("GPS", 10.0)
     assert (stored.lock, stored.lock_type) == (True, 2)
     assert stored.last_gps_lock == "21:30:15"
-    rig.console.write.assert_called_once_with("GPS: Location 50.0 4.0 12.0 10.0")
+    rig.console.write.assert_called_once_with("GPS: Location set, error 10.0 m")
     rig.sky.set_location.assert_called_once_with(50.0, 4.0, 12.0)
 
 
@@ -265,5 +265,5 @@ def test_test_mode_sets_the_fake_fix_and_time(monkeypatch):
     assert (location.lock, location.lock_type) == (True, 3)
     assert len(location.last_gps_lock) == 8
     assert stored.source == "test"
-    console.write.assert_called_once_with("GPS: Location 41.13 -120.97 1315")
+    console.write.assert_called_once_with("GPS: Location set for test mode")
     sky.set_location.assert_called_once_with(41.13, -120.97, 1315)
