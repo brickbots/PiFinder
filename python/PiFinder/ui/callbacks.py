@@ -22,6 +22,7 @@ from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
 from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.software import UIReleaseNotes
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
 from PiFinder.telemetry_remote import server_address
@@ -580,6 +581,86 @@ def telemetry_destination_changed(ui_module: UIModule) -> None:
         ui_module.message(_("Set address\non web page"), 3)
     if telemetry_record_on(ui_module) and "integrator" in ui_module.command_queues:
         ui_module.command_queues["integrator"].put(("telemetry_record_on", None))
+
+
+def explain_reports(ui_module: UIModule) -> None:
+    """Show what the selected Reports setting sends, and when."""
+    level = ui_module.config_object.get_option("reports")
+    if level == "off":
+        ui_module.message(_("Nothing is\nsent"), 2)
+        return
+    if level == "full":
+        text = _(
+            "PiFinder now sends a report automatically after each software "
+            "update. After a failure it also sends the system logs.\n"
+            "\n"
+            "WHEN\n"
+            "Failed update: at once. Good update: after the restart. "
+            "No internet: at a later start.\n"
+            "\n"
+            "SENT\n"
+            "Old and new version, result, last step, time and size of the "
+            "update, Pi model, camera. Your nickname, if you set one.\n"
+            "\n"
+            "SENT AFTER A FAILURE\n"
+            "Failed update or return to the old version: the diagnostics record, "
+            "up to 1 MB. It has the errors and the system logs. The logs can "
+            "contain WiFi names, network addresses and device names. The server "
+            "deletes the record after 90 days.\n"
+            "\n"
+            "NOT SENT\n"
+            "WiFi passwords, pictures, observing log.\n"
+            "\n"
+            "Set Reports to Off to stop."
+        )
+    else:
+        text = _(
+            "PiFinder now sends a short report automatically after each "
+            "software update.\n"
+            "\n"
+            "WHEN\n"
+            "Failed update: at once. Good update: after the restart. "
+            "No internet: at a later start.\n"
+            "\n"
+            "SENT\n"
+            "Old and new version, result, last step, time and size of the "
+            "update, Pi model, camera. Your nickname, if you set one.\n"
+            "\n"
+            "NOT SENT\n"
+            "Location, WiFi, logs, serial number.\n"
+            "\n"
+            "Set Reports to Off to stop."
+        )
+    ui_module.add_to_stack(
+        {
+            "name": _("Reports"),
+            "class": UIReleaseNotes,
+            "notes_text": text,
+        }
+    )
+
+
+def enter_report_nickname(ui_module: UIModule) -> None:
+    """Ask for the name that goes with each report. An empty name removes it."""
+
+    def _save(text: str) -> None:
+        nickname = text.strip()
+        ui_module.config_object.set_option("report_nickname", nickname)
+        if nickname:
+            ui_module.message(_("Saved\n{name}").format(name=nickname), 2)
+        else:
+            ui_module.message(_("No nickname"), 2)
+
+    ui_module.add_to_stack(
+        {
+            "name": _("Nickname"),
+            "title": _("Nickname"),
+            "class": UITextEntry,
+            "mode": "text_entry",
+            "initial_text": ui_module.config_object.get_option("report_nickname"),
+            "callback": _save,
+        }
+    )
 
 
 def telemetry_section_toggle(ui_module: UIModule) -> None:
