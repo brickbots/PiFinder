@@ -35,6 +35,7 @@ from PiFinder.equipment import (
     format_measurement,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder.location_log import log_position
 from PiFinder.multiproclogging import MultiprocLogging
 
 from flask import Flask, request, jsonify, send_file, redirect, session, make_response
@@ -528,12 +529,6 @@ class Server:
         def gps_page():
             self.update_gps()
             show_new_form = request.args.get("add_new", 0)
-            logger.debug(
-                "/gps: %f, %f, %f ",
-                self.lat or 0.0,
-                self.lon or 0.0,
-                self.altitude or 0.0,
-            )
 
             return app.jinja_env.get_template("gps.html").render(
                 title=_("GPS"),
@@ -579,9 +574,7 @@ class Server:
             gps_lock(latitude, longitude, height)
             if datetime_utc is not None:
                 time_lock(datetime_utc)
-            logger.debug(
-                "GPS update: %s, %s, %s, %s, %s", lat, lon, altitude, date_req, time_req
-            )
+            logger.debug("GPS update: %s, %s", date_req, time_req)
             time.sleep(1)  # give the gps thread a chance to update
             return redirect("/")
 
@@ -1811,12 +1804,12 @@ class Server:
                 },
             )
             self.gps_queue.put(msg)
-            logger.debug("Putting location msg on gps_queue: {msg}")
+            log_position(logger, logging.DEBUG, "Location from the web", msg[1])
 
         def time_lock(time=timez.local_now()):
             msg = ("time", time)
             self.gps_queue.put(msg)
-            logger.debug("Putting time msg on gps_queue: {msg}")
+            logger.debug("Time from the web: %s", time)
 
         # Store the app reference for running
         self.app = app

@@ -7392,8 +7392,12 @@ msgstr "Serveur de télémétrie non enregistré"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py:578
-msgid "Set address\non web page"
-msgstr "Adresse à mettre\nsur page web"
+msgid ""
+"Set address\n"
+"on web page"
+msgstr ""
+"Adresse à mettre\n"
+"sur page web"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_marks.py:84
@@ -7432,8 +7436,14 @@ msgstr "Serveur de télémétrie"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:94
-msgid "A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted."
-msgstr "Un ordinateur de votre réseau avec rsyslog, par exemple mycomputer.local:5140. PiFinder lui envoie la télémétrie quand Télémétrie > Enreg. sur est Serveur ou Les deux. Les données ne sont pas chiffrées."
+msgid ""
+"A computer on your network with rsyslog, for example "
+"mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > "
+"Save to is Server or Both. The data is not encrypted."
+msgstr ""
+"Un ordinateur de votre réseau avec rsyslog, par exemple "
+"mycomputer.local:5140. PiFinder lui envoie la télémétrie quand Télémétrie"
+" > Enreg. sur est Serveur ou Les deux. Les données ne sont pas chiffrées."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:100
@@ -7909,6 +7919,119 @@ msgstr ""
 #: views/mount.html:160
 msgid "Not used with a point model."
 msgstr "Non utilisé avec un modèle de pointage."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Reports"
+msgstr "Rapports"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Upgrades"
+msgstr "Mises à jour"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"Nothing is\n"
+"sent"
+msgstr ""
+"Rien n'est\n"
+"envoyé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a short report automatically after each software "
+"update.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi "
+"model, camera. Your nickname, if you set one.\n"
+"\n"
+"NOT SENT\n"
+"Location, WiFi, logs, serial number.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder envoie maintenant un court rapport après chaque mise à jour. Il "
+"le fait automatiquement.\n"
+"\n"
+"QUAND\n"
+"Mise à jour échouée : tout de suite. Mise à jour réussie : après le "
+"redémarrage. Sans internet : à un démarrage suivant.\n"
+"\n"
+"ENVOYÉ\n"
+"Ancienne et nouvelle version, résultat, dernière étape, durée et taille "
+"de la mise à jour, modèle de Pi, caméra. Pseudo, s'il est défini.\n"
+"\n"
+"NON ENVOYÉ\n"
+"Position, WiFi, journaux, numéro de série.\n"
+"\n"
+"Mettez Rapports sur Arret pour arrêter."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a report automatically after each software update. "
+"After a failure it also sends the system logs.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi "
+"model, camera. Your nickname, if you set one.\n"
+"\n"
+"SENT AFTER A FAILURE\n"
+"Failed update or return to the old version: the diagnostics record, up to"
+" 1 MB. It has the errors and the system logs. The logs can contain WiFi "
+"names, network addresses and device names. The server deletes the record "
+"after 90 days.\n"
+"\n"
+"NOT SENT\n"
+"WiFi passwords, pictures, observing log.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder envoie maintenant un rapport après chaque mise à jour. Il le "
+"fait automatiquement. Après un échec, il envoie aussi les journaux du "
+"système.\n"
+"\n"
+"QUAND\n"
+"Mise à jour échouée : tout de suite. Mise à jour réussie : après le "
+"redémarrage. Sans internet : à un démarrage suivant.\n"
+"\n"
+"ENVOYÉ\n"
+"Ancienne et nouvelle version, résultat, dernière étape, durée et taille "
+"de la mise à jour, modèle de Pi, caméra. Pseudo, s'il est défini.\n"
+"\n"
+"ENVOYÉ APRÈS UN ÉCHEC\n"
+"Mise à jour échouée ou retour à l'ancienne version : le rapport de "
+"diagnostic, 1 Mo au maximum. Il contient les erreurs et les journaux du "
+"système. Les journaux peuvent contenir des noms WiFi, des adresses réseau"
+" et des noms d'appareils. Le serveur l'efface après 90 jours.\n"
+"\n"
+"NON ENVOYÉ\n"
+"Mots de passe WiFi, images, journal d'observation.\n"
+"\n"
+"Mettez Rapports sur Arret pour arrêter."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "Pseudo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "Aucun pseudo"
 
 #~ msgid "Integrator"
 #~ msgstr ""

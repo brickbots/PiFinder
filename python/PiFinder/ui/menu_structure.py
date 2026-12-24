@@ -735,6 +735,40 @@ pifinder_menu = {
                                 },
                             ],
                         },
+                        {
+                            # TRANSLATORS: setting: what PiFinder sends to the
+                            # PiFinder project by itself
+                            "name": _("Reports"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "reports",
+                            "post_callback": callbacks.explain_reports,
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": "off",
+                                },
+                                {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update
+                                    "name": _("Upgrades"),
+                                    "value": "upgrades",
+                                },
+                                {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update, and the system logs
+                                    # after a failed one
+                                    "name": _("Full"),
+                                    "value": "full",
+                                },
+                                {
+                                    # TRANSLATORS: setting: the name of the
+                                    # user in the reports, optional
+                                    "name": _("Nickname"),
+                                    "callback": callbacks.enter_report_nickname,
+                                },
+                            ],
+                        },
                     ],
                 },
                 {

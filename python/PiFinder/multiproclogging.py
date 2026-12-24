@@ -20,7 +20,7 @@ import logging
 import logging.config
 import logging.handlers
 
-from PiFinder import utils
+from PiFinder import location_log, utils
 
 
 class MultiprocLogging:
@@ -29,7 +29,7 @@ class MultiprocLogging:
     https://docs.python.org/dev/howto/logging-cookbook.html#logging-to-a-single-file-from-multiple-processes
 
     log_conf: the logging configuration file to read in and apply (when instantiating)
-    out_file: the log file to write to.
+    out_file: the log file to write to. The records of the Location logger go to location.log in the same directory.
     formatter: the format specification used to log records to the file.
 
     Shortcomings
@@ -173,6 +173,19 @@ class MultiprocLogging:
         h.setFormatter(f)
         rLogger.addHandler(h)
 
+        # The position goes to its own file (location_log), or to the console
+        # when there is no file.
+        if output is not None:
+            h = logging.handlers.RotatingFileHandler(
+                Path(output).with_name(location_log.FILE_NAME),
+                maxBytes=5 * 1024 * 1024,
+                backupCount=1,
+                encoding="utf-8",
+                delay=True,
+            )
+            h.setFormatter(f)
+        location_log.location_logger.handlers = [h]
+
         # import logging_tree
         # logging_tree.printout()
 
@@ -250,6 +263,9 @@ class MultiprocLogging:
 
         h = logging.handlers.QueueHandler(queue)
         root.addHandler(h)
+        # This logger does not propagate, so a console handler of the root
+        # logger does not write the position to the system journal.
+        location_log.location_logger.handlers = [h]
 
     def set_log_conf_file(self, config: Path) -> None:
         self._log_conf_file = config

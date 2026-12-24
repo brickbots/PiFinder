@@ -27,6 +27,7 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, List, Optional, Set,
 from PiFinder import config, utils
 from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
 from PiFinder.i18n import N_
+from PiFinder.location_log import log_position
 
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import learning_model
@@ -2219,7 +2220,18 @@ class MountControlIndi(MountControlBase):
                 else:
                     lat, lon = previous[0], previous[1]
                 self._last_synced_location = current
-                logger.info("Mount location: %s", current)
+                log_position(
+                    logger,
+                    logging.INFO,
+                    "Mount location",
+                    {
+                        "source": location.source,
+                        "error_in_m": location.error_in_m,
+                        "lat": current[0],
+                        "lon": current[1],
+                        "altitude": current[2],
+                    },
+                )
                 self.mount_site_changed(
                     max(
                         abs((current[1] - lon + 180.0) % 360.0 - 180.0),

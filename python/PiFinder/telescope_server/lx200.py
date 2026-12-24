@@ -305,6 +305,8 @@ def get_utc_offset(shared_state, _input_str) -> Optional[str]:
 # getters have no room for, is dropped.
 _SITE_LAT_PATTERN = r"#?:St([-+]?)(\d{1,2})\*(\d{2})"
 _SITE_LON_PATTERN = r"#?:Sg([-+]?)(\d{1,3})\*(\d{2})"
+# The site commands with their value. The value does not go to the log.
+_SITE_VALUE_PATTERN = re.compile(r"(:S[tg])[^#]*")
 
 
 def set_latitude(_shared_state, input_str: str) -> str:
@@ -312,7 +314,7 @@ def set_latitude(_shared_state, input_str: str) -> str:
     global stellarium_latitude
     match = re.search(_SITE_LAT_PATTERN, input_str)
     if not match:
-        logger.debug("set_latitude: no match in %s", input_str)
+        logger.debug("set_latitude: no match")
         return "0"
     sign, degrees, minutes = match.groups()
     stellarium_latitude = f"{sign or '+'}{int(degrees):02d}*{minutes}"
@@ -324,7 +326,7 @@ def set_longitude(_shared_state, input_str: str) -> str:
     global stellarium_longitude
     match = re.search(_SITE_LON_PATTERN, input_str)
     if not match:
-        logger.debug("set_longitude: no match in %s", input_str)
+        logger.debug("set_longitude: no match")
         return "0"
     sign, degrees, minutes = match.groups()
     stellarium_longitude = f"{sign}{int(degrees):03d}*{minutes}"
@@ -488,7 +490,9 @@ def handle_client(client_socket, shared_state):
             if not in_data:
                 break
 
-            logging.debug("Received from client: %s", in_data)
+            logging.debug(
+                "Received from client: %s", _SITE_VALUE_PATTERN.sub(r"\1...", in_data)
+            )
             for frame in split_frames(in_data):
                 response = handle_frame(frame, shared_state)
                 if response is not None:
