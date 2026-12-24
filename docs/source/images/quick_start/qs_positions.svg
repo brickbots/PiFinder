@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="560" height="342" viewBox="0 0 780 476" role="img" aria-labelledby="ps-title ps-desc" font-family="Helvetica, Arial, sans-serif">
+  <title id="ps-title">How to choose the PiFinder Type: face the screen and look where the camera points</title>
+  <desc id="ps-desc">Three pictures of the same rev4 PiFinder, each seen from straight above with the screen side toward you at the bottom. The screen leans back, so the screen and the keys show from above, in front of the top of the case with its two USB-C ports. The camera is below the body. In the left picture the lens shows at the left side of the body and points to your left. Select Rev4 Left. In the middle picture the camera shows behind the body and its lens points away from you. Select Rev4 Straight. In the right picture the lens shows at the right side of the body and points to your right. Select Rev4 Right. A dashed line marks the part of the camera that is under the body. The word top is printed on the top of the case in each picture.</desc>
+  <defs>
+    <!-- One PiFinder body, seen from straight above, with the screen side at the bottom. It is the same in all three
+         pictures, because you face the screen each time. Sizes are from case/rev4/*.stl: the body is 111 mm wide, 88 mm
+         tall and 41.6 mm deep, and it leans back 45 degrees. From above its outline is 111 mm by 88.9 mm.
+         Scale: 1.5 px for each mm. The origin is the joint axis, which the lens axis passes through.
+         Key and screen positions follow qs_faceplate.svg. -->
+    <g id="ps-body">
+      <!-- top of the case, with the two USB-C ports. The white edge keeps the body apart from the camera behind it. -->
+      <path d="M-83.2 88.8 L-83.2 -30.5 A9.9 7 0 0 1 -73.3 -37.5 L73.3 -37.5 A9.9 7 0 0 1 83.2 -30.5 L83.2 88.8 A9.9 7 0 0 1 73.3 95.8 L-73.3 95.8 A9.9 7 0 0 1 -83.2 88.8 Z" fill="#6a6a6a" stroke="#ffffff" stroke-width="2.5" paint-order="stroke"/>
+      <g fill="#050505"><rect x="-60.3" y="-11.7" width="21.6" height="7.2" rx="1.5"/><rect x="-32.7" y="-11.7" width="21.6" height="7.2" rx="1.5"/></g>
+      <!-- the name of this face, so that the picture is not taken for a front view -->
+      <text x="19.5" y="-9.4" font-size="20" text-anchor="middle" fill="#f0f0f0">top</text>
+      <!-- front of the case and the faceplate. The faceplate leans back, so from above it shows at 0.71 of its height. -->
+      <rect x="-83.2" y="4.7" width="166.5" height="91.2" rx="9.9" ry="7" fill="#3a3a3a"/>
+      <rect x="-79.3" y="7.4" width="158.7" height="85.7" rx="6.8" ry="4.8" fill="#141414"/>
+      <g fill="#a8a8a8"><ellipse cx="-71.8" cy="12.1" rx="1.9" ry="1.4"/><ellipse cx="71.8" cy="12.1" rx="1.9" ry="1.4"/><ellipse cx="-71.8" cy="90.3" rx="1.9" ry="1.4"/><ellipse cx="71.8" cy="90.3" rx="1.9" ry="1.4"/></g>
+      <!-- screen -->
+      <rect x="-70.3" y="20.3" width="55.8" height="40.9" fill="#0c0c0c" stroke="#5a5a5a" stroke-width="1"/>
+      <rect x="-69.9" y="20.5" width="55" height="5.3" fill="#f4601e"/>
+      <g fill="#f4601e"><rect x="-65.7" y="32" width="14.5" height="2"/><rect x="-65.7" y="37.4" width="16" height="2"/><rect x="-65.7" y="43.8" width="28.3" height="3.1"/><rect x="-65.7" y="51.7" width="13" height="2"/><rect x="-65.7" y="56.7" width="22.9" height="2"/></g>
+      <!-- keys, each with its lit label below it -->
+      <g fill="#050505" stroke="#7a7a7a" stroke-width="0.8"><ellipse cx="1.9" cy="22.5" rx="3.1" ry="2.2"/><ellipse cx="19.9" cy="22.5" rx="3.1" ry="2.2"/><ellipse cx="37.8" cy="22.5" rx="3.1" ry="2.2"/><ellipse cx="60.3" cy="22.5" rx="3.1" ry="2.2"/><ellipse cx="1.9" cy="35.7" rx="3.1" ry="2.2"/><ellipse cx="19.9" cy="35.7" rx="3.1" ry="2.2"/><ellipse cx="37.8" cy="35.7" rx="3.1" ry="2.2"/><ellipse cx="60.3" cy="35.7" rx="3.1" ry="2.2"/><ellipse cx="1.9" cy="48.8" rx="3.1" ry="2.2"/><ellipse cx="19.9" cy="48.8" rx="3.1" ry="2.2"/><ellipse cx="37.8" cy="48.8" rx="3.1" ry="2.2"/><ellipse cx="60.3" cy="48.8" rx="3.1" ry="2.2"/><ellipse cx="19.9" cy="62" rx="3.1" ry="2.2"/></g>
+      <g fill="#f4601e"><rect x="0.4" y="26.7" width="3.1" height="2.5"/><rect x="18.3" y="26.7" width="3.1" height="2.5"/><rect x="36.3" y="26.7" width="3.1" height="2.5"/><rect x="58.8" y="26.7" width="3.1" height="2.5"/><rect x="0.4" y="39.9" width="3.1" height="2.5"/><rect x="18.3" y="39.9" width="3.1" height="2.5"/><rect x="36.3" y="39.9" width="3.1" height="2.5"/><rect x="58.8" y="39.9" width="3.1" height="2.5"/><rect x="0.4" y="53.1" width="3.1" height="2.5"/><rect x="18.3" y="53.1" width="3.1" height="2.5"/><rect x="36.3" y="53.1" width="3.1" height="2.5"/><rect x="58.8" y="53.1" width="3.1" height="2.5"/><rect x="18.3" y="66.2" width="3.1" height="2.5"/></g>
+      <!-- joystick, PWR button, CHG and PWR printing -->
+      <ellipse cx="50" cy="65.1" rx="7.6" ry="5.6" fill="#050505" stroke="#7a7a7a" stroke-width="1"/>
+      <ellipse cx="50" cy="65.1" rx="3.4" ry="2.5" fill="#5a5a5a"/>
+      <ellipse cx="63.4" cy="81.4" rx="3.1" ry="2.2" fill="#050505" stroke="#7a7a7a" stroke-width="0.8"/>
+      <g fill="#c9c48e"><rect x="13.7" y="79.7" width="13" height="3.1"/><rect x="41.2" y="79.7" width="13" height="3.1"/></g>
+    </g>
+    <!-- The camera with its lens pointing to your right, and pointing away from you. Housing and lens holder are from the
+         STL files. The lens is not in the STL files: its barrel and its round black front were measured on the studio photo
+         convert_raw_2.jpeg (the front ends 61 mm from the joint axis and is 18 mm across). -->
+    <g id="ps-cam-side"><rect x="42.8" y="-18" width="6" height="36" fill="#1a1a1a"/><rect x="48.8" y="-11.2" width="15" height="22.5" fill="#4a4a4a"/><rect x="63.8" y="-10.5" width="11.2" height="21" fill="#1a1a1a"/><rect x="75" y="-13.5" width="16.5" height="27" rx="2.5" fill="#1a1a1a"/></g>
+    <g id="ps-cam-away"><rect x="-41.7" y="-42.8" width="83.4" height="18.8" rx="2" fill="#1a1a1a"/><rect x="-18" y="-48.8" width="36" height="6" fill="#1a1a1a"/><rect x="-11.2" y="-63.8" width="22.5" height="15" fill="#4a4a4a"/><rect x="-10.5" y="-75" width="21" height="11.2" fill="#1a1a1a"/><rect x="-13.5" y="-91.5" width="27" height="16.5" rx="2.5" fill="#1a1a1a"/></g>
+    <!-- The part of the lens holder and lens that is under the body when the lens points to your right -->
+    <g id="ps-lens-hidden"><path d="M83.2 -13.5 L75 -13.5 L75 -10.5 L63.8 -10.5 L63.8 -11.2 L48.8 -11.2 L48.8 11.2 L63.8 11.2 L63.8 10.5 L75 10.5 L75 13.5 L83.2 13.5" fill="none" stroke="#ffffff" stroke-width="1.8" stroke-dasharray="4.5 3" stroke-linejoin="round"/></g>
+  </defs>
+  <rect x="0" y="0" width="780" height="476" fill="#ffffff"/>
+
+  <text x="390" y="38" font-size="26" font-weight="700" text-anchor="middle" fill="#1a1a1a">Face the screen. Where does the camera point?</text>
+  <text x="390" y="68" font-size="22" text-anchor="middle" fill="#444444">Seen from above. The screen leans back, so you can see it.</text>
+
+  <!-- ============ The camera points to your left: Rev4 Left ============ -->
+  <g id="ps-left">
+    <use xlink:href="#ps-cam-side" href="#ps-cam-side" transform="translate(190,230) scale(-1,1)"/>
+    <use xlink:href="#ps-body" href="#ps-body" transform="translate(190,230)"/>
+    <use xlink:href="#ps-lens-hidden" href="#ps-lens-hidden" transform="translate(190,230) scale(-1,1)"/>
+    <path d="M91.5 227 L64.5 227 L64.5 221 L47.5 230 L64.5 239 L64.5 233 L91.5 233 Z" fill="#a3241b"/>
+    <text x="98.8" y="207.5" font-size="22" text-anchor="end" fill="#1a1a1a">camera</text>
+    <text x="190" y="365.9" font-size="24" text-anchor="middle" fill="#1a1a1a">To your <tspan font-weight="700">left</tspan></text>
+    <rect x="105" y="379.9" width="170" height="40" rx="7" fill="#141414"/>
+    <text x="190" y="408.4" font-size="24" font-weight="700" text-anchor="middle" fill="#f4601e">Rev4 Left</text>
+  </g>
+
+  <!-- ============ The camera points away from you: Rev4 Straight ============ -->
+  <g id="ps-straight">
+    <use xlink:href="#ps-cam-away" href="#ps-cam-away" transform="translate(390,230)"/>
+    <use xlink:href="#ps-body" href="#ps-body" transform="translate(390,230)"/>
+    <path d="M393 131.5 L393 104.5 L399 104.5 L390 87.5 L381 104.5 L387 104.5 L387 131.5 Z" fill="#a3241b"/>
+    <text x="410" y="119.5" font-size="22" fill="#1a1a1a">camera</text>
+    <text x="390" y="365.9" font-size="24" text-anchor="middle" fill="#1a1a1a"><tspan font-weight="700">Away</tspan> from you</text>
+    <rect x="288" y="379.9" width="204" height="40" rx="7" fill="#141414"/>
+    <text x="390" y="408.4" font-size="24" font-weight="700" text-anchor="middle" fill="#f4601e">Rev4 Straight</text>
+  </g>
+
+  <!-- ============ The camera points to your right: Rev4 Right ============ -->
+  <g id="ps-right">
+    <use xlink:href="#ps-cam-side" href="#ps-cam-side" transform="translate(590,230)"/>
+    <use xlink:href="#ps-body" href="#ps-body" transform="translate(590,230)"/>
+    <use xlink:href="#ps-lens-hidden" href="#ps-lens-hidden" transform="translate(590,230)"/>
+    <path d="M688.5 233 L715.5 233 L715.5 239 L732.5 230 L715.5 221 L715.5 227 L688.5 227 Z" fill="#a3241b"/>
+    <text x="681.2" y="207.5" font-size="22" text-anchor="start" fill="#1a1a1a">camera</text>
+    <text x="590" y="365.9" font-size="24" text-anchor="middle" fill="#1a1a1a">To your <tspan font-weight="700">right</tspan></text>
+    <rect x="505" y="379.9" width="170" height="40" rx="7" fill="#141414"/>
+    <text x="590" y="408.4" font-size="24" font-weight="700" text-anchor="middle" fill="#f4601e">Rev4 Right</text>
+  </g>
+
+  <!-- thin rules between the pictures. They stop above the menu labels. -->
+  <g stroke="#d0d0d0" stroke-width="1.5"><line x1="287" y1="192.5" x2="287" y2="375.9"/><line x1="493" y1="192.5" x2="493" y2="375.9"/></g>
+  <text x="390" y="457.9" font-size="22" text-anchor="middle" fill="#1a1a1a">A dashed line shows the camera where it is under the body.</text>
+</svg>
