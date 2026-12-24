@@ -1,15 +1,20 @@
 """Upgrade result report (ADR 0057).
 
-When the user sets Reports to Upgrades, the device tells the delta server how
-an upgrade ended. The list below has each field of a report. A report has no
-device identifier, no error text and no logs. It names the user only when the
-user set a nickname.
+When the user sets Reports to Upgrades or Full, the device tells the delta
+server how an upgrade ended. The list below has each field of a report. A
+report has no device identifier, no error text and no logs. It names the user
+only when the user set a nickname.
+
+With Full, the device also sends the diagnostics record (PiFinder.diagnostics)
+of an upgrade that failed or that went back to the old system. That record has
+the system logs. The report then names it by its SHA-256.
 
 The upgrade runner makes one record file for each upgrade (begin) and stores
 each step in it. A failure before the reboot sets the result there (finish).
-After a reboot, pifinder-upgrade-report.service runs main(): it finds the
-result of an upgrade that has none, and sends the reports. A record stays
-until the server takes it, so a device without a network sends it later.
+pifinder-upgrade-report.service runs main() after such a failure and after each
+boot: it finds the result of an upgrade that has none, and sends the reports. A
+record stays until the server takes it, so a device without a network sends it
+later.
 
 The fields of a report:
   v              format number of the report
@@ -23,22 +28,25 @@ The fields of a report:
   result         how the upgrade ended (OK and the values below it)
   cause          for rolled-back: what went back to the old system
   nickname       the name that the user chose, only when it is set
+  diagnostics    the SHA-256 of the diagnostics record that the server took
 
 Standard library only: the upgrade runner imports it.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
 import time
 import urllib.error
 import urllib.request
+from enum import Enum
 from pathlib import Path
 from typing import Optional
 
-from PiFinder import data_packs, hardware_detect, utils
+from PiFinder import data_packs, diagnostics, hardware_detect, utils
 
 logger = logging.getLogger("PiFinder.upgrade_report")
 
@@ -54,6 +62,10 @@ BOOT_ID_FILE = Path("/proc/sys/kernel/random/boot_id")
 # The settings of the app. The upgrade and the report service run as root, so
 # this is not the home directory of the process.
 CONFIG_FILE = Path("/home/pifinder/PiFinder_data/config.json")
+
+# The values of the Reports setting that send something.
+LEVEL_UPGRADES = "upgrades"
+LEVEL_FULL = "full"
 
 FORMAT = 1
 
@@ -77,16 +89,33 @@ ROLLED_BACK = "rolled-back"
 # confirmed it.
 UNCONFIRMED = "unconfirmed"
 
+# The events of the diagnostics records that explain a result. The other
+# results have no diagnostics record.
+DIAGNOSTICS_EVENTS = {
+    FAILED: ("update-failed",),
+    NO_SPACE: ("update-nospace",),
+    ROLLED_BACK: ("trial-rollback", "boot-fallback", "recovery-failed"),
+}
+
 SEND_TIMEOUT = 15
-# The server cannot use this report: a second try gets the same answer.
+# A diagnostics record is up to 1 MiB, and the WiFi can be slow.
+SEND_DIAGNOSTICS_TIMEOUT = 60
+# The server cannot use the content: a second try gets the same answer.
 HTTP_REFUSED = (400, 413)
 
 
-def report_url() -> Optional[str]:
-    """The address that takes the reports, or None on a build without a delta
-    server."""
-    base = os.environ.get("PIFINDER_DELTA_URL", "").rstrip("/")
-    return f"{base}/update-result" if base else None
+class Answer(Enum):
+    """What the server did with a request."""
+
+    TAKEN = 1
+    REFUSED = 2
+    # A later try can succeed.
+    LATER = 3
+
+
+def server_url() -> Optional[str]:
+    """The delta server, or None on a build without one."""
+    return os.environ.get("PIFINDER_DELTA_URL", "").rstrip("/") or None
 
 
 def _setting(name: str) -> object:
@@ -98,9 +127,12 @@ def _setting(name: str) -> object:
 
 
 def enabled() -> bool:
-    """Whether the user set Reports to Upgrades, on a build with a delta
-    server. Without a readable setting, nothing is reported."""
-    return report_url() is not None and _setting("reports") == "upgrades"
+    """Whether the user set Reports to Upgrades or Full, on a build with a
+    delta server. Without a readable setting, nothing is reported."""
+    return server_url() is not None and _setting("reports") in (
+        LEVEL_UPGRADES,
+        LEVEL_FULL,
+    )
 
 
 def _read_text(path: Path) -> str:
@@ -111,8 +143,10 @@ def _read_text(path: Path) -> str:
 
 
 class UpgradeReport:
-    """The record of one upgrade. `report` goes to the server. `target` (the
-    store path of the new system) and `boot_id` stay on the device. Without a
+    """The record of one upgrade. `report` goes to the server. These stay on
+    the device: `target` (the store path of the new system), `boot_id`,
+    `diagnostics_before` (the newest diagnostics record at the start of the
+    upgrade) and `diagnostics` (the one that explains the result). Without a
     path, nothing is stored: the upgrade then has no report."""
 
     def __init__(self, path: Optional[Path] = None, record: Optional[dict] = None):
@@ -121,6 +155,8 @@ class UpgradeReport:
         self.report: dict = record.get("report") or {}
         self.target: str = record.get("target") or ""
         self.boot_id: str = record.get("boot_id") or ""
+        self.diagnostics_before: str = record.get("diagnostics_before") or ""
+        self.diagnostics: str = record.get("diagnostics") or ""
         self._step_start = time.monotonic()
 
     @property
@@ -141,6 +177,19 @@ class UpgradeReport:
     def finish(self, result: str) -> None:
         """Set the result at the end of the step that runs now."""
         self._end_step()
+        self.set_result(result)
+
+    def set_result(self, result: str) -> None:
+        """Set the result, and find the diagnostics record that explains it."""
+        events = DIAGNOSTICS_EVENTS.get(result, ())
+        for found in diagnostics.records(diagnostics.DIAG_DIR):
+            # The writer gives each record a later name than all the others,
+            # so an older name belongs to an earlier fault.
+            if found.path.name <= self.diagnostics_before:
+                break
+            if found.event in events:
+                self.diagnostics = found.path.name
+                break
         self.add(result=result)
 
     def delete(self) -> None:
@@ -166,6 +215,8 @@ class UpgradeReport:
             "report": self.report,
             "target": self.target,
             "boot_id": self.boot_id,
+            "diagnostics_before": self.diagnostics_before,
+            "diagnostics": self.diagnostics,
         }
         try:
             # On the card before the step starts: a power cut must not lose it.
@@ -211,8 +262,14 @@ def begin(
     ROLLBACK_CAUSE_FILE.unlink(missing_ok=True)
 
     path = REPORT_DIR / f"{time.time_ns():020d}.json"
+    newest = diagnostics.newest(diagnostics.DIAG_DIR)
     record = UpgradeReport(
-        path, {"target": target, "boot_id": _read_text(BOOT_ID_FILE)}
+        path,
+        {
+            "target": target,
+            "boot_id": _read_text(BOOT_ID_FILE),
+            "diagnostics_before": newest.path.name if newest else "",
+        },
     )
     record.report = {
         "v": FORMAT,
@@ -257,43 +314,67 @@ def settle(record: UpgradeReport, new_upgrade: bool = False) -> None:
         else:
             result = INTERRUPTED
     # Not finish(): the time of the last step is not known here.
-    record.add(result=result)
+    record.set_result(result)
 
 
-def _send(record: UpgradeReport, url: str) -> bool:
-    """Send one report. Returns False when a later try can succeed."""
-    report = dict(record.report)
-    # Read now and not stored in the record: a user who deletes the nickname
-    # also removes it from the reports that wait.
-    if nickname := _setting("report_nickname"):
-        report["nickname"] = nickname
+def _post(route: str, data: bytes, content_type: str, timeout: int) -> Answer:
     request = urllib.request.Request(
-        url,
-        data=json.dumps(report).encode(),
-        headers={"content-type": "application/json"},
+        f"{server_url()}/{route}",
+        data=data,
+        headers={"content-type": content_type},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(request, timeout=SEND_TIMEOUT):
-            return True
+        with urllib.request.urlopen(request, timeout=timeout):
+            return Answer.TAKEN
     except urllib.error.HTTPError as exc:
-        logger.warning("The server did not take an upgrade report: %s", exc)
-        return exc.code in HTTP_REFUSED
+        logger.warning("The server did not take the %s: %s", route, exc)
+        return Answer.REFUSED if exc.code in HTTP_REFUSED else Answer.LATER
     except (OSError, ValueError) as exc:
-        logger.warning("Could not send an upgrade report: %s", exc)
-        return False
+        logger.warning("Could not send the %s: %s", route, exc)
+        return Answer.LATER
+
+
+def _diagnostics_text(record: UpgradeReport) -> bytes:
+    """The diagnostics record of this upgrade, when the user sends it. The
+    device keeps only the newest ones, so it can be gone."""
+    if not record.diagnostics or _setting("reports") != LEVEL_FULL:
+        return b""
+    try:
+        return (diagnostics.DIAG_DIR / record.diagnostics).read_bytes()
+    except OSError as exc:
+        logger.warning("Could not read the diagnostics record: %s", exc)
+        return b""
+
+
+def _send(record: UpgradeReport) -> Answer:
+    """Send the diagnostics record, if there is one, and then the report."""
+    report = dict(record.report)
+    # Each setting is read now and not stored in the record: a change also
+    # applies to the reports that wait.
+    if nickname := _setting("report_nickname"):
+        report["nickname"] = nickname
+    if text := _diagnostics_text(record):
+        answer = _post(
+            "update-diagnostics", text, "text/plain", SEND_DIAGNOSTICS_TIMEOUT
+        )
+        if answer is Answer.LATER:
+            return answer
+        if answer is Answer.TAKEN:
+            # The server stores the record under this name.
+            report["diagnostics"] = hashlib.sha256(text).hexdigest()
+    return _post(
+        "update-result", json.dumps(report).encode(), "application/json", SEND_TIMEOUT
+    )
 
 
 def send_pending() -> bool:
     """Send the reports that have a result, oldest first, and delete them.
     Returns False when a report stays for a later try."""
-    url = report_url()
-    if url is None:
-        return True
     for record in records():
         if record.result is None:
             continue
-        if not _send(record, url):
+        if _send(record) is Answer.LATER:
             return False
         record.delete()
     return True

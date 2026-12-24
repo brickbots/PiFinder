@@ -506,6 +506,13 @@ pifinder_menu = {
                                     "value": "upgrades",
                                 },
                                 {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update, and the system logs
+                                    # after a failed one
+                                    "name": _("Full"),
+                                    "value": "full",
+                                },
+                                {
                                     # TRANSLATORS: setting: the name of the
                                     # user in the reports, optional
                                     "name": _("Nickname"),

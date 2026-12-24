@@ -537,7 +537,7 @@ def reporting_upgrade(monkeypatch, tmp_path):
     monkeypatch.setattr(
         nixos_upgrade, "classify_store_path", lambda _store: nixos_upgrade.AVAILABLE
     )
-    monkeypatch.setattr(upgrade_report, "send_pending", lambda: True)
+    monkeypatch.setattr(nixos_upgrade, "command", lambda _args, **_kw: None)
     ref_file = tmp_path / "ref"
     ref_file.write_text(STORE)
     return lambda: nixos_upgrade.run_upgrade(ref_file, "imx462")
@@ -573,26 +573,29 @@ def test_run_upgrade_reports_a_full_disk(reporting_upgrade, monkeypatch):
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    "availability, result, sends",
+    "availability, result",
     [
-        (nixos_upgrade.ABSENT, "unavailable", 1),
-        # The report goes later: the server does not answer now.
-        (nixos_upgrade.UNREACHABLE, "unreachable", 0),
+        (nixos_upgrade.ABSENT, "unavailable"),
+        (nixos_upgrade.UNREACHABLE, "unreachable"),
     ],
 )
 def test_run_upgrade_reports_a_build_that_it_cannot_get(
-    reporting_upgrade, monkeypatch, availability, result, sends
+    reporting_upgrade, monkeypatch, availability, result
 ):
     monkeypatch.setattr(
         nixos_upgrade, "classify_store_path", lambda _store: availability
     )
-    sent = []
-    monkeypatch.setattr(upgrade_report, "send_pending", lambda: sent.append(1))
+    commands = []
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: commands.append(args)
+    )
 
     assert reporting_upgrade() == 1
 
     assert [r.result for r in upgrade_report.records()] == [result]
-    assert len(sent) == sends
+    # The service sends the report.
+    assert commands[-1][:2] == ["systemctl", "start"]
+    assert commands[-1][-1] == "pifinder-upgrade-report.service"
 
 
 @pytest.mark.unit
@@ -614,13 +617,20 @@ def test_run_upgrade_keeps_the_record_for_the_boot_check(
 
 
 @pytest.mark.unit
-def test_run_upgrade_with_reports_off_deletes_the_old_records(reporting_upgrade):
+def test_run_upgrade_with_reports_off_deletes_the_old_records(
+    reporting_upgrade, monkeypatch
+):
     upgrade_report.begin("old", "older", "/nix/store/old", "imx462")
     upgrade_report.CONFIG_FILE.write_text('{"reports": "off"}')
+    commands = []
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: commands.append(args)
+    )
 
     assert reporting_upgrade() == 1
 
     assert upgrade_report.records() == []
+    assert not any("pifinder-upgrade-report.service" in args for args in commands)
 
 
 @pytest.mark.unit
@@ -637,7 +647,7 @@ def test_a_report_fault_does_not_stop_the_upgrade(reporting_upgrade, monkeypatch
         raise RuntimeError("fault")
 
     monkeypatch.setattr(upgrade_report, "begin", fault)
-    monkeypatch.setattr(upgrade_report, "send_pending", fault)
+    monkeypatch.setattr(nixos_upgrade, "command", fault)
     report = nixos_upgrade.begin_report(STORE, "imx462")
     nixos_upgrade.end_report(report, upgrade_report.FAILED)
 

@@ -242,7 +242,8 @@ User Pref
       Interface language.  Values: English, German, French, Spanish, Chinese.
    Reports
       Tell the PiFinder project how each software update ends.  Values: Off,
-      Upgrades.  The default is Off.  Nickname is an optional name for your
+      Upgrades, Full (also sends the system logs after an update that goes
+      wrong).  The default is Off.  Nickname is an optional name for your
       reports.  See :ref:`user_guide:reports`.
 Chart
    How the Chart screen draws the sky.

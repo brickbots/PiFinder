@@ -1,9 +1,10 @@
+import hashlib
 import json
 import urllib.error
 
 import pytest
 
-from PiFinder import upgrade_report, utils
+from PiFinder import diagnostics, upgrade_report, utils
 
 
 TARGET = "/nix/store/abc123-nixos-system-pifinder"
@@ -30,6 +31,7 @@ def _device(monkeypatch, tmp_path):
         "CONFIG_FILE",
     ):
         monkeypatch.setattr(upgrade_report, name, tmp_path / name)
+    monkeypatch.setattr(diagnostics, "DIAG_DIR", tmp_path / "diagnostics")
     monkeypatch.setenv("PIFINDER_DELTA_URL", URL + "/")
     monkeypatch.setattr(
         upgrade_report.hardware_detect, "board_model", lambda: "Raspberry Pi 4 Model B"
@@ -57,14 +59,14 @@ class _Resp:
         return False
 
 
-def _server(monkeypatch, outcome=None):
-    """Replace urlopen. `outcome` is an exception to raise, or None for a 204.
-    Returns the list of the requests."""
+def _server(monkeypatch, outcome=None, route=""):
+    """Replace urlopen. `outcome` is an exception to raise for the requests to
+    `route`, or None for a 204. Returns the list of the requests."""
     requests = []
 
     def _open(request, timeout=None):
         requests.append(request)
-        if outcome is not None:
+        if outcome is not None and request.full_url.endswith(route):
             raise outcome
         return _Resp()
 
@@ -87,15 +89,25 @@ def _begin(target=TARGET):
     return upgrade_report.begin("v3.1.2", "v3.1.3", target, "imx462")
 
 
+def _diagnose(name, text="the logs"):
+    """Write a diagnostics record."""
+    diagnostics.DIAG_DIR.mkdir(exist_ok=True)
+    (diagnostics.DIAG_DIR / f"{name}.txt").write_text(text)
+
+
+def _routes(requests):
+    return [request.full_url.removeprefix(URL) for request in requests]
+
+
 def _results():
     return [record.result for record in upgrade_report.records()]
 
 
 @pytest.mark.unit
-def test_report_url(monkeypatch):
-    assert upgrade_report.report_url() == URL + "/update-result"
+def test_server_url(monkeypatch):
+    assert upgrade_report.server_url() == URL
     monkeypatch.delenv("PIFINDER_DELTA_URL")
-    assert upgrade_report.report_url() is None
+    assert upgrade_report.server_url() is None
 
 
 @pytest.mark.unit
@@ -103,6 +115,7 @@ def test_report_url(monkeypatch):
     "config, expected",
     [
         ('{"reports": "upgrades"}', True),
+        ('{"reports": "full"}', True),
         ('{"reports": "off"}', False),
         ("{}", False),
         ("[]", False),
@@ -334,6 +347,129 @@ def test_a_report_without_a_nickname_has_no_such_field(monkeypatch):
     assert upgrade_report.send_pending() is True
 
     assert "nickname" not in json.loads(requests[0].data)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "result, event",
+    [
+        ("failed", "update-failed"),
+        ("no-space", "update-nospace"),
+        ("rolled-back", "trial-rollback"),
+        ("rolled-back", "boot-fallback"),
+        ("rolled-back", "recovery-failed"),
+    ],
+)
+def test_full_sends_the_diagnostics_record_before_the_report(
+    monkeypatch, result, event
+):
+    requests = _server(monkeypatch)
+    _set_option("full")
+    record = _begin()
+    _diagnose(f"20261224-100000-{event}", "the logs")
+    # A record of another event does not hide the one of this upgrade.
+    _diagnose("20261224-100001-space-freed", "other")
+    record.set_result(result)
+
+    assert upgrade_report.send_pending() is True
+
+    assert _routes(requests) == ["/update-diagnostics", "/update-result"]
+    assert requests[0].data == b"the logs"
+    report = json.loads(requests[1].data)
+    assert report["diagnostics"] == hashlib.sha256(b"the logs").hexdigest()
+    assert upgrade_report.records() == []
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("result", ["ok", "unreachable", "unavailable", "interrupted"])
+def test_full_sends_the_report_alone_for_another_result(monkeypatch, result):
+    requests = _server(monkeypatch)
+    _set_option("full")
+    record = _begin()
+    _diagnose("20261224-100000-app-not-starting")
+    record.finish(result)
+
+    assert upgrade_report.send_pending() is True
+
+    assert _routes(requests) == ["/update-result"]
+    assert "diagnostics" not in json.loads(requests[0].data)
+
+
+@pytest.mark.unit
+def test_the_diagnostics_record_of_an_earlier_upgrade_does_not_go(monkeypatch):
+    requests = _server(monkeypatch)
+    _set_option("full")
+    _diagnose("20261224-100000-update-failed")
+    _begin().finish(upgrade_report.FAILED)
+
+    assert upgrade_report.send_pending() is True
+
+    assert _routes(requests) == ["/update-result"]
+
+
+@pytest.mark.unit
+def test_each_report_that_waits_keeps_its_own_diagnostics_record(monkeypatch):
+    requests = _server(monkeypatch)
+    _set_option("full")
+    for number in range(2):
+        record = _begin()
+        _diagnose(f"20261224-10000{number}-update-failed", f"logs {number}")
+        record.finish(upgrade_report.FAILED)
+
+    assert upgrade_report.send_pending() is True
+
+    assert [r.data for r in requests[::2]] == [b"logs 0", b"logs 1"]
+
+
+@pytest.mark.unit
+def test_a_change_from_full_to_upgrades_keeps_the_logs_on_the_device(monkeypatch):
+    requests = _server(monkeypatch)
+    _set_option("full")
+    record = _begin()
+    _diagnose("20261224-100000-update-failed")
+    record.finish(upgrade_report.FAILED)
+    _set_option("upgrades")
+
+    assert upgrade_report.send_pending() is True
+
+    assert _routes(requests) == ["/update-result"]
+    assert "diagnostics" not in json.loads(requests[0].data)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("code", [400, 413, None])
+def test_the_report_goes_without_a_refused_or_deleted_diagnostics_record(
+    monkeypatch, code
+):
+    _set_option("full")
+    record = _begin()
+    _diagnose("20261224-100000-update-failed")
+    record.finish(upgrade_report.FAILED)
+    if code is None:
+        (diagnostics.DIAG_DIR / "20261224-100000-update-failed.txt").unlink()
+        requests = _server(monkeypatch)
+    else:
+        requests = _server(monkeypatch, _http_error(code), "/update-diagnostics")
+
+    assert upgrade_report.send_pending() is True
+
+    assert _routes(requests)[-1] == "/update-result"
+    assert "diagnostics" not in json.loads(requests[-1].data)
+    assert upgrade_report.records() == []
+
+
+@pytest.mark.unit
+def test_the_report_waits_for_its_diagnostics_record(monkeypatch):
+    requests = _server(monkeypatch, _http_error(503), "/update-diagnostics")
+    _set_option("full")
+    record = _begin()
+    _diagnose("20261224-100000-update-failed")
+    record.finish(upgrade_report.FAILED)
+
+    assert upgrade_report.send_pending() is False
+
+    assert _routes(requests) == ["/update-diagnostics"]
+    assert _results() == ["failed"]
 
 
 @pytest.mark.unit

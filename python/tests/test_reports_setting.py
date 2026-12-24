@@ -28,6 +28,16 @@ def test_upgrades_opens_the_page_with_what_is_sent_and_when():
 
 
 @pytest.mark.unit
+def test_full_names_the_private_data_in_the_logs():
+    ui_module = _select("full")
+    (page,) = ui_module.add_to_stack.call_args.args
+    sent, not_sent = page["notes_text"].split("\nNOT SENT\n")
+    for data in ("location", "WiFi names", "network addresses"):
+        assert data in sent
+        assert data not in not_sent
+
+
+@pytest.mark.unit
 def test_off_says_that_nothing_is_sent():
     ui_module = _select("off")
     ui_module.message.assert_called_once()

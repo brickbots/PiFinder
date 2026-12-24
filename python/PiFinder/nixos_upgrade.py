@@ -42,6 +42,8 @@ CAMERA_TYPE_FILE = Path("/var/lib/pifinder/camera-type")
 # The attachment of the diagnostics record of a failed upgrade: the status,
 # the store path, the error and the tail of the nix log.
 FAILURE_ATTACHMENT = RUN_DIR / "upgrade-failure.txt"
+# Sends the upgrade reports (nixos/services.nix).
+REPORT_SERVICE = "pifinder-upgrade-report.service"
 SYSTEM_PROFILE = "/nix/var/nix/profiles/system"
 # Free space that the upgrade keeps on top of the download. The activation,
 # the boot loader files and the app need space after the build.
@@ -746,14 +748,14 @@ def begin_report(store_path: str, camera: str) -> upgrade_report.UpgradeReport:
 
 
 def end_report(report: upgrade_report.UpgradeReport, result: str) -> None:
-    """Set the result of an upgrade that ends before the reboot, and send the
-    reports. A report that cannot go now stays for the end of the next upgrade
-    or for pifinder-upgrade-report.service. Never raises."""
+    """Set the result of an upgrade that ends before the reboot, and start the
+    service that sends the reports. The runner does not send them itself: while
+    it waits for a slow server, the user cannot start the upgrade again. Never
+    raises."""
     try:
         report.finish(result)
-        # No cache answers, so the delta server does not answer either.
-        if result != upgrade_report.UNREACHABLE:
-            upgrade_report.send_pending()
+        if report.path is not None:
+            command(["systemctl", "start", "--no-block", REPORT_SERVICE])
     except Exception as exc:  # noqa: BLE001
         logger.warning("Could not send the upgrade report: %s", exc)
 

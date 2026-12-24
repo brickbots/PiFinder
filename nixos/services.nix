@@ -602,12 +602,13 @@ in {
   # ---------------------------------------------------------------------------
   # Upgrade result report (ADR 0057)
   # ---------------------------------------------------------------------------
-  # Sends the results of the last upgrades to the delta server. The upgrade
-  # writes a report file only when the user set Reports to Upgrades, so this
-  # service does not start on other devices. It runs after the watchdog, which
-  # confirms the new system or goes back to the old one. A send that fails
-  # starts again 3 times, 10 minutes apart. After that, the next boot sends
-  # the reports.
+  # Sends the results of the last upgrades to the delta server, and with
+  # Reports set to Full the diagnostics records of the failed ones. The upgrade
+  # writes a report file only when the user set Reports to Upgrades or Full, so
+  # this service does not start on other devices. An upgrade that fails starts
+  # it. At a boot it runs after the watchdog, which confirms the new system or
+  # goes back to the old one. A send that fails starts again 3 times, 10 minutes
+  # apart. After that, the next boot sends the reports.
   systemd.services.pifinder-upgrade-report = lib.mkIf (cfg.deltaUrl != "") {
     description = "PiFinder upgrade result report";
     after = [ "multi-user.target" "pifinder-watchdog.service" ];

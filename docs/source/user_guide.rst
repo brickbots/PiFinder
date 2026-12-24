@@ -1744,8 +1744,12 @@ Reports
 ^^^^^^^
 
 You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
-select User Pref..., then Reports, then Upgrades.  The setting is Off until you change it.
-When you select Upgrades, a page shows what the PiFinder sends and when.
+select User Pref..., then Reports, then Upgrades or Full.  The setting is Off until you change
+it.  When you select Upgrades or Full, a page shows what the PiFinder sends and when.
+
+* **Upgrades** sends a short report on each update.
+* **Full** sends the same report.  After an update that goes wrong, it also sends the system
+  logs.
 
 The PiFinder sends the report automatically.  There is no button to press.
 
@@ -1771,6 +1775,14 @@ when you ask for help.  To remove it, delete the text and press **LEFT**.
 The report has no location, no WiFi data, no logs and no number that identifies your
 PiFinder.  The server stores the report without your internet address.  As with each download,
 the access log of the server keeps the address for 30 days.
+
+With **Full**, the PiFinder also sends its diagnostics record when an update fails, when the SD
+card is full, or when the PiFinder goes back to the old version.  The record is a text file of at
+most 1 MB with the errors and the system logs.  It helps the PiFinder team to find the cause.
+The logs can contain your location, the names of WiFi networks, network addresses and device
+names.  They do not contain your WiFi passwords, your pictures or your observing log.  The server
+deletes the record after 90 days.  You can read the record first: it is in the folder
+**PiFinder_data/diagnostics**.
 
 Set Reports to Off to stop.  At the next start, the PiFinder deletes the reports that it did
 not send yet.
