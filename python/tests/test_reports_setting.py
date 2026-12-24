@@ -8,6 +8,7 @@ import pytest
 import PiFinder.i18n  # noqa: F401
 from PiFinder.ui import callbacks
 from PiFinder.ui.software import UIReleaseNotes
+from PiFinder.ui.textentry import UITextEntry
 
 
 def _select(value):
@@ -31,3 +32,16 @@ def test_off_says_that_nothing_is_sent():
     ui_module = _select("off")
     ui_module.message.assert_called_once()
     ui_module.add_to_stack.assert_not_called()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("text, saved", [(" mike ", "mike"), ("", ""), ("  ", "")])
+def test_the_nickname_is_saved(text, saved):
+    ui_module = MagicMock()
+    ui_module.config_object.get_option.return_value = "old"
+    callbacks.enter_report_nickname(ui_module)
+    (page,) = ui_module.add_to_stack.call_args.args
+    assert page["class"] is UITextEntry
+    assert page["initial_text"] == "old"
+    page["callback"](text)
+    ui_module.config_object.set_option.assert_called_once_with("report_nickname", saved)

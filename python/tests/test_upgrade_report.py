@@ -11,8 +11,8 @@ OTHER = "/nix/store/def456-nixos-system-pifinder"
 URL = "https://deltas.example"
 
 
-def _set_option(value):
-    upgrade_report.CONFIG_FILE.write_text(json.dumps({"reports": value}))
+def _set_option(value, **options):
+    upgrade_report.CONFIG_FILE.write_text(json.dumps({"reports": value, **options}))
 
 
 def _boot(boot_id):
@@ -311,6 +311,29 @@ def test_send_pending_does_not_repeat_a_refused_report(monkeypatch, code):
     assert upgrade_report.send_pending() is True
 
     assert upgrade_report.records() == []
+
+
+@pytest.mark.unit
+def test_a_nickname_goes_with_each_report(monkeypatch):
+    requests = _server(monkeypatch)
+    _begin().finish(upgrade_report.FAILED)
+    # The nickname at the time of the send counts, not the one at the start.
+    _set_option("upgrades", report_nickname="mike")
+
+    assert upgrade_report.send_pending() is True
+
+    assert json.loads(requests[0].data)["nickname"] == "mike"
+
+
+@pytest.mark.unit
+def test_a_report_without_a_nickname_has_no_such_field(monkeypatch):
+    requests = _server(monkeypatch)
+    _set_option("upgrades", report_nickname="")
+    _begin().finish(upgrade_report.FAILED)
+
+    assert upgrade_report.send_pending() is True
+
+    assert "nickname" not in json.loads(requests[0].data)
 
 
 @pytest.mark.unit

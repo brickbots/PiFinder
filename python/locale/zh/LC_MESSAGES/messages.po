@@ -5096,7 +5096,7 @@ msgid ""
 "Failed update: at once. Good update: after the restart. No internet: at a later start.\n"
 "\n"
 "SENT\n"
-"Old and new version, result, last step, time and size of the update, Pi model, camera.\n"
+"Old and new version, result, last step, time and size of the update, Pi model, camera. Your nickname, if you set one.\n"
 "\n"
 "NOT SENT\n"
 "Location, WiFi, logs, serial number.\n"
@@ -5109,12 +5109,23 @@ msgstr ""
 "更新失败：立即发送。更新成功：重启后发送。没有网络：以后启动时发送。\n"
 "\n"
 "发送内容\n"
-"旧版本和新版本、结果、最后的步骤、更新的时间和大小、Pi 型号、相机。\n"
+"旧版本和新版本、结果、最后的步骤、更新的时间和大小、Pi 型号、相机。昵称（如已设置）。\n"
 "\n"
 "不发送\n"
 "位置、WiFi、日志、序列号。\n"
 "\n"
 "将报告设为关闭即可停止。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "昵称"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "无昵称"
 
 #~ msgid "Integrator"
 #~ msgstr ""

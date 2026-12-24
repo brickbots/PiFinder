@@ -19,6 +19,7 @@ The server logs show how many upgrades start (`POST /update-start` on the differ
   | `new_bytes`, `patched_bytes` | The size of the files that the device needed, and the part that patches gave |
   | `result` | See the next table |
   | `cause` | Only for `rolled-back`: `trial`, `boot counter` or `recovery` from the boot watchdog, or `unknown` |
+  | `nickname` | Only when the user set one: a name of at most 12 characters |
 
 - **`result` has eight values:**
 
@@ -33,6 +34,7 @@ The server logs show how many upgrades start (`POST /update-start` on the differ
   | `interrupted` | The upgrade stopped before the switch to the new system, for example because the power went off. |
   | `unconfirmed` | The new system ran, and the next upgrade started before the watchdog confirmed it. |
 
+- **The user can add a nickname (Reports > Nickname).** It is empty by default, and the report then has no such field. With a nickname, the project can see which reports are from a tester who asks for help. The device adds the nickname when it sends the report, so a deleted nickname is not in a report that waits. The nickname connects the reports of one user. The user chooses that. The server does not check who uses a name.
 - **The report has no error text, no log, no location, no WiFi data and no device identifier.** The differ stores each report with its time and without the internet address. As with each download, the Caddy access log keeps the internet address for 30 days.
 - **The differ accepts each JSON object up to 4 KB.** It stores the full object, so a new field needs no server change and no data is lost. It counts the results that it knows and counts each other result as `other`.
 - **Each upgrade has one file in `/var/lib/pifinder/upgrade-reports/`.** The runner writes the file again at each step, so a power-off leaves the last step. The file also holds the store path of the target and the boot identifier. These two stay on the device. The device keeps the 20 newest files.

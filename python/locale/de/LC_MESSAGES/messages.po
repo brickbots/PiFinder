@@ -4933,7 +4933,7 @@ msgid ""
 "Failed update: at once. Good update: after the restart. No internet: at a later start.\n"
 "\n"
 "SENT\n"
-"Old and new version, result, last step, time and size of the update, Pi model, camera.\n"
+"Old and new version, result, last step, time and size of the update, Pi model, camera. Your nickname, if you set one.\n"
 "\n"
 "NOT SENT\n"
 "Location, WiFi, logs, serial number.\n"
@@ -4946,12 +4946,23 @@ msgstr ""
 "Update fehlgeschlagen: sofort. Update gelungen: nach dem Neustart. Kein Internet: bei einem späteren Start.\n"
 "\n"
 "GESENDET\n"
-"Alte und neue Version, Ergebnis, letzter Schritt, Dauer und Größe des Updates, Pi-Modell, Kamera.\n"
+"Alte und neue Version, Ergebnis, letzter Schritt, Dauer und Größe des Updates, Pi-Modell, Kamera. Spitzname, falls eingegeben.\n"
 "\n"
 "NICHT GESENDET\n"
 "Standort, WLAN, Protokolle, Seriennummer.\n"
 "\n"
 "Berichte auf Aus setzen, um dies zu beenden."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "Spitzname"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "Kein Spitzname"
 
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"

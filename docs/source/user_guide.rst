@@ -1761,9 +1761,14 @@ The report has these items:
   PiFinder went back to the old version,
 * the last step of the update, and the cause of a return to the old version,
 * the time of each step and the size of the update,
-* the Raspberry Pi model, the PiFinder board type and the camera type.
+* the Raspberry Pi model, the PiFinder board type and the camera type,
+* your nickname, only if you set one.
 
-The report has no name, no location, no WiFi data, no logs and no number that identifies your
+The nickname is optional.  Select Reports, then Nickname, and type a name of at most 12
+characters.  Press **LEFT** to save it.  With a nickname, the PiFinder team can find your reports
+when you ask for help.  To remove it, delete the text and press **LEFT**.
+
+The report has no location, no WiFi data, no logs and no number that identifies your
 PiFinder.  The server stores the report without your internet address.  As with each download,
 the access log of the server keeps the address for 30 days.
 

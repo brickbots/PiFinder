@@ -1,8 +1,9 @@
 """Upgrade result report (ADR 0057).
 
 When the user sets Reports to Upgrades, the device tells the delta server how
-an upgrade ended. The list below has each field of a report. A report has no device
-identifier, no error text and no logs.
+an upgrade ended. The list below has each field of a report. A report has no
+device identifier, no error text and no logs. It names the user only when the
+user set a nickname.
 
 The upgrade runner makes one record file for each upgrade (begin) and stores
 each step in it. A failure before the reboot sets the result there (finish).
@@ -21,6 +22,7 @@ The fields of a report:
   patched_bytes  the part of new_bytes that came as patches
   result         how the upgrade ended (OK and the values below it)
   cause          for rolled-back: what went back to the old system
+  nickname       the name that the user chose, only when it is set
 
 Standard library only: the upgrade runner imports it.
 """
@@ -87,15 +89,18 @@ def report_url() -> Optional[str]:
     return f"{base}/update-result" if base else None
 
 
+def _setting(name: str) -> object:
+    """A setting of the user, or None when it is not readable."""
+    try:
+        return json.loads(CONFIG_FILE.read_text())[name]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def enabled() -> bool:
     """Whether the user set Reports to Upgrades, on a build with a delta
     server. Without a readable setting, nothing is reported."""
-    if report_url() is None:
-        return False
-    try:
-        return json.loads(CONFIG_FILE.read_text())["reports"] == "upgrades"
-    except (OSError, ValueError, KeyError, TypeError):
-        return False
+    return report_url() is not None and _setting("reports") == "upgrades"
 
 
 def _read_text(path: Path) -> str:
@@ -257,9 +262,14 @@ def settle(record: UpgradeReport, new_upgrade: bool = False) -> None:
 
 def _send(record: UpgradeReport, url: str) -> bool:
     """Send one report. Returns False when a later try can succeed."""
+    report = dict(record.report)
+    # Read now and not stored in the record: a user who deletes the nickname
+    # also removes it from the reports that wait.
+    if nickname := _setting("report_nickname"):
+        report["nickname"] = nickname
     request = urllib.request.Request(
         url,
-        data=json.dumps(record.report).encode(),
+        data=json.dumps(report).encode(),
         headers={"content-type": "application/json"},
         method="POST",
     )

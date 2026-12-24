@@ -505,6 +505,12 @@ pifinder_menu = {
                                     "name": _("Upgrades"),
                                     "value": "upgrades",
                                 },
+                                {
+                                    # TRANSLATORS: setting: the name of the
+                                    # user in the reports, optional
+                                    "name": _("Nickname"),
+                                    "callback": callbacks.enter_report_nickname,
+                                },
                             ],
                         },
                     ],

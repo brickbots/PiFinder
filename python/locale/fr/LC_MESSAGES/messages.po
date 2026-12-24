@@ -5084,7 +5084,7 @@ msgid ""
 "Failed update: at once. Good update: after the restart. No internet: at a later start.\n"
 "\n"
 "SENT\n"
-"Old and new version, result, last step, time and size of the update, Pi model, camera.\n"
+"Old and new version, result, last step, time and size of the update, Pi model, camera. Your nickname, if you set one.\n"
 "\n"
 "NOT SENT\n"
 "Location, WiFi, logs, serial number.\n"
@@ -5097,12 +5097,23 @@ msgstr ""
 "Mise à jour échouée : tout de suite. Mise à jour réussie : après le redémarrage. Sans internet : à un démarrage suivant.\n"
 "\n"
 "ENVOYÉ\n"
-"Ancienne et nouvelle version, résultat, dernière étape, durée et taille de la mise à jour, modèle de Pi, caméra.\n"
+"Ancienne et nouvelle version, résultat, dernière étape, durée et taille de la mise à jour, modèle de Pi, caméra. Pseudo, s'il est défini.\n"
 "\n"
 "NON ENVOYÉ\n"
 "Position, WiFi, journaux, numéro de série.\n"
 "\n"
 "Mettez Rapports sur Arret pour arrêter."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "Pseudo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "Aucun pseudo"
 
 #~ msgid "Integrator"
 #~ msgstr ""

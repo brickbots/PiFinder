@@ -187,5 +187,6 @@
     "telemetry_destination": "card",
     "telemetry_sections": ["imu", "sqm", "solve", "target"],
     "telemetry_max_session_mb": 1024,
-    "reports": "off"
+    "reports": "off",
+    "report_nickname": ""
 }

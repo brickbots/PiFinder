@@ -600,13 +600,36 @@ def explain_reports(ui_module: UIModule) -> None:
                 "\n"
                 "SENT\n"
                 "Old and new version, result, last step, time and size of the "
-                "update, Pi model, camera.\n"
+                "update, Pi model, camera. Your nickname, if you set one.\n"
                 "\n"
                 "NOT SENT\n"
                 "Location, WiFi, logs, serial number.\n"
                 "\n"
                 "Set Reports to Off to stop."
             ),
+        }
+    )
+
+
+def enter_report_nickname(ui_module: UIModule) -> None:
+    """Ask for the name that goes with each report. An empty name removes it."""
+
+    def _save(text: str) -> None:
+        nickname = text.strip()
+        ui_module.config_object.set_option("report_nickname", nickname)
+        if nickname:
+            ui_module.message(_("Saved\n{name}").format(name=nickname), 2)
+        else:
+            ui_module.message(_("No nickname"), 2)
+
+    ui_module.add_to_stack(
+        {
+            "name": _("Nickname"),
+            "title": _("Nickname"),
+            "class": UITextEntry,
+            "mode": "text_entry",
+            "initial_text": ui_module.config_object.get_option("report_nickname"),
+            "callback": _save,
         }
     )
 
