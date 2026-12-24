@@ -141,8 +141,9 @@ than usual, because it expands the filesystem to fill the card.  Give it a coupl
 of minutes.
 
 .. important::
-   A new card starts with **PiFinder Type** ``Right`` and **Camera Type**
-   ``v3 - imx462``.  Correct these settings after the first boot.
+   A new card starts with **PiFinder Type** ``Rev4 Right`` on a rev4 PiFinder and
+   ``Right`` on all others.  **Camera Type** is ``v3 - imx462``.  Check these
+   settings after the first boot.
    :ref:`software:match the settings to your pifinder` tells you what to
    change on each PiFinder.  A new card has no saved WiFi networks.  Set up
    WiFi again, as :ref:`software:set up wifi` tells you.
