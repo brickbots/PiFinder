@@ -99,7 +99,7 @@ class UITextMenu(UIModule):
 
         # Set current item index based on selection
         for i, _item in enumerate(self.item_definition["items"]):
-            if _item["value"] == self._selected_values[0]:
+            if _item.get("value") == self._selected_values[0]:
                 self._current_item_index = i
 
     def active(self):
