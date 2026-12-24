@@ -9,6 +9,8 @@ Everything else stays in `user_guide.rst`, whose charter is correspondingly narr
 
 Applying the rule (June 2026): `equipment`, `skysafari`, `catalogs`, `menu_map`, `troubleshooting` stay standalone — each passes both tests. The connectivity block (WiFi modes, PiFinder address, Web Interface, Shared Data Access) **moves out** of the user guide into `connectivity.rst` ("Connecting to Your PiFinder"); the guide keeps a short Connectivity at-a-glance. `Power & Charging` and `Update Software` stay in-guide — both fail separability (core to operating; the update runs from the on-device Tools menu).
 
+Applying the rule (December 2026): `mounting` is a new standalone page, placed directly after `quick_start`. It passes both tests. Readers arrive at it directly with a task in hand ("will it fit my telescope?", "my telescope has no finder shoe"), and the Quick Start's mounting step needs only a sentence and a link in its place.
+
 ## Considered Options
 
 - **Fold `equipment` and `skysafari` into the user guide** (the consolidation instinct that prompted this ADR). Rejected: both pass the arrival test, the merged guide would grow past 7k words against its printable-workflow charter, and `equipment.html` / `skysafari.html` URLs have been pasted into Discord answers for years — merging breaks them unless Read the Docs redirects are added and maintained.
