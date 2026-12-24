@@ -3007,12 +3007,11 @@ class MountControlBase:
             self._follow_too_low(alt) or meet.time - now > follow.lead_s
         ):
             follow.set_meet(meet)
-            logger.info(
-                "Follow: meet %s in %.0f s at %.0f° az %.0f°",
-                follow.name,
-                meet.time - now,
-                meet.alt,
-                meet.az,
+            log_position(
+                logger,
+                logging.INFO,
+                f"Follow: meet {follow.name} in {meet.time - now:.0f} s",
+                {"alt": meet.alt, "az": meet.az},
             )
             return True
         if alt < target_follow.MIN_ALT_DEG:
