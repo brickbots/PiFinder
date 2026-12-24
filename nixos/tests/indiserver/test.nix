@@ -47,6 +47,12 @@ let
     exec ${pkgs.socat}/bin/socat UNIX-LISTEN:/run/pifinder/indi.sock,fork,unlink-early \
       SYSTEM:"${pkgs.coreutils}/bin/cat ${deviceXml}; ${pkgs.coreutils}/bin/sleep 600"
   '';
+  # A driver that writes the site and a slew to the journal.
+  siteDriver = pkgs.writeShellScript "indi_site_driver" ''
+    echo "Site location updated to Lat 51:25:00 - Long 4:52:00" >&2
+    echo "slew to 12.5" >&2
+    exec ${pkgs.coreutils}/bin/sleep 600
+  '';
 in
 {
   name = "indiserver";
@@ -130,6 +136,12 @@ in
         "indi_getprop -t 2 -p 7625 'Telescope Simulator.CONNECTION.*'", timeout=30
     )
     print(machine.succeed("indi_getprop -t 2 -p 7625 'Telescope Simulator.DRIVER_INFO.*'"))
+
+    # The site of the user does not go to the journal.
+    machine.succeed("su pifinder -c 'echo start ${siteDriver} > /run/indi/fifo'")
+    machine.wait_until_succeeds("journalctl -u indiserver | grep 'slew to 12.5'")
+    machine.succeed("su pifinder -c 'echo stop ${siteDriver} > /run/indi/fifo'")
+    machine.fail("journalctl -u indiserver | grep 51:25")
 
     # The public server shows the PiFinder device and not the mount.
     def start_device():

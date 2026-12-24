@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils, satellites
 from PiFinder.keypad import HOLD_START_S
+from PiFinder.location_log import log_position
 from PiFinder.observing_nights import zone_for
 from PiFinder.mount_client import learning_model
 from PiFinder.mount_client import pointing_model
@@ -1524,7 +1525,9 @@ class MountControlBase:
         if points:
             model = pointing_model.fit(points, frame.altaz)
             target = self._model_to_mount(model, frame, *target)
-        logger.info("Pointing model: goto azimuth %.0f°, altitude %.0f°", az, alt)
+        log_position(
+            logger, logging.INFO, "Pointing model: goto", {"az": az, "alt": alt}
+        )
         self._build_goto_failed = False
         self.target_reached = False
         if not self.move_mount_to_target(*target):
@@ -1559,10 +1562,11 @@ class MountControlBase:
             self._build_solved = places.good()
             if solve is not None:
                 return solve
-            logger.warning(
-                "Pointing model: no point at azimuth %.0f°, altitude %.0f°",
-                az,
-                try_alt,
+            log_position(
+                logger,
+                logging.WARNING,
+                "Pointing model: no point",
+                {"az": az, "alt": try_alt},
             )
         places.failed()
         return None
@@ -2075,10 +2079,11 @@ class MountControlBase:
         if now_alt is None or new_alt is None:
             return False
         if new_alt < limit and new_alt < now_alt:
-            logger.info(
-                "Step refused: altitude %.1f° is below the limit %.0f°",
-                new_alt,
-                limit,
+            log_position(
+                logger,
+                logging.INFO,
+                f"Step refused: below the altitude limit {limit:.0f}°",
+                {"alt": new_alt},
             )
             self.warn(_("Altitude limit"))
             return True
@@ -2166,10 +2171,11 @@ class MountControlBase:
         if limit is not None:
             altitude = self.altitude_deg(self.target_ra, self.target_dec)
             if altitude is not None and altitude < limit:
-                logger.info(
-                    "No re-centre: target altitude %.1f° is below %.0f°",
-                    altitude,
-                    limit,
+                log_position(
+                    logger,
+                    logging.INFO,
+                    f"No re-centre: target below the altitude limit {limit:.0f}°",
+                    {"alt": altitude},
                 )
                 self.warn(_("Target too low"))
                 self._end_recenter()
@@ -2227,8 +2233,11 @@ class MountControlBase:
             return
         fall = last - alt
         if alt < limit and fall > ALTITUDE_FALL_MIN_DEG_S * (now - last_time):
-            logger.warning(
-                "Continuous move stopped at altitude %.1f°, limit %.0f°", alt, limit
+            log_position(
+                logger,
+                logging.WARNING,
+                f"Continuous move stopped below the altitude limit {limit:.0f}°",
+                {"alt": alt},
             )
             self._stop_motion()
             self.warn(_("Altitude limit"))
@@ -2395,10 +2404,8 @@ class MountControlBase:
             MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE,
         ):
             return
-        logger.info(
-            "Mount site changed by %.3f° during a goto: refine starts again",
-            shift_deg,
-        )
+        # Without the shift: from a site of 0, 0 it is the site itself.
+        logger.info("Mount site changed during a goto: refine starts again")
         self._refine_count = 0
         self._sync_stale = True
         self._refine_after = max(self._refine_after, time.time() + self.refine_settle_s)
@@ -3029,10 +3036,11 @@ class MountControlBase:
         target = follow.aim(now)
         limit = self.altitude_limit()
         if limit is not None and target.alt < limit:
-            logger.info(
-                "Follow goto refused: altitude %.1f° is below %.0f°",
-                target.alt,
-                limit,
+            log_position(
+                logger,
+                logging.INFO,
+                f"Follow goto refused: below the altitude limit {limit:.0f}°",
+                {"alt": target.alt},
             )
             self.warn(_("Target too low"))
             self._end_follow()
@@ -3043,12 +3051,12 @@ class MountControlBase:
         self._follow_aim_offset = (d_ra, d_dec)
         if self.move_mount_to_target((target.ra - d_ra) % 360.0, target.dec - d_dec):
             self.state = MountControlPhases.MOUNT_TARGET_FOLLOW
-            logger.debug(
-                "Follow: aim %d, lead %.0f s, RA=%.3f Dec=%.3f",
-                follow.aim_count,
-                follow.lead_s,
-                target.ra,
-                target.dec,
+            # The place of a satellite in the sky depends on the site.
+            log_position(
+                logger,
+                logging.DEBUG,
+                f"Follow: aim {follow.aim_count}, lead {follow.lead_s:.0f} s",
+                {"ra": target.ra, "dec": target.dec},
             )
         else:
             self.warn(_("Goto failed!"))
@@ -3972,20 +3980,21 @@ class MountControlBase:
             if limit is not None or upper is not None:
                 altitude = self.altitude_deg(target_ra, target_dec)
             if altitude is not None and limit is not None and altitude < limit:
-                logger.info(
-                    "Goto refused: target altitude %.1f° is below %.0f°",
-                    altitude,
-                    limit,
+                log_position(
+                    logger,
+                    logging.INFO,
+                    f"Goto refused: target below the altitude limit {limit:.0f}°",
+                    {"alt": altitude},
                 )
                 self.warn(_("Target too low"))
                 return
             if altitude is not None and upper is not None and altitude > upper:
                 # ERROR, so that the default log keeps it.
-                logger.error(
-                    "Goto refused: target altitude %.1f° is above the mount "
-                    "limit %.0f°",
-                    altitude,
-                    upper,
+                log_position(
+                    logger,
+                    logging.ERROR,
+                    f"Goto refused: target above the mount limit {upper:.0f}°",
+                    {"alt": altitude},
                 )
                 self.warn(_("Target too high"))
                 return

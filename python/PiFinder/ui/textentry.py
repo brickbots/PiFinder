@@ -428,7 +428,7 @@ class UITextEntry(UIModule):
 
         # Set title based on mode (will be drawn by screen_update())
         if self.text_entry_mode:
-            self.title = _("Enter Location Name:")
+            self.title = self.item_definition.get("title", _("Enter Location Name:"))
         else:
             self.title = _("Search")
             self.draw_search_result_len()

@@ -123,7 +123,7 @@ class GaiaChartGenerator:
             limiting_mag = self.get_limiting_magnitude(sqm)
 
             logger.info(
-                f">>> Starting background catalog load: lat={observer_lat}, mag_limit={limiting_mag:.1f}"
+                f">>> Starting background catalog load: mag_limit={limiting_mag:.1f}"
             )
             self.catalog.start_background_load(observer_lat, limiting_mag)
             logger.info(

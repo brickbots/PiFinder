@@ -143,17 +143,22 @@ PROBES: Dict[str, Probe] = {
 }
 
 
+def board_model(model_file: Path = MODEL_FILE) -> str:
+    """The board name of the device tree, such as "Raspberry Pi 4 Model B
+    Rev 1.5", or "" when there is none."""
+    try:
+        return model_file.read_bytes().rstrip(b"\x00").decode(errors="replace")
+    except OSError:
+        return ""
+
+
 def is_compute_module(model_file: Path = MODEL_FILE) -> bool:
     """True on a Raspberry Pi Compute Module board.
 
     rev4 is the only PiFinder built on a Compute Module (CM4), so this marks
     rev4 without the charger, which does not answer while no battery is in.
     """
-    try:
-        model = model_file.read_bytes().rstrip(b"\x00").decode(errors="replace")
-    except OSError:
-        return False
-    return model.startswith("Raspberry Pi Compute Module")
+    return board_model(model_file).startswith("Raspberry Pi Compute Module")
 
 
 def i2c_bus_number() -> int:

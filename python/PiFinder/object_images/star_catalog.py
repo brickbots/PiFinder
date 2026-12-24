@@ -226,7 +226,7 @@ class GaiaStarCatalog:
             return
 
         logger.info(
-            f">>> Starting background load: lat={observer_lat}, mag={limiting_mag}, path={self.catalog_path}"
+            f">>> Starting background load: mag={limiting_mag}, path={self.catalog_path}"
         )
 
         self.state = CatalogState.LOADING

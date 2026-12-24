@@ -6,6 +6,7 @@ TELESCOPE_ABORT_MOTION, and a direction button sends the full motion vector
 with On and then Off.
 """
 
+import logging
 import datetime
 import socket
 import threading
@@ -674,7 +675,8 @@ def test_direction_button_of_a_parked_mount_is_refused(device):
 
 
 @pytest.mark.unit
-def test_client_location_is_answered_with_pifinder_location(device):
+def test_client_location_is_answered_with_pifinder_location(device, caplog):
+    caplog.set_level(logging.INFO)
     answer = parse(
         device.handle(
             new_vector(
@@ -687,6 +689,8 @@ def test_client_location_is_answered_with_pifinder_location(device):
     got = values(answer[0])
     assert float(got["LAT"]) == pytest.approx(50.85)
     assert float(got["LONG"]) == pytest.approx(355.65)
+    assert "GEOGRAPHIC_COORD" in caplog.text
+    assert "LAT" not in caplog.text
 
 
 @pytest.mark.unit

@@ -8069,8 +8069,12 @@ msgstr "遥测服务器未保存"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py:578
-msgid "Set address\non web page"
-msgstr "请在网页\n设置地址"
+msgid ""
+"Set address\n"
+"on web page"
+msgstr ""
+"请在网页\n"
+"设置地址"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_marks.py:84
@@ -8109,8 +8113,13 @@ msgstr "遥测服务器"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:94
-msgid "A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted."
-msgstr "您网络中运行 rsyslog 的计算机，例如 mycomputer.local:5140。当“遥测 > 保存到”为“服务器”或“两者”时，PiFinder 会向其发送遥测数据。数据未加密。"
+msgid ""
+"A computer on your network with rsyslog, for example "
+"mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > "
+"Save to is Server or Both. The data is not encrypted."
+msgstr ""
+"您网络中运行 rsyslog 的计算机，例如 mycomputer.local:5140。当“遥测 > "
+"保存到”为“服务器”或“两者”时，PiFinder 会向其发送遥测数据。数据未加密。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:100
@@ -8615,6 +8624,110 @@ msgstr ""
 #: views/mount.html:160
 msgid "Not used with a point model."
 msgstr "使用指向模型时不起作用。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Reports"
+msgstr "报告"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Upgrades"
+msgstr "更新"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"Nothing is\n"
+"sent"
+msgstr ""
+"不发送\n"
+"任何数据"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a short report automatically after each software "
+"update.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi "
+"model, camera. Your nickname, if you set one.\n"
+"\n"
+"NOT SENT\n"
+"Location, WiFi, logs, serial number.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder 现在会在每次软件更新后自动发送一份简短报告。\n"
+"\n"
+"何时发送\n"
+"更新失败：立即发送。更新成功：重启后发送。没有网络：以后启动时发送。\n"
+"\n"
+"发送内容\n"
+"旧版本和新版本、结果、最后的步骤、更新的时间和大小、Pi 型号、相机。昵称（如已设置）。\n"
+"\n"
+"不发送\n"
+"位置、WiFi、日志、序列号。\n"
+"\n"
+"将报告设为关闭即可停止。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a report automatically after each software update. "
+"After a failure it also sends the system logs.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi "
+"model, camera. Your nickname, if you set one.\n"
+"\n"
+"SENT AFTER A FAILURE\n"
+"Failed update or return to the old version: the diagnostics record, up to"
+" 1 MB. It has the errors and the system logs. The logs can contain WiFi "
+"names, network addresses and device names. The server deletes the record "
+"after 90 days.\n"
+"\n"
+"NOT SENT\n"
+"WiFi passwords, pictures, observing log.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder 现在会在每次软件更新后自动发送报告。更新失败后还会发送系统日志。\n"
+"\n"
+"何时发送\n"
+"更新失败：立即发送。更新成功：重启后发送。没有网络：以后启动时发送。\n"
+"\n"
+"发送内容\n"
+"旧版本和新版本、结果、最后的步骤、更新的时间和大小、Pi 型号、相机。昵称（如已设置）。\n"
+"\n"
+"失败后发送\n"
+"更新失败或恢复旧版本时：诊断记录，最大 1 MB。其中包含错误和系统日志。日志可能包含 WiFi 名称、网络地址和设备名称。服务器会在 90 "
+"天后删除该记录。\n"
+"\n"
+"不发送\n"
+"WiFi 密码、图片、观测记录。\n"
+"\n"
+"将报告设为关闭即可停止。"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "昵称"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "无昵称"
 
 #~ msgid "Integrator"
 #~ msgstr ""

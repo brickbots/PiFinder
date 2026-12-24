@@ -17,6 +17,7 @@ from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.gps_comms import CommsPublisher
 from PiFinder.gps_ubx_parser import UBXParser
 from PiFinder.gps_ubx import process_messages
+from PiFinder.location_log import log_position
 
 logger = logging.getLogger("GPS.fake")
 
@@ -126,7 +127,7 @@ def gps_monitor(gps_queue, console_queue, log_queue, file_name="test.ubx"):
 
             if (i % 20) == 0:
                 i = 0
-                logger.debug("GPS fake: %s", fix)
+                log_position(logger, logging.DEBUG, "GPS fake", fix[1])
                 logger.debug("GPD fake: %s", tm)
     except BaseException:
         logger.exception("GPS.fake: gps_monitor() aborted.")

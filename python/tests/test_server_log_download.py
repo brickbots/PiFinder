@@ -10,6 +10,7 @@ import zipfile
 
 import pytest
 
+from PiFinder import location_log
 from PiFinder import server as server_module
 
 
@@ -36,6 +37,8 @@ def test_log_zip_includes_rotated_logs(logs_client):
         (data_dir / name).write_text(f"{name}\n")
     (data_dir / "config.json").write_text("{}")
     (data_dir / "pifinder.log.tmp").write_text("partial")
+    # The position of the observer stays on the device.
+    (data_dir / location_log.FILE_NAME).write_text("lat")
 
     response = client.get("/logs/download")
 
