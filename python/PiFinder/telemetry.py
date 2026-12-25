@@ -169,6 +169,9 @@ class TelemetryRecorder:
         self._header_cfg = None
         self._dt_recorded = False
         self._loc_recorded = False
+        # The error of a write that failed. The flush thread can set it. The
+        # integrator loop then stops the recording (TelemetryManager.flush).
+        self.failure = None
 
     def _append(self, record):
         """Serialize a record into the buffer, counting overflow drops."""
@@ -181,18 +184,24 @@ class TelemetryRecorder:
         """Start a new recording session."""
         if self.enabled:
             self.stop()
+        self.failure = None
 
         timestamp = timez.local_now().strftime("%Y%m%d_%H%M%S")
         destination = cfg.get_option(DESTINATION_OPTION)
         if destination in (SERVER, BOTH) and server_address() is None:
             logger.warning("No telemetry server: the recording goes to the card")
             destination = None
-        if destination != SERVER:
-            self._session_dir = TELEMETRY_DIR / timestamp
-            self._session_dir.mkdir(parents=True, exist_ok=True)
-            self._file = open(self._session_dir / "session.jsonl", "a")
-        if destination in (SERVER, BOTH):
-            self._remote = RemoteSession(timestamp, self._session_dir)
+        try:
+            if destination != SERVER:
+                self._session_dir = TELEMETRY_DIR / timestamp
+                self._session_dir.mkdir(parents=True, exist_ok=True)
+                self._file = open(self._session_dir / "session.jsonl", "a")
+            if destination in (SERVER, BOTH):
+                self._remote = RemoteSession(timestamp, self._session_dir)
+        except OSError as e:
+            self.failure = e
+            self._close_outputs()
+            return
         self.enabled = True
         self.apply_sections(cfg)
         self._last_flush = time.time()
@@ -281,7 +290,11 @@ class TelemetryRecorder:
             "lon": location.lon,
             "altitude": location.altitude,
         }
-        loc_file.write_text(json.dumps(loc_data))
+        try:
+            loc_file.write_text(json.dumps(loc_data))
+        except OSError as e:
+            self.failure = e
+            return False
         return True
 
     def update_session_context(self, dt, location):
@@ -317,11 +330,18 @@ class TelemetryRecorder:
             self._flush_thread.join(timeout=2)
             self._flush_thread = None
         self._do_flush()
+        self._close_outputs()
+        logger.info("Telemetry recording stopped")
+
+    def _close_outputs(self):
         for output in self._outputs():
-            output.close()
+            try:
+                output.close()
+            except OSError as e:
+                # The close writes what the last flush did not write.
+                logger.warning("Telemetry: cannot close an output: %s", e)
         self._file = self._remote = None
         self._session_dir = None
-        logger.info("Telemetry recording stopped")
 
     def record_imu(self, imu):
         """Record an :class:`ImuSample`. No-op if disabled.
@@ -610,9 +630,12 @@ class TelemetryRecorder:
                     lines.append(self._buffer.popleft())
                 except IndexError:
                     break
-            for output in outputs:
-                output.writelines(lines)
-                output.flush()
+            try:
+                for output in outputs:
+                    output.writelines(lines)
+                    output.flush()
+            except OSError as e:
+                self.failure = e
 
     def _flush_loop(self):
         """Background thread that flushes every 5 seconds, and faster while the
@@ -836,7 +859,8 @@ class TelemetryManager:
         if cmd_name == "telemetry_record_on":
             self._cap_announced = False
             self._recorder.start(self._cfg, self._shared_state)
-            self._console_queue.put("Telemetry: Recording")
+            if self._recorder.enabled:
+                self._console_queue.put("Telemetry: Recording")
 
         elif cmd_name == "telemetry_record_off":
             self._recorder.stop()
@@ -974,6 +998,18 @@ class TelemetryManager:
         self._poll_raw_imu()
         self._update_session_context()
         self._recorder.flush()
+        self._stop_after_failure()
+
+    def _stop_after_failure(self):
+        """End a recording that cannot write, for example on a full card."""
+        error = self._recorder.failure
+        if error is None:
+            return
+        logger.error("Telemetry recording stopped, a write failed: %s", error)
+        self._recorder.stop()
+        self._recorder.failure = None
+        self._request_raw_imu()
+        self._console_queue.put("Telemetry: Write failed")
 
     def _update_session_context(self):
         """Late-bind session datetime/location once they become available."""

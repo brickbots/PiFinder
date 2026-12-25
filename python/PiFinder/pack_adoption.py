@@ -4,8 +4,9 @@ A card that moved from Raspbian keeps PiFinder_data/catalog_images. For each
 shard in the pack list, this module puts the kept files of that shard into
 the store as the shard, so that the card does not download them again:
 
-1. Compute the NAR hash of the kept files in the shape of the shard. If it
-   is not the hash in the pack list, stop: that shard downloads later.
+1. Compute the NAR hash of the kept files in the shape of the shard. The
+   pack list has the hash of the shard and of its earlier versions. If it is
+   none of them, stop: that shard downloads later.
 2. Copy the files to the store path of the shard with a reflink. The copy
    shares the disk blocks with the originals, so it uses no space.
 3. Register the path with its hash and size, and check it with
@@ -14,7 +15,8 @@ the store as the shard, so that the card does not download them again:
 
 On any failure the copy is deleted, the originals stay, and the shard
 downloads later. The app reads an adopted shard through its root until the
-pack is installed. When a shard is adopted, the pack is selected.
+pack is installed. When a shard is adopted, the pack is selected. An adopted
+earlier version is the base of the patch to the listed version.
 
 Before step 1, kept files with a known damage get their good bytes back
 (kept_file_repairs). Kept files that are not in the pack (the SDSS images)
@@ -178,15 +180,19 @@ def add_root(shard: Shard) -> None:
     os.replace(tmp, link)
 
 
-def adopt_shard(shard: Shard, files: Dict[PurePosixPath, Path]) -> bool:
-    """Put the kept files of one shard into the store. True when the shard
-    is in the store afterwards."""
+def adopt_shard(listed: Shard, files: Dict[PurePosixPath, Path]) -> bool:
+    """Put the kept files of one shard into the store. True when the listed
+    shard or an earlier version of it is in the store afterwards."""
+    shard = listed
     if path_valid(shard.store_path):
         add_root(shard)
     else:
         found = data_packs.nar_hash_tree(files)
-        if found != (shard.nar_hash, shard.nar_size):
-            logger.info("%s: the kept files differ from the shard", shard.name)
+        for shard in (listed, *listed.earlier):
+            if found == (shard.nar_hash, shard.nar_size):
+                break
+        else:
+            logger.info("%s: the kept files differ from the shard", listed.name)
             return False
         discard(shard.store_path)
         try:
@@ -222,9 +228,11 @@ def adopted_before(shard: Shard) -> bool:
     root exists and the path is valid. That run can have deleted all the
     kept files of the shard."""
     link = data_packs.ADOPTED_ROOT_DIR / shard.name
-    if not link.is_symlink() or os.readlink(link) != shard.store_path:
+    if not link.is_symlink():
         return False
-    return path_valid(shard.store_path)
+    target = os.readlink(link)
+    versions = (shard, *shard.earlier)
+    return target in [v.store_path for v in versions] and path_valid(target)
 
 
 def adopt(pack: Pack, spec: PackSpec, root: Path, status: Status) -> int:
