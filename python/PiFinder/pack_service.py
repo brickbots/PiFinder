@@ -229,9 +229,13 @@ def delete_paths(paths: Iterable[str]) -> None:
 
 def release_adopted(pack: Pack) -> None:
     """Remove the roots of the adopted shards of `pack`. An installed pack
-    refers to its shards, and a pack that is off must not keep them."""
+    refers to its shards, and a pack that is off must not keep them. Nothing
+    else uses an adopted earlier version of a shard, so it is deleted."""
     for shard in pack.shards:
         (data_packs.ADOPTED_ROOT_DIR / shard.name).unlink(missing_ok=True)
+    earlier = [e.store_path for shard in pack.shards for e in shard.earlier]
+    if earlier:
+        delete_paths(earlier)
 
 
 def delete_kept_folder(name: str) -> None:

@@ -1746,7 +1746,7 @@ Reports
 ^^^^^^^
 
 You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
-select User Pref..., then Reports, then Upgrades or Full.  The setting is Off until you change
+select User Pref, then Reports, then Upgrades or Full.  The setting is Off until you change
 it.  When you select Upgrades or Full, a page shows what the PiFinder sends and when.
 
 * **Upgrades** sends a short report on each update.
