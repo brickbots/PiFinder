@@ -43,6 +43,7 @@ from PiFinder.mount_client.target_follow import (
     FollowPoint,
     FollowStage,
     SampledTarget,
+    wrap_degrees,
 )
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
 from PiFinder.types.positioning import (
@@ -983,6 +984,48 @@ def test_continuous_move_north_until_stop(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+@pytest.mark.parametrize("az_sign", [-1.0, 1.0])
+def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
+    indi: int, az_sign: float
+) -> None:
+    """The simulator as an alt-az mount. A held arrow to the east goes on
+    until the release. With the wrong sign for the azimuth, the mount turns
+    around in the same press."""
+    mount = _simulator_mount(indi)
+
+    def offset_east(start: float) -> float:
+        mount.note_motion()
+        mount.check_motion_direction()
+        return wrap_degrees(mount.current_ra - start)
+
+    try:
+        assert mount.init_mount()
+        # The simulator starts at the pole. There its alt-az track rate has no
+        # limit, and it sends no more positions.
+        _goto_hour_angle(mount, 30.0, 5.0)
+        assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
+        assert _wait(mount.is_altaz, 5)
+        _goto_hour_angle(mount, 10.0, 20.0)
+        mount.motion_signs.az.sign = az_sign
+        mount._last_motion = 0.0
+        start = mount.current_ra
+        for _step in mount._process_command(
+            {"type": "motion_start", "north": 0.0, "east": 1.0}
+        ):
+            pass
+        assert mount._motion_started is not None
+        assert _wait(lambda: offset_east(start) > 0.5, 20)
+        assert mount.motion_signs.az.sign == -1.0
+        assert mount.stop_motion()
+        time.sleep(1.5)
+        stopped = mount.current_ra
+        time.sleep(1.5)
+        assert mount.current_ra == pytest.approx(stopped, abs=0.02)
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 def _follow_rates(mount, ra_rate: float, dec_rate: float, seconds: float):
     """Set the rates once a second, as the target follow does, and return
     the rates measured in the last two seconds."""
@@ -1405,6 +1448,7 @@ def _goto_hour_angle(mount: MountControlIndi, hour_angle: float, dec: float):
     """Slew to an hour angle, then track. Return the reported position."""
     location = mount.shared_state.location()
     lst = local_sidereal_deg(_test_now(), location.lon)
+    mount.target_reached = False
     assert mount.move_mount_to_target((lst - hour_angle) % 360.0, dec)
     assert _wait(lambda: mount.target_reached, 90)
     assert _wait(lambda: not mount.is_slewing(), 10)

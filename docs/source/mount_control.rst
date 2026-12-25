@@ -311,9 +311,14 @@ it, and the band shows **MOVING**.  The speed of a held arrow follows the step. 
 small step selects a slow slew rate of the mount, a large step a fast one.  A step of
 1' or less uses the slowest rate, a step of 5° or more the fastest.  The line below
 the band shows the rate next to the step, for example **step 14.6' · 8x**.  A mount
-without slew rates moves at its own speed.  On an alt-az mount (for example the
-AZ-GTi in alt-az mode), a held arrow moves one step.  INDI moves these mounts in
-altitude and azimuth, not in sky directions.
+without slew rates moves at its own speed.
+
+An alt-az mount (for example the AZ-GTi in alt-az mode) moves up, down, left, right or
+diagonally.  The PiFinder selects the movement that is closest to the direction of the
+arrow, so the object can move a little to the side.  At the first long press, the mount
+can go the wrong way for a moment.  The PiFinder then turns the movement around and
+remembers the direction for this mount.  Without a location and a time, a held arrow
+moves an alt-az mount one step.
 
 Quick Menu
    Hold **SQUARE** on the mount page to open its Quick Menu:

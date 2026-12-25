@@ -64,6 +64,10 @@ The mount page of Object Details without a connected mount (`mount_page.draw_con
 **Held-arrow slew rate**:
 The `TELESCOPE_SLEW_RATE` element that a held arrow uses. It follows the step (`step_rate`): 1' or less selects the slowest element of `available_slew_rates`, 5° or more the fastest, on a log scale. The status names it (`slew_rate`).
 
+**Motion sign**:
+The direction of a motion switch of an alt-az mount: +1 when the north switch raises the altitude, or when the east switch raises the azimuth, else -1. The drivers differ, so PiFinder learns the signs from held moves (`MotionSigns`) and stores them for each mount model.
+_Avoid_: rate sign (the direction of a custom track rate, `RateSigns`).
+
 **JNow**:
 Coordinates of the epoch of date, which INDI mounts use (`EQUATORIAL_EOD_COORD`). Catalog positions and plate solves are J2000; the mount process converts them (`calc_utils.j2000_to_jnow`).
 _Avoid_: current coordinates (ambiguous with the mount position).

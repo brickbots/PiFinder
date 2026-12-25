@@ -1810,9 +1810,14 @@ class MountControlBase:
         return ""
 
     def continuous_motion(self) -> bool:
-        """True if start_motion moves in sky directions. If False, a held
-        arrow makes one step. Override in subclasses."""
+        """True if start_motion can move in sky directions now. If False, a
+        held arrow makes one step. Override in subclasses."""
         return True
+
+    def check_motion_direction(self) -> None:
+        """Correct a continuous move that goes the wrong way. The main loop
+        calls this in every phase. Override in subclasses."""
+        pass
 
     def mount_connected(self) -> bool:
         """True if PiFinder can send commands to the mount. Override in
@@ -4462,6 +4467,7 @@ class MountControlBase:
                 self.periodic_mount_task()
                 self.refresh_track_rate()
                 self.check_motion_timeout()
+                self.check_motion_direction()
                 self.check_altitude_limit()
                 self.note_motion()
                 self.check_tracking()
