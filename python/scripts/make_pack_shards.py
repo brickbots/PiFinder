@@ -6,7 +6,8 @@ Cut the source files of a data pack into its shards (ADR 0040).
 
 The pack name selects a PackSpec in PiFinder/data_packs.py. A shard with the
 same NAR hash as in nixos/pkgs/packs/<pack name>.json did not change: its entry
-stays, and it gets no tarball. For each other shard, the script writes ``<out>/<shard name>-<tar sha256[:12]>.tar.zst``, with the shard's
+stays, and it gets no tarball. The entry of a changed shard also lists its
+earlier versions. For each changed shard, the script writes ``<out>/<shard name>-<tar sha256[:12]>.tar.zst``, with the shard's
 files at their paths in the pack. Then it unpacks each tarball and takes the
 NAR hash and NAR size, the hash that the fixed-output derivation checks. It
 writes ``<out>/<pack name>.json``: per shard the tarball, the NAR hash, the
@@ -24,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import Optional
 
 from PiFinder.data_packs import (
     PACKS,
@@ -92,6 +94,16 @@ def present_shards(pack: str) -> dict:
         return {}  # the first version of a pack
 
 
+def earlier_versions(old: Optional[dict], new_hash: str) -> list:
+    """The versions of a shard before the new one, the newest first. A
+    migrated card can have the files of each of them."""
+    if old is None:
+        return []
+    present = {"hash": old["hash"], "nar_size": old["nar_size"]}
+    versions = [present, *old.get("earlier", [])]
+    return [version for version in versions if version["hash"] != new_hash]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[1])
     parser.add_argument("pack", choices=sorted(PACKS))
@@ -133,6 +145,9 @@ def main() -> int:
             "files": len(files),
             "bytes": sizes[name],
         }
+        earlier = earlier_versions(old, shard_hash)
+        if earlier:
+            shards[name]["earlier"] = earlier
         print(f"{name}: {len(files)} files, {sizes[name] / 2**20:.1f} MiB")
 
     manifest = {

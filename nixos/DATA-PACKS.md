@@ -61,7 +61,9 @@ its name, so it needs no change there.
 
    The script shows "no change" for each shard that stays. `~/pack-out` then
    has a `.tar.zst` file for each changed shard, and the new list
-   `catalog-images.json`. If more shards changed than you expect, stop and find
+   `catalog-images.json`. In the list, a changed shard has its earlier versions
+   under `earlier`. Keep them: a PiFinder that moves from Pi OS needs them to
+   get a patch. If more shards changed than you expect, stop and find
    the cause.
 
 4. **Open a pull request to `nixos`** with the new list:
@@ -114,7 +116,7 @@ older version needs it, and the server makes the patches from it.
 | PiFinder | Download for each changed shard |
 | --- | --- |
 | Has the pack | A patch from its old shard, about the size of the changed images. In a test, one changed image of 0.34 MB gave a patch of 0.45 MB. If the delta server gives no patch, the full shard. |
-| Moves from Pi OS after the change | The full shard, about 100 MB. Its old images do not match the new shard, so the move does not make a shard from them. |
+| Moves from Pi OS after the change | The same patch. The PiFinder makes the old shard from its own images first. If its images are not those of a released pack, the full shard, about 100 MB. |
 | Has no pack | Nothing, until the user selects Download. Then the full pack. |
 
 The new images come after the system update, at the next start with internet.
