@@ -143,6 +143,8 @@ class UIModule:
     _CHECKMARK = ""
     _SQUARE_ = "󰝤"
     _ARROWS_ = ""
+    # A menu line that acts at once.
+    _ACTION = "\uf0e7"
     _PLUS_ = "󰐕"
     _MINUS_ = "󰍴"
     _PLUSMINUS_ = "󰐕/󰍴"

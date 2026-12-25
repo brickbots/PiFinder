@@ -8,6 +8,7 @@ import zipfile
 import pytest
 
 from PiFinder import diag_report, utils
+from PiFinder.state import Location, SharedStateObj
 
 pytestmark = pytest.mark.unit
 
@@ -337,3 +338,11 @@ def test_the_report_has_the_network_journal(device):
     assert any(
         "NetworkManager" in args and "wpa_supplicant" in args for args in commands
     )
+
+
+def test_the_gps_line_has_no_name_of_a_saved_location():
+    state = SharedStateObj()
+    state.set_location(Location(lat=50.8, lon=4.3, lock=True, source="CONFIG: Home"))
+    text = "\n".join(diag_report.app_lines(state))
+    assert "GPS lock: True (CONFIG)" in text
+    assert "Home" not in text

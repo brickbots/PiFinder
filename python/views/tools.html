@@ -104,6 +104,28 @@
   </div>
 </div>
 
+<div class="card grey darken-2">
+  <div class="card-content">
+    <h5 class="grey-text">{{ _('Telemetry Server') }}</h5>
+    <div class="row">
+        <p class="grey-text">{{ _('A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted.') }}</p>
+    </div>
+    <form action="/tools/telemetry_server" method="post" class="col s12">
+        <div class="row">
+            <div class="input-field col s12">
+                <input value="{{ telemetry_server }}" id="telemetry_server" type="text" name="telemetry_server">
+                <label for="telemetry_server">{{ _('Address') }}</label>
+            </div>
+        </div>
+        <div class="row">
+            <div class="card-action">
+              <button type="submit" class="btn">{{ _('Save') }}</button>
+            </div>
+        </div>
+    </form>
+  </div>
+</div>
+
 <div id="modal_restore" class="modal">
   <div class="modal-content">
     <h4>{{ _('Restore User Data') }}</h4>

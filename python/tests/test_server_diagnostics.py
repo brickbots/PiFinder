@@ -6,7 +6,7 @@ import zipfile
 
 import pytest
 
-from PiFinder import diag_report, utils
+from PiFinder import diag_report, location_log, utils
 from PiFinder import server as server_module
 
 pytestmark = pytest.mark.unit
@@ -95,6 +95,8 @@ def test_the_download_is_the_diagnostics_zip(web, url):
     client, data = web
     for name in ("pifinder.log", "pifinder.log.1", "pifinder.log.5"):
         (data / name).write_text(f"{name}\n")
+    # The position of the observer stays on the device.
+    (data / location_log.FILE_NAME).write_text("lat")
     response = client.get(url)
     assert response.status_code == 200
     assert "pifinder-diagnostics-" in response.headers["Content-Disposition"]
@@ -106,9 +108,11 @@ def test_the_download_is_the_diagnostics_zip(web, url):
             "logs/pifinder.log.1",
             "logs/pifinder.log.5",
         } <= set(names)
+        assert not any(location_log.FILE_NAME in name for name in names)
     response.close()
     # The temporary file has no name in the data folder.
     assert sorted(p.name for p in data.iterdir()) == [
+        location_log.FILE_NAME,
         "pifinder.log",
         "pifinder.log.1",
         "pifinder.log.5",

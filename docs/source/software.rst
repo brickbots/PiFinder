@@ -91,16 +91,17 @@ Match the Settings to Your PiFinder
 
 A new SD card starts with these settings:
 
-* **PiFinder Type** is ``Right``.
+* **PiFinder Type** is ``Rev4 Right`` on a rev4 PiFinder.  It is ``Right`` on all other
+  PiFinders.
 * **Camera Type** is ``v3 - imx462``.
 
-Correct these settings after the first boot.  From the main menu, select Settings, scroll down
+Check these settings after the first boot.  From the main menu, select Settings, scroll down
 to Advanced, then:
 
 * Select PiFinder Type and select the entry for your PiFinder and its position.  On a rev4
   PiFinder, select ``Rev4 Left``, ``Rev4 Right`` or ``Rev4 Straight``.  A wrong type reverses
-  the Push-To directions.  See :ref:`quick_start:configuration setup` for what each entry
-  means.
+  the Push-To directions.  See :ref:`user_guide:positions and pifinder type` for what each
+  entry means.
 * Select Camera Type and check it.  A rev4 PiFinder uses ``v3 - imx462``, because the rev4
   camera has the same sensor as a v3.  A v3 PiFinder has the ``v3 - imx462`` or the
   ``v3 - imx296`` sensor.  A v2.5 PiFinder with its original camera uses ``v2 - imx477``.

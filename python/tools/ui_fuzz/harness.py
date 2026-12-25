@@ -47,7 +47,7 @@ from PIL import Image
 import PiFinder.i18n  # noqa: F401
 import PiFinder.comets as comets
 import PiFinder.config as config_module
-from PiFinder import utils
+from PiFinder import sys_utils_fake, utils
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.comet_catalog import CometCatalog
 from PiFinder.config import Config
@@ -67,7 +67,7 @@ from PiFinder.types.positioning import (
 )
 import PiFinder.ui as ui_pkg
 from PiFinder.ui import callbacks, console, menu_structure, sqm_calibration
-from PiFinder.ui.base import UIModule
+from PiFinder.ui.base import FrameRate, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui.text_menu import UITextMenu
 
@@ -580,6 +580,8 @@ class UIHarness:
         )
 
         inert = mock.MagicMock(name="sys_utils")
+        # The upgrade screen reads numbers from the progress: a mock gives none.
+        inert.get_upgrade_progress.side_effect = sys_utils_fake.get_upgrade_progress
         enter(mock.patch.object(callbacks, "sys_utils", inert))
         enter(mock.patch("PiFinder.ui.software.sys_utils", inert))
         enter(mock.patch("PiFinder.ui.status.sys_utils", inert))
@@ -594,6 +596,9 @@ class UIHarness:
 
         enter(mock.patch("builtins.open", side_effect=fake_open))
         enter(mock.patch.object(MenuManager, "preload_modules", lambda self: None))
+        # The counter runs some lines only once per second of real time, so
+        # these lines would count as new code of a random key.
+        enter(mock.patch.object(FrameRate, "tick", lambda self: None))
 
         # One Config object for each run. Each Config() reads and decodes two
         # files, and a new shared state alone makes two.

@@ -9,6 +9,7 @@ the approach implemented here: A single process that is fed log records using `Q
 
 import multiprocessing.queues
 import os
+import signal
 import threading
 from pathlib import Path
 from multiprocessing import Queue, Process
@@ -20,7 +21,7 @@ import logging
 import logging.config
 import logging.handlers
 
-from PiFinder import utils
+from PiFinder import location_log, utils
 
 # Each process checks this often if its logging config changed: the debug
 # switch, another preset, or a changed preset file. A change applies at once,
@@ -118,6 +119,9 @@ def _apply_config(queue: Queue) -> None:
                 for h in root.handlers
             ):
                 root.addHandler(queue_handler)
+            # This logger does not propagate, so a console handler of the root
+            # logger does not write the position to the system journal.
+            location_log.location_logger.handlers = [queue_handler]
 
 
 def _watch_config() -> None:
@@ -140,7 +144,7 @@ class MultiprocLogging:
     https://docs.python.org/dev/howto/logging-cookbook.html#logging-to-a-single-file-from-multiple-processes
 
     log_conf: the logging configuration file to read in and apply (when instantiating)
-    out_file: the log file to write to.
+    out_file: the log file to write to. The records of the Location logger go to location.log in the same directory.
     formatter: the format specification used to log records to the file.
 
     Shortcomings
@@ -236,6 +240,19 @@ class MultiprocLogging:
         self._main_queue.put(None)
         self._proc.join()
 
+    def stop(self, timeout: float = 5.0) -> None:
+        """Stop the sink after a fault in the main process. The sink writes
+        the records that are in the queues, then ends. A sink that still
+        runs after `timeout` seconds gets SIGTERM. Before start() this does
+        nothing."""
+        if self._proc is None or self._main_queue is None:
+            return
+        self._main_queue.put(None)
+        self._proc.join(timeout)
+        if self._proc.is_alive():
+            self._proc.terminate()
+            self._proc.join()
+
     def _run_sink(self, output: Optional[Path], queues: List[Queue]):
         """
         This is the process that consumes every log message (sink)
@@ -243,6 +260,12 @@ class MultiprocLogging:
         All log messages send here over queues will be passed by this method to the log handlers that write it out to the single log file.
         This is started in start().
         """
+
+        # A Ctrl+C reaches the whole process group. The sink ignores it and
+        # writes the shutdown records of the other processes until the end
+        # marker of join() or stop(). It ends too when its parent ends.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        parent = os.getppid()
 
         # To avoid an endless loop, remove handlers from root logger.
         # e.g. if a QueueHandler was inherited from the main process,
@@ -268,6 +291,19 @@ class MultiprocLogging:
         h.setFormatter(f)
         rLogger.addHandler(h)
 
+        # The position goes to its own file (location_log), or to the console
+        # when there is no file.
+        if output is not None:
+            h = logging.handlers.RotatingFileHandler(
+                Path(output).with_name(location_log.FILE_NAME),
+                maxBytes=5 * 1024 * 1024,
+                backupCount=1,
+                encoding="utf-8",
+                delay=True,
+            )
+            h.setFormatter(f)
+        location_log.location_logger.handlers = [h]
+
         # import logging_tree
         # logging_tree.printout()
 
@@ -286,6 +322,9 @@ class MultiprocLogging:
                 except Empty:
                     empties += 1
             if empties == nqueues:
+                if os.getppid() != parent:
+                    self._drain(queues)
+                    return
                 sleep(0.1)  # No log messages in any queue, so sleep 100 ms.
 
     @staticmethod

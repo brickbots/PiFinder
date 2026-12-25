@@ -1,5 +1,5 @@
 """
-The diagnostics report as QR codes, for photos or a video (ADR 0056).
+The diagnostics report as QR codes, for photos or a video (ADR 0065).
 
 The user takes a photo of each page, or films the screen for 10 seconds, and
 sends the files. diag_decode.py reads them. The device needs no network.

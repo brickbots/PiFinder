@@ -1,5 +1,5 @@
 """
-The diagnostics report for support (ADR 0056).
+The diagnostics report for support (ADR 0065).
 
 - collect(): the data of a short text report. The device shows it, and as QR
   codes for photos or a video. The video also gets the last lines of the app
@@ -374,7 +374,8 @@ def app_lines(shared_state: Any) -> List[str]:
         ("GPS satellites", lambda s: s.sats()),
         (
             "GPS lock",
-            lambda s: f"{s.location().lock} ({s.location().source})",
+            # "CONFIG: <name>" has the name of a saved location.
+            lambda s: f"{s.location().lock} ({s.location().source.split(':')[0]})",
         ),
         ("IMU", lambda s: "yes" if s.imu() else "no data"),
         ("Hardware", lambda s: s.hardware()),

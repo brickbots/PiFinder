@@ -176,6 +176,11 @@ Under **Advanced: log presets**, you can select a preset for one part of the PiF
 example GPS or webserver), or upload your own.  A preset also applies at once, and it stays
 after a reboot.  Select **Default** when you are done.
 
+The logs do not contain your position.  They show the state and the accuracy of the GPS, but
+not the latitude, the longitude or the altitude.  The PiFinder writes the position to a separate
+file, **location.log**.  **Download All Logs** does not include that file.  Logs from software
+before this version can still contain your position.
+
 SkySafari and Planetarium Apps
 ==============================
 

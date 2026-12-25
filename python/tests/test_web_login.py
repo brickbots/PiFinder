@@ -141,7 +141,7 @@ def manager(monkeypatch):
     manager.shared_state = MagicMock()
     manager.marking_menu_stack = []
     manager._published_ui_state = None
-    manager._stack_anim_counter = 0
+    manager._stack_anim_end = 0
     manager._stack_top_private = False
     manager.stack = [make_module(UIModule, display, 200)]
     return manager
@@ -178,7 +178,7 @@ def test_a_password_screen_is_not_published_or_saved(manager, cls):
 
 
 def test_an_animation_does_not_show_the_password_screen(manager):
-    manager._stack_anim_counter = time.time() + 60
+    manager._stack_anim_end = time.monotonic() + 60
     # Back to the menu: the private screen moves out.
     manager._stack_top_private = True
     assert published_after(manager) is False
@@ -187,7 +187,7 @@ def test_an_animation_does_not_show_the_password_screen(manager):
     private = make_module(UIWebLogin, manager.display_class, 100)
     manager.stack.insert(0, private)
     assert published_after(manager) is False
-    manager._stack_anim_counter = 0
+    manager._stack_anim_end = 0
     assert published_after(manager) is True
 
 
@@ -206,7 +206,8 @@ def test_slide_animation_does_not_taint_non_private_screen(manager):
 
     manager.help_images = None
     manager.config_object = SimpleNamespace(get_option=lambda _k, default=0: 1.0)
-    manager._stack_anim_counter = time.time() + 0.5
+    manager._stack_anim_seconds = 1.0
+    manager._stack_anim_end = time.monotonic() + 0.5
     manager._stack_anim_direction = 1
     manager._stack_top_image = private.screen.copy()
     manager._stack_top_private = True

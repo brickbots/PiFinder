@@ -223,6 +223,10 @@ in {
     # cache server's connection limit or exhaust Pi 4 RAM / SD card I/O.
     max-substitution-jobs = 4;
     http-connections = 8;
+    # Nix adds this text to the User-Agent of each cache request, so the
+    # cache logs can tell a device from a CI runner. The upgrade replaces it
+    # with "PiFinder/<version>" (nixos_upgrade.identify_requests).
+    user-agent-suffix = "PiFinder";
     substituters = [
       "https://cache.pifinder.io/pifinder-release"
       "https://cache.pifinder.io/pifinder"
@@ -596,6 +600,35 @@ in {
   };
 
   # ---------------------------------------------------------------------------
+  # Upgrade result report (ADR 0057)
+  # ---------------------------------------------------------------------------
+  # Sends the results of the last upgrades to the delta server, and with
+  # Reports set to Full the diagnostics records of the failed ones. The upgrade
+  # writes a report file only when the user set Reports to Upgrades or Full, so
+  # this service does not start on other devices. An upgrade that fails starts
+  # it. At a boot it runs after the watchdog, which confirms the new system or
+  # goes back to the old one. A send that fails starts again 3 times, 10 minutes
+  # apart. After that, the next boot sends the reports.
+  systemd.services.pifinder-upgrade-report = lib.mkIf (cfg.deltaUrl != "") {
+    description = "PiFinder upgrade result report";
+    after = [ "multi-user.target" "pifinder-watchdog.service" ];
+    wantedBy = [ "multi-user.target" ];
+    unitConfig = {
+      ConditionDirectoryNotEmpty = "/var/lib/pifinder/upgrade-reports";
+      StartLimitIntervalSec = "2h";
+      StartLimitBurst = 4;
+    };
+    serviceConfig = {
+      Type = "oneshot";
+      WorkingDirectory = "/home/pifinder/PiFinder/python";
+      ExecStart = "${pifinderPythonEnv}/bin/python -m PiFinder.upgrade_report";
+      Environment = [ "PIFINDER_DELTA_URL=${cfg.deltaUrl}" ];
+      Restart = "on-failure";
+      RestartSec = "10min";
+    };
+  };
+
+  # ---------------------------------------------------------------------------
   # PiFinder Boot Health Watchdog — self-arming trial/commit
   # ---------------------------------------------------------------------------
   # A generation is on probation until it has passed a health check once
@@ -752,6 +785,8 @@ in {
         jq -n --arg failed "$1" --arg reverted_to "''${2:-none}" --arg at "$TS" --arg by "$3" \
           '{failed: $failed, reverted_to: $reverted_to, at: $at, by: $by}' \
           | runuser -u pifinder -- tee "$DATA/upgrade_failed.json" > /dev/null || true
+        # The app deletes the notice. The upgrade report reads this file.
+        echo "$3" > /var/lib/pifinder/rollback-cause || true
       }
 
       # Make $1 the boot default and reboot into it.

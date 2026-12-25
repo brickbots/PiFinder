@@ -295,7 +295,7 @@ pifinder_menu = {
             "select": "single",
             "items": [
                 {
-                    "name": _("User Pref..."),
+                    "name": _("User Pref"),
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
@@ -498,10 +498,44 @@ pifinder_menu = {
                                 },
                             ],
                         },
+                        {
+                            # TRANSLATORS: setting: what PiFinder sends to the
+                            # PiFinder project by itself
+                            "name": _("Reports"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "reports",
+                            "post_callback": callbacks.explain_reports,
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": "off",
+                                },
+                                {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update
+                                    "name": _("Upgrades"),
+                                    "value": "upgrades",
+                                },
+                                {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update, and the system logs
+                                    # after a failed one
+                                    "name": _("Full"),
+                                    "value": "full",
+                                },
+                                {
+                                    # TRANSLATORS: setting: the name of the
+                                    # user in the reports, optional
+                                    "name": _("Nickname"),
+                                    "callback": callbacks.enter_report_nickname,
+                                },
+                            ],
+                        },
                     ],
                 },
                 {
-                    "name": _("Chart..."),
+                    "name": _("Chart"),
                     "class": UITextMenu,
                     "select": "single",
                     "label": "chart_settings",
@@ -643,7 +677,7 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Image..."),
+                    "name": _("Image"),
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
@@ -985,10 +1019,15 @@ pifinder_menu = {
                             # first" notice and the user backs out. See ADR 0019.
                             "class": UITimeEntry,
                         },
-                        {"name": _("Reset Location"), "callback": callbacks.gps_reset},
+                        {
+                            "name": _("Reset Location"),
+                            "callback": callbacks.gps_reset,
+                            "acts_at_once": True,
+                        },
                         {
                             "name": _("Reset Time/Date"),
                             "callback": callbacks.datetime_reset,
+                            "acts_at_once": True,
                         },
                     ],
                 },
@@ -1031,7 +1070,7 @@ pifinder_menu = {
                 {
                     "name": _("Test Mode"),
                     "callback": callbacks.activate_debug,
-                    "name_suffix_callback": callbacks.test_mode_suffix,
+                    "checked_callback": callbacks.test_mode_on,
                 },
                 {
                     "name": _("Experimental"),
@@ -1090,7 +1129,7 @@ pifinder_menu = {
                                         {
                                             "name": _("Record"),
                                             "callback": callbacks.telemetry_record_toggle,
-                                            "name_suffix_callback": callbacks.telemetry_record_suffix,
+                                            "checked_callback": callbacks.telemetry_record_on,
                                         },
                                         {
                                             "name": _("Sections"),
@@ -1100,6 +1139,10 @@ pifinder_menu = {
                                             "post_callback": callbacks.telemetry_section_toggle,
                                             "items": [
                                                 {"name": _("IMU"), "value": "imu"},
+                                                {
+                                                    "name": _("Raw IMU"),
+                                                    "value": "imu_raw",
+                                                },
                                                 {"name": _("SQM"), "value": "sqm"},
                                                 {"name": _("Solves"), "value": "solve"},
                                                 {
@@ -1110,6 +1153,21 @@ pifinder_menu = {
                                                     "name": _("Images"),
                                                     "value": "images",
                                                 },
+                                            ],
+                                        },
+                                        {
+                                            "name": _("Save to"),
+                                            "class": UITextMenu,
+                                            "select": "single",
+                                            "config_option": "telemetry_destination",
+                                            "post_callback": callbacks.telemetry_destination_changed,
+                                            "items": [
+                                                {"name": _("SD card"), "value": "card"},
+                                                {
+                                                    "name": _("Server"),
+                                                    "value": "server",
+                                                },
+                                                {"name": _("Both"), "value": "both"},
                                             ],
                                         },
                                         {

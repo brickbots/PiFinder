@@ -1,6 +1,17 @@
 import os
 
-from PiFinder import sys_utils_fake, utils
+# scripts/check.sh runs the tests with an empty HOME and gives its path in
+# PIFINDER_TEST_HOME. Each pytest-xdist worker gets a folder of its own in
+# it before PiFinder reads HOME: two workers in one PiFinder_data would
+# build the catalog cache at the same time and read each other's half
+# written files.
+_worker = os.environ.get("PYTEST_XDIST_WORKER")
+_test_home = os.environ.get("PIFINDER_TEST_HOME")
+if _worker and _test_home:
+    os.environ["HOME"] = os.path.join(_test_home, _worker)
+    os.makedirs(os.environ["HOME"], exist_ok=True)
+
+from PiFinder import sys_utils_fake, utils  # noqa: E402
 
 # The tests never change the operating system. get_sys_utils() returns the
 # real sys_utils wherever its imports work. dbus-python is in the aarch64

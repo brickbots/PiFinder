@@ -169,7 +169,10 @@
         /run/current-system/sw/bin/hostname "$name"
         # avahi can still be starting up; give it time before a restart.
         for _ in $(seq 1 15); do
-          /run/current-system/sw/bin/avahi-set-host-name "$name" && exit 0
+          out=$(/run/current-system/sw/bin/avahi-set-host-name "$name" 2>&1) && exit 0
+          # avahi has this name already: networking.hostName is the default.
+          case "$out" in *redundant*) exit 0 ;; esac
+          echo "$out"
           sleep 1
         done
         /run/current-system/sw/bin/systemctl restart avahi-daemon.service

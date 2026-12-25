@@ -367,6 +367,9 @@ class SharedStateObj:
         self.__cam_raw_full_answer = 0  # Newest request id with an answer
         self.__cam_raw_full: Optional["np.ndarray"] = None
         self.__sqm_radiometer_sample = None
+        # The last raw IMU readings, and if a telemetry recording wants them.
+        self.__imu_raw: Optional[list] = None
+        self.__imu_raw_wanted = False
         # Are we prepared to do alt/az math
         # We need gps lock and datetime
         # TimezoneFinder takes about 10 s to build on a CM4, so it builds in the
@@ -834,6 +837,18 @@ class SharedStateObj:
 
     def set_sqm_radiometer_sample(self, v):
         self.__sqm_radiometer_sample = v
+
+    def imu_raw(self):
+        return self.__imu_raw
+
+    def set_imu_raw(self, v):
+        self.__imu_raw = v
+
+    def imu_raw_wanted(self):
+        return self.__imu_raw_wanted
+
+    def set_imu_raw_wanted(self, v):
+        self.__imu_raw_wanted = v
 
     def ui_state(self):
         return self.__ui_state

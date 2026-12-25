@@ -2,7 +2,7 @@
 # -*- coding:utf-8 -*-
 """
 The Diagnostics screen (Tools > Diagnostics > Report): the diagnostics
-report as text, as QR pages for photos, or as a QR video (ADR 0056).
+report as text, as QR pages for photos, or as a QR video (ADR 0065).
 
 SQUARE goes from the text to the photo pages, then to the video, then back to
 the text. The user sends the photos, or a video of 10 seconds, which holds

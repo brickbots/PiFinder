@@ -14,8 +14,12 @@
 # No step needs the internet.
 #
 #   nix build -L .#checks.x86_64-linux.packs
-{ pkgs, lib, ... }:
+#
+# pkgs needs nixos/libcamera-overlay.nix.
+{ pkgs, pifinderEnv }:
 let
+  inherit (pkgs) lib;
+
   # A test key. It signs only the test cache.
   publicKey = "packs-test-1:RP0lQSod/e8Jbpc/7Vbj+KWRNdidlOvR4ka18Ro/fAU=";
   secretKey = pkgs.writeText "packs-test.sec"
@@ -36,32 +40,34 @@ let
   shardA1 = shard "catalog-images-0-0" "M20_POSS.jpg" "a1" "sha256-GzJMJ0VKs6g0oX/VSOI4tWjkpY9LXqDwvr0ZUiDeuyk=";
   shardA2 = shard "catalog-images-0-0" "M20_POSS.jpg" "a2" "sha256-G0xQZX3IAR8CyhBWsH3S8yUkeIZmnuNlYkjpVjIYHig=";
   shardB = shard "catalog-images-0-2" "M10_POSS.jpg" "b1" "sha256-5kmqA97ZKlyn5NA7BB9MD2bqV8bY15XiYnhq/xbo58A=";
+  shardC = shard "catalog-images-0-3" "M30_POSS.jpg" "c1" "sha256-ILP18PgWsyflZDfEbg7kMfXdcLmGvZJCJbqdnPS69bk=";
+  # An earlier version of shard 0-3. It is not in the cache of the test.
+  shardC0 = shard "catalog-images-0-3" "M30_POSS.jpg" "c0" "sha256-maCUKFR1H3sFp8eeZZAisLFM+20EtWGs4435xcdR9xA=";
 
   mkPack = version: shards: import ../../pkgs/mk-data-pack.nix {
     inherit pkgs shards;
     name = "pifinder-catalog-images-${version}";
     packName = "catalog-images";
     formatVersion = 1;
-    shardInfo = lib.mapAttrs (_: s: { inherit (s) narHash narSize; }) shards;
-    bytes = 4;
+    shardInfo = lib.mapAttrs (_: s: { inherit (s) narHash narSize; }) shards // {
+      catalog-images-0-3 = {
+        inherit (shardC) narHash narSize;
+        earlier = [ { storePath = shardC0.outPath; inherit (shardC0) narHash narSize; } ];
+      };
+    };
+    bytes = 6;
     paths = builtins.attrValues shards;
   };
-  packV1 = mkPack "v1" { catalog-images-0-0 = shardA1; catalog-images-0-2 = shardB; };
-  packV2 = mkPack "v2" { catalog-images-0-0 = shardA2; catalog-images-0-2 = shardB; };
+  packV1 = mkPack "v1" { catalog-images-0-0 = shardA1; catalog-images-0-2 = shardB; catalog-images-0-3 = shardC; };
+  packV2 = mkPack "v2" { catalog-images-0-0 = shardA2; catalog-images-0-2 = shardB; catalog-images-0-3 = shardC; };
 
-  # The modules of the pack service, without the rest of the app.
-  pythonSrc = lib.fileset.toSource {
-    root = ../../../python;
-    fileset = lib.fileset.unions (map (f: ../../../python/PiFinder + "/${f}") [
-      "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
-      "generations.py" "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
-      "pack_service.py"
-    ]);
-  };
+  # The app and its Python as on the device, so each module that the pack
+  # service loads is there.
+  pythonSrc = "${import ../../pkgs/pifinder-src.nix { inherit pkgs; }}/python";
   # data_packs.request_selection as the app calls it.
   packRequest = pkgs.writeShellScriptBin "pack-request" ''
     cd ${pythonSrc}
-    exec ${pkgs.python3}/bin/python3 -c '
+    exec ${pifinderEnv}/bin/python -c '
     import sys
     from PiFinder import data_packs
     sys.exit(0 if data_packs.request_selection(sys.argv[1], sys.argv[2] == "on") else 1)
@@ -86,7 +92,7 @@ in
     imports = [ ../../packs.nix ];
     options.pifinder.deltaUrl = lib.mkOption { default = ""; };
     config = {
-      _module.args.pifinderPythonEnv = pkgs.python3;
+      _module.args.pifinderPythonEnv = pifinderEnv;
       pifinder.packs.catalog-images.package = packV1;
       specialisation.v2.configuration.pifinder.packs.catalog-images.package = lib.mkForce packV2;
       systemd.services.pifinder-packs.serviceConfig.WorkingDirectory = lib.mkForce "${pythonSrc}";
@@ -131,6 +137,8 @@ in
     A1 = "${storePath shardA1}"
     A2 = "${storePath shardA2}"
     B = "${storePath shardB}"
+    C = "${storePath shardC}"
+    C0 = "${storePath shardC0}"
     PROFILE = "/nix/var/nix/profiles/packs/catalog-images"
 
     def status():
@@ -171,7 +179,8 @@ in
     with subtest("the list names the pack, which is not in the store"):
         listed = json.loads(pi.succeed("cat /etc/pifinder/packs.json"))["packs"][0]
         assert listed["storePath"] == V1, listed
-        assert [s["name"] for s in listed["shards"]] == ["catalog-images-0-0", "catalog-images-0-2"]
+        assert [s["name"] for s in listed["shards"]] == ["catalog-images-0-0", "catalog-images-0-2", "catalog-images-0-3"]
+        assert [e["storePath"] for e in listed["shards"][2]["earlier"]] == [C0], listed
         assert not valid(V1)
         pi.succeed(
             "systemctl show pifinder-packs -p Environment"
@@ -183,11 +192,13 @@ in
 
     with subtest("a migrated card adopts its kept images, then downloads the rest"):
         # M20 has the bytes of shard 0-0. M10 has other bytes than shard
-        # 0-2, so that shard downloads.
+        # 0-2, so that shard downloads. M30 has the bytes of the earlier
+        # version of shard 0-3: that version is adopted, and the listed one
+        # downloads.
         pi.succeed(
             "su pifinder -c 'mkdir -p ~/PiFinder_data/catalog_images/0"
             " && cd ~/PiFinder_data/catalog_images/0"
-            " && printf a1 > M20_POSS.jpg && printf bX > M10_POSS.jpg"
+            " && printf a1 > M20_POSS.jpg && printf bX > M10_POSS.jpg && printf c0 > M30_POSS.jpg"
             " && printf s > M20_SDSS.jpg'"
         )
         run_service()
@@ -195,6 +206,7 @@ in
         assert pi.succeed(f"readlink -f {PROFILE}").strip() == V1
         assert pi.succeed(f"cat {PROFILE}/0/M20_POSS.jpg") == "a1"
         assert pi.succeed(f"cat {PROFILE}/0/M10_POSS.jpg") == "b1"
+        assert pi.succeed(f"cat {PROFILE}/0/M30_POSS.jpg") == "c1"
         pi.succeed(f"nix-store --verify-path {A1}")
         # The adopted shard has no signature; the downloaded one has one.
         def signatures(path):
@@ -207,11 +219,14 @@ in
         # old folder is gone, also the M10 file that differs and the SDSS file.
         pi.fail("test -e /home/pifinder/PiFinder_data/catalog_images")
         done = json.loads(pi.succeed("cat /var/lib/pifinder/packs-adopted.json"))
-        assert done == {"catalog-images": {"adopted": 1, "shards": 2}}, done
+        assert done == {"catalog-images": {"adopted": 2, "shards": 3}}, done
         selection = json.loads(pi.succeed("cat /var/lib/pifinder/pack-selection.json"))
         assert selection == {"catalog-images": True}, selection
         # The installed pack refers to the shard, so its adoption root is gone.
+        # The adopted earlier version is not in use any more, so it is deleted.
         pi.fail("test -e /nix/var/nix/gcroots/pifinder-packs/catalog-images-0-0")
+        pi.fail("test -L /nix/var/nix/gcroots/pifinder-packs/catalog-images-0-3")
+        pi.fail(f"test -e {C0}")
 
     with subtest("a system with a new pack version updates the pack"):
         # A test VM has no system profile. On a PiFinder, the generation of
@@ -232,7 +247,7 @@ in
         wait_state("off")
         pi.fail(f"test -e {PROFILE}")
         pi.succeed("test -z \"$(ls /nix/var/nix/profiles/packs)\"")
-        for path in [V1, V2, A1, A2, B]:
+        for path in [V1, V2, A1, A2, B, C]:
             assert not valid(path), path
             pi.fail(f"test -e {path}")
 

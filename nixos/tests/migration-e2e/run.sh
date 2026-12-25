@@ -10,7 +10,7 @@
 #                   packs)
 #
 # Stages:
-#   card       reflink copy of the image, grown to a 16 GB card
+#   card       reflink copy of the image, grown to a small 16 GB card
 #   prepare    put the migration scripts and the tarball of this flake on the
 #              card; run nixos_migration.sh in an aarch64 chroot (network on)
 #   init       QEMU raspi4b boots the Pi OS kernel with the migration
@@ -35,12 +35,12 @@
 # and makes it the first-boot target. With card-init.img, a new build needs
 # no new two-hour conversion.
 #
-# The PiFinder app cannot become healthy under QEMU (no display, camera or
-# GPIO), so the boot watchdog would roll the full system back. The full stage
-# records the full system as confirmed before it boots, as a passed trial
-# would; the app's health is for a real device. Snapshots of the card after
-# init and firstboot (card-init.img, card-firstboot.img) let a later stage
-# rerun without the two-hour conversion.
+# QEMU has no display, camera or GPIO. The full stage puts a systemd drop-in
+# on the card that starts the PiFinder app with fake hardware (see
+# fake_hardware), so the app runs and the boot watchdog confirms the full
+# system as on a real device. Snapshots of the card after init and firstboot
+# (card-init.img, card-firstboot.img) let a later stage rerun without the
+# two-hour conversion.
 #
 # QEMU raspi4b has no network, so the full system's closure is copied into
 # the card's store before first boot, and first boot falls back to the baked
@@ -85,7 +85,8 @@ nixb() { nix build --no-link --print-out-paths --option extra-substituters "$SUB
 tool() { echo "$(nix build --no-link --print-out-paths "nixpkgs#$1")/bin/$2"; }
 
 # MIGRATION_E2E_QEMU: another qemu-system-aarch64. QEMU 11.1 stops at start
-# with "Failed to initialize io_uring" on some hosts; 10.1 works.
+# with "Failed to initialize io_uring" on some hosts. QEMU 10.1 and earlier
+# refuse the card, because they need a size that is a power of 2.
 QEMU=${MIGRATION_E2E_QEMU:-$(tool qemu qemu-system-aarch64)}
 FDTPUT=$(tool dtc fdtput)
 FDTGET=$(tool dtc fdtget)
@@ -187,11 +188,37 @@ boot_default_entry() { # <log> <timeout-s> [stop-text] [kernel-args]
     -dtb "$DIR/entry.dtb" -append "$append console=ttyAMA1,115200${4:+ $4}"
 }
 
+# Make pifinder.service of the full system on the mounted card start the app
+# with fake hardware. The system in the Nix store does not change: systemd
+# also reads drop-ins from /etc/systemd/system.control, which NixOS leaves
+# alone. The Python environment is the one of the system's own start script.
+fake_hardware() { # <root> <system>
+  local start python dropin=$1/etc/systemd/system.control/pifinder.service.d
+  start=$(sudo sed -n 's/^ExecStart=//p' "$1$2/etc/systemd/system/pifinder.service")
+  python=$(sudo sed -n 's/^exec \(.*\) -m PiFinder\.main$/\1/p' "$1$start")
+  [ -n "$python" ] || die "no start command of the app in $start"
+  sudo mkdir -p "$dropin"
+  printf '[Service]\nExecStart=\nExecStart=%s\n' \
+    "$python -m PiFinder.main -fh --camera debug --keyboard none --display headless" \
+    | sudo tee "$dropin/fake-hardware.conf" >/dev/null
+}
+
+# An init that keeps its state on the card continues after a power loss
+# (Pi OS 2.6.5 and later). The init of 2.6.4 has no such state.
+RESUMES=0
+if grep -q migration-state "$PIOS_SRC/python/scripts/nixos_migration_init.sh"; then RESUMES=1; fi
+
 # --------------------------------------------------------------------------
 if run_stage card; then
-  log "card: copy $PIOS_IMG and grow it to 16 GB"
+  # A card sold as 16 GB has at most 16 * 10^9 bytes, and many have fewer.
+  # The pre-flight check is a stand-in here (see prepare). On a device, a
+  # stock 2.6.3 image has the 4 GiB of free space that the check needs from
+  # about 15.13 * 10^9 bytes. The test card is 15.2 * 10^9 bytes, near that
+  # limit. QEMU 10.2 and later need a multiple of 512 KiB.
+  CARD_BYTES=$((28992 * 524288))
+  log "card: copy $PIOS_IMG and grow it to $CARD_BYTES bytes"
   cp --reflink=auto "$PIOS_IMG" "$CARD"
-  truncate -s 16G "$CARD"
+  truncate -s "$CARD_BYTES" "$CARD"
 fi
 
 # --------------------------------------------------------------------------
@@ -214,7 +241,12 @@ if run_stage prepare; then
 
   # The migration scripts under test.
   sudo cp "$PIOS_SRC"/python/scripts/nixos_migration.sh "$PIOS_SRC"/python/scripts/nixos_migration_init.sh "$R/home/pifinder/PiFinder/python/scripts/"
-  sudo cp "$PIOS_SRC"/python/PiFinder/nixos_migration_wifi.py "$R/home/pifinder/PiFinder/python/PiFinder/"
+  # The WiFi converter and the modules that it imports. A source tree of
+  # release 2.6.4 has the converter only.
+  for module in nixos_migration_wifi.py pios_wifi.py wifi_spec.py; do
+    [ -f "$PIOS_SRC/python/PiFinder/$module" ] || continue
+    sudo cp "$PIOS_SRC/python/PiFinder/$module" "$R/home/pifinder/PiFinder/python/PiFinder/"
+  done
   sudo cp "$TARBALL" "$R/home/pifinder/pifinder-nixos-migration.tar.zst"
   # A user who renamed the access point: the migration must carry the name.
   sudo sed -i 's/^ssid=.*/ssid=PiFinderE2E/' "$R/etc/hostapd/hostapd.conf"
@@ -269,10 +301,21 @@ fi
 
 # --------------------------------------------------------------------------
 if run_stage init; then
+  INIT_ARGS=(-kernel "$DIR/kernel8.img" -dtb "$DIR/pios.dtb"
+    -initrd "$DIR/initramfs-migration.gz" -append "console=ttyAMA0,115200")
+  # Stop QEMU while the init extracts the tarball, then start it again.
+  if [ "$RESUMES" = 1 ]; then
+    log "init: boot the migration initramfs, power loss in the extraction"
+    qemu_run "$DIR/init-power-loss.log" 10800 "Installing NixOS" "${INIT_ARGS[@]}"
+    grep -q "Installing NixOS" "$DIR/init-power-loss.log" || { tail -30 "$DIR/init-power-loss.log"; die "migration init did not reach the extraction"; }
+    ! grep -q "Rebooting into NixOS" "$DIR/init-power-loss.log" || die "migration init finished before the power loss"
+  fi
   log "init: boot the migration initramfs"
-  qemu_run "$DIR/init.log" 10800 "" -kernel "$DIR/kernel8.img" -dtb "$DIR/pios.dtb" \
-    -initrd "$DIR/initramfs-migration.gz" -append "console=ttyAMA0,115200"
+  qemu_run "$DIR/init.log" 10800 "" "${INIT_ARGS[@]}"
   grep -q "Rebooting into NixOS" "$DIR/init.log" || { tail -30 "$DIR/init.log"; die "migration init did not finish"; }
+  if [ "$RESUMES" = 1 ]; then
+    grep -q "Continuing upgrade" "$DIR/init.log" || die "migration init did not continue after the power loss"
+  fi
 
   log "init: check the card"
   [ "$(sudo blkid -o value -s TYPE -p -O "$(part_offset 2)" "$CARD")" = btrfs ] || die "partition 2 is not btrfs"
@@ -296,6 +339,12 @@ if run_stage init; then
   [ "$(card_name ap/name ap_name)" = PiFinderE2E ] || die "access point name was not kept"
   [ -f "$MNT/root/boot/extlinux/extlinux.conf" ] || die "no extlinux.conf on the btrfs root"
   [ ! -e "$MNT/root/usr/bin/apt" ] || die "Pi OS files are still there"
+  if [ "$RESUMES" = 1 ]; then
+    for work in .migration-state .fw-staging .migration.tar.zst rootfs; do
+      sudo test ! -e "$MNT/root/$work" || die "the init left /$work on the card"
+    done
+    sudo test -f "$MNT/root/var/lib/pifinder/migrated-wifi/complete" || die "the Pi OS WiFi files were not kept"
+  fi
 
   # No network in QEMU raspi4b: put the full system in the card's store.
   FULL=$(sudo cat "$MNT/root/var/lib/pifinder/first-boot-target")
@@ -342,32 +391,48 @@ fi
 # --------------------------------------------------------------------------
 if run_stage full; then
   [ "$START" = full ] && [ -f "$DIR/card-firstboot.img" ] && cp --reflink=auto "$DIR/card-firstboot.img" "$CARD"
-  log "full: record the full system as confirmed (QEMU only, see header)"
+  log "full: start the app with fake hardware (QEMU only, see header)"
   mount_part 2 "$MNT/root" btrfs
   FULL_SYSTEM=$(sudo readlink -f "$MNT/root/nix/var/nix/profiles/$(sudo readlink "$MNT/root/nix/var/nix/profiles/system")")
   FULL_SYSTEM=${FULL_SYSTEM#"$MNT/root"}
-  echo "$FULL_SYSTEM" | sudo tee -a "$MNT/root/var/lib/pifinder/confirmed-generations" >/dev/null
+  fake_hardware "$MNT/root" "$FULL_SYSTEM"
   cleanup
   log "full: boot the full system $FULL_SYSTEM"
-  # The cleanup runs after the watchdog. The app cannot start under QEMU,
-  # so the watchdog of a confirmed system shows the recovery advice for
-  # about 30 minutes before it ends: about 40 minutes after the start.
+  # The cleanup runs after the watchdog, and only on a confirmed system. A
+  # system that the watchdog does not confirm rolls back and reboots, which
+  # ends QEMU.
   boot_default_entry "$DIR/full.log" 3600 "Finished.*Remove the ext4 rollback image"
   sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g' "$DIR/full.log" > "$DIR/full-serial.txt"
   grep -q "Reached target Login Prompts" "$DIR/full-serial.txt" || die "the full system did not reach the login prompts"
-  grep -q "Starting PiFinder" "$DIR/full-serial.txt" || die "the full system did not start pifinder.service"
+  # systemd prints "Started" when the app has reported that its screen is live.
+  grep -q "Started PiFinder\.$" "$DIR/full-serial.txt" || die "the PiFinder app did not start"
+  ! grep -q "Failed to start PiFinder\.$" "$DIR/full-serial.txt" || die "a start of the PiFinder app failed"
   grep -q "Finished Apply the PiFinder access point name and passphrase" "$DIR/full-serial.txt" || die "the access point name was not applied"
+  ! grep -q "Failed to start Apply PiFinder custom hostname" "$DIR/full-serial.txt" || die "the host name was not applied"
   mount_part 2 "$MNT/root" btrfs
   [ "$(sudo cat "$MNT/root/var/lib/pifinder/ap/name")" = PiFinderE2E ] || die "the access point name is not in /var/lib/pifinder/ap/name"
   [ "$(sudo cat "$MNT/root/var/lib/pifinder/host/name")" = "$(cat "$DIR/hostname.expected")" ] || die "the hostname is not in /var/lib/pifinder/host/name"
   [ ! -e "$MNT/root/home/pifinder/PiFinder_data/ap_name" ] || die "PiFinder_data/ap_name was not moved"
   [ ! -e "$MNT/root/home/pifinder/PiFinder_data/hostname" ] || die "PiFinder_data/hostname was not moved"
+  sudo grep -qxF "$FULL_SYSTEM" "$MNT/root/var/lib/pifinder/confirmed-generations" \
+    || die "the watchdog did not confirm the full system"
+  # The log also holds lines of Pi OS. Only the NixOS app has source paths in
+  # the Nix store.
+  sudo cat "$MNT/root/home/pifinder/PiFinder_data/pifinder.log" > "$DIR/pifinder.log"
+  ! grep -q 'File "/nix/store/.*/PiFinder/' "$DIR/pifinder.log" || die "the PiFinder app logged a traceback (pifinder.log)"
   sudo grep -q "^ssid=PiFinderE2E$" "$MNT/root/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection" || die "the access point profile has no PiFinderE2E"
-  # The WiFi network of prepare, as NetworkManager writes it (a '\' is '\\').
-  home=$(sudo grep -rlx 'ssid=E2E#Home' "$MNT/root/etc/NetworkManager/system-connections" | head -n 1)
+  # The WiFi network of prepare, as the repair writes it: the name E2E#Home
+  # as a list of its bytes, and a '\' of the password as '\\'.
+  home=$(sudo grep -rlx 'ssid=69;50;69;35;72;111;109;101;' "$MNT/root/etc/NetworkManager/system-connections" | head -n 1 || true)
   [ -n "$home" ] || die "the WiFi network E2E#Home is not there"
   sudo grep -qxF 'psk=Sterren#2024;x\\y' "$home" || die "the WiFi network E2E#Home has a wrong password"
   sudo grep -qx 'hidden=true' "$home" || die "the WiFi network E2E#Home is not hidden"
+  # The repair said what it did, marked itself done and removed the kept
+  # Pi OS files, which hold passwords.
+  sudo grep "wifi-repair:" "$MNT/root/home/pifinder/PiFinder_data/logs/network.log" | tee "$DIR/wifi-repair.log" || true
+  [ -s "$DIR/wifi-repair.log" ] || die "the WiFi repair wrote no line to network.log"
+  sudo test -e "$MNT/root/var/lib/pifinder/wifi-repaired" || die "the WiFi repair did not finish"
+  sudo test ! -e "$MNT/root/var/lib/pifinder/migrated-wifi" || die "the kept Pi OS WiFi files are still there"
   sudo btrfs subvolume list "$MNT/root" | tee "$DIR/subvolumes-full.txt"
   ! grep -q ext2_saved "$DIR/subvolumes-full.txt" || die "ext2_saved was not removed"
   # NixOS checks only the strong hash types. A Pi OS hash of another type

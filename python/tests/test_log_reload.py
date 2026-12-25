@@ -12,7 +12,7 @@ import pytest
 
 # Installs the _() gettext builtin the UI modules rely on; must precede ui imports.
 import PiFinder.i18n  # noqa: F401
-from PiFinder import multiproclogging, utils
+from PiFinder import location_log, multiproclogging, utils
 from PiFinder.ui import callbacks
 
 pytestmark = pytest.mark.unit
@@ -44,10 +44,11 @@ def presets(monkeypatch, tmp_path):
     monkeypatch.setattr(utils, "run_dir", tmp_path / "run")
     monkeypatch.setattr(multiproclogging, "_configured_loggers", set())
     root = logging.getLogger()
-    saved = (root.level, root.handlers[:])
+    saved = (root.level, root.handlers[:], location_log.location_logger.handlers)
     yield shipped
     root.setLevel(saved[0])
     root.handlers[:] = saved[1]
+    location_log.location_logger.handlers = saved[2]
     logging.getLogger("Camera").setLevel(logging.NOTSET)
 
 
@@ -83,6 +84,15 @@ def test_debug_on_and_off_without_a_restart(presets):
         h for h in root.handlers if isinstance(h, logging.handlers.QueueHandler)
     ]
     assert len(queue_handlers) == 1
+
+
+def test_a_reload_keeps_the_position_on_the_queue(presets):
+    first: multiprocessing.Queue = multiprocessing.Queue()
+    multiproclogging._apply_config(first)
+    second: multiprocessing.Queue = multiprocessing.Queue()
+    multiproclogging._apply_config(second)
+    (handler,) = location_log.location_logger.handlers
+    assert handler.queue is second
 
 
 def test_a_changed_preset_file_is_a_change(presets):

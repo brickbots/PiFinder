@@ -328,6 +328,18 @@ class CatalogColumns:
         text = self.text("names", row)
         return text.split(NAME_SEP) if text else []
 
+    def iter_names(self):
+        """(name, row) for every name of every listing, in row order. It
+        copies the names blob once, so it is faster than names() per row."""
+        blob, offsets = self._text["names"]
+        data = bytes(blob)
+        bounds = offsets.tolist()
+        for row in range(len(bounds) - 1):
+            text = data[bounds[row] : bounds[row + 1]]
+            if text:
+                for name in text.decode("utf-8").split(NAME_SEP):
+                    yield name, row
+
     def obj_type(self) -> np.ndarray:
         return self.obj_type_table[self.obj_type_codes]
 

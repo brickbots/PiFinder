@@ -1,6 +1,6 @@
 """
 Reads the diagnostics QR codes from photos or a video, and prints the report
-(ADR 0056). For the PiFinder team, not for the device: it needs zxing-cpp
+(ADR 0065). For the PiFinder team, not for the device: it needs zxing-cpp
 from the dev dependencies, and ffmpeg for a video.
 
     cd python
