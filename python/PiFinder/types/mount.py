@@ -238,6 +238,23 @@ def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> 
     )
 
 
+# Phases in which the PiFinder must not sleep. The camera takes only one frame
+# in 30 seconds during a sleep, and a goto and a model build wait for a plate
+# solve.
+AWAKE_PHASES = (
+    "MOUNT_TARGET_ACQUISITION_MOVE",
+    "MOUNT_TARGET_ACQUISITION_REFINE",
+    "MOUNT_MODEL_BUILD",
+)
+
+
+def keeps_awake(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
+    """True when the mount status says that the PiFinder must stay awake."""
+    return (
+        status is not None and not status.is_stale(now) and status.phase in AWAKE_PHASES
+    )
+
+
 def format_step(step_deg: float) -> str:
     """An angle in the unit that fits it: degrees, arcminutes or arcseconds."""
     if step_deg >= 1.0:

@@ -34,6 +34,9 @@ class Snapshot:
     def power_state(self):
         return 1
 
+    def mount_status(self):
+        return None
+
 
 @pytest.fixture
 def rig(monkeypatch):
