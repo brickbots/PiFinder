@@ -4594,6 +4594,489 @@ msgstr ""
 msgid "Do It"
 msgstr "Hacerlo"
 
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:76 views/obs_object.html:94
+msgid "All nights"
+msgstr "Todas las noches"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:26
+msgid "Download all observations"
+msgstr "Descargar todas las observaciones"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:29
+msgid "Download this night"
+msgstr "Descargar esta noche"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:35
+msgid "Measured sky brightness"
+msgstr "Brillo del cielo medido"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:24
+msgid "Median sky"
+msgstr "Mediana del cielo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:15
+msgid "Nights"
+msgstr "Noches"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:33
+msgid "Nothing logged yet."
+msgstr "Todavía no hay registros."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:75
+msgid "Observation history"
+msgstr "Historial de observaciones"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:12
+msgid "Observations across the night"
+msgstr "Observaciones a lo largo de la noche"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1171
+msgid "Observing Night"
+msgstr "Noche de observación"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:12
+msgid "Observing Nights"
+msgstr "Noches de observación"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:55
+msgid "PiFinder restarted"
+msgstr "PiFinder reiniciado"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:25
+msgid "Sky survey"
+msgstr "Sondeo del cielo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:24
+msgid "Survey image of"
+msgstr "Imagen del sondeo de"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:56
+msgid "The PiFinder was restarted during this night"
+msgstr "El PiFinder se reinició durante esta noche"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:37 views/obs_nights.html:43
+msgid "UTC"
+msgstr "UTC"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:67 views/obs_object.html:86
+msgid "alt"
+msgstr "alt"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:43
+msgid "constellation"
+msgstr "constelación"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:53
+msgid "h"
+msgstr "h"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:85
+msgid "logged as"
+msgstr "registrado como"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:46
+msgid "magnitude"
+msgstr "magnitud"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:47
+msgid "objects"
+msgstr "objetos"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_night_log.html:45 views/obs_nights.html:57
+msgid "runs"
+msgstr "sesiones"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:49
+msgid "size"
+msgstr "tamaño"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:53
+msgid "sky"
+msgstr "cielo"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_object.html:40
+msgid "type"
+msgstr "tipo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:176
+msgid ""
+"IMU fault\n"
+"Check Status"
+msgstr ""
+"Fallo IMU\n"
+"Ver Estado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/main.py:177
+msgid ""
+"Battery fault\n"
+"Check Status"
+msgstr ""
+"Fallo batería\n"
+"Ver Estado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:314
+msgid "Not Logged"
+msgstr "No Registrado"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:50
+msgid "Enter a valid date and time."
+msgstr "Introduzca una fecha y una hora válidas."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65
+msgid "Logged without a time from the GPS. Correct the time."
+msgstr "Registrado sin hora del GPS. Corrija la hora."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/log.py:318
+msgid ""
+"Logged!\n"
+"Time uncertain"
+msgstr ""
+"¡Registrado!\n"
+"Hora incierta"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:24
+msgid "No observation has an uncertain time."
+msgstr "Ninguna observación tiene una hora incierta."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "The time was corrected by hand."
+msgstr "La hora se corrigió a mano."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_uncertain.html:20
+msgid ""
+"These objects were logged before the PiFinder had a time from the GPS or "
+"from you. They have the time of the PiFinder clock, which can be wrong. "
+"Enter the correct date and time of each one."
+msgstr ""
+"Estos objetos se registraron antes de que el PiFinder tuviera una hora "
+"del GPS o de usted. Tienen la hora del reloj del PiFinder, que puede ser "
+"incorrecta. Introduzca la fecha y la hora correctas de cada uno."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1181 views/obs_uncertain.html:12
+msgid "Uncertain times"
+msgstr "Horas inciertas"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:67
+msgid "time corrected"
+msgstr "hora corregida"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_macros.html:65 views/obs_uncertain.html:35
+msgid "time uncertain"
+msgstr "hora incierta"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:21
+msgid "Med"
+msgstr "Med"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:22
+msgid "Hi"
+msgstr "Alt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:23
+msgid "VLo"
+msgstr "MBj"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:24
+msgid "Fst"
+msgstr "Ráp"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:25
+msgid "Slw"
+msgstr "Len"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:26
+msgid "Aut"
+msgstr "Aut"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:30
+msgid "Mul"
+msgstr "Mul"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:31
+msgid "Def"
+msgstr "Def"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:32
+msgid "Rev"
+msgstr "Inv"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:38
+msgid "Hor"
+msgstr "Hor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:43
+msgid "Deg"
+msgstr "Gra"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:48
+msgid "Cli"
+msgstr "Cli"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:52
+msgid "Lft"
+msgstr "Izq"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:53
+msgid "Rgt"
+msgstr "Der"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:54
+msgid "Str"
+msgstr "Rec"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:74
+msgid "Unl"
+msgstr "Sin"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:28
+msgid "Yes"
+msgstr "Sí"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:286
+msgid "User Pref"
+msgstr "Pref. Usuario"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:634
+msgid "Image"
+msgstr "Imagen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/catalog_names.py:33
+msgid "DSO"
+msgstr "OCP"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:186
+msgid "Rating"
+msgstr "Nota"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:123
+msgid "All"
+msgstr "Tod"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:27
+msgid "Lo"
+msgstr "Baj"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1063
+msgid "Raw IMU"
+msgstr "IMU en bruto"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1261
+msgid "Telemetry server saved"
+msgstr "Servidor de telemetría guardado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1262
+msgid "Telemetry server not saved"
+msgstr "Servidor de telemetría no guardado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:578
+msgid "Set address\non web page"
+msgstr "Ponga dirección\nen la web"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:84
+msgid "Srv"
+msgstr "Srv"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_marks.py:85
+msgid "Bth"
+msgstr "Amb"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "Save to"
+msgstr "Guardar en"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1085
+msgid "SD card"
+msgstr "Tarjeta SD"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1087
+msgid "Server"
+msgstr "Servidor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1090
+msgid "Both"
+msgstr "Ambos"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:92
+msgid "Telemetry Server"
+msgstr "Servidor de telemetría"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:94
+msgid "A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted."
+msgstr "Un ordenador de su red con rsyslog, por ejemplo mycomputer.local:5140. PiFinder le envía la telemetría cuando Telemetría > Guardar en es Servidor o Ambos. Los datos no están cifrados."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:100
+msgid "Address"
+msgstr "Dirección"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/obs_nights.html:27 views/obs_nights.html:62
+msgid "uncertain times"
+msgstr "horas inciertas"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Reports"
+msgstr "Informes"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py
+msgid "Upgrades"
+msgstr "Actualiz."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "Nothing is\nsent"
+msgstr "No se envía\nnada"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a short report automatically after each software update.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi model, camera. Your nickname, if you set one.\n"
+"\n"
+"NOT SENT\n"
+"Location, WiFi, logs, serial number.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder envía ahora un informe corto después de cada actualización. Lo hace de forma automática.\n"
+"\n"
+"CUÁNDO\n"
+"Actualización fallida: enseguida. Actualización correcta: tras el reinicio. Sin internet: en un inicio posterior.\n"
+"\n"
+"SE ENVÍA\n"
+"Versión antigua y nueva, resultado, último paso, duración y tamaño de la actualización, modelo de Pi, cámara. Apodo, si está definido.\n"
+"\n"
+"NO SE ENVÍA\n"
+"Ubicación, WiFi, registros, número de serie.\n"
+"\n"
+"Ponga Informes en Apagado para detenerlo."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"PiFinder now sends a report automatically after each software update. After a failure it also sends the system logs.\n"
+"\n"
+"WHEN\n"
+"Failed update: at once. Good update: after the restart. No internet: at a later start.\n"
+"\n"
+"SENT\n"
+"Old and new version, result, last step, time and size of the update, Pi model, camera. Your nickname, if you set one.\n"
+"\n"
+"SENT AFTER A FAILURE\n"
+"Failed update or return to the old version: the diagnostics record, up to 1 MB. It has the errors and the system logs. The logs can contain WiFi names, network addresses and device names. The server deletes the record after 90 days.\n"
+"\n"
+"NOT SENT\n"
+"WiFi passwords, pictures, observing log.\n"
+"\n"
+"Set Reports to Off to stop."
+msgstr ""
+"PiFinder envía ahora un informe después de cada actualización. Lo hace de forma automática. Después de un fallo envía también los registros del sistema.\n"
+"\n"
+"CUÁNDO\n"
+"Actualización fallida: enseguida. Actualización correcta: tras el reinicio. Sin internet: en un inicio posterior.\n"
+"\n"
+"SE ENVÍA\n"
+"Versión antigua y nueva, resultado, último paso, duración y tamaño de la actualización, modelo de Pi, cámara. Apodo, si está definido.\n"
+"\n"
+"SE ENVÍA TRAS UN FALLO\n"
+"Actualización fallida o vuelta a la versión antigua: el informe de diagnóstico, hasta 1 MB. Contiene los errores y los registros del sistema. Los registros pueden contener nombres de WiFi, direcciones de red y nombres de dispositivos. El servidor lo borra después de 90 días.\n"
+"\n"
+"NO SE ENVÍA\n"
+"Contraseñas de WiFi, imágenes, registro de observación.\n"
+"\n"
+"Ponga Informes en Apagado para detenerlo."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: setting: the name of the user in the reports, optional
+#: PiFinder/ui/callbacks.py PiFinder/ui/menu_structure.py
+msgid "Nickname"
+msgstr "Apodo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid "No nickname"
+msgstr "Sin apodo"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

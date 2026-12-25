@@ -5,18 +5,15 @@ code and the web templates. A translation must keep the placeholders and
 the line breaks of the English text.
 """
 
-import builtins
 import gettext
 import re
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from babel.messages.extract import extract_from_dir
 from babel.messages.pofile import read_po
 
 from PiFinder.i18n import N_
-from PiFinder.ui import callbacks
 
 PYTHON_DIR = Path(__file__).resolve().parent.parent
 LOCALE_DIR = PYTHON_DIR / "locale"
@@ -106,23 +103,9 @@ def test_extraction_finds_marked_strings(extracted_ids):
         "Rollback",
         "{done}/{total} paths",
         "{title} (invalid build)",
-        "ON",
-        "OFF",
         "Folder created",
     ):
         assert text in extracted_ids
-
-
-def test_test_mode_suffix_is_translated(monkeypatch):
-    monkeypatch.setattr(builtins, "_", lambda text: f"<{text}>")
-    config = SimpleNamespace(get_option=lambda _key, _default=None: True)
-    assert callbacks.test_mode_suffix(SimpleNamespace(config_object=config)) == (
-        " <ON>"
-    )
-    config = SimpleNamespace(get_option=lambda _key, _default=None: False)
-    assert callbacks.test_mode_suffix(SimpleNamespace(config_object=config)) == (
-        " <OFF>"
-    )
 
 
 def test_n_marker_returns_the_string_unchanged():

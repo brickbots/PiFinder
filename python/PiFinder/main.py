@@ -10,6 +10,9 @@ This module is the main entry point for PiFinder it:
 
 """
 
+import contextlib
+import cProfile
+import enum
 import gettext
 
 import os
@@ -27,12 +30,14 @@ import logging
 import traceback
 import argparse
 import pickle
+import pstats
 from pathlib import Path
 from PIL import Image, ImageOps
 from multiprocessing import Process, Queue
 from multiprocessing.managers import BaseManager
 
 import PiFinder.i18n  # noqa: F401
+from PiFinder.i18n import N_
 from PiFinder import config
 from PiFinder import utils
 from PiFinder import timez
@@ -45,6 +50,7 @@ from PiFinder.battery_bq25895 import (
     LowBatteryWarner,
 )
 
+from PiFinder.location_log import log_position
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.calc_utils import sf_utils
@@ -63,7 +69,7 @@ from PiFinder.displays import DisplayBase, get_display
 
 import PiFinder.manager_patch as patch
 
-from typing import Any, Optional, TYPE_CHECKING
+from typing import Any, Iterator, List, Optional, Tuple, TYPE_CHECKING
 
 # Mypy i8n fix
 if TYPE_CHECKING:
@@ -160,13 +166,147 @@ def apply_test_mode_gps(shared_state, location, console):
     location.lock = True
     location.lock_type = 3
     location.last_gps_lock = timez.local_now().time().isoformat()[:8]
-    console.write(f"GPS: Location {location.lat} {location.lon} {location.altitude}")
+    console.write("GPS: Location set for test mode")
     shared_state.set_location(location)
     sf_utils.set_location(
         location.lat,
         location.lon,
         location.altitude,
     )
+
+
+# The warning after the start for each part that the startup check or a
+# process reports with "DEGRADED_OPS <part>".
+DEGRADED_MESSAGES = {
+    "IMU": N_("IMU fault\nCheck Status"),
+    "BATT": N_("Battery fault\nCheck Status"),
+}
+
+
+def degraded_message(console_msg: str) -> str:
+    """The translated warning for a "DEGRADED_OPS <part>" message."""
+    part = console_msg.removeprefix("DEGRADED_OPS").strip()
+    return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
+
+
+# Seconds on screen of a DEGRADED_OPS warning. console_tick reads no other
+# console message as long, so the next warning does not replace it. The
+# rest of the loop runs.
+DEGRADED_SECONDS = 5
+
+
+def console_tick(console_queue, console, menu_manager, hold_until=0.0) -> float:
+    """Take one message from the console queue and show it.
+
+    "DEGRADED_OPS <part>" shows a warning, and the next message waits
+    DEGRADED_SECONDS. Other text goes to the console. A message of another
+    type goes to the log only. With an empty queue the pass waits for the
+    frame rate.
+
+    `hold_until` is the time.monotonic() at which the last DEGRADED_OPS
+    warning ends. The function gives the new value, for the next call.
+    """
+    if time.monotonic() < hold_until:
+        sleep_for_framerate(UIModule.snapshot)
+        return hold_until
+    try:
+        console_msg = console_queue.get(block=False)
+        if not isinstance(console_msg, str):
+            # A fault in a child process must not stop the UI.
+            logger.warning("Skipped a console message: %r", console_msg)
+        elif console_msg.startswith("DEGRADED_OPS"):
+            menu_manager.message(degraded_message(console_msg), DEGRADED_SECONDS)
+            hold_until = time.monotonic() + DEGRADED_SECONDS
+        else:
+            console.write(console_msg)
+    except queue.Empty:
+        # Frame-rate-limit the main loop; sleep_for_framerate also
+        # handles power-save by sleeping longer when asleep.
+        sleep_for_framerate(UIModule.snapshot)
+    return hold_until
+
+
+# The most commands that one pass of the loop runs. While the PiFinder
+# sleeps, the loop makes 1 to 5 passes a second.
+MAX_COMMANDS_EACH_PASS = 10
+
+
+def take_ui_commands(ui_queue) -> list:
+    """The commands in the ui queue, at most MAX_COMMANDS_EACH_PASS, for
+    one pass of the main loop."""
+    commands = []
+    for _ in range(MAX_COMMANDS_EACH_PASS):
+        try:
+            commands.append(ui_queue.get(block=False))
+        except queue.Empty:
+            break
+    return commands
+
+
+def save_debug_snapshot(
+    keycode, camera_image, menu_manager, shared_state, ui_state, console
+) -> None:
+    """Save the camera image to utils.debug_dump_dir. ALT_RIGHT also saves
+    the screen, the solution, the location, the time and the UI state."""
+    dump_dir = utils.debug_dump_dir
+    # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
+    uid = str(uuid.uuid1()).split("-")[0]
+
+    # Wait three seconds, so that the vibration of the key press can
+    # pass before the image. The loop waits too, on purpose: a key of
+    # the wait runs on the next pass.
+    menu_manager.message("Saving: 2", 1)
+    time.sleep(1)
+    menu_manager.message("Saving: 1", 1)
+    time.sleep(1)
+    menu_manager.message("Saving...", 1)
+    time.sleep(1)
+    debug_image = camera_image.copy()
+
+    # Always save images for both ALT_LEFT and ALT_RIGHT
+    debug_image.save(f"{dump_dir}/{uid}_raw.png")
+    debug_image = subtract_background(debug_image)
+    debug_image = debug_image.convert("RGB")
+    debug_image = ImageOps.autocontrast(debug_image)
+    debug_image.save(f"{dump_dir}/{uid}_sub.png")
+
+    if keycode == keyboard_interface.KeyboardInterface.ALT_RIGHT:
+        # Additional debug information only for ALT_RIGHT
+        # current screen
+        ss = menu_manager.stack[-1].screen.copy()
+        debug_solution = shared_state.solution()
+        debug_location = shared_state.location()
+        debug_dt = shared_state.datetime()
+
+        ss.save(f"{dump_dir}/{uid}_screenshot.png")
+
+        with open(f"{dump_dir}/{uid}_solution.dbg", "w") as f:
+            f.write(str(debug_solution))
+
+        with open(f"{dump_dir}/{uid}_location.dbg", "w") as f:
+            f.write(str(debug_location))
+
+        if debug_dt is not None:
+            with open(f"{dump_dir}/{uid}_datetime.json", "w") as f:
+                json.dump(debug_dt.isoformat(), f, indent=4)
+
+        # Dump shared state
+        # shared_state.serialize(
+        #    f"{utils.debug_dump_dir}/{uid}_sharedstate.pkl"
+        # )
+
+        # Dump UI State
+        with open(f"{dump_dir}/{uid}_uistate.pkl", "wb") as f:
+            pickle.dump(ui_state, f)
+
+        console.write(f"Debug dump: {uid}")
+        logger.info(f"Debug dump: {uid}")
+        menu_manager.message("Debug Info Saved", timeout=1)
+    else:
+        # ALT_LEFT - just image saved
+        console.write(f"Image saved: {uid}")
+        logger.info(f"Image saved: {uid}")
+        menu_manager.message("Image Saved", timeout=1)
 
 
 def rollback_cause(notice: Path) -> str:
@@ -362,20 +502,107 @@ class PowerManager:
             set_keypad_brightness(0)
 
 
-def start_profiling():
-    """Start profiling for performance analysis"""
-    import cProfile
+class Stop(enum.Enum):
+    """How stop_child_processes() stops a process."""
 
+    # Wait until the process ends.
+    JOIN = "join"
+    # Send SIGTERM and do not wait.
+    TERMINATE = "terminate"
+    # Send SIGTERM, then wait until the process ends.
+    TERMINATE_JOIN = "terminate+join"
+    # Take every message from the keyboard queue, then wait until the
+    # process ends.
+    DRAIN_JOIN = "drain+join"
+
+
+# The order in which stop_child_processes() stops the processes at the
+# shutdown: the process name, the log line and how it stops. The Script
+# process puts keys on the keyboard queue, so it stops before the Keyboard
+# process.
+STOP_ORDER = (
+    # The script can wait in a sleep; it has no stop message.
+    ("Script", "\tScript...", Stop.TERMINATE_JOIN),
+    ("Keyboard", "\tKeyboard...", Stop.DRAIN_JOIN),
+    ("Webserver", "\tServer...", Stop.JOIN),
+    ("SkySafariServer", "\tPos Server...", Stop.JOIN),
+    ("GPS", "\tGPS...", Stop.TERMINATE),
+    ("Camera", "\tImaging...", Stop.JOIN),
+    ("IMU", "\tIMU...", Stop.JOIN),
+    # Read-only telemetry in a sleep loop: SIGTERM is safe.
+    ("Battery", "\tBattery...", Stop.TERMINATE_JOIN),
+    ("Integrator", "\tIntegrator...", Stop.JOIN),
+    ("Solver", "\tSolver...", Stop.JOIN),
+    # SIGTERM -> the player's finally silences/releases the buzzer.
+    ("Sound", "\tSound...", Stop.TERMINATE_JOIN),
+)
+
+
+def stop_child_processes(processes: List[Any], keyboard_queue: Any) -> None:
+    """Stop the started processes at the shutdown, in the order of
+    STOP_ORDER. A process that did not start is skipped."""
+    by_name = {process.name: process for process in processes}
+    for name, label, stop in STOP_ORDER:
+        process = by_name.get(name)
+        if process is None:
+            continue
+        logger.info(label)
+        if stop is Stop.JOIN:
+            process.join()
+        elif stop is Stop.TERMINATE:
+            process.terminate()
+        elif stop is Stop.TERMINATE_JOIN:
+            process.terminate()
+            process.join()
+        elif stop is Stop.DRAIN_JOIN:
+            try:
+                while True:
+                    keyboard_queue.get(block=False)
+            except queue.Empty:
+                process.join()
+
+
+def terminate_all(processes: List[Any], timeout: float = 5.0) -> None:
+    """Stop each started process that still runs: send SIGTERM to all of
+    them, wait at most `timeout` seconds in all, then send SIGKILL to the
+    processes that still run."""
+    running = [p for p in processes if p.is_alive()]
+    for process in running:
+        process.terminate()
+    deadline = time.monotonic() + timeout
+    for process in running:
+        process.join(timeout=max(0.0, deadline - time.monotonic()))
+    for process in running:
+        if process.is_alive():
+            process.kill()
+            process.join()
+
+
+@contextlib.contextmanager
+def terminate_on_error(processes: List[Any]) -> Iterator[None]:
+    """On an exception in the block, terminate the started processes in
+    `processes` (terminate_all), then raise the exception again. Without
+    this the child processes run on after the main process ends. A
+    KeyboardInterrupt or a SystemExit does not terminate them: the shutdown
+    of the main process stops them."""
+    try:
+        yield
+    except Exception:
+        logger.error("Fault in the main process: stopping the child processes")
+        terminate_all(processes)
+        raise
+
+
+def start_profiling() -> Tuple[cProfile.Profile, float]:
+    """Start profiling for performance analysis"""
     profiler = cProfile.Profile()
     profiler.enable()
     startup_profile_start = time.time()
     return profiler, startup_profile_start
 
 
-def stop_profiling(profiler, startup_profile_start):
+def stop_profiling(profiler: cProfile.Profile, startup_profile_start: float) -> None:
     """Stop profiling and save results"""
-    import pstats
-
     profiler.disable()
     startup_profile_time = time.time() - startup_profile_start
     profile_path = utils.data_dir / "startup_profile.prof"
@@ -499,6 +726,64 @@ def drain_gps_queue(gps_queue, pending: dict) -> list:
     return resets
 
 
+def apply_gps_fix(gps_content, location, shared_state, console):
+    """Update the location from a GPS fix, and with a lock send it to the
+    shared state and to skyfield. Returns the location that the main loop
+    keeps.
+
+    A fix without a lock changes only the own location. The next fix with a
+    position replaces the own location with the location of the shared
+    state, so a fix without a lock has no lasting effect.
+    """
+    # A fix at (0, 0) has no position: a u-blox receiver sends it before
+    # its first fix. Such a fix keeps the own location.
+    if gps_content["lat"] != 0 or gps_content["lon"] != 0:
+        location = shared_state.location()
+
+    # Only update GPS fixes, as soon as it's loaded or comes from the WEB it's untouchable
+    # "replay" is protected too: a telemetry replay owns the
+    # location until it ends and restores the original.
+    if (
+        not location.source == "WEB"
+        and not location.source.startswith("CONFIG:")
+        and not location.source == "MANUAL"
+        and not location.source == "replay"
+        and (
+            location.error_in_m == 0
+            or float(gps_content["error_in_m"])
+            < float(location.error_in_m)  # Only if new error is smaller
+        )
+    ):
+        log_position(logger, logging.DEBUG, "Updating GPS location", gps_content)
+        location.lat = gps_content["lat"]
+        location.lon = gps_content["lon"]
+        location.altitude = gps_content["altitude"]
+        location.source = gps_content["source"]
+        if "error_in_m" in gps_content:
+            location.error_in_m = gps_content["error_in_m"]
+        if "lock" in gps_content:
+            location.lock = gps_content["lock"]
+        if "lock_type" in gps_content:
+            location.lock_type = gps_content["lock_type"]
+
+        # Update last_gps_lock timestamp when lock is set
+        if "lock" in gps_content and gps_content["lock"]:
+            dt = shared_state.datetime()
+            if dt is None:
+                location.last_gps_lock = "--"
+            else:
+                location.last_gps_lock = dt.time().isoformat()[:8]
+            # The console also prints to the system journal: no position here.
+            console.write(f"GPS: Location set, error {location.error_in_m} m")
+            shared_state.set_location(location)
+            sf_utils.set_location(
+                location.lat,
+                location.lon,
+                location.altitude,
+            )
+    return location
+
+
 def main(
     log_helper: MultiprocLogging,
     script_name=None,
@@ -541,12 +826,14 @@ def main(
     if not utils.acquire_single_instance_lock():
         return
 
-    # Start log consolidation process first.
+    # The log sink opens PiFinder_data/pifinder.log at its start, so the data
+    # folders come first. Then the log sink starts, before the other
+    # processes.
+    setup_dirs()
     log_helper.start()
 
     display_device = get_display(display_hardware)
     init_keypad_pwm()
-    setup_dirs()
 
     # Instantiate base keyboard class for keycode
     keyboard_base = keyboard_interface.KeyboardInterface()
@@ -567,6 +854,8 @@ def main(
         "integrator": integrator_command_queue,
     }
     cfg = config.Config()
+    # Before the camera and integrator processes read the config.
+    cfg.save_board_screen_direction(capabilities.is_rev4)
 
     # init screen
     screen_brightness = cfg.get_option("display_brightness")
@@ -596,7 +885,10 @@ def main(
     snapshot_block = SnapshotBlock()
     manager = StateManager()
     manager.start(initializer=attach_writer, initargs=(snapshot_block.spec,))
-    with manager:
+    # The started child processes. A fault in the block stops them before
+    # the manager, so they do not run on after the main process ends.
+    child_processes: List[Process] = []
+    with manager, terminate_on_error(child_processes):
         shared_state = manager.SharedState()  # type: ignore[attr-defined]
         # BaseManager keeps its process in _process.
         state_reader = StateReader(
@@ -654,6 +946,7 @@ def main(
             ),
         )
         gps_process.start()
+        child_processes.append(gps_process)
         console.set_shared_state(shared_state)
 
         # spawn keyboard service....
@@ -666,6 +959,7 @@ def main(
             args=(keyboard_queue, shared_state, keyboard_logqueue),
         )
         keyboard_process.start()
+        child_processes.append(keyboard_process)
         if script_name:
             script_path = str(utils.pifinder_dir / "scripts" / f"{script_name}.pfs")
             p = Process(
@@ -674,6 +968,7 @@ def main(
                 args=(script_path, keyboard_queue, keyboard_logqueue),
             )
             p.start()
+            child_processes.append(p)
 
         # Web server
         console.write("   Webserver")
@@ -694,6 +989,7 @@ def main(
             ),
         )
         server_process.start()
+        child_processes.append(server_process)
 
         console.write("   Camera")
         logger.info("   Camera")
@@ -711,18 +1007,26 @@ def main(
             ),
         )
         image_process.start()
+        child_processes.append(image_process)
         time.sleep(1)
 
         # IMU
         console.write("   IMU")
         logger.info("   IMU")
         console.update()
+        # A bad or absent IMU can hold the I2C bus, so the IMU process
+        # does not read it. The warning below names the part.
+        imu_kwargs = {} if capabilities.imu_usable else {"use_sensor": False}
         imu_process = Process(
             name="IMU",
             target=imu.imu_monitor,
             args=(shared_state, console_queue, imu_logqueue),
+            kwargs=imu_kwargs,
         )
         imu_process.start()
+        child_processes.append(imu_process)
+        for part in capabilities.degraded_parts():
+            console_queue.put(f"DEGRADED_OPS {part}")
 
         # Battery monitor (rev4 BQ25895 only; read-only telemetry)
         if capabilities.has_bq25895:
@@ -735,12 +1039,12 @@ def main(
                 args=(shared_state, console_queue, ui_queue, battery_logqueue),
             )
             battery_process.start()
+            child_processes.append(battery_process)
 
         # Sound / earcons (rev4 buzzer only; real hardware only — there is no
         # PWM to drive under -fh, so dev stays silent and sound_queue is None).
         # request() no-ops on the None queue (see PiFinder.sound).
         sound_queue: Optional[Queue] = None
-        sound_process = None
         if capabilities.has_buzzer and hardware_platform == "Pi":
             console.write("   Sound")
             logger.info("   Sound")
@@ -752,6 +1056,7 @@ def main(
                 args=(sound_queue, shared_state, sound_logqueue),
             )
             sound_process.start()
+            child_processes.append(sound_process)
             # Push the configured level (applied silently), then the startup
             # cue. Restarts are intentionally not distinguished — every boot
             # plays STARTUP.
@@ -778,6 +1083,7 @@ def main(
             ),
         )
         solver_process.start()
+        child_processes.append(solver_process)
 
         # Integrator
         console.write("   Integrator")
@@ -799,6 +1105,7 @@ def main(
             },
         )
         integrator_process.start()
+        child_processes.append(integrator_process)
 
         # Server
         console.write("  POS Server")
@@ -810,14 +1117,15 @@ def main(
             args=(shared_state, ui_queue, posserver_logqueue),
         )
         posserver_process.start()
+        child_processes.append(posserver_process)
 
         # Initialize Catalogs
         console.write("   Catalogs")
         logger.info("   Catalogs")
         console.update()
 
-        # Start profiling (uncomment to enable performance analysis)
-        # profiler, startup_profile_start = start_profiling()
+        # --profile-startup: profile the catalog and menu loading.
+        profiling = start_profiling() if profile_startup else None
 
         # The UI thread waits for a shared-state answer many times per frame.
         # After each wait it needs the GIL back, and a busy thread in this
@@ -866,8 +1174,8 @@ def main(
         # before READY slows the catalog load, because both need the GIL.
         lazy_import.preload(UI_PRELOAD_MODULES)
 
-        # Stop profiling (uncomment to analyze startup performance)
-        # stop_profiling(profiler, startup_profile_start)
+        if profiling is not None:
+            stop_profiling(*profiling)
 
         # Pygame can only read keyboard events from the process that owns the
         # display window, and pynput/PyHotKey (keyboard_local) can't read the
@@ -893,6 +1201,8 @@ def main(
         last_battery_watch = 0.0
 
         log_time = True
+        # The time.monotonic() at which a DEGRADED_OPS warning ends.
+        console_hold_until = 0.0
         # GPS messages waiting to go to the shared state (see the GPS block in
         # the loop), and when satellites and comms last went there.
         gps_pending: dict = {}
@@ -921,17 +1231,9 @@ def main(
                             raise KeyboardInterrupt
 
                 # Console
-                try:
-                    console_msg = console_queue.get(block=False)
-                    if console_msg.startswith("DEGRADED_OPS"):
-                        menu_manager.message(_("Degraded\nCheck Status"), 5)
-                        time.sleep(5)
-                    else:
-                        console.write(console_msg)
-                except queue.Empty:
-                    # Frame-rate-limit the main loop; sleep_for_framerate also
-                    # handles power-save by sleeping longer when asleep.
-                    sleep_for_framerate(UIModule.snapshot)
+                console_hold_until = console_tick(
+                    console_queue, console, menu_manager, console_hold_until
+                )
 
                 # One read of the shared state for this frame. Screens read
                 # it from UIModule.snapshot.
@@ -951,54 +1253,9 @@ def main(
                     else:
                         shared_state.reset_datetime()
                 if "fix" in gps_pending:
-                    gps_content = gps_pending.pop("fix")
-                    if gps_content["lat"] + gps_content["lon"] != 0:
-                        location = shared_state.location()
-
-                    # Only update GPS fixes, as soon as it's loaded or comes from the WEB it's untouchable
-                    # "replay" is protected too: a telemetry replay owns the
-                    # location until it ends and restores the original.
-                    if (
-                        not location.source == "WEB"
-                        and not location.source.startswith("CONFIG:")
-                        and not location.source == "MANUAL"
-                        and not location.source == "replay"
-                        and (
-                            location.error_in_m == 0
-                            or float(gps_content["error_in_m"])
-                            < float(location.error_in_m)  # Only if new error is smaller
-                        )
-                    ):
-                        logger.debug(
-                            f"Updating GPS location: new content: {gps_content}, old content: {location}"
-                        )
-                        location.lat = gps_content["lat"]
-                        location.lon = gps_content["lon"]
-                        location.altitude = gps_content["altitude"]
-                        location.source = gps_content["source"]
-                        if "error_in_m" in gps_content:
-                            location.error_in_m = gps_content["error_in_m"]
-                        if "lock" in gps_content:
-                            location.lock = gps_content["lock"]
-                        if "lock_type" in gps_content:
-                            location.lock_type = gps_content["lock_type"]
-
-                        # Update last_gps_lock timestamp when lock is set
-                        if "lock" in gps_content and gps_content["lock"]:
-                            dt = shared_state.datetime()
-                            if dt is None:
-                                location.last_gps_lock = "--"
-                            else:
-                                location.last_gps_lock = dt.time().isoformat()[:8]
-                            console.write(
-                                f"GPS: Location {location.lat} {location.lon} {location.altitude} {location.error_in_m}"
-                            )
-                            shared_state.set_location(location)
-                            sf_utils.set_location(
-                                location.lat,
-                                location.lon,
-                                location.altitude,
-                            )
+                    location = apply_gps_fix(
+                        gps_pending.pop("fix"), location, shared_state, console
+                    )
                 if "time" in gps_pending:
                     gps_content, gps_force = gps_pending.pop("time")
                     if isinstance(gps_content, datetime.datetime):
@@ -1025,70 +1282,71 @@ def main(
                     # this is the only clock it can safely subtract.
                     shared_state.set_gps_comms((gps_pending.pop("comms"), gps_now))
 
-                # ui queue
-                try:
-                    ui_command = ui_queue.get(block=False)
-                except queue.Empty:
-                    ui_command = None
-                if ui_command == "set_brightness":
-                    set_brightness(screen_brightness, cfg)
-                elif ui_command == "push_object":
-                    menu_manager.jump_to_label("recent")
-                elif ui_command == "reload_config":
-                    cfg.load_config()
-                    # The web page may have changed the active telescope,
-                    # and each telescope keeps its own alignment point.
-                    shared_state.set_target_pixel(cfg.active_target_pixel())
-                elif ui_command == "test_mode":
-                    # Toggle test mode (store in both shared_state and config).
-                    # The camera process follows shared_state.test_mode()
-                    # directly, so this is the single point of control.
-                    new_test_mode = not cfg.get_option("test_mode", False)
-                    shared_state.set_test_mode(new_test_mode)
-                    cfg.set_option("test_mode", new_test_mode)
-                    if new_test_mode:
-                        apply_test_mode_gps(shared_state, location, console)
-                        menu_manager.message(_("Test Mode ON\nfake cam+GPS"), 2)
-                    else:
-                        menu_manager.message(_("Test Mode\nOFF"), 2)
-                elif ui_command == "set_volume":
-                    # Master volume changed in the menu: re-push the level
-                    # (main owns both cfg and sound_queue). The player plays
-                    # VOLUME_SAMPLE at the new level as feedback.
-                    if sound_queue is not None:
-                        sound_queue.put(SetVolume(cfg.get_option("sound_volume")))
-                elif ui_command == "play_shutdown_sound":
-                    # Shutdown chokepoint. Best-effort delivery can't promise
-                    # the cue beats the GPIO14 power latch, so play SHUTDOWN and
-                    # wait its catalog duration + margin *before* the OS
-                    # shutdown takes the buzzer process down (ADR 0008 / 0007).
-                    # callbacks.shutdown routes here because it does not hold
-                    # sound_queue; doing the wait + shutdown here guarantees the
-                    # ordering. Shutdown still happens with no buzzer.
-                    if sound_queue is not None:
-                        sound.request(sound_queue, Earcon.SHUTDOWN)
-                        time.sleep(
-                            sound.total_duration_ms(Earcon.SHUTDOWN) / 1000.0 + 0.5
-                        )
-                    utils.get_sys_utils().shutdown()
-                elif ui_command == "low_battery_shutdown":
-                    # ADR 0021: the battery monitor saw sustained ADC-blind
-                    # reads on battery — the cell is below the blind floor and
-                    # the unwarned hard power cut is due within the hour. Show
-                    # the final warning, then route through the user-shutdown
-                    # chokepoint above (next loop pass picks it up) so the
-                    # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
-                    logger.warning("Low battery: shutting down (ADC blind floor)")
-                    console.write("Low battery: shutting down")
-                    menu_manager.message(_("Low battery\nShutting down"), 10)
-                    if hardware_platform == "Pi":
-                        ui_queue.put("play_shutdown_sound")
-                    else:
-                        # -fh: the request came from battery_fake's scripted
-                        # blind tail. Show the UX but never power off the
-                        # host — it may be a real Pi (docs screenshots over
-                        # SSH) or a dev box with a working sys_utils.
-                        logger.warning("Fake hardware platform: skipping OS shutdown")
+                # ui queue: the commands that are in the queue at the start
+                # of the pass. A command that a command puts runs on the
+                # next pass, after the display shows the first one.
+                for ui_command in take_ui_commands(ui_queue):
+                    if ui_command == "set_brightness":
+                        set_brightness(screen_brightness, cfg)
+                    elif ui_command == "push_object":
+                        menu_manager.jump_to_label("recent")
+                    elif ui_command == "reload_config":
+                        cfg.load_config()
+                        # The web page may have changed the active telescope,
+                        # and each telescope keeps its own alignment point.
+                        shared_state.set_target_pixel(cfg.active_target_pixel())
+                    elif ui_command == "test_mode":
+                        # Toggle test mode (store in both shared_state and config).
+                        # The camera process follows shared_state.test_mode()
+                        # directly, so this is the single point of control.
+                        new_test_mode = not cfg.get_option("test_mode", False)
+                        shared_state.set_test_mode(new_test_mode)
+                        cfg.set_option("test_mode", new_test_mode)
+                        if new_test_mode:
+                            apply_test_mode_gps(shared_state, location, console)
+                            menu_manager.message(_("Test Mode ON\nfake cam+GPS"), 2)
+                        else:
+                            menu_manager.message(_("Test Mode\nOFF"), 2)
+                    elif ui_command == "set_volume":
+                        # Master volume changed in the menu: re-push the level
+                        # (main owns both cfg and sound_queue). The player plays
+                        # VOLUME_SAMPLE at the new level as feedback.
+                        if sound_queue is not None:
+                            sound_queue.put(SetVolume(cfg.get_option("sound_volume")))
+                    elif ui_command == "play_shutdown_sound":
+                        # Shutdown chokepoint. Best-effort delivery can't promise
+                        # the cue beats the GPIO14 power latch, so play SHUTDOWN and
+                        # wait its catalog duration + margin *before* the OS
+                        # shutdown takes the buzzer process down (ADR 0008 / 0007).
+                        # callbacks.shutdown routes here because it does not hold
+                        # sound_queue; doing the wait + shutdown here guarantees the
+                        # ordering. Shutdown still happens with no buzzer.
+                        if sound_queue is not None:
+                            sound.request(sound_queue, Earcon.SHUTDOWN)
+                            time.sleep(
+                                sound.total_duration_ms(Earcon.SHUTDOWN) / 1000.0 + 0.5
+                            )
+                        utils.get_sys_utils().shutdown()
+                    elif ui_command == "low_battery_shutdown":
+                        # ADR 0021: the battery monitor saw sustained ADC-blind
+                        # reads on battery — the cell is below the blind floor and
+                        # the unwarned hard power cut is due within the hour. Show
+                        # the final warning, then route through the user-shutdown
+                        # chokepoint above (next loop pass picks it up) so the
+                        # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
+                        logger.warning("Low battery: shutting down (ADC blind floor)")
+                        console.write("Low battery: shutting down")
+                        menu_manager.message(_("Low battery\nShutting down"), 10)
+                        if hardware_platform == "Pi":
+                            ui_queue.put("play_shutdown_sound")
+                        else:
+                            # -fh: the request came from battery_fake's scripted
+                            # blind tail. Show the UX but never power off the
+                            # host — it may be a real Pi (docs screenshots over
+                            # SSH) or a dev box with a working sys_utils.
+                            logger.warning(
+                                "Fake hardware platform: skipping OS shutdown"
+                            )
 
                 # Low-battery warnings (ADR 0021): watch the estimated state
                 # of charge fall through the advisory thresholds. Sampled at
@@ -1193,72 +1451,14 @@ def main(
                             keycode == keyboard_base.ALT_LEFT
                             or keycode == keyboard_base.ALT_RIGHT
                         ):
-                            # Image snapshot (ALT_LEFT) or Debug snapshot (ALT_RIGHT)
-                            uid = str(uuid.uuid1()).split("-")[0]
-
-                            # wait two seconds for any vibration from
-                            # pressing the button to pass.
-                            menu_manager.message("Saving: 2", 1)
-                            time.sleep(1)
-                            menu_manager.message("Saving: 1", 1)
-                            time.sleep(1)
-                            menu_manager.message("Saving...", 1)
-                            time.sleep(1)
-                            debug_image = camera_image.copy()
-
-                            # Always save images for both ALT_LEFT and ALT_RIGHT
-                            debug_image.save(f"{utils.debug_dump_dir}/{uid}_raw.png")
-                            debug_image = subtract_background(debug_image)
-                            debug_image = debug_image.convert("RGB")
-                            debug_image = ImageOps.autocontrast(debug_image)
-                            debug_image.save(f"{utils.debug_dump_dir}/{uid}_sub.png")
-
-                            if keycode == keyboard_base.ALT_RIGHT:
-                                # Additional debug information only for ALT_RIGHT
-                                # current screen
-                                ss = menu_manager.stack[-1].screen.copy()
-                                debug_solution = shared_state.solution()
-                                debug_location = shared_state.location()
-                                debug_dt = shared_state.datetime()
-
-                                ss.save(f"{utils.debug_dump_dir}/{uid}_screenshot.png")
-
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_solution.dbg", "w"
-                                ) as f:
-                                    f.write(str(debug_solution))
-
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_location.dgb", "w"
-                                ) as f:
-                                    f.write(str(debug_location))
-
-                                if debug_dt is not None:
-                                    with open(
-                                        f"{utils.debug_dump_dir}/{uid}_datetime.json",
-                                        "w",
-                                    ) as f:
-                                        json.dump(debug_dt.isoformat(), f, indent=4)
-
-                                # Dump shared state
-                                # shared_state.serialize(
-                                #    f"{utils.debug_dump_dir}/{uid}_sharedstate.pkl"
-                                # )
-
-                                # Dump UI State
-                                with open(
-                                    f"{utils.debug_dump_dir}/{uid}_uistate.pkl", "wb"
-                                ) as f:
-                                    pickle.dump(ui_state, f)
-
-                                console.write(f"Debug dump: {uid}")
-                                logger.info(f"Debug dump: {uid}")
-                                menu_manager.message("Debug Info Saved", timeout=1)
-                            else:
-                                # ALT_LEFT - just image saved
-                                console.write(f"Image saved: {uid}")
-                                logger.info(f"Image saved: {uid}")
-                                menu_manager.message("Image Saved", timeout=1)
+                            save_debug_snapshot(
+                                keycode,
+                                camera_image,
+                                menu_manager,
+                                shared_state,
+                                ui_state,
+                                console,
+                            )
 
                     else:
                         if keycode < 10:
@@ -1300,39 +1500,7 @@ def main(
             except queue.Empty:
                 pass
 
-            logger.info("\tKeyboard...")
-            try:
-                while True:
-                    keyboard_queue.get(block=False)
-            except queue.Empty:
-                keyboard_process.join()
-
-            logger.info("\tServer...")
-            server_process.join()
-
-            logger.info("\tPos Server...")
-            posserver_process.join()
-
-            logger.info("\tGPS...")
-            gps_process.terminate()
-
-            logger.info("\tImaging...")
-            image_process.join()
-
-            logger.info("\tIMU...")
-            imu_process.join()
-
-            logger.info("\tIntegrator...")
-            integrator_process.join()
-
-            logger.info("\tSolver...")
-            solver_process.join()
-
-            if sound_process is not None:
-                logger.info("\tSound...")
-                # SIGTERM -> the player's finally silences/releases the buzzer.
-                sound_process.terminate()
-                sound_process.join()
+            stop_child_processes(child_processes, keyboard_queue)
 
             state_reader.close()
             snapshot_block.close()
@@ -1340,45 +1508,30 @@ def main(
             exit()
 
 
-if __name__ == "__main__":
-    import sys
-
-    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
-    if debug_no_file_logs:
-        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
-
-    print("Bootstrap logging configuration ...")
-    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
-    rlogger = logging.getLogger()
-    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
-
-    if debug_no_file_logs:
-        log_helper = MultiprocLogging(utils.active_logconf_path(), console_only=True)
+def make_log_helper(console_only: bool) -> MultiprocLogging:
+    """The log helper, with the active log configuration applied to this
+    process. With `console_only` the log goes to the console, else to
+    PiFinder_data/pifinder.log. Each process reads the log configuration,
+    so without it PiFinder stops here with a message."""
+    logconf = utils.active_logconf_path()
+    try:
+        if console_only:
+            log_helper = MultiprocLogging(logconf, console_only=True)
+        else:
+            log_helper = MultiprocLogging(logconf, utils.data_dir / "pifinder.log")
         MultiprocLogging.configurer(log_helper.get_queue())
-    else:
-        log_path = utils.data_dir / "pifinder.log"
-        try:
-            log_helper = MultiprocLogging(
-                utils.active_logconf_path(),
-                log_path,
-            )
-            MultiprocLogging.configurer(log_helper.get_queue())
-        except FileNotFoundError:
-            rlogger.warning(
-                "Cannot find log configuration file, proceeding with basic configuration."
-            )
-            rlogger.warning("Logs will not be stored on disk, unless you use --log")
-            logging.getLogger("PIL.PngImagePlugin").setLevel(logging.WARNING)
-            logging.getLogger("tetra3.Tetra3").setLevel(logging.WARNING)
-            logging.getLogger("picamera2.picamera2").setLevel(logging.WARNING)
+    except FileNotFoundError as e:
+        raise SystemExit(f"Cannot read the log configuration {logconf}: {e}")
+    return log_helper
 
-    rlogger.info("Starting PiFinder ...")
-    # The device and the Nix dev shell both run Python from the Nix store.
-    if not sys.prefix.startswith("/nix/store/"):
-        rlogger.warning(
-            "Python does not come from the Nix dev shell. Start PiFinder with "
-            "./run-dev.sh (or run-dev.ps1 on Windows)."
-        )
+
+# The values of --camera and --keyboard. Each one has a module.
+CAMERA_CHOICES = ("pi", "debug", "none")
+KEYBOARD_CHOICES = ("pi", "local", "none")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    """The command-line options of PiFinder.main."""
     parser = argparse.ArgumentParser(description="eFinder")
     parser.add_argument(
         "-fh",
@@ -1400,7 +1553,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-c",
         "--camera",
-        help="Specify which camera to use: pi, asi, debug or none",
+        help="Specify which camera to use: pi, debug or none. "
+        "The default is pi, and debug with --fakehardware",
+        type=str.lower,
+        choices=CAMERA_CHOICES,
         default=None,
         required=False,
     )
@@ -1414,7 +1570,10 @@ if __name__ == "__main__":
     parser.add_argument(
         "-k",
         "--keyboard",
-        help="Specify which keyboard to use: pi, local or server",
+        help="Specify which keyboard to use: pi, local or none. With none "
+        "the keys come from the remote page of the web server only",
+        type=str.lower,
+        choices=KEYBOARD_CHOICES,
         default="pi",
         required=False,
     )
@@ -1442,18 +1601,8 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
-        "-n",
-        "--notmp",
-        help="Don't use the /dev/shm temporary directory.\
-                (usefull if not on pi)",
-        default=False,
-        action="store_true",
-        required=False,
-    )
-    parser.add_argument(
         "-x", "--verbose", help="Set logging to debug mode", action="store_true"
     )
-    parser.add_argument("-l", "--log", help="Log to file", action="store_true")
     parser.add_argument(
         "--debug-no-file-logs",
         help="Debug: log everything at DEBUG level to console only, bypassing log configuration and file output",
@@ -1466,7 +1615,8 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--profile-startup",
-        help="Profile startup performance (catalog/menu loading)",
+        help="Profile the catalog and menu loading of the startup. The "
+        "results go to PiFinder_data/startup_profile.prof and .txt",
         default=False,
         action="store_true",
         required=False,
@@ -1484,6 +1634,31 @@ if __name__ == "__main__":
         action="store_true",
         required=False,
     )
+    return parser
+
+
+if __name__ == "__main__":
+    import sys
+
+    debug_no_file_logs = "--debug-no-file-logs" in sys.argv
+    if debug_no_file_logs:
+        os.environ["PIFINDER_DEBUG_NO_FILE_LOGS"] = "1"
+
+    print("Bootstrap logging configuration ...")
+    logging.basicConfig(format="%(asctime)s BASIC %(name)s: %(levelname)s %(message)s")
+    rlogger = logging.getLogger()
+    rlogger.setLevel(logging.DEBUG if debug_no_file_logs else logging.INFO)
+
+    log_helper = make_log_helper(debug_no_file_logs)
+
+    rlogger.info("Starting PiFinder ...")
+    # The device and the Nix dev shell both run Python from the Nix store.
+    if not sys.prefix.startswith("/nix/store/"):
+        rlogger.warning(
+            "Python does not come from the Nix dev shell. Start PiFinder with "
+            "./run-dev.sh (or run-dev.ps1 on Windows)."
+        )
+    parser = build_parser()
     args = parser.parse_args()
     # add the handlers to the logger
     if args.verbose:
@@ -1553,7 +1728,7 @@ if __name__ == "__main__":
     if args.record and not display_hardware.startswith("pg_demo"):
         parser.error("--record needs --display pg_demo or pg_demo_176")
 
-    camera_type = args.camera.lower() if args.camera is not None else None
+    camera_type = args.camera
     if camera_type is None:
         camera_type = "debug" if args.fakehardware else "pi"
 
@@ -1563,17 +1738,15 @@ if __name__ == "__main__":
     elif camera_type == "debug":
         rlogger.info("using debug camera")
         from PiFinder import camera_debug as camera  # type: ignore[no-redef]
-    elif camera_type == "asi":
-        rlogger.info("using asi camera")
     else:
-        rlogger.warn("not using camera")
+        rlogger.warning("not using camera")
         from PiFinder import camera_none as camera  # type: ignore[no-redef]
 
-    if args.keyboard.lower() == "pi":
+    if args.keyboard == "pi":
         from PiFinder import keyboard_pi as keyboard
 
         rlogger.info("using pi keyboard hat")
-    elif args.keyboard.lower() == "local":
+    elif args.keyboard == "local":
         if display_hardware.startswith("pg_"):
             from PiFinder import keyboard_none as keyboard  # type: ignore[no-redef]
 
@@ -1582,7 +1755,8 @@ if __name__ == "__main__":
             from PiFinder import keyboard_local as keyboard  # type: ignore[no-redef]
 
             rlogger.info("using local keyboard")
-    elif args.keyboard.lower() == "none":
+    else:
+        # The web server always runs: its remote page gives the keys.
         from PiFinder import keyboard_none as keyboard  # type: ignore[no-redef]
 
         rlogger.warning("using no keyboard")
@@ -1611,5 +1785,8 @@ if __name__ == "__main__":
         # and flush every handler so the cause is never lost on a hard abort.
         traceback.print_exc()
         sys.stderr.flush()
+        # main() stopped the child processes that it started. The log sink
+        # writes the queued records, the traceback too, and ends.
+        log_helper.stop()
         logging.shutdown()
         os._exit(1)

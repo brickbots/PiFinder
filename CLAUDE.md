@@ -24,7 +24,9 @@ git remote set-head origin main
 
 **No tetra3 submodule on this branch.** Unlike upstream `main`, the solver
 (`cedar-solve`/Tetra3) is an ordinary uv dependency (pinned git rev in
-`python/pyproject.toml`), so worktrees need no `git submodule` step.
+`python/pyproject.toml`), so worktrees need no `git submodule` step. A new
+rev needs `uv lock` and a new source hash in `nixos/pkgs/cedar-solve-src.nix`
+(that file gives the procedure).
 
 ## Development Commands
 
@@ -72,6 +74,14 @@ closing the window stops every process it started. Do not start PiFinder with
 `uv run` or with a cedar-detect binary from another folder: `bin/` holds only
 the license.
 
+**Merge conflicts in `python/locale`:** do not resolve the `.po` and `.mo`
+files by hand. Run `python scripts/merge_translations.py` from `python/` (in
+the dev shell). It keeps the messages of both sides and compiles the `.mo`
+files, and removes a message that a merge gave twice without a conflict.
+Run it after each merge that changes `python/locale`, also with no
+conflict. Then run the unit tests: `tests/test_i18n_catalogs.py` and
+`tests/test_merge_translations.py` check the catalogs.
+
 ## Reference Documentation
 
 Before working in an area of the codebase, check whether it has reference docs:
@@ -88,7 +98,7 @@ When a `CONTEXT.md` defines a term, prefer that term over synonyms in code comme
 **Multi-Process Design:** PiFinder uses a process-based architecture where each major subsystem runs in its own process, communicating via queues and shared state objects:
 
 - **Main Process** (`main.py`) - UI event loop, menu system, user interaction
-- **Camera Process** - Image capture from various camera types (Pi, ASI, debug)
+- **Camera Process** - Image capture from various camera types (Pi, debug)
 - **Solver Process** - Plate solving using Tetra3/Cedar libraries for star pattern recognition
 - **GPS Process** - Location/time via GPSD or UBlox direct interface
 - **IMU Process** - Motion tracking with BNO055 sensor
@@ -132,7 +142,7 @@ When a `CONTEXT.md` defines a term, prefer that term over synonyms in code comme
 - Display, camera, GPS, and solver parameters
 
 **Hardware Configuration:**
-- Camera selection: Pi Camera, ASI cameras, debug mode
+- Camera selection: Pi Camera, debug mode, no camera
 - Display type: OLED vs LCD with brightness/orientation settings
 - Input method: hardware keypad, local keyboard, web interface
 - GPS receiver: GPSD daemon vs direct UBlox protocol
@@ -182,6 +192,7 @@ Tests use pytest with custom markers for different test types. The smoke tests p
 - **Type Checking:** MyPy with gradual typing adoption
 - **Code Style:** 88-character line length, double quotes, space indentation
 - **Comments:** describe what the code does now, not how it changed. No "previously / no longer / used to / moved from" — history lives in git/jj, not in comments.
+- **No position in the log:** users share the log and the diagnostics records. Log a GPS message or a location with `PiFinder/location_log.py`: `quality()` for the state and the accuracy, `log_position()` for the position (it goes to `location.log`). This applies to `print` and `console.write` too, because they go to the system journal.
 - **I18n Support:** Babel integration for multi-language UI
 
 ## NixOS Development

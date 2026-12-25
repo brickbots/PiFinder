@@ -2,6 +2,7 @@
 Unit tests for telemetry recording, replay, and the TelemetryManager facade.
 """
 
+import errno
 import json
 import queue
 import time
@@ -35,16 +36,12 @@ def _make_quat(w=1.0, x=0.0, y=0.0, z=0.0):
     return quaternion_module.quaternion(w, x, y, z)
 
 
-def _make_imu_sample(
-    quat=None, timestamp=1000.0, status=3, moving=False, gyro=None, accel=None
-):
+def _make_imu_sample(quat=None, timestamp=1000.0, status=3, moving=False):
     return ImuSample(
         quat=quat or _make_quat(),
         timestamp=timestamp,
         status=status,
         moving=moving,
-        gyro=gyro,
-        accel=accel,
     )
 
 
@@ -96,7 +93,7 @@ def _make_shared_state(location=None, dt=None):
     return ss
 
 
-_ALL_SECTIONS = ["imu", "sqm", "solve", "target", "images"]
+_ALL_SECTIONS = ["imu", "imu_raw", "sqm", "solve", "target", "images"]
 
 
 def _make_cfg(
@@ -388,6 +385,7 @@ class TestTelemetryRecorder:
             try:
                 assert rec.sections == {
                     "imu": True,
+                    "imu_raw": True,
                     "sqm": True,
                     "solve": True,
                     "target": True,
@@ -505,8 +503,6 @@ class TestTelemetryRecorder:
                         quat=_make_quat(1, 0, 0, 0),
                         moving=True,
                         status=3,
-                        gyro=(0.01, -0.02, 0.03),
-                        accel=(0.1, 0.2, -0.3),
                     )
                 )
                 assert len(rec._buffer) == 2  # header + imu
@@ -514,8 +510,6 @@ class TestTelemetryRecorder:
                 assert line["e"] == "imu"
                 assert line["q"] == [1.0, 0.0, 0.0, 0.0]
                 assert line["mv"] is True
-                assert line["gyro"] == [0.01, -0.02, 0.03]
-                assert line["accel"] == [0.1, 0.2, -0.3]
             finally:
                 rec.stop()
 
@@ -967,19 +961,16 @@ class TestTelemetryPlayer:
         result = TelemetryPlayer.event_to_imu_sample(event)
         assert result.moving is False
         assert result.status == 0
-        assert result.gyro is None
-        assert result.accel is None
 
-    def test_event_to_imu_sample_with_raw_sensors(self):
+    def test_event_to_imu_sample_of_an_old_recording(self):
+        """Old recordings have a gyro and an accel value in the event."""
         event = {
             "t": 1000.0,
             "q": [1.0, 0.0, 0.0, 0.0],
-            "gyro": [0.01, -0.02, 0.03],
-            "accel": [0.1, 0.2, -0.3],
+            "gyro": None,
+            "accel": [1, 2, 3],
         }
-        result = TelemetryPlayer.event_to_imu_sample(event)
-        assert result.gyro == (0.01, -0.02, 0.03)
-        assert result.accel == (0.1, 0.2, -0.3)
+        assert TelemetryPlayer.event_to_imu_sample(event).timestamp == 1000.0
 
 
 # ── TelemetryManager ────────────────────────────────────────────────
@@ -1035,17 +1026,16 @@ class TestTelemetryManager:
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, cq)
             try:
-                mgr.record_radio(
-                    {
-                        "sequence": 1,
-                        "captured_at": 100.0,
-                        "exposure_sec": 1.0,
-                        "background_per_pixel": 515.0,
-                        "background_mad": 28.0,
-                        "background_gradient": 12.0,
-                        "background_red": 540.0,
-                    }
-                )
+                ss.sqm_radiometer_sample.return_value = {
+                    "sequence": 1,
+                    "captured_at": 100.0,
+                    "exposure_sec": 1.0,
+                    "background_per_pixel": 515.0,
+                    "background_mad": 28.0,
+                    "background_gradient": 12.0,
+                    "background_red": 540.0,
+                }
+                mgr.record_radio()
                 event = json.loads(mgr._recorder._buffer[-1])
                 assert event["e"] == "radio"
                 assert event["red"] == 540.0
@@ -1063,19 +1053,63 @@ class TestTelemetryManager:
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, cq)
             try:
-                mgr.record_radio(
-                    {
-                        "sequence": 1,
-                        "captured_at": 100.0,
-                        "exposure_sec": 1.0,
-                        "background_per_pixel": 515.0,
-                        "background_mad": 28.0,
-                        "background_gradient": 12.0,
-                    }
-                )
+                ss.sqm_radiometer_sample.return_value = {
+                    "sequence": 1,
+                    "captured_at": 100.0,
+                    "exposure_sec": 1.0,
+                    "background_per_pixel": 515.0,
+                    "background_mad": 28.0,
+                    "background_gradient": 12.0,
+                }
+                mgr.record_radio()
                 event = json.loads(mgr._recorder._buffer[-1])
                 assert event["sqm"] is None
                 assert event["floor"] is None
+            finally:
+                mgr.stop()
+
+    def test_record_radio_reads_nothing_when_not_recording(self):
+        ss = _make_shared_state()
+        mgr = TelemetryManager(_make_cfg(), ss, queue.Queue())
+        ss.reset_mock()
+        mgr.record_radio()
+        assert ss.mock_calls == []
+
+    def test_record_radio_reads_the_sqm_only_for_a_new_sample(self, tmp_path):
+        """30 calls per second give one read of the SQM state per sample."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
+            ss = _make_shared_state()
+            ss.sqm.return_value = MagicMock(value=20.9)
+            ss.sqm_details.return_value = {"skyglow_floor": 51.5}
+            mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
+            sample = {
+                "sequence": 1,
+                "captured_at": 1000.0,
+                "background_per_pixel": 515.0,
+                "background_mad": 28.0,
+                "background_gradient": 12.0,
+            }
+            ss.sqm_radiometer_sample.return_value = sample
+            try:
+                with patch("PiFinder.telemetry.time.time") as now:
+                    for step in range(30):
+                        now.return_value = 1000.0 + step / 30
+                        mgr.record_radio()
+                    assert ss.sqm_radiometer_sample.call_count == 1
+                    assert ss.sqm_details.call_count == 1
+
+                    # A long exposure: the same sample is still the last one.
+                    now.return_value = 1002.0
+                    mgr.record_radio()
+                    assert ss.sqm_details.call_count == 1
+
+                    ss.sqm_radiometer_sample.return_value = {
+                        **sample,
+                        "sequence": 2,
+                        "captured_at": 1002.0,
+                    }
+                    mgr.record_radio()
+                    assert ss.sqm_details.call_count == 2
             finally:
                 mgr.stop()
 
@@ -1518,8 +1552,6 @@ class TestRecordReplayRoundTrip:
                 quat=_make_quat(0.5, 0.5, 0.5, 0.5),
                 moving=True,
                 status=3,
-                gyro=(0.01, -0.02, 0.03),
-                accel=(0.1, 0.2, -0.3),
             )
             rec.record_imu(original)
             rec._do_flush()
@@ -1533,5 +1565,88 @@ class TestRecordReplayRoundTrip:
             assert replayed.quat == original.quat
             assert replayed.moving is True
             assert replayed.status == 3
-            assert replayed.gyro == original.gyro
-            assert replayed.accel == original.accel
+
+
+# ── A card that takes no data ────────────────────────────────────────
+
+
+@pytest.mark.unit
+class TestWriteFailure:
+    """An error of the card ends the recording. It must not reach the
+    integrator loop, because the integrator process would stop."""
+
+    def _manager(self, directory, record=True):
+        cfg = MagicMock()
+        cfg.get_option.side_effect = {
+            "telemetry_record": record,
+            "telemetry_destination": "card",
+        }.get
+        shared_state = MagicMock()
+        shared_state.datetime.return_value = None
+        shared_state.location.return_value = None
+        shared_state.ui_state.return_value.target.return_value = None
+        console = queue.Queue()
+        with patch.object(telemetry_module, "TELEMETRY_DIR", directory):
+            manager = TelemetryManager(cfg, shared_state, console, queue.Queue())
+        return manager, console
+
+    def _full_card(self, recorder):
+        """Each write gives the error of a full card."""
+        recorder._file.close()
+        error = OSError(errno.ENOSPC, "No space left on device")
+        recorder._file = MagicMock()
+        recorder._file.writelines.side_effect = error
+        recorder._file.close.side_effect = error
+
+    def _messages(self, console):
+        return [console.get_nowait() for _ in range(console.qsize())]
+
+    def _blocked(self, tmp_path):
+        """A path below a file: no user can make a directory there."""
+        (tmp_path / "file").write_text("")
+        return tmp_path / "file" / "telemetry"
+
+    def test_recording_on_at_the_start(self, tmp_path):
+        manager, console = self._manager(self._blocked(tmp_path))
+        manager.record_solve(_make_successful_solve())
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+        assert not manager._recorder.enabled
+        manager.flush()
+        assert self._messages(console) == []
+
+    def test_recording_turned_on_in_the_menu(self, tmp_path):
+        blocked = self._blocked(tmp_path)
+        manager, console = self._manager(blocked, record=False)
+        with patch.object(telemetry_module, "TELEMETRY_DIR", blocked):
+            manager._handle_command("telemetry_record_on", None)
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+
+    def test_card_full_during_a_recording(self, tmp_path):
+        manager, console = self._manager(tmp_path)
+        recorder = manager._recorder
+        self._full_card(recorder)
+        recorder._last_flush = 0.0
+        manager.record_solve(_make_successful_solve())
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+        assert not recorder.enabled
+        manager.record_solve(_make_successful_solve())
+        manager.stop()
+
+    def test_card_full_at_the_stop(self, tmp_path):
+        manager, _console = self._manager(tmp_path)
+        self._full_card(manager._recorder)
+        manager.record_solve(_make_successful_solve())
+        manager.stop()
+        assert not manager._recorder.enabled
+
+    def test_location_file_that_cannot_be_written(self, tmp_path):
+        manager, console = self._manager(tmp_path)
+        (manager._recorder.get_session_dir() / "session.location").mkdir()
+        manager._shared_state.location.return_value = MagicMock(
+            lat=1.0, lon=2.0, altitude=3.0
+        )
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]

@@ -12,11 +12,11 @@ the branch with the migration scripts to test.
 
 | Stage | What it does |
 | --- | --- |
-| `card` | Copies the image to a 16 GB card. |
+| `card` | Copies the image to a small 16 GB card (15.2 × 10⁹ bytes). |
 | `prepare` | Adds test settings to the card (an AP name, a WiFi network, an SSH key), builds the tarball and runs `nixos_migration.sh`. |
-| `init` | Boots the migration initramfs. The card becomes btrfs. |
+| `init` | Boots the migration initramfs. The card becomes btrfs. With the scripts of Pi OS 2.6.5 and later, QEMU stops one time during the extraction, as a power loss, and the second boot must continue. |
 | `firstboot` | Checks U-Boot, then boots the migration system. First boot switches to the full system. |
-| `full` | Boots the full system and checks the settings that the move carries over, for example the WiFi networks. |
+| `full` | Boots the full system with fake hardware. The PiFinder app must start, and the boot watchdog must confirm the system. Then it checks the settings that the move carries over, for example the WiFi networks, and that the WiFi repair ran. |
 | `packs` | Boots again and checks that the kept catalog images become data packs. |
 
 It takes about 3 hours and needs about 40 GB of free space. Snapshots after

@@ -54,7 +54,8 @@ logger = logging.getLogger("SharedState.Snapshot")
 BLOCK_NAME = "pifinder_state"
 
 # Maximum pickle size per slot, in bytes. A solution with 30 matched stars
-# pickles to about 2.4 KB; SQM details are a dict with tens of keys.
+# pickles to about 2.4 KB. SQM details are a dict with tens of keys and the
+# rolling windows of the SQM trackers, more than 16 KB.
 SLOT_SIZES: Dict[str, int] = {
     "power_state": 256,
     "solution": 16384,
@@ -62,7 +63,7 @@ SLOT_SIZES: Dict[str, int] = {
     "location": 4096,
     "datetime": 1024,
     "sqm": 4096,
-    "sqm_details": 16384,
+    "sqm_details": 65536,
     "battery": 4096,
     "hardware": 4096,
     "sats": 1024,

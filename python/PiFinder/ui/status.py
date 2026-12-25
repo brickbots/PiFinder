@@ -10,6 +10,8 @@ import time
 from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder import calc_utils
+from PiFinder import card_health
+from PiFinder.types.hardware import CHECK_FAULT, CHECK_OK
 from PiFinder import utils
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll, SpaceCalculatorFixed
 from PiFinder.ui.layout import rows_below_titlebar
@@ -52,6 +54,37 @@ def _format_gps_comms(comms) -> str:
     return f"{name} {age}"
 
 
+def _card_rows(health: card_health.CardHealth) -> dict:
+    """The CARD rows from the health of the card (ADR 0058).
+
+    CARD has the verdict, with RO for a card that is read-only. CARD ERR has
+    0, or each error counter that is not 0 with its first letter (w, r, f,
+    c, g). CARD FREE has the free space.
+    """
+    verdict = health.verdict
+    if health.read_only:
+        verdict += " RO"
+    if health.errors is None:
+        errors = "--"
+    else:
+        counted = [
+            f"{name[0]}{count}" for name, count in health.errors.items() if count
+        ]
+        errors = " ".join(counted) or "0"
+    if health.free is None:
+        free = "--"
+    else:
+        free = card_health.format_size(health.free, short=True)
+    return {"CARD": verdict, "CARD ERR": errors, "CARD FREE": free}
+
+
+def _charger_row(hardware) -> str:
+    """The BATT row: the startup check of the battery charger. An absent
+    charger (rev3, or rev4 without a battery) shows "--"."""
+    check = hardware.charger_check if hardware else None
+    return check if check in (CHECK_OK, CHECK_FAULT) else "--"
+
+
 class UIStatus(UIModule):
     """
     Displays various status information
@@ -84,9 +117,14 @@ class UIStatus(UIModule):
             "LCL TM": "--",
             "UTC TM": "--",
             "CPU TMP": "--",
+            "BATT": "--",
+            "CARD": "--",
+            "CARD ERR": "--",
+            "CARD FREE": "--",
         }
 
         self.last_temp_time = None
+        self.last_card_time = None
         self.last_IP_time = None
         self.net = sys_utils.Network()
         self.text_layout = TextLayouter(
@@ -148,9 +186,16 @@ class UIStatus(UIModule):
                     f"{solution.Az: >6.2f}/{solution.Alt: >6.2f}"
                 )
 
+        hardware = self.snapshot.hardware()
+        self.status_dict["BATT"] = _charger_row(hardware)
         imu = self.snapshot.imu()
         # IMU Status & reading
-        if imu:
+        if hardware and not hardware.imu_usable:
+            # The startup check found no IMU or a bad one: no readings.
+            self.status_dict["IMU"] = hardware.imu_check
+            self.status_dict["IMU qw,qx"] = "--"
+            self.status_dict["IMU qy,qz"] = "--"
+        elif imu:
             if imu.quat is not None:
                 if imu.moving:
                     mtext = "Moving"
@@ -197,6 +242,10 @@ class UIStatus(UIModule):
                 self.status_dict["CPU TMP"] = f"{raw_temp / 1000: >13.1f}"
             except FileNotFoundError:
                 self.status_dict["CPU TMP"] = "Error"
+
+        if self.last_card_time is None or now_mono - self.last_card_time > 10:
+            self.last_card_time = now_mono
+            self.status_dict.update(_card_rows(card_health.read()))
 
         if self.last_IP_time is None or now_mono - self.last_IP_time > 20:
             self.last_IP_time = now_mono

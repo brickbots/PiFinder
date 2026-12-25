@@ -67,6 +67,7 @@
       ./nixos/networking.nix
       ./nixos/services.nix
       ./nixos/time.nix
+      ./nixos/telemetry.nix
       ./nixos/python-env.nix
       ./nixos/migration.nix
       ./nixos/packs.nix
@@ -503,6 +504,20 @@
       '';
     };
 
+    # A VM test on x86_64 that runs the app with its own Python environment.
+    appVmTest = test: let
+      pkgs = import nixpkgs {
+        system = "x86_64-linux";
+        overlays = [ (import ./nixos/libcamera-overlay.nix) ];
+      };
+      pyPkgs = import ./nixos/pkgs/uv-python.nix {
+        inherit pkgs pyproject-nix uv2nix pyproject-build-systems;
+      };
+    in pkgs.testers.runNixOSTest (import test {
+      inherit pkgs;
+      inherit (pyPkgs) pifinderEnv;
+    });
+
     # The data packs (ADR 0040): one per JSON shard list in nixos/pkgs/packs.
     # Not in any system closure.
     dataPacks = let
@@ -568,6 +583,9 @@
     };
 
     packages.x86_64-linux.pifinder-kernel-cross = pifinderCrossKernel;
+    # VM test of the telemetry upload.
+    checks.x86_64-linux.telemetry-log =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/telemetry-log/test.nix;
 
     # VM test of the GPS time path (gpsd -> chrony -> system clock).
     checks.x86_64-linux.chrony-gps =
@@ -575,9 +593,14 @@
     # VM test of the space guard that frees a full SD card at boot.
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
+    # VM test of the full app with fake hardware. No workflow runs it.
+    checks.x86_64-linux.app-smoke = appVmTest ./nixos/tests/app-smoke/test.nix;
+    # VM test of the card health verdict on a real btrfs file system (ADR 0058).
+    checks.x86_64-linux.card-health =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/card-health/test.nix;
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
-      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/packs/test.nix;
+      appVmTest ./nixos/tests/packs/test.nix;
     # VM test of the camera switch scripts with fake systems.
     checks.x86_64-linux.camera-switch =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;
@@ -591,6 +614,15 @@
     # The WiFi repair with 1000 random networks through the 2.6.4 converter.
     checks.x86_64-linux.migration-wifi-random =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;
+    # The WiFi repair with each source of the Pi OS files, and an old ext4
+    # image that has wrong checksums.
+    checks.x86_64-linux.migration-wifi-sources =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/sources.nix;
+
+    # The Pi OS initramfs script that converts a card, with a power loss at
+    # each step.
+    checks.x86_64-linux.migration-init =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-init/test.nix;
 
     devShells = {
       x86_64-linux.default = mkDevShell { system = "x86_64-linux"; };

@@ -1,5 +1,4 @@
 import io
-import json
 import logging
 import time
 import uuid
@@ -14,11 +13,13 @@ import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
 from PiFinder import diagnostics
+from PiFinder import telemetry_remote
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
+from PiFinder import web_observations
 from PiFinder.equipment import (
     EYEPIECE_LIMITS,
     MOUNT_TYPES,
@@ -29,6 +30,7 @@ from PiFinder.equipment import (
     format_measurement,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder.location_log import log_position
 from PiFinder.multiproclogging import MultiprocLogging
 
 from flask import Flask, request, jsonify, send_file, redirect, session, make_response
@@ -497,12 +499,6 @@ class Server:
         def gps_page():
             self.update_gps()
             show_new_form = request.args.get("add_new", 0)
-            logger.debug(
-                "/gps: %f, %f, %f ",
-                self.lat or 0.0,
-                self.lon or 0.0,
-                self.altitude or 0.0,
-            )
 
             return app.jinja_env.get_template("gps.html").render(
                 title=_("GPS"),
@@ -548,9 +544,7 @@ class Server:
             gps_lock(latitude, longitude, height)
             if datetime_utc is not None:
                 time_lock(datetime_utc)
-            logger.debug(
-                "GPS update: %s, %s, %s, %s, %s", lat, lon, altitude, date_req, time_req
-            )
+            logger.debug("GPS update: %s, %s", date_req, time_req)
             time.sleep(1)  # give the gps thread a chance to update
             return redirect("/")
 
@@ -759,8 +753,7 @@ class Server:
             new_passwordb = request.form.get("new_passwordb")
 
             if new_passworda == "" or current_password == "" or new_passwordb == "":
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"),
+                return render_tools(
                     error_message=_("You must fill in all password fields"),
                 )
 
@@ -768,17 +761,11 @@ class Server:
                 if sys_utils.change_password(
                     "pifinder", current_password, new_passworda
                 ):
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), status_message=_("Password Changed")
-                    )
+                    return render_tools(status_message=_("Password Changed"))
                 else:
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), error_message=_("Incorrect current password")
-                    )
+                    return render_tools(error_message=_("Incorrect current password"))
             else:
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"), error_message=_("New passwords do not match")
-                )
+                return render_tools(error_message=_("New passwords do not match"))
 
         @app.route("/system/restart")
         @auth_required
@@ -1122,65 +1109,150 @@ class Server:
                 ),
             )
 
+        def _tsv_response(observations, filename):
+            response = make_response(observations)
+            response.headers["Content-Disposition"] = f"attachment; filename={filename}"
+            response.headers["Content-Type"] = "text/tsv"
+            return response
+
         @app.route("/observations")
         @auth_required
-        def obs_sessions():
+        def obs_nights():
             obs_db = ObservationsDatabase()
             if request.args.get("download", 0) == "1":
-                # Download all as TSV
-                observations = obs_db.observations_as_tsv()
+                return _tsv_response(obs_db.observations_as_tsv(), "observations.tsv")
 
-                response = make_response(observations)
-                response.headers["Content-Disposition"] = (
-                    "attachment; filename=observations.tsv"
-                )
-                response.headers["Content-Type"] = "text/tsv"
-                return response
+            nights = obs_db.get_nights()
+            for night in nights:
+                logs = obs_db.get_logs_by_night(night["night_key"])
+                night["ticks"] = web_observations.strip_ticks(night, logs)
+                night["hour_marks"] = web_observations.hour_marks(night)
 
-            # regular html page of sessions
-            sessions = obs_db.get_sessions()
-            metadata = {
-                "sess_count": len(sessions),
-                "object_count": sum(x["observations"] for x in sessions),
-                "total_duration": sum(x["duration"] for x in sessions),
-            }
-            return app.jinja_env.get_template("obs_sessions.html").render(
-                title=_("Observations"), sessions=sessions, metadata=metadata
+            return app.jinja_env.get_template("obs_nights.html").render(
+                title=_("Observations"),
+                nights=nights,
+                metadata=web_observations.night_summary(nights),
             )
+
+        @app.route("/observations/night/<night_key>")
+        @auth_required
+        def obs_night(night_key):
+            obs_db = ObservationsDatabase()
+            if request.args.get("download", 0) == "1":
+                return _tsv_response(
+                    obs_db.observations_as_tsv(night_key=night_key),
+                    f"observations_{night_key}.tsv",
+                )
+
+            logs = obs_db.get_logs_by_night(night_key)
+            night = next(
+                (n for n in obs_db.get_nights() if n["night_key"] == night_key),
+                None,
+            )
+            if night is None:
+                return redirect("/observations")
+
+            night["ticks"] = web_observations.strip_ticks(night, logs)
+            night["hour_marks"] = web_observations.hour_marks(night)
+            return app.jinja_env.get_template("obs_night_log.html").render(
+                title=_("Observing Night"),
+                night=night,
+                objects=web_observations.decorate_logs(logs),
+            )
+
+        @app.route("/observations/uncertain")
+        @auth_required
+        def obs_uncertain():
+            obs_db = ObservationsDatabase()
+            return app.jinja_env.get_template("obs_uncertain.html").render(
+                title=_("Uncertain times"),
+                objects=web_observations.decorate_logs(obs_db.get_uncertain_logs()),
+                date_format=web_observations.FORM_DATE_FORMAT,
+                time_format=web_observations.FORM_TIME_FORMAT,
+                error=request.args.get("error"),
+            )
+
+        @app.route("/observations/log/<int:observation_id>/time", methods=["POST"])
+        @auth_required
+        def obs_set_time(observation_id):
+            obs_db = ObservationsDatabase()
+            log = obs_db.get_log(observation_id)
+            if log is None:
+                return redirect("/observations/uncertain")
+            epoch = web_observations.form_epoch(
+                request.form.get("date", ""),
+                request.form.get("time", ""),
+                log["timezone"],
+            )
+            if epoch is None:
+                return redirect(f"/observations/uncertain?error={observation_id}")
+            obs_db.set_observation_time(observation_id, epoch)
+            return redirect("/observations/uncertain")
+
+        @app.route("/observations/object/<catalog>/<int:sequence>")
+        @auth_required
+        def obs_object(catalog, sequence):
+            obs_db = ObservationsDatabase()
+            lookup = web_observations.ObjectLookup()
+            obj = lookup.composite(catalog, sequence)
+            if obj is None:
+                # A listing whose catalog is no longer installed: the log
+                # entries survive, the object behind them doesn't.
+                return redirect("/observations")
+
+            return app.jinja_env.get_template("obs_object.html").render(
+                title=obj.display_name,
+                object=obj,
+                listings=lookup.other_listings(obj),
+                logs=web_observations.decorate_logs(obs_db.get_object_history(obj)),
+                has_image=web_observations.poss_image_path(obj) is not None,
+            )
+
+        @app.route("/observations/object/<catalog>/<int:sequence>/image.jpg")
+        @auth_required
+        def obs_object_image(catalog, sequence):
+            obj = web_observations.ObjectLookup().composite(catalog, sequence)
+            path = None if obj is None else web_observations.poss_image_path(obj)
+            if path is None:
+                return "", 404
+            return send_file(path, mimetype="image/jpeg")
 
         @app.route("/observations/<session_id>")
         @auth_required
         def obs_session(session_id):
             obs_db = ObservationsDatabase()
             if request.args.get("download", 0) == "1":
-                # Download all as TSV
-                observations = obs_db.observations_as_tsv(session_id)
-
-                response = make_response(observations)
-                response.headers["Content-Disposition"] = (
-                    f"attachment; filename=observations_{session_id}.tsv"
+                return _tsv_response(
+                    obs_db.observations_as_tsv(session_id),
+                    f"observations_{session_id}.tsv",
                 )
-                response.headers["Content-Type"] = "text/tsv"
-                return response
 
-            session = obs_db.get_sessions(session_id)[0]
-            objects = obs_db.get_logs_by_session(session_id)
-            ret_objects = []
-            for obj in objects:
-                obj_ = dict(obj)
-                obj_notes = json.loads(obj_["notes"])
-                obj_["notes"] = "<br>".join(
-                    [f"{key}: {value}" for key, value in obj_notes.items()]
-                )
-                ret_objects.append(obj_)
-            return app.jinja_env.get_template("obs_session_log.html").render(
-                title=_("Session Log"), session=session, objects=ret_objects
-            )
+            # Sessions are software runs, not nights; a link to one lands on
+            # the night it was part of.
+            night_key = obs_db.night_key_for_session(session_id)
+            if night_key is None:
+                return redirect("/observations")
+            return redirect(f"/observations/night/{night_key}")
 
         @app.route("/tools")
         @auth_required
         def tools():
-            return app.jinja_env.get_template("tools.html").render(title=_("Tools"))
+            return render_tools()
+
+        def render_tools(**messages):
+            return app.jinja_env.get_template("tools.html").render(
+                title=_("Tools"),
+                telemetry_server=telemetry_remote.server_address() or "",
+                **messages,
+            )
+
+        @app.route("/tools/telemetry_server", methods=["POST"])
+        @auth_required
+        def tools_telemetry_server():
+            address = request.form.get("telemetry_server", "")
+            if telemetry_remote.set_server_address(address):
+                return render_tools(status_message=_("Telemetry server saved"))
+            return render_tools(error_message=_("Telemetry server not saved"))
 
         @app.route("/logs")
         @auth_required
@@ -1568,12 +1640,12 @@ class Server:
                 },
             )
             self.gps_queue.put(msg)
-            logger.debug("Putting location msg on gps_queue: {msg}")
+            log_position(logger, logging.DEBUG, "Location from the web", msg[1])
 
         def time_lock(time=timez.local_now()):
             msg = ("time", time)
             self.gps_queue.put(msg)
-            logger.debug("Putting time msg on gps_queue: {msg}")
+            logger.debug("Time from the web: %s", time)
 
         # Store the app reference for running
         self.app = app
