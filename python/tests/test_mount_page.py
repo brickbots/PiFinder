@@ -1,6 +1,7 @@
 """The mount page of Object Details (ui/mount_page.py)."""
 
 import builtins
+import dataclasses
 import datetime
 import gettext
 import time
@@ -547,6 +548,35 @@ def _translated(lang, word):
         return word
     locale = Path(mount_page.__file__).parent.parent.parent / "locale"
     return gettext.translation("messages", str(locale), [lang]).gettext(word)
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize(
+    "text,distance", [("Off target", 0.2), ("No plate solve", None)]
+)
+def test_a_refine_stop_shows_the_reason_and_the_retry_key(
+    display, text, distance, lang, monkeypatch
+):
+    """The line shows the retry key complete in each language, before the
+    step."""
+    d = get_display(display)
+    fonts = _fonts(d, lang)
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    retry = _translated(lang, "5 try again")
+    monkeypatch.setattr(builtins, "_", lambda word: _translated(lang, word))
+    status = dataclasses.replace(
+        _status("MOUNT_TRACKING", _translated(lang, text), distance),
+        refine_stopped=True,
+        slew_rate="Half-Max",
+    )
+    band, shown, rest, detail, _live, _connected = band_texts(
+        draw, fonts, d.resX, status, NOW
+    )
+    assert shown == ("12'" if distance else "")
+    assert f"{band} {rest}".strip().upper() == status.text.upper()
+    assert detail.strip().startswith(retry)
+    assert draw.textlength(rest + retry, font=fonts.small.font) <= d.resX
 
 
 @pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
