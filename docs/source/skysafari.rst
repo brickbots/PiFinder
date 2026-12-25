@@ -118,9 +118,9 @@ Troubleshooting
 ---------------
 
 **SkySafari won't connect, or the connection keeps dropping.**
-The usual cause is your phone or tablet leaving the ``PiFinderAP`` network.  That network has
+The usual cause is your phone or tablet leaving the PiFinder's WiFi network.  That network has
 no internet access, so many phones and tablets switch back to cellular or a home network in
-the background.  This breaks the link.  Select ``PiFinderAP`` again in your WiFi settings, and
+the background.  This breaks the link.  Select the PiFinder's network again in your WiFi settings, and
 turn off any "smart network switching" or "auto-switch to mobile data" option.
 
 **``pifinder.local`` doesn't resolve.**

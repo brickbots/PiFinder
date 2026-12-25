@@ -83,6 +83,9 @@ class KeyPad:
 
 
 class UITextEntry(UIModule):
+    # Help is reached from the marking menu, which only search mode has.
+    __help_name__ = "search"
+
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
 
@@ -423,7 +426,7 @@ class UITextEntry(UIModule):
 
         # Set title based on mode (will be drawn by screen_update())
         if self.text_entry_mode:
-            self.title = _("Enter Location Name:")
+            self.title = self.item_definition.get("title", _("Enter Location Name:"))
         else:
             self.title = _("Search")
             self.draw_search_result_len()

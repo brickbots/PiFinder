@@ -22,7 +22,11 @@
                 <input value="" id="password" type="password" name="password">
                 <label for="password">{{ _('Password') }}</label>
                     <span class="helper-text">
+                        {% if default_password_hint %}
                         {{ _('Note: The default password is') }} <i><b>solveit</b></i>  {{ _('You can change this using the Tool menu option') }}
+                        {% else %}
+                        {{ _('The PiFinder shows the password: Start > Web Login') }}
+                        {% endif %}
                     </span>
             </div>
         </div>

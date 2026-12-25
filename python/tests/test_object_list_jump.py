@@ -9,7 +9,8 @@ import types
 import pytest
 
 from PiFinder.composite_object import CompositeObject
-from PiFinder.ui.object_list import CatalogSequence, UIObjectList
+from PiFinder.object_sequence import ObjectSequence
+from PiFinder.ui.object_list import CatalogSequence, UIObjectList, _largest_sequence
 
 
 def _list(*sequences):
@@ -57,3 +58,26 @@ def test_a_leading_zero_opens_no_input():
     _type(object_list, "0")
     assert not object_list.jump_input_display
     assert object_list.jumped == []
+
+
+@pytest.mark.unit
+def test_an_object_sequence_gives_its_width_without_building_objects(monkeypatch):
+    # A full catalog is an ObjectSequence. Iterating it builds one object per
+    # listing, which took seconds; the width must come from its column.
+    object_list = _list(677, 91262, 118322)
+    object_list._menu_items_sorted = ObjectSequence.from_objects(
+        object_list._menu_items_sorted
+    )
+
+    def no_iteration(self):
+        raise AssertionError("key_number iterated the whole list")
+
+    monkeypatch.setattr(ObjectSequence, "__iter__", no_iteration)
+    _type(object_list, "118322")
+    assert object_list.jumped[-1] == 118322
+
+
+@pytest.mark.unit
+def test_the_largest_sequence_of_an_empty_list_is_zero():
+    assert _largest_sequence([]) == 0
+    assert _largest_sequence(ObjectSequence.from_objects([])) == 0

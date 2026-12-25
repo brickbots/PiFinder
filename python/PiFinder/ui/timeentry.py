@@ -18,8 +18,6 @@ class UITimeEntry(UIModule):
         super().__init__(*args, **kwargs)
 
         self.callback = self.item_definition.get("callback")
-        self.custom_callback = self.item_definition.get("custom_callback")
-        self._skip_callback = False
         # Initialize three empty boxes for hours, minutes, seconds
         self.boxes = ["", "", ""]
         self.current_box = 0  # Start with hours
@@ -112,14 +110,14 @@ class UITimeEntry(UIModule):
         """True when a location fix exists, so manual time has a real local zone.
 
         Manual entry is interpreted in the observer's local timezone, which we
-        only derive from a location fix; without one ``set_time`` would silently
+        only derive from a location fix; without one the entry would silently
         fall back to UTC. This screen self-gates on it (see ADR 0019): the user
-        may open it, but the entry boxes and the ``set_time`` callback stay
+        may open it, but the entry boxes and the chain to the date entry stay
         inert -- and a "set location first" notice shows -- until a fix arrives.
         The check is live, so the boxes appear the moment a fix locks while the
         screen is open, without needing to back out and re-enter.
         """
-        return bool(self.shared_state and self.shared_state.location().lock)
+        return bool(self.shared_state and self.snapshot.location().lock)
 
     def draw_local_time_note(self):
         # Add a note about local time. The time is entered in the observer's
@@ -144,7 +142,7 @@ class UITimeEntry(UIModule):
         # against (see set_location / local_datetime, ADR-0018), and the whole
         # point of this line is to tell the user which zone that is.
         if self.shared_state:
-            timezone = self.shared_state.location().timezone or "UTC"
+            timezone = self.snapshot.location().timezone or "UTC"
             self.draw.text(
                 (10, note_y),
                 timezone[:18],
@@ -237,7 +235,6 @@ class UITimeEntry(UIModule):
                 f"{self.boxes[0] or '00'}:{self.boxes[1] or '00'}"
                 f":{self.boxes[2] or '00'}"
             )
-            self._skip_callback = True
             self.remove_from_stack()
             date_item = {
                 "name": "Set Date",
@@ -255,19 +252,8 @@ class UITimeEntry(UIModule):
         if self.current_box > 0:
             self.current_box -= 1
             return False
-        self._skip_callback = True
         self.message(_("Cancelled"), 1)
         return True
-
-    def inactive(self):
-        """Called when the module is no longer the active module"""
-        if self._skip_callback or not self._location_locked():
-            # Gated (no location fix) or an explicit cancel: never fire set_time,
-            # which would interpret the entry against a bogus (UTC) zone.
-            return
-        if self.custom_callback:
-            time_str = f"{self.boxes[0] or '00'}:{self.boxes[1] or '00'}:{self.boxes[2] or '00'}"
-            self.custom_callback(self, time_str)
 
     def update(self, force=False):
         if not self._location_locked():
@@ -283,7 +269,7 @@ class UITimeEntry(UIModule):
             self.draw_legend(separator_y)
 
         if self.shared_state:
-            self.shared_state.set_screen(self.screen)
+            self.publish_screen(self.shared_state, self.screen)
         return self.screen_update()
 
     def serialize_ui_state(self) -> dict:
