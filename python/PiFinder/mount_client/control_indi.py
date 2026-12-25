@@ -139,11 +139,24 @@ PORT_BUSY_WAIT_S = 120.0
 # so a CONNECT goes to the driver about every 8 s.
 PORT_BUSY_RETRY_S = 5.0
 # Switches that are on when the driver reports an alt-az mount: the
-# standard INDI mount type, and the mount type of the OnStep driver.
+# standard INDI mount type, and the mount type of some LX200 drivers.
 ALTAZ_SWITCHES = (
     ("TELESCOPE_MOUNT_TYPE", "ALTAZ"),
     ("MOUNT_TYPE", "MOUNT_TYPE_ALTAZ"),
 )
+# The OnStep driver of INDI 2.2.0 never sets TELESCOPE_MOUNT_TYPE, so that
+# is EQ_GEM for each mount. The type is in this status text.
+ONSTEP_DRIVER = "indi_lx200_OnStep"
+ONSTEP_TYPE_TEXT = ("OnStep Status", "Mount Type")
+ONSTEP_TYPES = {
+    "AltAZ Mount": "ALTAZ",
+    "Fork Alt Mount": "ALTAZ",
+    "Fork Mount": "EQ_FORK",
+    "German Equatorial Mount": "EQ_GEM",
+    "German Mount": "EQ_GEM",
+}
+# Time for the OnStep driver to read its first status after the connection.
+ONSTEP_TYPE_WAIT_S = 5.0
 # Time for the driver to define GEOGRAPHIC_COORD after the connection. The
 # telescope simulator defines it a moment after EQUATORIAL_EOD_COORD.
 LOCATION_PROPERTY_WAIT_S = 5.0
@@ -1034,6 +1047,12 @@ class MountControlIndi(MountControlBase):
         if self._wait_property("GEOGRAPHIC_COORD", LOCATION_PROPERTY_WAIT_S) is None:
             logger.warning("Mount has no GEOGRAPHIC_COORD")
         self._wait_property("TIME_UTC", TIME_PROPERTY_WAIT_S)
+        # The first solve after the connection goes into the point model. With
+        # the wrong mount type it would replace the stored model.
+        if model.driver == ONSTEP_DRIVER and not self._wait(
+            lambda: self._onstep_type() != "", ONSTEP_TYPE_WAIT_S
+        ):
+            logger.warning("Mount has no OnStep mount type")
         self._stop_active_motion_switches()
         # A new connection: the driver can have any location and time.
         self._last_synced_location = None
@@ -1492,9 +1511,12 @@ class MountControlIndi(MountControlBase):
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
     def is_altaz(self) -> bool:
-        """True for an alt-az mount: the driver reports it (ALTAZ_SWITCHES),
-        or the model label says so, for a driver without a mount type
-        property."""
+        """True for an alt-az mount: the driver reports it (ONSTEP_TYPES,
+        ALTAZ_SWITCHES), or the model label says so, for a driver without a
+        mount type property."""
+        onstep_type = self._onstep_type()
+        if onstep_type:
+            return onstep_type == "ALTAZ"
         if self.device is not None and any(
             self._switch_on(name, element) for name, element in ALTAZ_SWITCHES
         ):
@@ -2044,16 +2066,18 @@ class MountControlIndi(MountControlBase):
         baud, _label = self._switch_label("DEVICE_BAUD_RATE")
         return "serial", port, baud
 
+    def _onstep_type(self) -> str:
+        """The mount type from the status text of the OnStep driver, or ""
+        before the first status and for another driver."""
+        return ONSTEP_TYPES.get(self._text(*ONSTEP_TYPE_TEXT), "")
+
     def _mount_type(self) -> str:
-        """The mount type from TELESCOPE_MOUNT_TYPE: "altaz" or
-        "equatorial". Without it, "altaz" for a model label that says so,
-        else ""."""
-        element, _label = self._switch_label("TELESCOPE_MOUNT_TYPE")
-        if element == "ALTAZ":
+        """The mount type for the status page: "altaz" (is_altaz),
+        "equatorial" when the driver reports it, else ""."""
+        if self.is_altaz():
             return "altaz"
-        if element in EQUATORIAL_TYPES:
-            return "equatorial"
-        return "altaz" if ALTAZ_LABEL.search(self.model_label) else ""
+        element, _label = self._switch_label("TELESCOPE_MOUNT_TYPE")
+        return "equatorial" if element in EQUATORIAL_TYPES else ""
 
     def mount_info(self) -> MountInfo:
         """The base details and the values of the driver, all from the
@@ -2166,7 +2190,9 @@ class MountControlIndi(MountControlBase):
             return ""
         if self.is_altaz():
             return "ALTAZ"
-        if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
+        if self._onstep_type() == "EQ_FORK" or self._switch_on(
+            "TELESCOPE_MOUNT_TYPE", "EQ_FORK"
+        ):
             return "EQ_FORK"
         return "EQ_GEM"
 
