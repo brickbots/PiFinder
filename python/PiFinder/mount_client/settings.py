@@ -99,9 +99,9 @@ class MountSettings:
     the plate solves and adds it to each goto, so a pointing model in the
     mount (for example TPoint) does not change. ``pointing_model`` is
     MODEL_OFF, MODEL_PIFINDER or MODEL_MOUNT. With MOUNT, PiFinder builds the
-    model inside the mount, and then does not sync it. With PIFINDER, PiFinder corrects each
-    goto for the tilt and the cone error of the mount, and never syncs the
-    mount.
+    model inside the mount, and then does not sync it. With PIFINDER, PiFinder
+    corrects each goto for the tilt and the cone error of the mount. It then
+    syncs only an alt-az mount, one time, when its zero points are far off.
     """
 
     enabled: bool = False
@@ -130,7 +130,8 @@ class MountSettings:
     @property
     def sync_used(self) -> bool:
         """False with a point model: a sync changes the zero points of the
-        mount, so PiFinder never syncs it then, for each value of ``sync``."""
+        mount, so PiFinder does not sync it to the solves then, for each
+        value of ``sync``."""
         return self.pointing_model == MODEL_OFF
 
     @property
