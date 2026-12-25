@@ -644,6 +644,21 @@ def test_drift_rates_start_from_sidereal_after_a_goto(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+def test_the_mount_takes_a_zero_point_sync(indi: int) -> None:
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        assert mount.move_mount_to_target(30.0, 20.0)
+        assert _wait(lambda: mount.target_reached, 60)
+        assert mount.sync_zero_points(50.0, 24.0)
+        time.sleep(2.0)
+        assert mount.current_ra == pytest.approx(50.0, abs=0.1)
+        assert mount.current_dec == pytest.approx(24.0, abs=0.1)
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 def test_sync_reply_does_not_end_the_next_goto(indi: int) -> None:
     """The driver confirms a sync with state Ok. When that reply comes after
     the next goto was sent, the goto must still run to its end."""

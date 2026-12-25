@@ -7210,13 +7210,13 @@ msgid ""
 "PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
 "the mount. Mount: the mount does this with its own model (OnStep). Start "
 "Build model in the Mount Control menu of the PiFinder to measure the "
-"errors. With a point model, PiFinder does not sync the mount."
+"errors. With a point model, the Mount sync setting is not used."
 msgstr ""
 "PiFinder: PiFinder korrigiert jedes GoTo für die Neigung und den "
 "Konusfehler der Montierung. Montierung: Die Montierung macht das mit "
 "ihrem eigenen Modell (OnStep). Starten Sie Modell erstellen im Menü "
 "Teleskopsteuerung des PiFinder, um die Fehler zu messen. Mit einem "
-"Pointing-Modell synchronisiert PiFinder die Montierung nicht."
+"Pointing-Modell wird die Einstellung Sync Montierung nicht verwendet."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
