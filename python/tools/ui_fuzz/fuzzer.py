@@ -77,8 +77,17 @@ ENTRY_PHRASES += [
 ]
 # Key lists for one screen class. The SQM calibration takes one frame for
 # each key press: SQUARE twice starts it, 22 presses take the 10 bias and
-# 10 dark frames, "0" skips the sky frames, SQUARE closes the result.
+# 10 dark frames, "0" skips the sky frames, SQUARE closes the result. The
+# phrases with a mount do the whole task of the screen with the simulated
+# mount: a goto, the polar alignment, a build of the point model.
 SCREEN_PHRASES = {
+    "UIObjectDetails": [["@MOUNT_ON", "5", "@MOUNT_DONE", "2", "8", "0"]],
+    "UIPolarAlign": [
+        # 5 goes to a start position, SQUARE takes the first point there.
+        ["@MOUNT_ON", "SQUARE", "5", "@MOUNT_DONE", "SQUARE"]
+        + ["@MOUNT_DONE", "UP"] * 6,
+    ],
+    "UIPointModel": [["@MOUNT_ON", "SQUARE", "UP", "@MOUNT_DONE", "SQUARE"]],
     "UISQMCalibration": [
         ["SQUARE", "SQUARE", *["UP"] * 22, "0", "UP", "UP", "SQUARE"],
     ],
@@ -126,6 +135,14 @@ EVENT_SWEEP = [
     "@CAMERA_OK",
     "@BATTERY_CHARGING",
     "DOWN",
+    "@MOUNT_ON",
+    "SQUARE",
+    "@MOUNT_FAULT",
+    "@MOUNT_ON",
+    "SQUARE",
+    "@MOUNT_DONE",
+    "@MOUNT_LOST",
+    "UP",
     "@PUSH_OBJECT",
 ]
 assert set(EVENTS) <= set(EVENT_SWEEP)
@@ -571,7 +588,7 @@ def write_findings(findings: dict[str, Finding], out_dir: Path) -> list[Path]:
         ]
         if any(key.startswith("@") for key in finding.case.keys):
             header.append(
-                "# The #@ lines are events (GPS, solve, camera, battery). Only "
+                "# The #@ lines are events (GPS, solve, camera, battery, mount). Only "
                 "the fuzzer replays them: python -m tools.ui_fuzz --replay <file>"
             )
         if failure.kind == "stuck":
