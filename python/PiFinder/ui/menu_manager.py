@@ -106,6 +106,10 @@ def dyn_menu_equipment(cfg):
     equipment_menu_item["items"] = [telescope_menu, eyepiece_menu]
 
 
+# The most screens in the stack. LEFT goes back one screen at a time.
+MAX_SCREENS = 25
+
+
 class MenuManager:
     def __init__(
         self,
@@ -219,12 +223,23 @@ class MenuManager:
             if item.get("stateful", False):
                 item["state"] = self.stack[-1]
 
+        self._limit_stack()
         self.stack[-1].active()
         if len(self.stack) > 1:
             self._stack_anim_counter = time.time() + self.config_object.get_option(
                 "menu_anim_speed", 0
             )
             self._stack_anim_direction = -1
+
+    def _limit_stack(self) -> None:
+        """Removes the oldest screens above the main menu when there are
+        more than MAX_SCREENS. Some keys open a screen from each screen (long
+        RIGHT opens the last object), so the stack has no other limit."""
+        while len(self.stack) > MAX_SCREENS:
+            oldest = self.stack.pop(1)
+            # A stateful screen can be in the stack more than one time.
+            if oldest not in self.stack:
+                oldest.inactive()
 
     def message(self, message: str, timeout: float) -> None:
         self.stack[-1].message(message, timeout)
