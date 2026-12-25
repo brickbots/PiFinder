@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from PiFinder.ui.menu_manager import MenuManager
+from PiFinder.ui.menu_manager import MAX_SCREENS, MenuManager
 
 pytestmark = pytest.mark.unit
 
@@ -21,7 +21,7 @@ def _menu_manager(depth: int) -> MenuManager:
     menu_manager.marking_menu_stack = []
     menu_manager.config_object = MagicMock()
     menu_manager.config_object.get_option.return_value = 0
-    menu_manager._stack_anim_counter = 0
+    menu_manager._stack_anim_end = 0
     return menu_manager
 
 
@@ -85,3 +85,45 @@ def test_a_new_screen_ends_the_arrow_hold_of_the_screen_below():
     assert menu_manager.stack[-1] is new_screen
     menu_manager.arrow_hold_end()
     new_screen.arrow_hold_end.assert_called_once()
+
+
+def test_a_full_stack_drops_the_oldest_screen_above_the_main_menu():
+    menu_manager = _menu_manager(MAX_SCREENS)
+    root, oldest, *others = menu_manager.stack
+    new = MagicMock(name="new")
+
+    menu_manager.add_to_stack({"state": new})
+
+    assert menu_manager.stack == [root, *others, new]
+    oldest.inactive.assert_called_once()
+    root.inactive.assert_not_called()
+    new.active.assert_called_once()
+    new.inactive.assert_not_called()
+
+
+def test_a_dropped_screen_that_is_also_on_top_stays_active():
+    menu_manager = _menu_manager(MAX_SCREENS)
+    chart = menu_manager.stack[1]
+
+    menu_manager.add_to_stack({"state": chart})
+
+    assert menu_manager.stack[-1] is chart
+    chart.inactive.assert_not_called()
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_animation_survives_a_change_of_its_setting(direction):
+    menu_manager = _menu_manager(2)
+    menu_manager.marking_menu_stack = []
+    menu_manager.display_class = MagicMock(resolution=(128, 128))
+    menu_manager._stack_top_image = MagicMock()
+    menu_manager.update_screen = MagicMock()
+    menu_manager.config_object.get_option.return_value = 60
+    menu_manager._start_animation(direction)
+    menu_manager.config_object.get_option.return_value = 0  # Off
+
+    menu_manager.update()
+
+    bottom = menu_manager.stack[-1 if direction == 1 else -2].screen
+    (_image, (position, _y)), _kwargs = bottom.paste.call_args
+    assert 0 <= position <= 128
