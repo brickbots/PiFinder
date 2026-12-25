@@ -129,7 +129,8 @@ class MenuManager:
         self.catalogs = catalogs
 
         # stack switch anim stuff
-        self._stack_anim_counter: float = 0
+        self._stack_anim_end: float = 0
+        self._stack_anim_seconds: float = 0
         self._stack_anim_direction: int = 0
 
         self.stack: list[UIModule] = []
@@ -164,16 +165,20 @@ class MenuManager:
         ss.save(ss_imagepath)
         print(ss_imagepath)
 
+    def _start_animation(self, direction: int) -> None:
+        """Slides the top screen in (-1) or the removed screen out (1). The
+        length stays the same until the end, also when the setting changes."""
+        self._stack_anim_seconds = self.config_object.get_option("menu_anim_speed", 0)
+        self._stack_anim_end = time.monotonic() + self._stack_anim_seconds
+        self._stack_anim_direction = direction
+
     def remove_from_stack(self) -> None:
         if len(self.stack) > 1:
             self._stack_top_image = self.stack[-1].screen.copy()
             self.stack[-1].inactive()
             self.stack.pop()
             self.stack[-1].active()
-            self._stack_anim_counter = time.time() + self.config_object.get_option(
-                "menu_anim_speed", 0
-            )
-            self._stack_anim_direction = 1
+            self._start_animation(1)
 
     def preload_modules(self) -> None:
         """
@@ -226,10 +231,7 @@ class MenuManager:
         self._limit_stack()
         self.stack[-1].active()
         if len(self.stack) > 1:
-            self._stack_anim_counter = time.time() + self.config_object.get_option(
-                "menu_anim_speed", 0
-            )
-            self._stack_anim_direction = -1
+            self._start_animation(-1)
 
     def _limit_stack(self) -> None:
         """Removes the oldest screens above the main menu when there are
@@ -253,7 +255,7 @@ class MenuManager:
             ui_module.inactive()
         self.stack = self.stack[:depth]
         self.stack[-1].active()
-        self._stack_anim_counter = 0
+        self._stack_anim_end = 0
 
     def jump_to_label(self, label: str) -> None:
         # to prevent many recent/object UI modules
@@ -326,31 +328,18 @@ class MenuManager:
         self.stack[-1].update()
 
         # are we animating?
-        if self._stack_anim_counter > time.time():
+        remaining = self._stack_anim_end - time.monotonic()
+        if remaining > 0:
+            width = self.display_class.resolution[0]
+            top_pos = int(width * remaining / self._stack_anim_seconds)
             if self._stack_anim_direction == 1:
                 # backing out....
                 top_image = self._stack_top_image
                 bottom_image = self.stack[-1].screen
-                top_pos = int(
-                    (
-                        self.display_class.resolution[0]
-                        / self.config_object.get_option("menu_anim_speed", 0)
-                    )
-                    * (
-                        self.config_object.get_option("menu_anim_speed", 0)
-                        - (self._stack_anim_counter - time.time())
-                    )
-                )
+                top_pos = width - top_pos
             else:
                 top_image = self.stack[-1].screen
                 bottom_image = self.stack[-2].screen
-                top_pos = int(
-                    (
-                        self.display_class.resolution[0]
-                        / self.config_object.get_option("menu_anim_speed", 0)
-                    )
-                    * (self._stack_anim_counter - time.time())
-                )
             bottom_image.paste(top_image, (top_pos, 0))
 
             self.update_screen(bottom_image)
