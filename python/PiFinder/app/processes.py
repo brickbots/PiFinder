@@ -239,6 +239,7 @@ def build_process_specs(
     queues: Queues,
     shared_state: Any,
     camera_image: Callable[[], Any],
+    solve_image: Callable[[], Any],
     console: Any,
     cfg: Any,
     display_resolution: Any,
@@ -248,8 +249,9 @@ def build_process_specs(
 ) -> List[ProcessSpec]:
     """The table of the child processes, in their start order.
 
-    `camera_image` gives the shared camera image. The camera process makes
-    it at its start, and the solver gets the same image.
+    `camera_image` gives the shared camera image and `solve_image` the full
+    frame for the plate solve. The camera process makes them at its start,
+    and the solver gets the same images.
     """
     capabilities = profile.capabilities
 
@@ -333,6 +335,7 @@ def build_process_specs(
             args=lambda: (
                 shared_state,
                 camera_image(),
+                solve_image(),
                 queues.camera_command,
                 queues.console,
                 queues.camera_log,
@@ -384,6 +387,7 @@ def build_process_specs(
                 shared_state,
                 queues.solver,
                 camera_image(),
+                solve_image(),
                 queues.console,
                 queues.solver_log,
                 queues.align_command,

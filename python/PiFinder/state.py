@@ -362,6 +362,11 @@ class SharedStateObj:
         self.__cam_raw_full_answer = 0  # Newest request id with an answer
         self.__cam_raw_full: Optional["np.ndarray"] = None
         self.__sqm_radiometer_sample = None
+        # The full-frame mapping between the 512x512 display frame and the
+        # solve frame (SolveGeometry.as_dict()), set by the camera process.
+        # None when the camera solves on the display frame only. Each frame's
+        # metadata ("solve_full_frame") says whether that frame used it.
+        self.__solve_geometry = None
         # The last raw IMU readings, and if a telemetry recording wants them.
         self.__imu_raw: Optional[list] = None
         self.__imu_raw_wanted = False
@@ -557,6 +562,12 @@ class SharedStateObj:
     def set_optical_train_known(self, v: bool):
         self.__optical_train_known = bool(v)
         state_snapshot.publish("optical_train_known", self.__optical_train_known)
+
+    def solve_geometry(self):
+        return self.__solve_geometry
+
+    def set_solve_geometry(self, v):
+        self.__solve_geometry = v
 
     def sats(self):
         return self.__sats

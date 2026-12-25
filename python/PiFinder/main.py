@@ -59,6 +59,7 @@ from PiFinder.app.startup import (
     start_profiling,
     stop_profiling,
 )
+from PiFinder.solve_geometry import max_solve_frame_size
 from PiFinder.ui import sat_groups
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.base import CurrentSnapshot, UIModule
@@ -177,10 +178,15 @@ def main(
         # failed recovery mode, was rolled back to this generation.
         show_rollback_notice(console, utils.data_dir / "upgrade_failed.json")
 
-        # Start the child processes. The shared camera image is made just
+        # Start the child processes. The shared camera images are made just
         # before the camera process starts.
         shared_image = Lazy(
             lambda: manager.NewImage("RGB", (512, 512))  # type: ignore[attr-defined]
+        )
+        # Sized for the largest sensor. The camera puts its solve frame into
+        # the top-left corner.
+        shared_solve_image = Lazy(
+            lambda: manager.NewImage("L", max_solve_frame_size())  # type: ignore[attr-defined]
         )
         supervisor = Supervisor(
             build_process_specs(
@@ -188,6 +194,7 @@ def main(
                 queues,
                 shared_state,
                 shared_image,
+                shared_solve_image,
                 console,
                 cfg,
                 display_device.resolution,

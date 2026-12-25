@@ -2081,13 +2081,16 @@ class _PolarRig:
             parked=parked,
             pier_side=pier_side,
         )
-        solve_time = now + 0.1 if fresh else now - 10
+        solve_time = now if fresh else now - 10
         UIModule.snapshot = StateSnapshot(
             {
                 "mount_status": status,
                 "solution": _CameraSolve(ra, dec, 10.0, solve_time),
                 "location": self.location,
-                "datetime": (POLAR_DT + datetime.timedelta(seconds=later), now),
+                "datetime": (
+                    POLAR_DT + datetime.timedelta(seconds=later),
+                    time.monotonic(),
+                ),
             }
         )
         self.module.update()
@@ -2185,7 +2188,7 @@ def test_polar_align_waits_for_the_settle_time(polar_rig):
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=command["id"])
     # A solve from before the end of the settle time is not a capture.
     assert module.state == PAState.WAIT_SOLVE
-    assert module.capture_request_time > time.time() + 1.0
+    assert module.capture_request_time > time.monotonic() + 1.0
     assert len(module.solves) == 1
 
 
@@ -2352,12 +2355,12 @@ def test_polar_align_stops_an_unanswered_turn(polar_rig):
     assert module.state == PAState.ROTATE
 
     # The status of an older command is no answer.
-    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS + 1.0
+    module._rotation_sent = time.monotonic() - polar_align.MOUNT_ANSWER_SECS + 1.0
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
     assert module.state == PAState.ROTATE
     assert polar_rig.mount_queue.empty()
 
-    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS - 0.1
+    module._rotation_sent = time.monotonic() - polar_align.MOUNT_ANSWER_SECS - 0.1
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
     assert module.state == PAState.AIM
     assert polar_rig.sent() == {"type": "stop_movement"}

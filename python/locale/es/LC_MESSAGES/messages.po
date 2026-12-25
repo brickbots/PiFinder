@@ -8735,6 +8735,11 @@ msgstr "Apodo"
 msgid "No nickname"
 msgstr "Sin apodo"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "Cuadro completo"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

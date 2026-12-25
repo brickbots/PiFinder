@@ -8807,6 +8807,11 @@ msgstr "Pseudo"
 msgid "No nickname"
 msgstr "Aucun pseudo"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "Image entière"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

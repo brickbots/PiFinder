@@ -156,6 +156,7 @@ def rig(monkeypatch):
         return image
 
     camera_image = Lazy(make_image)
+    solve_image = Mock(name="solve_image")
     console = FakeConsole(recorder)
 
     def build(profile=None, **options):
@@ -164,6 +165,7 @@ def rig(monkeypatch):
             queues,
             shared_state,
             camera_image,
+            lambda: solve_image,
             console,
             FakeConfig(),
             (176, 176),
@@ -176,6 +178,7 @@ def rig(monkeypatch):
         queues=queues,
         shared_state=shared_state,
         image=image,
+        solve_image=solve_image,
         console=console,
         build=build,
     )
@@ -286,7 +289,14 @@ def test_the_arguments_of_each_process(rig):
     check(
         "Camera",
         profile.camera.get_images,
-        (state, rig.image, q.camera_command, q.console, q.camera_log),
+        (
+            state,
+            rig.image,
+            rig.solve_image,
+            q.camera_command,
+            q.console,
+            q.camera_log,
+        ),
     )
     check("IMU", profile.imu.imu_monitor, (state, q.console, q.imu_log))
     check(
@@ -302,6 +312,7 @@ def test_the_arguments_of_each_process(rig):
             state,
             q.solver,
             rig.image,
+            rig.solve_image,
             q.console,
             q.solver_log,
             q.align_command,
