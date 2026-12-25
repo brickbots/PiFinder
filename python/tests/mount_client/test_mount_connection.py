@@ -600,6 +600,24 @@ def test_time_is_sent_again_when_the_pifinder_clock_changes():
     assert shift == pytest.approx(60.0 * 360.98564736629 / 86400.0, rel=0.01)
 
 
+def test_a_jump_of_the_system_clock_is_not_a_new_site(monkeypatch):
+    """The time of PiFinder stays correct, so the mount keeps its frame."""
+    clock = {"time": 1.8e9, "monotonic": 1000.0}
+    monkeypatch.setattr(time, "time", lambda: clock["time"])
+    monkeypatch.setattr(time, "monotonic", lambda: clock["monotonic"])
+    client = FakeClient({"TIME_UTC": {"UTC": "", "OFFSET": ""}})
+    mount = _mount(client, "usb")
+    gps = datetime.datetime(2026, 12, 25, tzinfo=datetime.timezone.utc)
+    mount.shared_state.datetime.return_value = gps
+    assert mount.sync_mount_location_and_time()
+    mount.mount_site_changed = Mock()
+    clock["time"] += 86400.0 + 1.0
+    clock["monotonic"] += 1.0
+    mount.shared_state.datetime.return_value = gps + datetime.timedelta(seconds=1)
+    assert not mount.sync_mount_location_and_time()
+    mount.mount_site_changed.assert_not_called()
+
+
 MOTION_DRIVER = {
     "TELESCOPE_MOTION_NS": {"MOTION_NORTH": False, "MOTION_SOUTH": False},
     "TELESCOPE_MOTION_WE": {"MOTION_WEST": False, "MOTION_EAST": False},
