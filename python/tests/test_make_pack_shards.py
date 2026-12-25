@@ -48,5 +48,9 @@ def test_only_a_changed_shard_gets_a_tarball(tmp_path, make):
 
     changed = [n for n in first["shards"] if first["shards"][n] != second["shards"][n]]
     assert changed == ["test-pack-b-0"]
+    old = first["shards"]["test-pack-b-0"]
+    assert second["shards"]["test-pack-b-0"]["earlier"] == [
+        {"hash": old["hash"], "nar_size": old["nar_size"]}
+    ]
     tarballs = [path.name for path in (tmp_path / "second").glob("*.tar.zst")]
     assert tarballs == [second["shards"]["test-pack-b-0"]["file"]]
