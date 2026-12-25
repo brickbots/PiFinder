@@ -28,7 +28,7 @@ PiFinder has large data sets. The catalog images are 4.0 GB, and a Gaia deep cha
 
 **The catalog image pack** holds the POSS images only: 17,614 files, 4.0 GB. The SDSS images are not used. The pack has the same layout as the old folder, `<last character of the name>/<name>_POSS.jpg`, so `0` to `9` at the top. Each of these 10 folders is about 408 MiB, so each folder is cut into 4 shards: 40 shards of about 102 MiB. A file goes to the shard `int(sha256(file name)[:8], 16) % 4` of its folder, so a new image always goes to the same shard. Each shard leaves about 154 MiB to grow before it reaches the patch window.
 
-Each shard is fetched from a fixed-hash `tar.zst` on `files.pifinder.eu`, the same way as the Gaia bands on `deepchart`. The source is the image tarball on `files.pifinder.eu`, which has the same bytes as the CloudFront CDN. Shard names stay the same from one version to the next (`catalog-images-<folder>-<n>`), so the differ finds the old shard as the patch base.
+Each shard is fetched from a fixed-hash `tar.zst` on `files.pifinder.eu`, the same way as the Gaia bands on `deepchart`. The source is the image tarball on `files.pifinder.eu`, which has the same bytes as the CloudFront CDN. [DATA-PACKS.md](../../nixos/DATA-PACKS.md) has the steps to change the files of a pack. Shard names stay the same from one version to the next (`catalog-images-<folder>-<n>`), so the differ finds the old shard as the patch base.
 
 **Each pack has a format version.** The app refuses a format that it does not know. The format of the catalog image pack includes the folder layout.
 

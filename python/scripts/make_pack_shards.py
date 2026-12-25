@@ -4,15 +4,17 @@ Cut the source files of a data pack into its shards (ADR 0040).
 
     python scripts/make_pack_shards.py <pack name> <source dir> <out dir>
 
-The pack name selects a PackSpec in PiFinder/data_packs.py. For each shard
-it writes ``<out>/<shard name>-<tar sha256[:12]>.tar.zst``, with the shard's
+The pack name selects a PackSpec in PiFinder/data_packs.py. A shard with the
+same NAR hash as in nixos/pkgs/packs/<pack name>.json did not change: its entry
+stays, and it gets no tarball. For each other shard, the script writes ``<out>/<shard name>-<tar sha256[:12]>.tar.zst``, with the shard's
 files at their paths in the pack. Then it unpacks each tarball and takes the
 NAR hash and NAR size, the hash that the fixed-output derivation checks. It
 writes ``<out>/<pack name>.json``: per shard the tarball, the NAR hash, the
 NAR size, the number of files and the bytes. Upload the tarballs to the base URL
 of the pack, then copy the JSON to nixos/pkgs/packs/.
 
-Needs tar and zstd on PATH.
+nixos/DATA-PACKS.md has all steps of a new pack version. Needs tar and zstd on
+PATH.
 """
 
 import argparse
@@ -23,7 +25,15 @@ import sys
 import tempfile
 from pathlib import Path
 
-from PiFinder.data_packs import PACKS, SHARD_LIMIT, nar_hash, plan_shards
+from PiFinder.data_packs import (
+    PACKS,
+    SHARD_LIMIT,
+    nar_hash,
+    nar_hash_tree,
+    plan_shards,
+)
+
+PACK_LISTS = Path(__file__).resolve().parents[2] / "nixos/pkgs/packs"
 
 
 def make_tarball(root: Path, files: list, dest: Path) -> None:
@@ -74,6 +84,14 @@ def sha256_file(path: Path) -> str:
     return digest.hexdigest()
 
 
+def present_shards(pack: str) -> dict:
+    """The shards of the present version of the pack."""
+    try:
+        return json.loads((PACK_LISTS / f"{pack}.json").read_text())["shards"]
+    except FileNotFoundError:
+        return {}  # the first version of a pack
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[1])
     parser.add_argument("pack", choices=sorted(PACKS))
@@ -94,8 +112,14 @@ def main() -> int:
         return 1
 
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    present = present_shards(spec.name)
     shards = {}
     for name, files in plan.items():
+        old = present.get(name)
+        if old and old["hash"] == nar_hash_tree({f: args.source / f for f in files})[0]:
+            shards[name] = old
+            print(f"{name}: no change")
+            continue
         tmp_tar = args.out_dir / f"{name}.tar.zst.tmp"
         make_tarball(args.source, files, tmp_tar)
         tar_name = f"{name}-{sha256_file(tmp_tar)[:12]}.tar.zst"
