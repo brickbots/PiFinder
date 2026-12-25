@@ -16,6 +16,7 @@ import time
 from dataclasses import dataclass
 from PIL import ImageChops, Image
 
+from PiFinder.i18n import N_
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder import plot
@@ -69,17 +70,17 @@ def dso_mag_limit(fov: float) -> float:
 
 
 class UIChart(UIModule):
-    __title__ = "CHART"
+    __title__ = N_("CHART")
     __help_name__ = "chart"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.last_update = time.time()
+        self.last_update = 0
         self.starfield = plot.Starfield(self.colors, self.display_class.resolution)
         self.solution = None
         self.fov_list = [5, 10.2, 20, 30, 60]
         self.fov_index = 1
-        self.fov_set_time = time.time()
+        self.fov_set_time = time.monotonic()
         self.fov_target_time = None
         self.desired_fov = self.fov_list[self.fov_index]
         self.fov = self.desired_fov
@@ -264,6 +265,11 @@ class UIChart(UIModule):
         if self.catalogs is None:
             return []
 
+        # Object lists filter only the catalogs they show, so bring the
+        # selected catalogs up to date first. This is a cheap check when the
+        # filter has not changed.
+        selected = self.catalogs.get_catalogs(only_selected=True)
+        self.catalogs.filter_catalogs(selected)
         catalog_filter = getattr(self.catalogs, "catalog_filter", None)
         dirty_time = getattr(catalog_filter, "dirty_time", None)
         if dirty_time != self._nearby_filter_dirty_time:
@@ -550,7 +556,7 @@ class UIChart(UIModule):
 
         # TODO: Fix zoom animation
         self.starting_fov = self.fov
-        self.fov_starting_time = time.time()
+        self.fov_starting_time = time.monotonic()
         self.desired_fov = fov
 
     def animate_fov(self):
@@ -559,7 +565,7 @@ class UIChart(UIModule):
         if self.fov == self.desired_fov:
             return
 
-        fov_progress = (time.time() - self.fov_starting_time) * 20
+        fov_progress = (time.monotonic() - self.fov_starting_time) * 20
         if self.desired_fov > self.starting_fov:
             current_fov = self.starting_fov + fov_progress
             if current_fov > self.desired_fov:
@@ -575,12 +581,12 @@ class UIChart(UIModule):
         if force:
             self.last_update = 0
 
-        if self.shared_state.solve_state():
+        if self.snapshot.solve_state():
             self.animate_fov()
             constellation_brightness = self.config_object.get_option(
                 "chart_constellations", 64
             )
-            self.solution = self.shared_state.solution()
+            self.solution = self.snapshot.solution()
             last_estimate_time = self.solution.estimate_time
 
             if last_estimate_time is None:
@@ -592,8 +598,8 @@ class UIChart(UIModule):
                     aligned.RA,
                     aligned.Dec,
                     chart_coord_sys=self.config_object.get_option("chart_coord_sys"),
-                    location=self.shared_state.location(),
-                    dt=self.shared_state.datetime(),
+                    location=self.snapshot.location(),
+                    dt=self.snapshot.datetime(),
                 )
                 chart_rot_angle = orientation.rot_deg if orientation else None
                 # This needs to be called first to set RA/DEC/chart_rot_angle
@@ -685,7 +691,7 @@ class UIChart(UIModule):
         """
         if last_estimate_time is None or self.last_update is None:
             return False
-        if last_estimate_time <= self.last_update:
+        if not last_estimate_time or last_estimate_time == self.last_update:
             return False
         if not self.solution.has_pointing():
             return False

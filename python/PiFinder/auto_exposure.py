@@ -382,12 +382,14 @@ class ExposurePIDController:
         # Rate limiting: only when decreasing (too many stars)
         # When increasing (too few stars), respond immediately for faster recovery
         if error < 0:  # Too many stars, going down
-            current_time = time.time()
-            time_since_last = current_time - self._last_adjustment_time
-            if time_since_last < self.update_interval:
+            current_time = time.monotonic()
+            if (
+                self._last_adjustment_time > 0
+                and current_time - self._last_adjustment_time < self.update_interval
+            ):
                 return None  # Skip debug log for performance
         else:
-            current_time = time.time()  # Only get time when needed
+            current_time = time.monotonic()  # Only get time when needed
 
         # Select gains: conservative when decreasing, aggressive when increasing
         kp, ki, kd = self.gains_decrease if error < 0 else self.gains_increase

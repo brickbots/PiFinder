@@ -172,7 +172,8 @@ direction*), camera setup, imaging train.
 
 **Unknown optical train**:
 The state of a camera whose frames did not come through this device's optics
-at all — today only the debug camera, which replays archived frames. The
+at all — today the debug camera, which replays archived frames, and any
+camera while Test Mode is on, which feeds the bundled test image (#712). The
 device's train still resolves to *something* (the debug camera declares the
 sensor its frames were shot on), but that train describes the machine, not
 the frames, so two things follow: nothing about the device may be **asserted**

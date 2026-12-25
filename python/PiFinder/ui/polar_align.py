@@ -17,6 +17,7 @@ from datetime import timedelta
 from enum import Enum
 from typing import Any, List, Optional, Tuple, TYPE_CHECKING
 
+from PiFinder.i18n import N_
 from PiFinder import calc_utils
 from PiFinder.polar_alignment import (
     correction_target,
@@ -35,6 +36,9 @@ if TYPE_CHECKING:
 MAX_POINTS = 3
 # A camera solve older than this is considered stale for capture/guidance
 SOLVE_FRESH_SECS = 5.0
+# An older solve is not used for a capture. The system clock can also have
+# changed since the solve.
+SOLVE_MAX_AGE_SECS = 60.0
 
 
 def wrap180(angle: float) -> float:
@@ -68,8 +72,8 @@ class UIPolarAlign(UIModule):
        pointing controls during this phase.
     """
 
-    __title__ = "POLAR ALIGN"
-    __help_name__ = ""
+    __title__ = N_("POLAR ALIGN")
+    __help_name__ = "polar_align"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -105,10 +109,30 @@ class UIPolarAlign(UIModule):
 
     def _solve_datetime(self, timestamp: float):
         """UTC datetime of a time.time()-based solve timestamp."""
-        dt = self.shared_state.datetime()
+        dt = self.snapshot.datetime()
         if dt is None:
             return None
-        return dt - timedelta(seconds=time.time() - timestamp)
+        age = time.time() - timestamp
+        # Guard against a single-frame wall-clock step between solve and render.
+        if not 0 <= age <= SOLVE_MAX_AGE_SECS:
+            age = 0.0
+        return dt - timedelta(seconds=age)
+
+    def _solve_mono(self, timestamp: float) -> Optional[float]:
+        """The time.monotonic() of a time.time()-based solve timestamp. None
+        when the solve is too old, or when the system clock changed after it.
+        The next solve then has a correct time."""
+        age = time.time() - timestamp
+        if not 0 <= age <= SOLVE_MAX_AGE_SECS:
+            return None
+        return time.monotonic() - age
+
+    def _mono_datetime(self, mono_timestamp: float):
+        """UTC datetime of a time.monotonic()-based captured solve timestamp."""
+        dt = self.snapshot.datetime()
+        if dt is None:
+            return None
+        return dt - timedelta(seconds=time.monotonic() - mono_timestamp)
 
     def _camera_solve(self):
         """
@@ -120,7 +144,7 @@ class UIPolarAlign(UIModule):
         right source for polar alignment regardless of mount motion.
         ``last_solve_success`` is its time.time() epoch.
         """
-        solution = self.shared_state.solution()
+        solution = self.snapshot.solution()
         if not solution or not solution.has_pointing():
             return None, None
         cam = solution.pointing.camera.solve
@@ -133,7 +157,7 @@ class UIPolarAlign(UIModule):
         _cam, solve_time = self._camera_solve()
         if solve_time is None:
             return None
-        return time.time() - solve_time
+        return max(0.0, time.time() - solve_time)
 
     def _try_capture(self):
         """
@@ -143,8 +167,9 @@ class UIPolarAlign(UIModule):
         cam, solve_time = self._camera_solve()
         if cam is None or solve_time is None:
             return
-        if solve_time > self.capture_request_time:
-            self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_time))
+        solve_mono = self._solve_mono(solve_time)
+        if solve_mono is not None and solve_mono > self.capture_request_time:
+            self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_mono))
             if len(self.solves) >= MAX_POINTS:
                 self._compute()
             else:
@@ -152,9 +177,9 @@ class UIPolarAlign(UIModule):
 
     def _gps_ready(self) -> bool:
         """True when location/time are available to compute a result."""
-        if not self.shared_state.altaz_ready():
+        if not self.snapshot.altaz_ready():
             return False
-        return self._solve_datetime(self.solves[-1][3]) is not None
+        return self._mono_datetime(self.solves[-1][3]) is not None
 
     def _recompute(self) -> bool:
         """
@@ -168,8 +193,8 @@ class UIPolarAlign(UIModule):
         """
         if not self._gps_ready():
             return False
-        location = self.shared_state.location()
-        dt_last = self._solve_datetime(self.solves[-1][3])
+        location = self.snapshot.location()
+        dt_last = self._mono_datetime(self.solves[-1][3])
 
         calc_utils.sf_utils.set_location(location.lat, location.lon, location.altitude)
         lst_deg = calc_utils.sf_utils.get_lst_hrs(dt_last) * 15.0  # 15 = 360°/24h
@@ -325,7 +350,7 @@ class UIPolarAlign(UIModule):
                 _("on the mount."),
             ],
         )
-        if not self.shared_state.altaz_ready():
+        if not self.snapshot.altaz_ready():
             self._draw_lines(y + 2, [_("GPS: waiting...")], fill=128)
         # TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
         self._draw_hints(_("{icon} START").format(icon=self._SQUARE_))
@@ -378,7 +403,7 @@ class UIPolarAlign(UIModule):
 
     def _draw_wait_solve(self):
         y = self.display_class.titlebar_height + 6
-        dots = "." * (int(time.time() * 2) % 4)
+        dots = "." * (int(time.monotonic() * 2) % 4)
         self.draw.text(
             (10, y),
             _("CAPTURING") + dots,
@@ -438,7 +463,7 @@ class UIPolarAlign(UIModule):
 
         offset = self._current_offset()
         if offset is None:
-            dots = "." * (int(time.time() * 2) % 4)
+            dots = "." * (int(time.monotonic() * 2) % 4)
             self.draw.text(
                 (10, self.display_class.resY - (self.fonts.huge.height * 1.5)),
                 _("No solve") + dots,
@@ -506,7 +531,7 @@ class UIPolarAlign(UIModule):
         elif self.state == PAState.INTRO:
             self.state = PAState.AIM
         elif self.state == PAState.AIM:
-            self.capture_request_time = time.time()
+            self.capture_request_time = time.monotonic()
             self.state = PAState.WAIT_SOLVE
         elif self.state == PAState.ADJUST:
             self._reset()
