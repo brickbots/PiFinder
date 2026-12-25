@@ -411,6 +411,8 @@ def test_mount_stub_does_a_turn_and_stops():
 def test_mount_stub_ends_a_goto_with_a_fault():
     state = SharedStateObj()
     mount = _MountQueue(state)
+    mount.fault()  # no mount yet
+    assert state.mount_status() is None
     mount.connect()
     mount.put({"type": "goto_target", "ra": 10.0, "dec": 20.0})
     assert state.mount_status().phase == "MOUNT_TARGET_ACQUISITION_MOVE"
@@ -503,6 +505,15 @@ def test_point_model_phrase_builds_a_model(harness):
     for key in SCREEN_PHRASES["UIPointModel"][0][:-1]:
         harness.press(key)
     assert harness.shared_state.mount_status().build.state == BUILD_DONE
+
+
+@pytest.mark.integration
+def test_the_escape_check_leaves_the_goto_question(harness):
+    """Key 1 on an object page asks for a goto to the next object."""
+    keys = ["RIGHT", "RIGHT", "RIGHT", "@MOUNT_ON", "1"]
+    result = harness.run(keys, warm=True, force_checks=True)
+    assert result.end_state[-1].startswith("UIObjectDetails")
+    assert result.failure is None
 
 
 @pytest.mark.integration

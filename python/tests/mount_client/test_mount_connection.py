@@ -836,6 +836,30 @@ def test_mount_type_for_the_status(elements, label, kind):
     assert mount.mount_type() == ""
 
 
+@pytest.mark.parametrize(
+    "text, kind, altaz",
+    [
+        ("AltAZ Mount", "ALTAZ", True),
+        ("Fork Alt Mount", "ALTAZ", True),
+        ("Fork Mount", "EQ_FORK", False),
+        ("German Equatorial Mount", "EQ_GEM", False),
+        # Before the first status of the driver.
+        ("", "EQ_GEM", False),
+    ],
+)
+def test_the_onstep_status_text_gives_the_mount_type(text, kind, altaz):
+    """The OnStep driver leaves TELESCOPE_MOUNT_TYPE at EQ_GEM."""
+    props = {
+        **MOTION_DRIVER,
+        "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True},
+        "OnStep Status": {"Mount Type": text},
+    }
+    mount = _mount(MotionClient(props), "usb")
+    assert mount.mount_type() == kind
+    assert mount.is_altaz() is altaz
+    assert mount.continuous_motion() is not altaz
+
+
 TRACK_DRIVER = {
     "TELESCOPE_ABORT_MOTION": {"ABORT": False},
     "TELESCOPE_TRACK_MODE": {"TRACK_SIDEREAL": False, "TRACK_CUSTOM": True},
@@ -1329,6 +1353,41 @@ def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
     assert mount.init_mount()
     assert ("switch", "TELESCOPE_PARK", "UNPARK") not in client.sent
     assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") in client.sent
+
+
+def test_the_connect_waits_for_the_onstep_mount_type(monkeypatch):
+    """The text is empty until the first status of the driver."""
+    client = MotionClient(
+        {
+            "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
+            "EQUATORIAL_EOD_COORD": {"RA": 0.0, "DEC": 0.0},
+            "GEOGRAPHIC_COORD": {"LAT": 0.0, "LONG": 0.0, "ELEV": 0.0},
+            "TIME_UTC": {"UTC": "", "OFFSET": "0"},
+            "TELESCOPE_PARK": {"PARK": True, "UNPARK": False},
+            "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True},
+            "OnStep Status": {"Mount Type": ""},
+        }
+    )
+    client.is_connected = Mock(return_value=True)
+    client.devices = Mock(return_value=["Mount"])
+    client.device_interface = Mock(return_value=1)
+    mount = _mount(client, "usb")
+    mount.settings = MountSettings(True, "LX200 OnStep", "usb")
+    model = indi_drivers.MountModel(
+        "OnStep", "LX200 OnStep", mountcontrol_indi.ONSTEP_DRIVER, "Mount"
+    )
+    monkeypatch.setattr(indi_drivers, "find_model", lambda _label: model)
+    monkeypatch.setattr(indi_drivers, "start_driver", lambda _m: True)
+
+    def wait_for(predicate, _timeout):
+        if predicate():
+            return True
+        client.props["OnStep Status"].elements["Mount Type"] = "AltAZ Mount"
+        return predicate()
+
+    client.wait_for = wait_for
+    assert mount.init_mount()
+    assert mount.is_altaz()
 
 
 def test_simulator_and_empty_model_do_not_claim_usb_port():

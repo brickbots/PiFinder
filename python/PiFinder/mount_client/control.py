@@ -1395,6 +1395,10 @@ class MountControlBase:
     ) -> learning_model.ModelLearner:
         """The learner for this mount type. A new one when there is none."""
         if self._learner is None or self._learner.altaz != frame.altaz:
+            logger.info(
+                "Pointing model: new model of an %s mount",
+                "alt-az" if frame.altaz else "equatorial",
+            )
             self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
         # The solves show a new setup of the mount. The latitude is only for the
         # bend of the tube.
