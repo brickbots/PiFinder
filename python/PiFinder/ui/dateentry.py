@@ -1,3 +1,4 @@
+import datetime
 from typing import Any, TYPE_CHECKING
 
 from PIL import Image, ImageDraw
@@ -30,7 +31,7 @@ class UIDateEntry(UIModule):
         self.max_digits = [4, 2, 2]
 
         # Pre-fill from best-known date
-        local_dt = self.shared_state.local_datetime() if self.shared_state else None
+        local_dt = self.snapshot.local_datetime() if self.shared_state else None
         if local_dt is not None:
             self.boxes[0] = str(local_dt.year)
             self.boxes[1] = f"{local_dt.month:02d}"
@@ -132,7 +133,7 @@ class UIDateEntry(UIModule):
         same precondition so it stays correct if it is ever surfaced directly
         (see ADR 0019). The check is live, mirroring UITimeEntry.
         """
-        return bool(self.shared_state and self.shared_state.location().lock)
+        return bool(self.shared_state and self.snapshot.location().lock)
 
     def draw_local_date_note(self):
         note_y = self.text_y + self.box_height + 10
@@ -193,6 +194,17 @@ class UIDateEntry(UIModule):
         except ValueError:
             return False
 
+    def _is_complete_date(self) -> bool:
+        """True when the boxes hold a four-digit year and a day that the
+        month has."""
+        if len(self.boxes[0]) != 4 or not all(self.boxes):
+            return False
+        try:
+            datetime.date(*(int(box) for box in self.boxes))
+        except ValueError:
+            return False
+        return True
+
     def key_number(self, number):
         if not self._location_locked():
             return  # gated: no location fix, so ignore digit entry
@@ -222,6 +234,11 @@ class UIDateEntry(UIModule):
         if not self._location_locked():
             return False  # gated: don't confirm the date
         if all(self.boxes) and self.current_box == 2:
+            if not self._is_complete_date():
+                # Stay on the screen, with the cursor on the box to correct.
+                if len(self.boxes[0]) != 4:
+                    self.current_box = 0
+                return False
             self._confirmed = True
             self.remove_from_stack()
             return False
@@ -256,5 +273,5 @@ class UIDateEntry(UIModule):
             self.draw_legend(separator_y)
 
         if self.shared_state:
-            self.shared_state.set_screen(self.screen)
+            self.publish_screen(self.shared_state, self.screen)
         return self.screen_update()

@@ -1,11 +1,13 @@
 from typing import Any
 from PiFinder.obj_types import OBJ_TYPES
+from PiFinder.catalog_names import catalog_menu_items
 from PiFinder.ui.timeentry import UITimeEntry
 from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
+from PiFinder.ui.data_packs import UIDataPacks
 from PiFinder.ui.gpsstatus import UIGPSStatus
 from PiFinder.ui.chart import UIChart
 from PiFinder.ui.align import UIAlign
@@ -89,178 +91,12 @@ pifinder_menu = {
                     "name": _("By Catalog"),
                     "class": UITextMenu,
                     "select": "single",
-                    "items": [
-                        {
-                            "name": _("Planets"),
-                            "class": UIObjectList,
-                            "objects": "catalog",
-                            "value": "PL",
-                        },
-                        {
-                            "name": _("Comets"),
-                            "class": UIObjectList,
-                            "objects": "catalog",
-                            "value": "CM",
-                        },
-                        {
-                            "name": _("NGC"),
-                            "class": UIObjectList,
-                            "objects": "catalog",
-                            "value": "NGC",
-                        },
-                        {
-                            "name": _("Messier"),
-                            "class": UIObjectList,
-                            "objects": "catalog",
-                            "value": "M",
-                        },
-                        {
-                            "name": _("DSO..."),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "items": [
-                                {
-                                    "name": _("Abell Pn"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Abl",
-                                },
-                                {
-                                    "name": _("Arp Galaxies"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Arp",
-                                },
-                                {
-                                    "name": _("Barnard"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "B",
-                                },
-                                {
-                                    "name": _("Caldwell"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "C",
-                                },
-                                {
-                                    "name": _("Collinder"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Col",
-                                },
-                                {
-                                    "name": _("E.G. Globs"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "EGC",
-                                },
-                                {
-                                    "name": _("Harris Globs"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Har",
-                                },
-                                {
-                                    "name": _("Herschel 400"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "H",
-                                },
-                                {
-                                    "name": _("IC"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "IC",
-                                },
-                                {
-                                    "name": _("Lynga Opn Cl"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Lyn",
-                                },
-                                {
-                                    "name": _("Messier"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "M",
-                                },
-                                {
-                                    "name": _("NGC"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "NGC",
-                                },
-                                {
-                                    "name": _("Sharpless"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Sh2",
-                                },
-                                {
-                                    "name": _("TAAS 200"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Ta2",
-                                },
-                            ],
-                        },
-                        {
-                            "name": _("Stars..."),
-                            "class": UITextMenu,
-                            "select": "single",
-                            "items": [
-                                {
-                                    "name": _("Bright Named"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Str",
-                                },
-                                {
-                                    "name": _("Named Stars"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "Nam",
-                                },
-                                {
-                                    "name": _("SAC Doubles"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "SaM",
-                                },
-                                {
-                                    "name": _("SAC Asterisms"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "SaA",
-                                },
-                                {
-                                    "name": _("SAC Red Stars"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "SaR",
-                                },
-                                {
-                                    "name": _("RASC Doubles"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "RDS",
-                                },
-                                {
-                                    "name": _("WDS Doubles"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "WDS",
-                                },
-                                {
-                                    "name": _("TLK 90 Variables"),
-                                    "class": UIObjectList,
-                                    "objects": "catalog",
-                                    "value": "TLK",
-                                },
-                            ],
-                        },
-                    ],
+                    # Items come from the catalog name table, the same source
+                    # as Set Filters > Catalogs.
+                    "items": catalog_menu_items(
+                        {"class": UIObjectList, "objects": "catalog"},
+                        {"class": UITextMenu, "select": "single"},
+                    ),
                 },
                 {
                     "name": _("Recent"),
@@ -304,124 +140,16 @@ pifinder_menu = {
                             "class": UITextMenu,
                             "select": "multi",
                             "config_option": "filter.selected_catalogs",
-                            "items": [
+                            # Items come from the catalog name table, the same
+                            # source as Objects > By Catalog.
+                            "items": catalog_menu_items(
+                                {},
                                 {
-                                    "name": _("Planets"),
-                                    "value": "PL",
-                                },
-                                {
-                                    "name": _("Comets"),
-                                    "value": "CM",
-                                },
-                                {
-                                    "name": _("NGC"),
-                                    "value": "NGC",
-                                },
-                                {
-                                    "name": _("Messier"),
-                                    "value": "M",
-                                },
-                                {
-                                    "name": _("DSO..."),
                                     "class": UITextMenu,
                                     "select": "multi",
                                     "config_option": "filter.selected_catalogs",
-                                    "items": [
-                                        {
-                                            "name": _("Abell Pn"),
-                                            "value": "Abl",
-                                        },
-                                        {
-                                            "name": _("Arp Galaxies"),
-                                            "value": "Arp",
-                                        },
-                                        {
-                                            "name": _("Barnard"),
-                                            "value": "B",
-                                        },
-                                        {
-                                            "name": _("Caldwell"),
-                                            "value": "C",
-                                        },
-                                        {
-                                            "name": _("Collinder"),
-                                            "value": "Col",
-                                        },
-                                        {
-                                            "name": _("E.G. Globs"),
-                                            "value": "EGC",
-                                        },
-                                        {
-                                            "name": _("Harris Globs"),
-                                            "value": "Har",
-                                        },
-                                        {
-                                            "name": _("Herschel 400"),
-                                            "value": "H",
-                                        },
-                                        {
-                                            "name": _("IC"),
-                                            "value": "IC",
-                                        },
-                                        {
-                                            "name": _("Lynga Opn Cl"),
-                                            "value": "Lyn",
-                                        },
-                                        {
-                                            "name": _("Messier"),
-                                            "value": "M",
-                                        },
-                                        {
-                                            "name": _("NGC"),
-                                            "value": "NGC",
-                                        },
-                                        {
-                                            "name": _("Sharpless"),
-                                            "value": "Sh2",
-                                        },
-                                        {
-                                            "name": _("TAAS 200"),
-                                            "value": "Ta2",
-                                        },
-                                    ],
                                 },
-                                {
-                                    "name": _("Stars..."),
-                                    "class": UITextMenu,
-                                    "select": "multi",
-                                    "config_option": "filter.selected_catalogs",
-                                    "items": [
-                                        {
-                                            "name": _("Bright Named"),
-                                            "value": "Str",
-                                        },
-                                        {
-                                            "name": _("Named Stars"),
-                                            "value": "Nam",
-                                        },
-                                        {
-                                            "name": _("SAC Doubles"),
-                                            "value": "SaM",
-                                        },
-                                        {
-                                            "name": _("SAC Asterisms"),
-                                            "value": "SaA",
-                                        },
-                                        {
-                                            "name": _("SAC Red Stars"),
-                                            "value": "SaR",
-                                        },
-                                        {
-                                            "name": _("RASC Doubles"),
-                                            "value": "RDS",
-                                        },
-                                        {
-                                            "name": _("TLK 90 Variables"),
-                                            "value": "TLK",
-                                        },
-                                    ],
-                                },
-                            ],
+                            ),
                         },
                         {
                             "name": _("Type"),
@@ -555,7 +283,7 @@ pifinder_menu = {
             "select": "single",
             "items": [
                 {
-                    "name": _("User Pref..."),
+                    "name": _("User Pref"),
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
@@ -758,10 +486,44 @@ pifinder_menu = {
                                 },
                             ],
                         },
+                        {
+                            # TRANSLATORS: setting: what PiFinder sends to the
+                            # PiFinder project by itself
+                            "name": _("Reports"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "reports",
+                            "post_callback": callbacks.explain_reports,
+                            "items": [
+                                {
+                                    "name": _("Off"),
+                                    "value": "off",
+                                },
+                                {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update
+                                    "name": _("Upgrades"),
+                                    "value": "upgrades",
+                                },
+                                {
+                                    # TRANSLATORS: setting: send the result of
+                                    # each software update, and the system logs
+                                    # after a failed one
+                                    "name": _("Full"),
+                                    "value": "full",
+                                },
+                                {
+                                    # TRANSLATORS: setting: the name of the
+                                    # user in the reports, optional
+                                    "name": _("Nickname"),
+                                    "callback": callbacks.enter_report_nickname,
+                                },
+                            ],
+                        },
                     ],
                 },
                 {
-                    "name": _("Chart..."),
+                    "name": _("Chart"),
                     "class": UITextMenu,
                     "select": "single",
                     "label": "chart_settings",
@@ -903,7 +665,7 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Image..."),
+                    "name": _("Image"),
                     "class": UITextMenu,
                     "select": "single",
                     "items": [
@@ -1243,18 +1005,27 @@ pifinder_menu = {
                             # the observer's zone); it shows a "set location
                             # first" notice and the user backs out. See ADR 0019.
                             "class": UITimeEntry,
-                            "custom_callback": callbacks.set_time,
                         },
-                        {"name": _("Reset Location"), "callback": callbacks.gps_reset},
+                        {
+                            "name": _("Reset Location"),
+                            "callback": callbacks.gps_reset,
+                            "acts_at_once": True,
+                        },
                         {
                             "name": _("Reset Time/Date"),
                             "callback": callbacks.datetime_reset,
+                            "acts_at_once": True,
                         },
                     ],
                 },
                 {"name": _("Console"), "class": UIConsole},
                 {"name": _("Software Upd"), "class": UISoftware},
-                {"name": _("Test Mode"), "callback": callbacks.activate_debug},
+                {"name": _("Data packs"), "class": UIDataPacks, "label": "data_packs"},
+                {
+                    "name": _("Test Mode"),
+                    "callback": callbacks.activate_debug,
+                    "checked_callback": callbacks.test_mode_on,
+                },
                 {
                     "name": _("Experimental"),
                     "class": UITextMenu,
@@ -1271,41 +1042,113 @@ pifinder_menu = {
                             "select": "single",
                             "items": [
                                 {
+                                    "name": _("Dev Mode"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "dev_mode",
+                                    "items": [
+                                        {"name": _("Off"), "value": False},
+                                        {"name": _("On"), "value": True},
+                                    ],
+                                },
+                                {
+                                    "name": _("Show FPS"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "show_fps",
+                                    "post_callback": callbacks.apply_show_fps,
+                                    "items": [
+                                        {"name": _("Off"), "value": False},
+                                        {"name": _("On"), "value": True},
+                                    ],
+                                },
+                                {
+                                    # Solve on the whole sensor or on the
+                                    # square crop. For comparing the two on
+                                    # a device; see docs/adr/0052.
+                                    "name": _("Full Frame"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "solver_full_frame",
+                                    "post_callback": callbacks.apply_solver_full_frame,
+                                    "items": [
+                                        {"name": _("Off"), "value": False},
+                                        {"name": _("On"), "value": True},
+                                    ],
+                                },
+                                {
+                                    "name": _("Screen Off"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "screen_off_timeout",
+                                    "items": [
+                                        {"name": _("Off"), "value": "Off"},
+                                        {"name": "30s", "value": "30s"},
+                                        {"name": "1m", "value": "1m"},
+                                        {"name": "10m", "value": "10m"},
+                                        {"name": "30m", "value": "30m"},
+                                    ],
+                                },
+                                {
                                     "name": _("Telemetry"),
                                     "class": UITextMenu,
                                     "select": "single",
                                     "items": [
                                         {
                                             "name": _("Record"),
+                                            "callback": callbacks.telemetry_record_toggle,
+                                            "checked_callback": callbacks.telemetry_record_on,
+                                        },
+                                        {
+                                            "name": _("Sections"),
                                             "class": UITextMenu,
-                                            "select": "single",
-                                            "config_option": "telemetry_record",
-                                            "post_callback": callbacks.telemetry_record_toggle,
+                                            "select": "multi",
+                                            "config_option": "telemetry_sections",
+                                            "post_callback": callbacks.telemetry_section_toggle,
                                             "items": [
+                                                {"name": _("IMU"), "value": "imu"},
                                                 {
-                                                    "name": _("Off"),
-                                                    "value": False,
+                                                    "name": _("Raw IMU"),
+                                                    "value": "imu_raw",
+                                                },
+                                                {"name": _("SQM"), "value": "sqm"},
+                                                {"name": _("Solves"), "value": "solve"},
+                                                {
+                                                    "name": _("Targets"),
+                                                    "value": "target",
                                                 },
                                                 {
-                                                    "name": _("On"),
-                                                    "value": True,
+                                                    "name": _("Images"),
+                                                    "value": "images",
                                                 },
                                             ],
                                         },
                                         {
-                                            "name": _("Images"),
+                                            "name": _("Save to"),
                                             "class": UITextMenu,
                                             "select": "single",
-                                            "config_option": "telemetry_images",
+                                            "config_option": "telemetry_destination",
+                                            "post_callback": callbacks.telemetry_destination_changed,
                                             "items": [
+                                                {"name": _("SD card"), "value": "card"},
                                                 {
-                                                    "name": _("Off"),
-                                                    "value": False,
+                                                    "name": _("Server"),
+                                                    "value": "server",
                                                 },
-                                                {
-                                                    "name": _("On"),
-                                                    "value": True,
-                                                },
+                                                {"name": _("Both"), "value": "both"},
+                                            ],
+                                        },
+                                        {
+                                            "name": _("Max Size"),
+                                            "class": UITextMenu,
+                                            "select": "single",
+                                            "config_option": "telemetry_max_session_mb",
+                                            "items": [
+                                                {"name": _("250 MB"), "value": 250},
+                                                {"name": _("500 MB"), "value": 500},
+                                                {"name": _("1 GB"), "value": 1024},
+                                                {"name": _("2 GB"), "value": 2048},
+                                                {"name": _("Unlimited"), "value": 0},
                                             ],
                                         },
                                         {

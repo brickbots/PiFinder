@@ -5,33 +5,38 @@ This module contains all the UI Module classes
 
 """
 
+import numpy as np
 import copy
 from enum import Enum
 from typing import Union, Optional, Tuple
 from pathlib import Path
 import os
 import functools
-from functools import cache
+from functools import cached_property
 import math as math
 import re
 
 from PIL import Image, ImageChops
 from itertools import cycle
 
+from PiFinder.i18n import N_
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.obj_types import OBJ_TYPE_MARKERS
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui.base import CurrentSnapshot
 from PiFinder.ui.layout import list_layout
 from PiFinder.ui.object_details import UIObjectDetails
 
-from PiFinder.calc_utils import aim_degrees
+from PiFinder.calc_utils import aim_degrees, pointing_snapshot
 from PiFinder import utils
 from PiFinder.composite_object import CompositeObject, MagnitudeObject
 from PiFinder.nearby import Nearby
+from PiFinder.object_sequence import ObjectSequence
 from PiFinder.catalogs import CatalogState, default_display_mode_for
 from PiFinder.designations import parse_designation
 from PiFinder.ui.ui_utils import (
     TextLayouterScroll,
+    draw_text_cached,
     name_deduplicate,
     pointing_arrows,
 )
@@ -41,6 +46,16 @@ if TYPE_CHECKING:
 
     def _(a) -> Any:
         return a
+
+
+def _largest_sequence(items) -> int:
+    """The largest catalog number in a list. An ObjectSequence gives its
+    sequence column, so no catalog object is built: iterating builds one
+    object per listing, which took seconds on a full catalog."""
+    if isinstance(items, ObjectSequence):
+        sequences = items.column("sequence")
+        return int(sequences.max()) if len(sequences) else 0
+    return max((obj.sequence for obj in items), default=0)
 
 
 class DisplayModes(Enum):
@@ -61,6 +76,19 @@ class SortOrder(Enum):
     CATALOG_SEQUENCE = 0  # By catalog/sequence
     NEAREST = 1  # By Distance to target
     RA = 3  # By RA
+
+
+# Config key of the sort order the user last chose. Every object list opens
+# in it, also after a restart.
+SORT_ORDER_OPTION = "object_list_sort"
+
+
+def _saved_sort_order(config_object) -> SortOrder:
+    """The sort order in the config, or CATALOG_SEQUENCE if there is none."""
+    name = config_object.get_option(SORT_ORDER_OPTION)
+    if name in SortOrder.__members__:
+        return SortOrder[name]
+    return SortOrder.CATALOG_SEQUENCE
 
 
 # Sentinel for "the Nearby spatial index has never been built". A plain None
@@ -98,8 +126,8 @@ def _sort_order_label(sort_order: "SortOrder") -> str:
 
 
 def _next_target_index(
-    new_order: list,
-    old_order: list,
+    new_order,
+    old_order,
     old_index: int,
 ) -> int:
     """
@@ -111,19 +139,17 @@ def _next_target_index(
 
     Matches listings by (catalog_code, sequence) — CompositeObject.__eq__
     compares object_id alone, which would land on a *sibling* listing
-    (M 31 == NGC 224).
+    (M 31 == NGC 224). Works on the listing-key columns, so no object is
+    made.
     """
     if not len(new_order) or not len(old_order):
         return 0
-    index_by_listing = {}
-    for index, obj in enumerate(new_order):
-        key = (obj.catalog_code, obj.sequence)
-        if key not in index_by_listing:
-            index_by_listing[key] = index
-    for candidate in old_order[old_index:]:
-        new_index = index_by_listing.get((candidate.catalog_code, candidate.sequence))
-        if new_index is not None:
-            return new_index
+    new_keys = ObjectSequence.of(new_order).column("listing_key")
+    old_keys = ObjectSequence.of(old_order).column("listing_key")[max(old_index, 0) :]
+    survived = np.flatnonzero(np.isin(old_keys, new_keys))
+    if len(survived):
+        key = old_keys[survived[0]]
+        return int(np.flatnonzero(new_keys == key)[0])
     return min(max(old_index, 0), len(new_order) - 1)
 
 
@@ -133,7 +159,7 @@ class UIObjectList(UITextMenu):
     """
 
     __help_name__ = "object_list"
-    __title__ = "OBJECTS"
+    __title__ = N_("OBJECTS")
     checkmark = "󰄵"
     checkmark_no = ""
     sun = "󰖨"
@@ -152,20 +178,20 @@ class UIObjectList(UITextMenu):
         self.screen_direction = self.config_object.get_option("screen_direction")
         self.mount_type = self.config_object.get_option("mount_type")
 
-        self._menu_items: list[CompositeObject] = []
-        self._menu_items_sorted: list[CompositeObject] = []
+        self._menu_items: ObjectSequence = ObjectSequence()
+        self._menu_items_sorted: ObjectSequence = ObjectSequence()
         self.catalog_info_1: str = ""
         self.catalog_info_2: str = ""
-        self._was_loading: bool = False  # Track loading state to detect completion
         # Filter dirty_time the Nearby spatial index was last built against
         self._nearby_index_key: Any = _NEARBY_INDEX_UNBUILT
+        # Filter dirty_time the object list was last built against
+        self._list_dirty_time: Any = _NEARBY_INDEX_UNBUILT
 
         # Init display mode defaults
         self._init_display_mode()
 
-        # Initialize sort default
-        self.sort_cycle = cycle(SortOrder)
-        self.current_sort = next(self.sort_cycle)
+        # Open in the sort order the user last chose
+        self.current_sort = _saved_sort_order(self.config_object)
 
         marker_path = Path(utils.pifinder_dir, "markers")
         self.markers = {}
@@ -228,11 +254,13 @@ class UIObjectList(UITextMenu):
         if self.current_sort == SortOrder.RA:
             self.marking_menu.left.callback.down.selected = True
 
+        # sort() uses the Nearby ranking when the list opens in NEAREST
+        self.nearby = Nearby(CurrentSnapshot())
+
         # Update object list populates self._menu_items
         # Force update because this is the first time and we
         # need to get the object list always
         self.refresh_object_list(force_update=True)
-        self.nearby = Nearby(self.shared_state)
 
     def _init_display_mode(self) -> None:
         """
@@ -264,7 +292,12 @@ class UIObjectList(UITextMenu):
 
         force_update ignores filter dirty flag
         """
-        if not self.catalogs.catalog_filter.is_dirty() and not force_update:
+        catalog_filter = self.catalogs.catalog_filter
+        if (
+            not force_update
+            and not catalog_filter.is_dirty()
+            and catalog_filter.dirty_time == self._list_dirty_time
+        ):
             return
 
         # sort() resets the cursor to the top; keep it on the selected
@@ -272,7 +305,9 @@ class UIObjectList(UITextMenu):
         old_order = self._menu_items_sorted
         old_index = self._current_item_index
 
-        self.catalogs.filter_catalogs()
+        # Filter only the catalogs this list shows: a large catalog (WDS has
+        # over 130,000 objects) must not slow down opening a small one.
+        self.catalogs.filter_catalogs(self._source_catalogs())
 
         # The object list can display objects from various sources
         # This key of the item definition controls where to get the
@@ -283,14 +318,13 @@ class UIObjectList(UITextMenu):
             )
 
         if self.item_definition["objects"] == "catalog":
-            for catalog in self.catalogs.get_catalogs(only_selected=False):
-                if catalog.catalog_code == self.item_definition["value"]:
-                    self._menu_items = catalog.get_filtered_objects()
-                    age = catalog.get_age()
-                    self.catalog_info_2 = "" if age is None else str(round(age, 0))
+            for catalog in self._source_catalogs():
+                self._menu_items = catalog.as_sequence(filtered=True)
+                age = catalog.get_age()
+                self.catalog_info_2 = "" if age is None else str(round(age, 0))
 
         if self.item_definition["objects"] == "recent":
-            self._menu_items = self.ui_state.recent_list()
+            self._menu_items = ObjectSequence.of(self.ui_state.recent_list())
 
         if self.item_definition["objects"] == "custom":
             # item_definition must contain a list of CompositeObjects
@@ -300,7 +334,7 @@ class UIObjectList(UITextMenu):
             # results are shown as-is.
             if self.item_definition.get("filtered", False):
                 object_list = self.catalogs.catalog_filter.apply(object_list)
-            self._menu_items = object_list
+            self._menu_items = ObjectSequence.of(object_list)
 
         # The header count describes the catalog behind the screen, so it is
         # deliberately the whole filtered set -- not the possibly-shorter list
@@ -314,6 +348,20 @@ class UIObjectList(UITextMenu):
         self._current_item_index = _next_target_index(
             self._menu_items_sorted, old_order, old_index
         )
+        self._list_dirty_time = catalog_filter.dirty_time
+
+    def _source_catalogs(self) -> list:
+        """The catalogs whose filtered objects this list shows."""
+        source = self.item_definition["objects"]
+        if source == "catalogs.filtered":
+            return self.catalogs.get_catalogs(only_selected=True)
+        if source == "catalog":
+            return [
+                catalog
+                for catalog in self.catalogs.get_catalogs(only_selected=False)
+                if catalog.catalog_code == self.item_definition["value"]
+            ]
+        return []
 
     def get_nr_of_menu_items(self):
         """
@@ -396,32 +444,42 @@ class UIObjectList(UITextMenu):
 
         return (None, None)
 
-    def sort(self) -> None:
-        message = _("Sorting by\n{sort_order}").format(
-            sort_order=_sort_order_label(self.current_sort)
-        )
-        self.message(message, 0.1)
-        self.update()
+    def sort(self, announce: bool = False) -> None:
+        """
+        Sorts the list by ``current_sort``. With ``announce`` (the user chose
+        a sort order), a popup names the order first. A list that opens or
+        refreshes shows no popup: the popup would cover the menu slide.
+        """
+        if announce:
+            message = _("Sorting by\n{sort_order}").format(
+                sort_order=_sort_order_label(self.current_sort)
+            )
+            self.message(message, 0.1)
+            self.update()
 
         if self.current_sort == SortOrder.NEAREST:
-            if not self.shared_state.solution().has_pointing():
-                self.message(_("No Solve Yet"), 1)
-                self.current_sort = SortOrder.CATALOG_SEQUENCE
-            else:
-                if self.catalogs.catalog_filter:
-                    self._menu_items = self.catalogs.catalog_filter.apply(
-                        self._menu_items
-                    )
-                self._build_nearby_index()
+            if self.catalogs.catalog_filter:
+                self._menu_items = self.catalogs.catalog_filter.apply(self._menu_items)
+            self._build_nearby_index()
+            self._current_item_index = 0
+            if self.snapshot.solution().has_pointing():
                 self.nearby_refresh()
-                self._current_item_index = 0
+            else:
+                # Show catalog order until the first solve. current_sort stays
+                # NEAREST, so update() ranks the list when a solve comes in.
+                self._menu_items_sorted = self._menu_items
+                if announce:
+                    self.message(_("No Solve Yet"), 1)
 
         if self.current_sort == SortOrder.CATALOG_SEQUENCE:
             self._menu_items_sorted = self._menu_items
             self._current_item_index = 0
 
         if self.current_sort == SortOrder.RA:
-            self._menu_items_sorted = sorted(self._menu_items, key=lambda x: x.ra)
+            ra = self._menu_items.column("ra")
+            self._menu_items_sorted = self._menu_items.take(
+                np.argsort(ra, kind="stable")
+            )
             self._current_item_index = 0
         self.update()
 
@@ -514,9 +572,13 @@ class UIObjectList(UITextMenu):
             return obj.names[0]
         return f"{obj.catalog_code}{obj.sequence}"
 
-    def create_locate_text(self, obj: CompositeObject) -> str:
+    def create_locate_text(self, obj: CompositeObject, snapshot=None) -> str:
         az, alt = aim_degrees(
-            self.shared_state, self.mount_type, self.screen_direction, obj
+            self.snapshot,
+            self.mount_type,
+            self.screen_direction,
+            obj,
+            snapshot=snapshot,
         )
         if az:
             az_txt, alt_txt = self.format_az_alt(az, alt)
@@ -608,7 +670,6 @@ class UIObjectList(UITextMenu):
             line_font = self.fonts.bold
         return line_font, line_color, line_pos
 
-    @cache
     def color_modifier(self, line_number: int, sort_order: SortOrder):
         # Brightness falloff per row, generated for however many rows the
         # display shows (menu_visible_items). Reproduces the legacy 7-row
@@ -623,12 +684,17 @@ class UIObjectList(UITextMenu):
         descending = [1, 0.75, 0.75, 0.5, 0.5, 0.38, 0.38, 0.3, 0.3]
         return descending[min(line_number, len(descending) - 1)]
 
-    @cache
+    @cached_property
+    def _list_layout(self):
+        # On the instance, not in a cache with the instance as key: such a
+        # cache keeps each object list in memory for ever.
+        return list_layout(self.display_class)
+
     def line_position(self, line_number, title_offset=20):
         # Row y-positions derive from the display resolution, title-bar height
         # and font metrics (see ui.layout.list_layout). title_offset is kept for
         # call-site compatibility but the anchor now comes from the layout.
-        return list_layout(self.display_class).rows[line_number].y
+        return self._list_layout.rows[line_number].y
 
     def active(self):
         # trigger refilter
@@ -651,16 +717,6 @@ class UIObjectList(UITextMenu):
         layout = list_layout(self.display_class)
         half = layout.center_index
         begin_x = layout.text_x
-
-        # Check if loading just completed and refresh if so
-        is_loading = self.catalogs.is_loading()
-        if self._was_loading and not is_loading:
-            # Loading just completed - force refresh to show new objects
-            # Update flag BEFORE calling refresh to avoid infinite loop
-            self._was_loading = False
-            self.refresh_object_list(force_update=True)
-        else:
-            self._was_loading = is_loading
 
         # Altitude verdicts age out while the screen sits open (the sky
         # rotates); refresh the list when the filter reports staleness.
@@ -734,7 +790,8 @@ class UIObjectList(UITextMenu):
         # Draw sorting mode in the empty rows above the focus line
         if self._current_item_index < half:
             intensity: int = int(64 + (((half - 1) - self._current_item_index) * 32.0))
-            self.draw.text(
+            draw_text_cached(
+                self.screen,
                 (begin_x, self.line_position(0)),
                 _("{catalog_info_1} obj").format(
                     catalog_info_1=self.catalog_info_1
@@ -744,21 +801,28 @@ class UIObjectList(UITextMenu):
                 )
                 if self.catalog_info_2
                 else "",  # TRANSLATORS: suffix to number of objects in object list (indicating age of catalog data)
-                font=self.fonts.bold.font,
-                fill=self.colors.get(intensity),
+                self.fonts.bold.font,
+                self.colors.get(intensity),
             )
-            self.draw.text(
+            draw_text_cached(
+                self.screen,
                 (begin_x, self.line_position(1)),
                 _("Sort: {sort_order}").format(
                     sort_order=_sort_order_label(self.current_sort)
                 ),
-                font=self.fonts.bold.font,
-                fill=self.colors.get(intensity),
+                self.fonts.bold.font,
+                self.colors.get(intensity),
             )
         # Draw current selection hint
         self.draw.rectangle(layout.selection_box, outline=self.colors.get(128), width=1)
         line_number, line_pos = 0, 0
         line_color = None
+        # One read of the pointing state for all rows of this frame.
+        pointing = (
+            pointing_snapshot(self.snapshot)
+            if self.current_mode == DisplayModes.LOCATE
+            else None
+        )
         for i in range(
             self._current_item_index - half, self._current_item_index + half + 1
         ):
@@ -769,7 +833,7 @@ class UIObjectList(UITextMenu):
                 item_name = self.create_shortname_text(_menu_item)
                 item_text = ""
                 if self.current_mode == DisplayModes.LOCATE:
-                    item_text = self.create_locate_text(_menu_item)
+                    item_text = self.create_locate_text(_menu_item, pointing)
                 elif self.current_mode == DisplayModes.NAME:
                     item_text = self.create_name_text(_menu_item)
                 elif self.current_mode == DisplayModes.INFO:
@@ -807,11 +871,12 @@ class UIObjectList(UITextMenu):
                 begin_x2 = begin_x + (len(item_name) + 1) * line_font.width
 
                 # draw first text
-                self.draw.text(
+                draw_text_cached(
+                    self.screen,
                     (begin_x, line_pos),
                     item_name,  # TODO I18N: Does this need to be translated?
-                    font=line_font.font,
-                    fill=self.colors.get(line_color),
+                    line_font.font,
+                    self.colors.get(line_color),
                 )
                 if is_focus:
                     # should scrolling second text be refreshed?
@@ -833,11 +898,12 @@ class UIObjectList(UITextMenu):
                     self.item_text_scroll.draw((begin_x2, line_pos))
                 else:
                     # draw non-scrolling second text
-                    self.draw.text(
+                    draw_text_cached(
+                        self.screen,
                         (begin_x2, line_pos),
                         item_text,  # TODO I18N: Does this need to be translated?
-                        font=line_font.font,
-                        fill=self.colors.get(line_color),
+                        line_font.font,
+                        self.colors.get(line_color),
                     )
 
             line_number += 1
@@ -862,18 +928,13 @@ class UIObjectList(UITextMenu):
         if start_at_top:
             self._current_item_index = 0
 
+        hits = np.flatnonzero(self._menu_items_sorted.column("sequence") == sequence)
         if direction == "down":
-            search_list = list(
-                range(self._current_item_index + 1, len(self._menu_items_sorted))
-            )
+            hits = hits[hits > self._current_item_index]
         else:
-            search_list = list(range(0, self._current_item_index - 1))
-            search_list.reverse()
-
-        for i in search_list:
-            if self._menu_items_sorted[i].sequence == sequence:
-                self._current_item_index = i
-                break
+            hits = hits[hits < self._current_item_index - 1][::-1]
+        if len(hits):
+            self._current_item_index = int(hits[0])
 
     def get_marker(
         self, obj_type: str, color: int, bgcolor: int
@@ -969,7 +1030,7 @@ class UIObjectList(UITextMenu):
         if not self.jump_input_display:
             # As many digits as the list's largest number: a Named Stars HIP
             # number or a WDS sequence has six.
-            largest = max((obj.sequence for obj in self._menu_items_sorted), default=0)
+            largest = _largest_sequence(self._menu_items_sorted)
             self.jump_to_number.width = max(4, len(str(largest)))
         self.jump_to_number.append_number(number)
         if not self.jump_to_number.has_number():
@@ -997,19 +1058,23 @@ class UIObjectList(UITextMenu):
         menu_item.selected = True
 
         if menu_item.label == _("Nearest"):
-            self.current_sort = SortOrder.NEAREST
-            self.sort()
+            self._choose_sort(SortOrder.NEAREST)
             return True
 
         if menu_item.label == _("Standard"):
-            self.current_sort = SortOrder.CATALOG_SEQUENCE
-            self.sort()
+            self._choose_sort(SortOrder.CATALOG_SEQUENCE)
             return True
 
         if menu_item.label == _("RA"):
-            self.current_sort = SortOrder.RA
-            self.sort()
+            self._choose_sort(SortOrder.RA)
             return True
+
+    def _choose_sort(self, sort_order: SortOrder) -> None:
+        """Sort by the user's choice and keep it for the next object list."""
+        self.current_sort = sort_order
+        if _saved_sort_order(self.config_object) != sort_order:
+            self.config_object.set_option(SORT_ORDER_OPTION, sort_order.name)
+        self.sort(announce=True)
 
     def mm_jump_to_filter(self, marking_menu, menu_item):
         pass

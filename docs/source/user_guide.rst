@@ -117,6 +117,16 @@ right of the title bar show what the PiFinder knows:
 On rev4 a battery icon sits to the left of these icons.  See
 :ref:`user_guide:the battery indicator`.
 
+A mark at the right of a menu item shows what the item does:
+
+- **A checkbox**: a setting that is on or off
+- **A short value**, such as Med for Medium: the present value of a setting.  A setting where
+  you can select more than one value shows how many are selected
+- **Two small triangles**: a setting with a list of values.  You see these when the value is
+  too long or does not fit next to the name
+- **A flash**: **RIGHT** does the action at once, for example Reset Location
+- **No mark**: the item opens a menu or a screen
+
 For a bird's-eye view of every menu and what each menu item does, see the
 :doc:`menu_map`.
 
@@ -731,7 +741,7 @@ Deep-sky objects show as small symbols, one shape per object type.  Near where y
 the chart marks the objects your :ref:`filters <user_guide:filters>` allow.  It reveals
 fainter ones as you zoom in and keeps only the brightest as you zoom out, so the field never
 crowds.  The chart also marks objects on a loaded observing list.  To dim these markers, or
-switch them off, use the DSO Display setting under Chart... in the
+switch them off, use the DSO Display setting under Chart in the
 :ref:`user_guide:settings menu`.
 
 A brighter cross marks the object you last opened in :ref:`user_guide:object details`,
@@ -756,9 +766,9 @@ readout never names something you cannot see.  With DSO Display off, the cross i
 marker left, so the line goes blank once the cross drifts off the edge.  The readout also
 holds its choice until another marker comes clearly closer, so it does not flicker between
 two markers as your aim drifts.  To switch the line off, set Center Object to Off under
-Chart... in the :ref:`user_guide:settings menu`.  **RIGHT** then does nothing on the chart.
+Chart in the :ref:`user_guide:settings menu`.  **RIGHT** then does nothing on the chart.
 
-You decide how the chart is turned.  Select Coordinate Sys. under Chart... in the
+You decide how the chart is turned.  Select Coordinate Sys. under Chart in the
 :ref:`user_guide:settings menu`:
 
 - **Horizontal** (the default) keeps the horizon level and the zenith up, matching what you
@@ -824,7 +834,7 @@ The PiFinder has many catalogs, so this menu groups them by category.
 Common catalogs appear at the top level for quick reference.  Less common ones sit in
 sub-categories marked with an ellipsis (...).
 
-Here's the DSO... category as an example:
+Here's the DSO category as an example:
 
 .. image:: images/user_guide/filter_catalogs_dso.png
 
@@ -929,6 +939,8 @@ extension and, for ``.txt`` files, by the content itself:
      - ``.hct``
    * - `EQMOD tour <https://eq-mod.sourceforge.net/tour/>`_
      - ``.lst``
+   * - `AstroPlanner plan <https://www.ilangainc.com/astroplanner/>`_
+     - ``.apd``
    * - Plain text, one object name per line
      - ``.txt``
 
@@ -1024,9 +1036,10 @@ It covers every accepted header spelling, the coordinate forms, and the import n
 Object Images
 ---------------
 
-If you used the prebuilt PiFinder image, or have
-:ref:`downloaded<software:catalog image download>` the set of catalog images, you can see
-what the selected object looks like in sky-survey images.  These appear in the background of
+If you have :ref:`downloaded<software:catalog image download>` the catalog images, you can
+see what the selected object looks like in sky-survey images.  The prebuilt PiFinder image does
+not include the catalog images.  They are a data pack.  To get them, select Data packs from the
+:ref:`user_guide:tools` menu, then select Catalog images and Download.  These appear in the background of
 the :ref:`user_guide:object details` screen.  Press the **SQUARE** key to cycle through the
 pages of information about each object and view the images in full detail.
 
@@ -1060,7 +1073,7 @@ Two overlays help you read the image.  Letters near the edge of the field mark t
 directions, so you can relate the view to a chart.  You see two of N, S, E, and W,
 depending on how the image is rotated.  A thin outline traces the object's cataloged size
 and orientation.  When only the bright core shows in the eyepiece, that outline gives you a
-feel for the object's full extent.  You can switch both overlays off under Image... in the
+feel for the object's full extent.  You can switch both overlays off under Image in the
 :ref:`user_guide:settings menu`.
 
 .. image:: images/user_guide/object_image_overlays_docs.png
@@ -1097,6 +1110,20 @@ through the stars.
 When you're done, use the **UP/DOWN** arrows to select **SAVE LOG** and record your
 observation.  You can also save straight away, with no context, just to note that you
 observed an object.
+
+Logging without a time
+^^^^^^^^^^^^^^^^^^^^^^
+
+The PiFinder gets the time from the GPS, or from you in Place & Time.  If you log an object
+before it has a time, it still saves the observation.  It shows **Logged! Time uncertain**
+and uses the time of its own clock.  The PiFinder keeps no time while it is off, so that
+time can be wrong.
+
+To correct the time, open Observations in the web interface.  An observation with the
+uncertain time has an orange **time uncertain** mark.  Select the **uncertain times** mark at
+the top of the page to see only these observations.  Enter the correct date and time of
+each one, in the timezone that the page shows, and select **Save**.  The observation then
+moves to the correct night and has the mark **time corrected**.
 
 
 Observing Projects
@@ -1366,6 +1393,9 @@ you watch it.  To change the delay, or to turn sleep off, from the main menu sel
 Settings, select User Pref, then select Sleep Time.  The options are Off, 10s, 20s, 30s, 1m
 and 2m.
 
+The Focus screen keeps the PiFinder awake, so the star images and the HFD number keep
+updating.
+
 Sounds
 ------
 
@@ -1539,6 +1569,25 @@ Some of the key information shown:
   arrived.  On a healthy link the names change constantly and the age stays under a
   second.  A frozen name with a climbing age, or names starting with ``?``, point to a
   GPS problem.  See :ref:`troubleshooting:the gps never locks`.
+- IMU and BATT, the check of the IMU and of the battery charger at startup.  If the IMU
+  does not answer correctly, IMU shows ``FAULT`` or ``ABSENT``, and the PiFinder shows
+  "IMU fault" after the start.  Plate solving still works, but the position changes only
+  after each solve, not while you move the telescope.  BATT shows ``OK``, ``FAULT``, or
+  ``--`` on a PiFinder without a battery.  After a fault, contact support.
+- The CARD rows at the end of the list.  They show the health of the SD card.
+
+  - CARD is ``OK``, ``WARN`` or ``FAULT``.  ``WARN`` means that a read or a write of the
+    card failed, or that the card is almost full.  ``FAULT`` means that the card has
+    damaged data, or that it is read-only (``RO``).  After a ``FAULT``, make a backup of
+    your data in the web interface.  Then write the release to the card again or use a new
+    card.  See :doc:`sd_card`.
+  - CARD ERR is ``0`` on a good card.  If not, it shows each type of error with its count:
+    ``w`` write, ``r`` read, ``f`` flush, ``c`` corruption, ``g`` generation.  The counts
+    stay after a restart.
+  - CARD FREE is the free space.
+
+  The PiFinder does not read the full card for this check.  ``OK`` means that it found no
+  error during normal use.  A card with the ext4 layout of an older release shows ``--``.
 
 Place & Time
 ----------------------------------
@@ -1638,31 +1687,51 @@ Updates happen on the PiFinder itself, so there is no need to send it anywhere. 
 often ship a version or two behind the latest release, so running an update is a normal part
 of your first night out.
 
-.. image:: images/user_guide/software_update_01_docs.png
-
 The PiFinder needs internet access, so put it in Client Mode connected to a WiFi network.
 See :ref:`connectivity:connecting to a new wifi network` for details.
 
-The PiFinder confirms it can reach the internet, then compares the current release version
-to the one installed.
+The screen shows the installed version at the top, then a channel, then the versions in that
+channel.  Press **RIGHT** on the channel to change it:
+
+* **Stable**: tested releases.  Use this channel unless you want to help test.
+* **Beta**: test releases of the next version.
+* **Rollback**: the versions that were installed on this PiFinder before.  This channel works
+  without internet, so you can go back to a version that worked.
+* **Unstable**: development builds.  This channel shows only when Dev Mode is on.  To turn
+  it on, select Experimental near the bottom of the Tools menu, select Dev Tools, then set
+  Dev Mode to On.
+
+.. image:: images/user_guide/software_update_01_docs.png
+
+Press **DOWN** to move into the list of versions.  The selected version shows when it was
+built.
 
 .. image:: images/user_guide/software_update_02_docs.png
 
-.. note::
-   If the release version shows as **unknown**, the PiFinder cannot reach the internet to
-   check.  It is either in Access Point mode, or its WiFi is not configured.  Put it in
-   Client mode on a network with internet access (see
-   :ref:`connectivity:connecting to a new wifi network`).  Re-imaging the SD card is not the
-   fix for this.  If WiFi is configured but the check still fails, move closer to the
-   router or re-enter the network details.
-
-If a new version is available, select the option presented to start the update.  This may
-take several minutes, and the PiFinder restarts when it's done.
-
-.. image:: images/user_guide/software_update_04_docs.png
-
+Press **RIGHT** to select the version.  The next screen shows the version and three options:
 
 .. image:: images/user_guide/software_update_03_docs.png
+
+* **Install** starts the update.  The PiFinder downloads the update, installs it and
+  restarts.  This can take several minutes.
+* **Notes** shows the release notes of the version.
+* **Cancel** goes back to the list.
+
+On battery, **Install** shows only when the battery has 20% charge or more.  Below that, the
+screen asks you to plug in USB-C power.  An update keeps the running version until the
+switch, so a flat battery during the download leaves the PiFinder as it was.
+
+Press **SQUARE** in the list to check for new versions again.
+
+.. note::
+   If the screen says it can't reach the update server, the PiFinder has no internet.  It is
+   either in Access Point mode, or its WiFi is not configured.  Put it in Client mode on a
+   network with internet access (see :ref:`connectivity:connecting to a new wifi network`).
+   Re-imaging the SD card is not the fix for this.  If WiFi is configured but the check still
+   fails, move closer to the router or re-enter the network details.
+
+If the PiFinder does not start after an update, use recovery mode.  See
+:ref:`troubleshooting:the pifinder fails to start after an update`.
 
 You can also download a pre-built image of any software release and write it to the
 PiFinder's SD card.  See our `release page <https://github.com/brickbots/PiFinder/releases>`_
@@ -1670,6 +1739,53 @@ for information about each release and a download link.
 
 Instructions for writing release images to an SD card are on the :doc:`software setup<software>`
 page.
+
+Reports
+^^^^^^^
+
+You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
+select User Pref, then Reports, then Upgrades or Full.  The setting is Off until you change
+it.  When you select Upgrades or Full, a page shows what the PiFinder sends and when.
+
+* **Upgrades** sends a short report on each update.
+* **Full** sends the same report.  After an update that goes wrong, it also sends the system
+  logs.
+
+The PiFinder sends the report automatically.  There is no button to press.
+
+* **A failed update:** the PiFinder sends the report at once.
+* **A good update, or a return to the old version:** the PiFinder sends the report after the
+  restart.
+* **No internet:** the PiFinder keeps the report and sends it at a later start.
+
+The report has these items:
+
+* the version before the update and the version that you selected,
+* the result, for example: the update worked, it failed, the SD card was full, or the
+  PiFinder went back to the old version,
+* the last step of the update, and the cause of a return to the old version,
+* the time of each step and the size of the update,
+* the Raspberry Pi model, the PiFinder board type and the camera type,
+* your nickname, only if you set one.
+
+The nickname is optional.  Select Reports, then Nickname, and type a name of at most 12
+characters.  Press **LEFT** to save it.  With a nickname, the PiFinder team can find your reports
+when you ask for help.  To remove it, delete the text and press **LEFT**.
+
+The report has no location, no WiFi data, no logs and no number that identifies your
+PiFinder.  The server stores the report without your internet address.  As with each download,
+the access log of the server keeps the address for 30 days.
+
+With **Full**, the PiFinder also sends its diagnostics record when an update fails, when the SD
+card is full, or when the PiFinder goes back to the old version.  The record is a text file of at
+most 1 MB with the errors and the system logs.  It helps the PiFinder team to find the cause.
+The logs can contain the names of WiFi networks, network addresses and device names.  They do
+not contain your WiFi passwords, your pictures or your observing log.  The server deletes the
+record after 90 days.  You can read the record first: it is in the folder
+**PiFinder_data/diagnostics**.
+
+Set Reports to Off to stop.  At the next start, the PiFinder deletes the reports that it did
+not send yet.
 
 Polar Alignment
 ---------------------------

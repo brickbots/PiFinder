@@ -101,8 +101,8 @@ for how the lists work.
        BC --> Comets
        BC --> NGC
        BC --> Messier
-       BC --> DSO["DSO... (14 catalogs)"]
-       BC --> Stars["Stars... (7 catalogs)"]
+       BC --> DSO["DSO (14 catalogs)"]
+       BC --> Stars["Stars (7 catalogs)"]
        SF --> RA["Reset All"]
        SF --> Cat["Catalogs"]
        SF --> Type
@@ -116,7 +116,7 @@ All Filtered
    you've set strict filters.
 By Catalog
    View one catalog at a time, still narrowed by your filters.  Common catalogs
-   sit at the top.  The rest are grouped under DSO... and Stars....  See
+   sit at the top.  The rest are grouped under DSO and Stars.  See
    :doc:`catalogs` for what each catalog contains.
 
    Planets
@@ -127,12 +127,12 @@ By Catalog
       The New General Catalogue.
    Messier
       The 110 Messier objects.
-   DSO...
+   DSO
       Less-common deep-sky catalogs: Abell planetary nebulae, Arp peculiar
       galaxies, Barnard dark nebulae, Caldwell, Collinder open clusters,
       extragalactic globulars, Harris globulars, Herschel 400, IC, Lyngå open
       clusters, Messier, NGC, Sharpless emission nebulae, and the TAAS 200 list.
-   Stars...
+   Stars
       Star catalogs: bright named stars, every IAU-named star, the SAC double,
       asterism and red-star lists, RASC and WDS doubles, and TLK's hand-picked
       variable stars.
@@ -160,7 +160,7 @@ Set Filters
    Catalogs
       Select which catalogs feed the All Filtered list.  You can select more
       than one.  The grouping matches By Catalog: Planets, Comets, NGC,
-      Messier, DSO..., and Stars....
+      Messier, DSO, and Stars.
    Type
       Limit by object type: galaxy, open cluster, cluster with nebulosity,
       globular, nebula, planetary nebula, dark nebula, star, double and triple
@@ -200,9 +200,9 @@ The Settings menu holds every user-configurable item.  See
 .. mermaid::
 
    flowchart LR
-       Settings --> UP["User Pref..."]
-       Settings --> CH["Chart..."]
-       Settings --> IM["Image..."]
+       Settings --> UP["User Pref"]
+       Settings --> CH["Chart"]
+       Settings --> IM["Image"]
        Settings --> CE["Camera Exp"]
        Settings --> WM["WiFi Mode"]
        Settings --> MT["Mount Type"]
@@ -214,7 +214,7 @@ The Settings menu holds every user-configurable item.  See
        GPS --> GT["GPS Type"]
        GPS --> GB["GPS Baud Rate"]
 
-User Pref...
+User Pref
    Day-to-day interface preferences.
 
    Key Bright
@@ -226,7 +226,8 @@ User Pref...
    Sleep Time
       How long the PiFinder waits before power-save dims the screen.  Values:
       Off, 10s to 2m.  Only key presses reset the timer.  Moving the PiFinder
-      wakes it from sleep but does not keep it awake.
+      wakes it from sleep but does not keep it awake.  The Focus screen keeps
+      the PiFinder awake.
    Menu Anim
       Menu scrolling animation speed.  Values: Off, Fast, Medium, Slow.
    Scroll Speed
@@ -239,7 +240,12 @@ User Pref...
       this to match how you read the arrows at the telescope.
    Language
       Interface language.  Values: English, German, French, Spanish, Chinese.
-Chart...
+   Reports
+      Tell the PiFinder project how each software update ends.  Values: Off,
+      Upgrades, Full (also sends the system logs after an update that goes
+      wrong).  The default is Off.  Nickname is an optional name for your
+      reports.  See :ref:`user_guide:reports`.
+Chart
    How the Chart screen draws the sky.
 
    Coordinate Sys.
@@ -257,7 +263,7 @@ Chart...
       Name the object nearest the middle of the chart, on a line along the
       bottom.  Values: Off, On (the default).  Press **RIGHT** on the chart to
       open that object's details.
-Image...
+Image
    Overlays on the :ref:`object image <user_guide:object images>`.
 
    NSEW Labels
@@ -338,6 +344,8 @@ information or perform actions.  See :ref:`user_guide:tools`.
        SL --> SV["Save Location"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
+       DT --> DM["Dev Mode"]
+       DT --> FF["Full Frame"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -388,9 +396,25 @@ Experimental
    Dev Tools
       Developer instrumentation.
 
+      Dev Mode
+         Off or On.  On adds the Unstable channel to Software Upd, with
+         development builds and builds of open pull requests.  See
+         :ref:`user_guide:update software`.
+
+      Full Frame
+         On or Off.  On (the default) plate solves on the whole camera sensor.
+         Off solves on the square in the middle of the sensor, which is the
+         area the camera preview shows.  The whole sensor finds about twice as
+         much sky, so it solves more often.  Use Off only to compare the two.
+
       Telemetry
          Record the IMU and plate solve data from a session, optionally
-         including camera Images.  Load a saved recording to replay it.  This
+         including camera Images.  The section Raw IMU adds the readings of the
+         gyroscope and the accelerometer, 100 each second (about 15 MB for each
+         hour).  Save to has the values SD card, Server and Both.
+         With Server the recording goes to your own computer
+         and not to the SD card.  Enter its address on the Tools page of the
+         web interface.  Your GPS location is not sent.  Load a saved recording to replay it.  This
          is intended for diagnosing and developing the PiFinder.
 Power
    Shut down or restart the PiFinder.
