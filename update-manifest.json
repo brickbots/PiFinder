@@ -185,17 +185,17 @@
     "unstable": [
       {
         "available": true,
-        "built_at": "2026-12-25T12:04:54+00:00",
+        "built_at": "2026-12-25T12:31:21+00:00",
         "kind": "pr",
-        "label": "PR#751-f4a698f",
+        "label": "PR#751-6395c17",
         "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:feat/wifi-diagnostics` from the unstable channel. The review happens in https://github.com/mrosseel/PiFinder/pull/219, which targets the `nixos` branch. That PR has the full details and the screenshots.\n\nThe branch is based on `nixos`, so the diff against `main` also holds the NixOS work.\n\n## What changes\n\n- A new SD image makes a random AP name, a random WPA2 passphrase and a random login password at the first boot. An update or a migration keeps the AP and the password as they are.\n- Start > Connect WiFi and Start > Web Login show QR codes for a phone.\n- The Network page lists the WiFi networks that the PiFinder sees. The user selects one and enters its password.\n- Tools > Diagnostics > Report shows a summary as text, as QR photo pages, or as a QR video. The web interface has a zip download, a debug logging switch and a faster live log.\n- The web backup holds all settings, also the saved WiFi networks and the AP passphrase. Tools > Backup on the PiFinder writes a backup without WiFi passwords to the PiFinder_data share.\n\n## What to test on a device\n\n- An update keeps the AP name, the AP passphrase, the hostname and the login password.\n- Connect WiFi and Web Login: scan the QR codes with a phone.\n- The Network page: select a scanned network, enter its password, connect.\n- Tools > Diagnostics > Report: text, photo pages and video.\n- A backup on one device and a restore on another, from the web and from Tools > Backup.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
         "number": 751,
         "source_ref": "feat/wifi-diagnostics",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "f4a698fef4fd1f1ca87ff556c7f3c4d8a8268806",
-        "store_path": "/nix/store/hk2c32vkrb19zq57f5pgkpgq9z0bbwfq-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "source_sha": "6395c17d244d94f584d9c8831d1aeba3ca8373c8",
+        "store_path": "/nix/store/4r59qv6a0kw9x30xz9hk5iiriyv0cfrd-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "WiFi security and diagnostics",
-        "version": "PR#751-f4a698f"
+        "version": "PR#751-6395c17"
       },
       {
         "available": true,
@@ -283,6 +283,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-25T12:04:55+00:00",
+  "generated_at": "2026-12-25T12:31:21+00:00",
   "schema": 1
 }
