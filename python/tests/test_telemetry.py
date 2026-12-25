@@ -2,6 +2,7 @@
 Unit tests for telemetry recording, replay, and the TelemetryManager facade.
 """
 
+import errno
 import json
 import queue
 import time
@@ -1564,3 +1565,88 @@ class TestRecordReplayRoundTrip:
             assert replayed.quat == original.quat
             assert replayed.moving is True
             assert replayed.status == 3
+
+
+# ── A card that takes no data ────────────────────────────────────────
+
+
+@pytest.mark.unit
+class TestWriteFailure:
+    """An error of the card ends the recording. It must not reach the
+    integrator loop, because the integrator process would stop."""
+
+    def _manager(self, directory, record=True):
+        cfg = MagicMock()
+        cfg.get_option.side_effect = {
+            "telemetry_record": record,
+            "telemetry_destination": "card",
+        }.get
+        shared_state = MagicMock()
+        shared_state.datetime.return_value = None
+        shared_state.location.return_value = None
+        shared_state.ui_state.return_value.target.return_value = None
+        console = queue.Queue()
+        with patch.object(telemetry_module, "TELEMETRY_DIR", directory):
+            manager = TelemetryManager(cfg, shared_state, console, queue.Queue())
+        return manager, console
+
+    def _full_card(self, recorder):
+        """Each write gives the error of a full card."""
+        recorder._file.close()
+        error = OSError(errno.ENOSPC, "No space left on device")
+        recorder._file = MagicMock()
+        recorder._file.writelines.side_effect = error
+        recorder._file.close.side_effect = error
+
+    def _messages(self, console):
+        return [console.get_nowait() for _ in range(console.qsize())]
+
+    def _blocked(self, tmp_path):
+        """A path below a file: no user can make a directory there."""
+        (tmp_path / "file").write_text("")
+        return tmp_path / "file" / "telemetry"
+
+    def test_recording_on_at_the_start(self, tmp_path):
+        manager, console = self._manager(self._blocked(tmp_path))
+        manager.record_solve(_make_successful_solve())
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+        assert not manager._recorder.enabled
+        manager.flush()
+        assert self._messages(console) == []
+
+    def test_recording_turned_on_in_the_menu(self, tmp_path):
+        blocked = self._blocked(tmp_path)
+        manager, console = self._manager(blocked, record=False)
+        with patch.object(telemetry_module, "TELEMETRY_DIR", blocked):
+            manager._handle_command("telemetry_record_on", None)
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+
+    def test_card_full_during_a_recording(self, tmp_path):
+        manager, console = self._manager(tmp_path)
+        recorder = manager._recorder
+        self._full_card(recorder)
+        recorder._last_flush = 0.0
+        manager.record_solve(_make_successful_solve())
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+        assert not recorder.enabled
+        manager.record_solve(_make_successful_solve())
+        manager.stop()
+
+    def test_card_full_at_the_stop(self, tmp_path):
+        manager, _console = self._manager(tmp_path)
+        self._full_card(manager._recorder)
+        manager.record_solve(_make_successful_solve())
+        manager.stop()
+        assert not manager._recorder.enabled
+
+    def test_location_file_that_cannot_be_written(self, tmp_path):
+        manager, console = self._manager(tmp_path)
+        (manager._recorder.get_session_dir() / "session.location").mkdir()
+        manager._shared_state.location.return_value = MagicMock(
+            lat=1.0, lon=2.0, altitude=3.0
+        )
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
