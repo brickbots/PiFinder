@@ -19,7 +19,7 @@ import logging
 import os
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Optional, Sequence
 
 logger = logging.getLogger("MountControl.RateSigns")
 
@@ -39,10 +39,12 @@ StoredSigns = dict[str, list[Optional[float]]]
 
 class RateSignStore:
     """The file of the confirmed signs. Without a path the signs stay in
-    memory only (tests, and a mount without a data directory)."""
+    memory only (tests, and a mount without a data directory). keys are the
+    names of the sign pairs of a model."""
 
-    def __init__(self, path: Optional[Path] = None):
+    def __init__(self, path: Optional[Path] = None, keys: Sequence[str] = PIER_SIDES):
         self.path = path
+        self.keys = keys
         self._memory: dict[str, StoredSigns] = {}
 
     def _read_all(self) -> dict[str, StoredSigns]:
@@ -58,22 +60,22 @@ class RateSignStore:
         return data if isinstance(data, dict) else {}
 
     def load(self, model: str) -> StoredSigns:
-        """The stored signs of the model: pier side to [ra, dec]."""
+        """The stored signs of the model: key to a sign for each axis."""
         entry = self._read_all().get(model, {})
         result: StoredSigns = {}
         if not isinstance(entry, dict):
             return result
-        for pier, signs in entry.items():
-            if pier in PIER_SIDES and isinstance(signs, list) and len(signs) == 2:
-                result[pier] = [_sign_or_none(value) for value in signs]
+        for key, signs in entry.items():
+            if key in self.keys and isinstance(signs, list) and len(signs) == 2:
+                result[key] = [_sign_or_none(value) for value in signs]
         return result
 
-    def save(self, model: str, pier: str, signs: list[Optional[float]]) -> None:
+    def save(self, model: str, key: str, signs: list[Optional[float]]) -> None:
         data = self._read_all()
         entry = data.get(model)
         if not isinstance(entry, dict):
             entry = {}
-        entry[pier] = list(signs)
+        entry[key] = list(signs)
         data[model] = entry
         if self.path is None:
             self._memory = data
