@@ -158,7 +158,6 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     pa.state = polar_align_mod.PAState.AIM
     pa.solves = []
     pa.capture_request_time = 0.0
-    pa._capture_prev_solve_time = None
     pa.result = None
     pa.target_altaz = None
 
@@ -179,12 +178,16 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
         altaz_ready=lambda: True,
     )
 
-    # Press square while an old solve exists -> enters WAIT_SOLVE with prev stamp.
+    # Press square while an old solve exists.
     pa.capture_request_time = clock.monotonic()
-    _, pa._capture_prev_solve_time = pa._camera_solve()
     pa.state = polar_align_mod.PAState.WAIT_SOLVE
 
     # Same old solve must NOT be captured.
+    pa._try_capture()
+    assert len(pa.solves) == 0
+
+    # A solve from before the press that arrives after it must NOT be captured.
+    current_sol[0].last_solve_success = clock.wall - 0.5
     pa._try_capture()
     assert len(pa.solves) == 0
 
@@ -192,6 +195,9 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     clock.wall += wall_step_s + 2.0
     clock.mono += 2.0
     current_dt[0] += datetime.timedelta(seconds=2)
+    # The old solve has no correct age now.
+    pa._try_capture()
+    assert len(pa.solves) == 0
     p1 = Pointing(RA=12.0, Dec=45.0, Roll=1.0)
     current_sol[0] = PointingEstimate(
         pointing=PointingMatrix(

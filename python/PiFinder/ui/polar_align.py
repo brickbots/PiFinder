@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 MAX_POINTS = 3
 # A camera solve older than this is considered stale for capture/guidance
 SOLVE_FRESH_SECS = 5.0
+# An older solve is not used for a capture. The system clock can also have
+# changed since the solve.
+SOLVE_MAX_AGE_SECS = 60.0
 
 
 def wrap180(angle: float) -> float:
@@ -77,7 +80,6 @@ class UIPolarAlign(UIModule):
         self.state = PAState.INTRO
         self.solves: List[Tuple[float, float, float, float]] = []
         self.capture_request_time = 0.0
-        self._capture_prev_solve_time: Optional[float] = None
         self.result: Optional[dict] = None
         self.target_altaz: Optional[Tuple[float, float]] = None
         # State to return to when leaving the STATS detail view.
@@ -112,9 +114,18 @@ class UIPolarAlign(UIModule):
             return None
         age = time.time() - timestamp
         # Guard against a single-frame wall-clock step between solve and render.
-        if age < 0 or age > 60:
+        if not 0 <= age <= SOLVE_MAX_AGE_SECS:
             age = 0.0
         return dt - timedelta(seconds=age)
+
+    def _solve_mono(self, timestamp: float) -> Optional[float]:
+        """The time.monotonic() of a time.time()-based solve timestamp. None
+        when the solve is too old, or when the system clock changed after it.
+        The next solve then has a correct time."""
+        age = time.time() - timestamp
+        if not 0 <= age <= SOLVE_MAX_AGE_SECS:
+            return None
+        return time.monotonic() - age
 
     def _mono_datetime(self, mono_timestamp: float):
         """UTC datetime of a time.monotonic()-based captured solve timestamp."""
@@ -156,16 +167,9 @@ class UIPolarAlign(UIModule):
         cam, solve_time = self._camera_solve()
         if cam is None or solve_time is None:
             return
-        # Detect a fresh solve by change from the pre-button solve timestamp
-        # (immune to backward wall-clock steps); when there was no prior solve,
-        # any arriving solve counts.
-        is_new = (
-            solve_time != self._capture_prev_solve_time
-            if self._capture_prev_solve_time is not None
-            else True
-        )
-        if is_new:
-            self.solves.append((cam.RA, cam.Dec, cam.Roll, time.monotonic()))
+        solve_mono = self._solve_mono(solve_time)
+        if solve_mono is not None and solve_mono > self.capture_request_time:
+            self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_mono))
             if len(self.solves) >= MAX_POINTS:
                 self._compute()
             else:
@@ -528,7 +532,6 @@ class UIPolarAlign(UIModule):
             self.state = PAState.AIM
         elif self.state == PAState.AIM:
             self.capture_request_time = time.monotonic()
-            _, self._capture_prev_solve_time = self._camera_solve()
             self.state = PAState.WAIT_SOLVE
         elif self.state == PAState.ADJUST:
             self._reset()
