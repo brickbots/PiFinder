@@ -141,14 +141,17 @@ INPUTS = KEYS + EVENTS
 
 # What a user tries, in order, to go back one level: LEFT, at most three
 # times (an entry screen goes back one box for each LEFT); leave a mode with
-# SQUARE, then LEFT; cancel with 0, then LEFT. And how many presses in all
-# must bring the user back to the top menu.
+# SQUARE, then LEFT; cancel with 0, then LEFT. The last one comes after the
+# 0: on the mount page 0 cancels a question, SQUARE closes the page, and LEFT
+# goes back. And how many presses in all must bring the user back to the top
+# menu.
 ESCAPE_SEQUENCES: tuple[tuple[str, ...], ...] = (
     ("LEFT",),
     ("LEFT", "LEFT"),
     ("SQUARE", "LEFT"),
     ("0",),
     ("0", "LEFT"),
+    ("SQUARE", "LEFT"),
 )
 ESCAPE_PRESSES = 80
 ESCAPE_CHECK_EVERY = 16
@@ -508,6 +511,8 @@ class _MountQueue(queue.Queue):
         )
 
     def fault(self) -> None:
+        if not is_connected(self._status):
+            return
         self._fail_motion(ROTATION_FAILED)
         self._publish(
             phase="MOUNT_STOPPED",
