@@ -443,7 +443,8 @@ class MountControlIndi(MountControlBase):
         self.last_periodic_update: float = 0.0
         self.periodic_update_interval: float = 30.0  # seconds
         self._last_synced_location: Optional[Tuple[float, float, float]] = None
-        # The UTC time sent to the mount and the time.time() of the send.
+        # The UTC time sent to the mount and the time.monotonic() of the
+        # send.
         self._last_synced_time: Optional[Tuple[datetime.datetime, float]] = None
 
     @property
@@ -2247,7 +2248,7 @@ class MountControlIndi(MountControlBase):
                 sent = True
         dt = self.shared_state.datetime()
         if dt is not None and self._has("TIME_UTC"):
-            now = time.time()
+            now = time.monotonic()
             shift_s: Optional[float] = None
             if self._last_synced_time is None:
                 # The driver's own clock is unknown: count it as changed.
