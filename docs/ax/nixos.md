@@ -15,6 +15,39 @@ A PiFinder never builds. It downloads each store path from a binary cache, or it
 
 The server is a small VPS. It runs Attic, the differ and Caddy. The code and the NixOS modules of both services are in [mrosseel/pifinder-server](https://github.com/mrosseel/pifinder-server).
 
+A device names itself in the `User-Agent` of its requests, so the server logs can count upgrades and tell a device from a CI runner. The text has no device identifier.
+
+| Request | `User-Agent` ends with | Set in |
+|---|---|---|
+| An upgrade: Nix and the Python requests of the upgrade service | `PiFinder/<version>`, the version that the device upgrades from | `nixos_upgrade.identify_requests` |
+| The first-boot download of a migration | `PiFinder/migration` | `nix.settings.user-agent-suffix` in `nixos/device.nix` |
+| Each other Nix request of a device | `PiFinder` | `nix.settings.user-agent-suffix` in `nixos/services.nix` |
+
+Nix sends the same text to `cache.nixos.org`. The version is not in `nix.conf`, because a build does not know its own label: two labels can name one store path.
+
+The `User-Agent` shows that an upgrade starts. It does not show how the upgrade ends. A device with **Reports** set to Upgrades or Full sends a report ([ADR 0057](../adr/0057-upgrade-result-report-is-opt-in.md)):
+
+```mermaid
+sequenceDiagram
+    participant App as App (Software Upd)
+    participant Up as pifinder-upgrade
+    participant Rep as pifinder-upgrade-report
+    participant D as differ
+    App->>Up: config.json with "reports": "upgrades" or "full"
+    Note over Up: store the report again at each step
+    alt The upgrade stops before the reboot
+        Up->>Rep: systemctl start (failed, no-space, unavailable, unreachable)
+    else The device reboots
+        Note over Rep: after the boot watchdog (ok, rolled-back, interrupted)
+    end
+    opt "full", and failed, no-space or rolled-back
+        Rep->>D: POST /update-diagnostics (the diagnostics record)
+    end
+    Rep->>D: POST /update-result
+```
+
+Each upgrade has one file in `/var/lib/pifinder/upgrade-reports/`. The file stays until the differ takes the report. `pifinder-upgrade-report.service` starts at each boot while a file is there, and tries 4 times, 10 minutes apart. With Reports set to Off, it deletes the files.
+
 ```mermaid
 flowchart LR
     subgraph CI[GitHub Actions]

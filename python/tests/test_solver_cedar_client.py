@@ -17,6 +17,7 @@ shared-memory segment and the protobuf requests are real.
 """
 
 import logging
+import os
 import types
 
 import grpc
@@ -25,7 +26,17 @@ import pytest
 
 from multiprocessing import shared_memory
 
-from PiFinder.solver import _CEDAR_DETECT_SHMEM_NAME, PFCedarDetectClient
+from PiFinder import solver
+from PiFinder.solver import PFCedarDetectClient
+
+
+@pytest.fixture(autouse=True)
+def _own_segment_name(monkeypatch):
+    """A segment name of this process: a parallel test run, or a PiFinder
+    on this computer, must not see the segment of this test."""
+    monkeypatch.setattr(
+        solver, "_CEDAR_DETECT_SHMEM_NAME", f"/cedar_detect_image_test_{os.getpid()}"
+    )
 
 
 def _bare_client():
@@ -130,4 +141,4 @@ def test_extract_centroids_falls_back_when_segment_vanishes(caplog):
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 1
     assert "shared-memory handoff failed" in warnings[0].getMessage()
-    assert _CEDAR_DETECT_SHMEM_NAME in warnings[0].getMessage()
+    assert solver._CEDAR_DETECT_SHMEM_NAME in warnings[0].getMessage()

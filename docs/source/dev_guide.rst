@@ -252,6 +252,30 @@ to pick up the new ``.mo`` files. On a running device that is:
 
 Please post the changed po files in the Discord channel "translation" and we will include it in the next release.
 
+Merge conflicts in the translations
+...................................
+
+Two branches that add strings put their translations at the same place in
+each ``.po`` file, so a merge of the two nearly always conflicts there. The
+``.mo`` files are binary and conflict too. After such a merge, run from
+``python/``:
+
+.. code-block::
+
+    python scripts/merge_translations.py
+
+For each ``messages.po`` with conflict markers, it keeps the messages of both
+sides. When both sides translate the same string differently, it keeps the
+first one and lists the string. Then it compiles every ``messages.po`` to its
+``messages.mo``. Check the result with ``git diff`` and mark the files as
+resolved.
+
+A merge can also give a string twice with no conflict, when the two branches
+added it at different places. The script removes each later copy in every
+``messages.po``, also when it found no conflict. Run it after each merge that
+changes ``python/locale``. The unit tests fail on a catalog that has a string
+twice.
+
 Setup the development environment
 ---------------------------------
 
@@ -701,8 +725,10 @@ are:
 -c CAMERA, --camera CAMERA
 ..........................
 
-Use the "fake" camera module, so the PiFinder camera is not physically necessary
-for testing purposes. Else specify which camera to use: pi, asi, debug or none.
+Specify which camera to use: pi, debug or none. ``debug`` plays sample
+images, so the PiFinder camera is not physically necessary for testing
+purposes. ``none`` runs with no camera. The default is ``pi``, and ``debug``
+with ``--fakehardware``. PiFinder does not start with another value.
 
 .. code-block::
 
@@ -733,13 +759,14 @@ rev4 battery indicator.
 -k KEYBOARD, --keyboard KEYBOARD
 ................................
 
-A switch between the pi keyboard (on a real device), the local keyboard
-(eg Mac with emulated screen) or via a webserver. That last one will probably
-be retired because the remote server is always started.
+Specify which keyboard to use: ``pi`` (the keypad of a real device),
+``local`` (the keyboard of the computer, eg a Mac with an emulated screen) or
+``none``. The web server always runs, so with ``none`` the keys come from its
+remote page only. PiFinder does not start with another value.
 
 .. code-block::
 
-    python3 -m PiFinder.main -fh -k server --camera debug -x
+    python3 -m PiFinder.main -fh -k none --camera debug -x
 
 Recording demo videos
 .....................

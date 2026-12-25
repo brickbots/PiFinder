@@ -5,7 +5,7 @@ import datetime
 import threading
 from collections import OrderedDict
 from pprint import pformat
-from typing import List, Dict, Optional, Union
+from typing import List, Dict, Optional, Tuple, Union
 
 import numpy as np
 
@@ -17,6 +17,7 @@ from PiFinder.db.observations_db import ObservationsDatabase
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.utils import Timer
 from PiFinder.config import Config
+from PiFinder.designations import NameKey, name_key, name_text
 from PiFinder.catalog_base import (
     CatalogState,
     CatalogStatus,
@@ -409,6 +410,7 @@ class ArrayCatalog(Catalog):
         self._rows: "OrderedDict[int, CompositeObject]" = OrderedDict()
         self._rows_lock = threading.Lock()
         self._listing_keys: Optional[np.ndarray] = None
+        self._name_index: Optional[Tuple[np.ndarray, np.ndarray]] = None
         super().__init__(columns.catalog_code, columns.desc, columns.max_sequence)
 
     # --- rows -------------------------------------------------------------
@@ -555,11 +557,42 @@ class ArrayCatalog(Catalog):
         "t9", lower-case text for field "lower"."""
         return ObjectSequence.from_rows(self, self.columns.search(field, pattern))
 
-    def iter_names(self):
-        """(name, row) for every name of every listing, in row order."""
-        for i in range(self.get_count()):
-            for name in self.columns.names(i):
-                yield name, i
+    def find_name(self, key: NameKey) -> Optional[CompositeObject]:
+        """
+        The first listing, in row order, with a name whose name_key is
+        ``key``, or None. Only the object of that listing is made.
+
+        The name index holds the hash of each name's name_text and the row
+        of the name, sorted by hash, about 12 bytes per name. The first call
+        builds it, and the read-only columns keep it valid. A row is only a
+        candidate: its names are compared by full name_key, so a hash
+        collision or other digit runs ("M 29" and "M 2-9" have the same
+        text) give no false match.
+        """
+        if self._name_index is None:
+            self._name_index = self._build_name_index()
+        hashes, rows = self._name_index
+        h = hash(key[0])
+        start = int(np.searchsorted(hashes, h, side="left"))
+        end = int(np.searchsorted(hashes, h, side="right"))
+        for row in rows[start:end]:
+            if any(name_key(name) == key for name in self.columns.names(row)):
+                return self.row(int(row))
+        return None
+
+    def _build_name_index(self) -> Tuple[np.ndarray, np.ndarray]:
+        """The name hashes, sorted, and their rows; the rows of one hash
+        stay in row order. A name with no name_text is left out."""
+        hashes: List[int] = []
+        rows: List[int] = []
+        for name, row in self.columns.iter_names():
+            text = name_text(name)
+            if text:
+                hashes.append(hash(text))
+                rows.append(row)
+        hash_array = np.array(hashes, dtype=np.int64)
+        order = np.argsort(hash_array, kind="stable")
+        return hash_array[order], np.array(rows, dtype=np.int64)[order]
 
 
 class Catalogs:
@@ -657,6 +690,15 @@ class Catalogs:
         if catalog:
             return catalog.get_object_by_sequence(sequence)
 
+    def find_name(self, key: NameKey) -> Optional[CompositeObject]:
+        """The first object, in catalog order, with a name whose name_key is
+        ``key``, or None. It searches every catalog, selected or not."""
+        for catalog in self.__catalogs:
+            obj = catalog.find_name(key)
+            if obj is not None:
+                return obj
+        return None
+
     def search_by_t9(self, search_digits: str) -> ObjectSequence:
         """Search catalog objects using keypad digits.
 
@@ -695,21 +737,6 @@ class Catalogs:
                 found = [obj for obj in catalog.get_objects() if matches(obj)]
                 parts.append(ObjectSequence.from_objects(found))
         return ObjectSequence.concat(parts)
-
-    def iter_names(self):
-        """
-        (name, resolve) for every name of every object, in catalog order.
-        ``resolve()`` returns the object; for an ArrayCatalog it makes the
-        object only when called.
-        """
-        for catalog in self.__catalogs:
-            if isinstance(catalog, ArrayCatalog):
-                for name, i in catalog.iter_names():
-                    yield name, (lambda c=catalog, i=i: c.row(i))
-            else:
-                for obj in catalog.get_objects():
-                    for name in obj.names:
-                        yield name, (lambda o=obj: o)
 
     def set(self, catalogs: List[Catalog]):
         self.__catalogs = catalogs

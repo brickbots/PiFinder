@@ -28,7 +28,7 @@ PiFinder has large data sets. The catalog images are 4.0 GB, and a Gaia deep cha
 
 **The catalog image pack** holds the POSS images only: 17,614 files, 4.0 GB. The SDSS images are not used. The pack has the same layout as the old folder, `<last character of the name>/<name>_POSS.jpg`, so `0` to `9` at the top. Each of these 10 folders is about 408 MiB, so each folder is cut into 4 shards: 40 shards of about 102 MiB. A file goes to the shard `int(sha256(file name)[:8], 16) % 4` of its folder, so a new image always goes to the same shard. Each shard leaves about 154 MiB to grow before it reaches the patch window.
 
-Each shard is fetched from a fixed-hash `tar.zst` on `files.pifinder.eu`, the same way as the Gaia bands on `deepchart`. The source is the image tarball on `files.pifinder.eu`, which has the same bytes as the CloudFront CDN. Shard names stay the same from one version to the next (`catalog-images-<folder>-<n>`), so the differ finds the old shard as the patch base.
+Each shard is fetched from a fixed-hash `tar.zst` on `files.pifinder.eu`, the same way as the Gaia bands on `deepchart`. The source is the image tarball on `files.pifinder.eu`, which has the same bytes as the CloudFront CDN. [DATA-PACKS.md](../../nixos/DATA-PACKS.md) has the steps to change the files of a pack. Shard names stay the same from one version to the next (`catalog-images-<folder>-<n>`), so the differ finds the old shard as the patch base.
 
 **Each pack has a format version.** The app refuses a format that it does not know. The format of the catalog image pack includes the folder layout.
 
@@ -72,7 +72,7 @@ A migrated card keeps `PiFinder_data/catalog_images` ([ADR 0039](./0039-card-lay
 
 The first run of `pifinder-packs` on a migrated card does the adoption, before it downloads anything. It runs once. The Raspbian side cannot do it, because it has no Nix. For each shard:
 
-1. Compute the NAR hash and NAR size of the kept files in the shape of the shard, and compare them with the shard in the pack list. The service computes the NAR from the files themselves, so it needs no copy. If they do not match, stop here: that shard downloads later.
+1. Compute the NAR hash and NAR size of the kept files in the shape of the shard, and compare them with the shard in the pack list. The service computes the NAR from the files themselves, so it needs no copy. The pack list also has the earlier versions of a changed shard, and files that match one of them are adopted as that version. If nothing matches, stop here: that shard downloads later.
 2. In a private mount namespace with `/nix/store` writable, copy the files to the shard's store path with a reflink. Set the owner, permissions and file times that Nix expects. A shared lock on `gc.lock` keeps a garbage collection out until the path is registered.
 3. Register the path with `nix-store --register-validity`, with its hash and size.
 4. Run `nix-store --verify-path`. Nothing uses the shard before this check passes.
@@ -80,6 +80,8 @@ The first run of `pifinder-packs` on a migrated card does the adoption, before i
 6. Delete the original files of that shard.
 
 On any failure, the service deletes the copy and keeps the originals, and the shard downloads later. When a shard is adopted, the pack is selected. The pack path, a small tree of links, and the shards that were not adopted then download like an update. Until the pack is installed, the app reads an adopted shard through its root. The service deletes the roots when the pack is installed or deleted.
+
+An adopted earlier version is the base of the patch to the listed version, so a migrated card also downloads only the changed images. `make_pack_shards.py` keeps the hash of each earlier version in the shard list (`earlier`), and Nix calculates the store path from the hash. The service deletes the earlier version when the pack is installed.
 
 After the shards, the adoption deletes the kept files that are not in the pack: the SDSS images (8,713 files, 622 MB on the 2.6.3 release image) and stray files. The app reads only POSS images. When the pack is installed, the service deletes the folder `PiFinder_data/catalog_images` with the files that are left. These are the POSS images of shards that did not match. Until then, the app shows them from that folder.
 

@@ -3,7 +3,8 @@ UI module for browsing and loading
 observing lists from ~/PiFinder_data/obslists/
 
 Supports all formats handled by obslist_formats:
-SkySafari, CSV, Stellarium, Autostar, Argo Navis, NexTour, EQMOD, plain text.
+SkySafari, CSV, Stellarium, Autostar, Argo Navis, NexTour, EQMOD, AstroPlanner,
+plain text.
 """
 
 import os

@@ -115,6 +115,9 @@ class UIPreview(UIModule):
     __title__ = N_("CAMERA")
     __help_name__ = "camera"
     _display_mode_list = [DISPLAY_STARS, DISPLAY_SINGLE, DISPLAY_IMAGE, DISPLAY_STATS]
+    # The telescope does not move during focusing, so the IMU sees no motion.
+    # In sleep the camera takes one frame in 30 s and the HFD stops.
+    keep_awake = True
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

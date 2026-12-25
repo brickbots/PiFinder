@@ -45,6 +45,9 @@ in {
     # cache server's connection limit or exhaust Pi 4 RAM / SD card I/O.
     max-substitution-jobs = 4;
     http-connections = 8;
+    # Nix adds this text to the User-Agent of each cache request, so the
+    # cache logs show the first-boot download of a migration.
+    user-agent-suffix = "PiFinder/migration";
     substituters = [
       "https://cache.pifinder.io/pifinder-release"
       "https://cache.pifinder.io/pifinder"

@@ -5,11 +5,15 @@ This module is for IMU related functions
 
 """
 
+from dataclasses import replace
 import time
 from PiFinder import config
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.types.hardware import CHECK_FAULT
 from PiFinder.types.positioning import ImuSample
 from PiFinder.i2c_bus import get_i2c
+from PiFinder.imu_fake import Imu as ImuFake
+from PiFinder.imu_raw import RawImuReader
 import adafruit_bno055
 import logging
 import quaternion  # Numpy quaternion
@@ -37,9 +41,6 @@ class Imu:
         self._flip_count = 0
         self.calibration = 0
         self.avg_quat = (0, 0, 0, 0)  # Scalar-first quaternion as float: (w, x, y, z)
-        # Raw sensor readings taken alongside the quaternion, for telemetry
-        self.gyro = None
-        self.accel = None
         # Epoch of the last successful sensor read
         self.last_read_time = 0.0
         self.__moving = False
@@ -55,10 +56,6 @@ class Imu:
         # to stop moving.
 
         cfg = config.Config()
-        # Raw gyro/accel capture is opt-in: two extra I2C transactions per
-        # sample on a bus the BNO055 is sensitive about, and only useful
-        # for telemetry analysis.
-        self._raw_telemetry = bool(cfg.get_option("telemetry_raw_imu", False))
         imu_threshold_scale = cfg.get_option("imu_threshold_scale", 1)
         self.__moving_threshold = (
             0.0005 * imu_threshold_scale,
@@ -90,15 +87,6 @@ class Imu:
             logger.warning("IMU: Failed to get sensor values")
             return
 
-        # When enabled, read raw sensor data alongside the quaternion so
-        # the telemetry sample is coherent (same instant, same I2C burst).
-        if self._raw_telemetry:
-            try:
-                self.gyro = self.sensor.gyro
-                self.accel = self.sensor.linear_acceleration
-            except (OSError, RuntimeError):
-                self.gyro = None
-                self.accel = None
         self.last_read_time = time.time()
 
         _quat_diff = []
@@ -166,21 +154,42 @@ class Imu:
         )
 
 
-def imu_monitor(shared_state, console_queue, log_queue):
+def _mark_imu_fault(shared_state) -> None:
+    """Record a runtime IMU startup failure so the Status screen shows FAULT
+    instead of '--' when the startup I2C check passed but Imu() failed."""
+    if shared_state is None:
+        return
+    try:
+        hardware = shared_state.hardware()
+        if hardware is not None and hardware.imu_usable:
+            shared_state.set_hardware(replace(hardware, imu_check=CHECK_FAULT))
+    except Exception:
+        logger.debug(
+            "Could not update hardware capabilities with IMU fault", exc_info=True
+        )
+
+
+def imu_monitor(shared_state, console_queue, log_queue, use_sensor=True):
+    """Publish IMU samples. With ``use_sensor`` False (the startup check
+    found no IMU or a bad one), never touch the sensor: the stand-in IMU
+    publishes no readings, and main has already sent the warning."""
     MultiprocLogging.configurer(log_queue)
     logger.debug("Starting IMU")
-    imu = None
-    try:
-        imu = Imu()
-    except Exception as e:
-        logger.error(f"Error starting phyiscal IMU : {e}")
-        logger.error("Falling back to fake IMU")
-        console_queue.put("IMU: Error starting physical IMU, using fake IMU")
-        console_queue.put("DEGRADED_OPS IMU")
-        from PiFinder.imu_fake import Imu as ImuFake
-
+    if use_sensor:
+        try:
+            imu = Imu()
+        except Exception as e:
+            logger.error(f"Error starting phyiscal IMU : {e}")
+            logger.error("Falling back to fake IMU")
+            console_queue.put("IMU: Error starting physical IMU, using fake IMU")
+            console_queue.put("DEGRADED_OPS IMU")
+            _mark_imu_fault(shared_state)
+            imu = ImuFake()
+    else:
+        logger.warning("IMU not used: the startup check found no good IMU")
         imu = ImuFake()
 
+    raw_reader = RawImuReader(None, shared_state)
     imu_calibrated = False
     imu_sample = ImuSample(
         # Scalar-first numpy quaternion(w, x, y, z) - init to invalid quaternion
@@ -226,12 +235,8 @@ def imu_monitor(shared_state, console_queue, log_queue):
             continue
         imu_sample.status = imu.calibration
 
-        # Raw data + read epoch are captured by imu.update() in the same
-        # I2C burst as the quaternion; copy them onto the published sample.
         # The fresh timestamp per read keeps the telemetry recorder's
         # dedup-by-sample-epoch working while stationary.
-        imu_sample.gyro = imu.gyro
-        imu_sample.accel = imu.accel
         if imu.last_read_time:
             imu_sample.timestamp = imu.last_read_time
 
@@ -263,7 +268,9 @@ def imu_monitor(shared_state, console_queue, log_queue):
         # already sleeps 0.1s) from sleeping a second time.
         sleep_remaining = sample_period - (time.monotonic() - loop_start)
         if sleep_remaining > 0:
-            time.sleep(sleep_remaining)
+            # A new Imu() after a bus fault has a new sensor object.
+            raw_reader.sensor = getattr(imu, "sensor", None)
+            raw_reader.wait(sleep_remaining)
 
 
 if __name__ == "__main__":

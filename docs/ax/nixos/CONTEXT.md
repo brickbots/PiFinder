@@ -114,6 +114,10 @@ _Avoid_: bare "manifest" (say *update* manifest), "build stamp" (a retired conce
 Partition 1 is FAT `FIRMWARE` (firmware, `config.txt`, U-Boot only). Partition 2 is btrfs `PIFINDER_SD`, mounted as `/dev/mmcblk0p2`, with `PiFinder_data` as its own subvolume. See [ADR 0039](../../adr/0039-card-layout-and-migration.md).
 _Avoid_: "boot partition" for partition 1 (the kernels and `extlinux.conf` are on partition 2); `NIXOS_SD` (the old ext4 label).
 
+**Card health**:
+The verdict that the device makes about its card without a read of the card: `OK`, `WARN`, `FAULT`, or `--` when there is no verdict. It comes from the btrfs error counters of the kernel, the read-only state of the root and the free space (`PiFinder/card_health.py`). The Status screen shows it in the CARD rows. See [ADR 0058](../../adr/0058-card-health-from-kernel-counters.md).
+_Avoid_: "health check" (that is what a **trial** must pass); "disk health".
+
 **Data pack**:
 A large, optional data set that changes rarely (for example the catalog images), shipped as one Nix store path outside the system closure, with its own profile under `/nix/var/nix/profiles/packs/`. Each system build pins the pack versions in its pack list. The user gets a pack in Tools > Data packs. See [ADR 0040](../../adr/0040-data-packs.md).
 _Avoid_: "blob", "dataset" in code and docs; "download" for the whole pack mechanism.

@@ -931,3 +931,10 @@ def test_focus_screen_offers_no_exposure_jump_but_keeps_its_help():
     # up defaults to HELP, and this screen has help pages to show.
     assert menu.up.is_help
     assert UIPreview.__help_name__ == "camera"
+
+
+@pytest.mark.unit
+def test_focus_screen_keeps_the_pifinder_awake():
+    # A still telescope gives no IMU motion, and in sleep the camera takes
+    # one frame in 30 s.
+    assert UIPreview.keep_awake is True

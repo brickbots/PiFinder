@@ -74,6 +74,12 @@ class BatteryState:
         return self.battery_voltage is None
 
 
+# The result of the startup check of one I2C device (hardware_detect).
+CHECK_OK = "OK"  # the device answers with the expected ID
+CHECK_ABSENT = "ABSENT"  # no device answers at the address
+CHECK_FAULT = "FAULT"  # a bus error, a wrong ID, or no answer in the time limit
+
+
 @dataclass
 class HardwareCapabilities:
     """Startup-detected record of which optional hardware is present on
@@ -90,4 +96,26 @@ class HardwareCapabilities:
     # charger answers or the board is a Compute Module (rev4 is the only
     # PiFinder built on one), so it holds without a battery.
     is_rev4: bool = False
+    # The startup check of the BNO055 IMU and the BQ25895 charger: CHECK_OK,
+    # CHECK_ABSENT or CHECK_FAULT. None when there was no check (fake
+    # hardware).
+    imu_check: Optional[str] = None
+    charger_check: Optional[str] = None
     # room to grow: other rev-dependent hardware facts go here
+
+    @property
+    def imu_usable(self) -> bool:
+        """False when the check found no IMU or a bad one. The IMU process
+        then does not read the sensor."""
+        return self.imu_check in (None, CHECK_OK)
+
+    def degraded_parts(self) -> list[str]:
+        """The parts that get a warning after the start. Each PiFinder has
+        an IMU, so an absent IMU is a fault. An absent charger is normal
+        (rev3, or rev4 without a battery)."""
+        parts = []
+        if not self.imu_usable:
+            parts.append("IMU")
+        if self.charger_check == CHECK_FAULT:
+            parts.append("BATT")
+        return parts

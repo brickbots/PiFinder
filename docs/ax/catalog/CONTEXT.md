@@ -226,7 +226,7 @@ One target as parsed from a list file — the format-neutral interchange item ev
 _Avoid_: entry (unqualified — too close to "catalog listing"), row, line, custom object.
 
 **List format**:
-One of the supported on-disk representations of an observing list: SkySafari, CSV, plain text, Stellarium, Autostar Tour, Argo Navis, NexTour, EQMOD Tour, and the native format. Detected by file extension first, content sniffing second; unrecognized content degrades to plain text (names only).
+One of the supported on-disk representations of an observing list: SkySafari, CSV, plain text, Stellarium, Autostar Tour, Argo Navis, NexTour, EQMOD Tour, AstroPlanner (read only), and the native format. Detected by file extension first, content sniffing second; unrecognized content degrades to plain text (names only).
 _Avoid_: file type, flavor.
 
 **Native format** (`.pifinder`):
@@ -236,7 +236,7 @@ _Avoid_: PiFinder format (ambiguous in prose), JSON format (Stellarium is JSON t
 **Resolution**:
 The umbrella term for matching an observing list entry to a `CompositeObject` in the catalog collection. Two strategies are tried in a fixed order, then a coordinate fallback:
 1. **Catalog-keyed resolution** — match by catalog code + sequence. A designation is read by `designations.parse_designation`, the same parser the import uses, so "Cr 399", "Collinder 399" and "Col 399" all name Collinder 399, and a designation the import refuses ("H 24", a double star; "M 2-9", a Minkowski nebula) names no listing. The native format's catalog key is PiFinder's own and is looked up as it is. Tried whenever the entry carries a catalog key.
-2. **Name resolution** — case-, space- and hyphen-insensitive match of the entry's name against catalog object names (the digit groups must match, so "M 2-9" never matches "M 29"), also trying a constellation-genitive–normalized variant ("VY Andromedae" → "VY And"). **Strictly a fallback**: attempted only when catalog-keyed resolution finds nothing. Names collide more readily than catalog keys, so a name never overrides a key match. The name index comes from `Catalogs.iter_names()`. It maps each name to a function that makes the object, so only a name that an entry uses makes an object. A designation with a bare "A", "B" or "H" prefix ("H 24", "B 33") is never matched by name: sources use those names for different objects.
+2. **Name resolution** — case-, space- and hyphen-insensitive match of the entry's name against catalog object names (the digit groups must match, so "M 2-9" never matches "M 29"), also trying a constellation-genitive–normalized variant ("VY Andromedae" → "VY And"). **Strictly a fallback**: attempted only when catalog-keyed resolution finds nothing. Names collide more readily than catalog keys, so a name never overrides a key match. The key is `designations.name_key`. `Catalogs.find_name` searches the catalogs in catalog order, and the first listing with the name wins. Each ArrayCatalog keeps an index of the hashes of its names with their rows, built at its first lookup. Planets and comets change at run time, so their names are read at each lookup. Only the object that a name finds is made. A designation with a bare "A", "B" or "H" prefix ("H 24", "B 33") is never matched by name: sources use those names for different objects.
 3. If both fail, an entry carrying coordinates becomes a **coordinate object**; an entry with no key, no name match, and no coordinates is dropped.
 _Avoid_: lookup, import (import is the whole read-then-resolve flow).
 
