@@ -2834,9 +2834,10 @@ class MountControlBase:
         """Unix time from the time of PiFinder (GPS), or None without it.
 
         The system clock of a PiFinder without a network can be wrong by
-        seconds or more.
+        seconds or more. It also jumps when it gets the time from the GPS or
+        from NTP, so the time between two reads comes from time.monotonic().
         """
-        now = time.time()
+        now = time.monotonic()
         if (
             self._clock_offset is None
             or now - self._clock_offset_time > CLOCK_REFRESH_S
