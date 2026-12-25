@@ -33,7 +33,7 @@ class PowerManager:
         self.shared_state = shared_state
         self.backlight = backlight
         self.read_imu = read_imu
-        self.last_activity = time.time()
+        self.last_activity = time.monotonic()
         self.sleep_start_time: Optional[float] = None
         self.screen_off_start_time: Optional[float] = None
         # This class is the only writer of the shared power state, so it
@@ -45,7 +45,7 @@ class PowerManager:
         Resets idle counter, wakes up systems if needed
         returns True if activity caused wakeup
         """
-        self.last_activity = time.time()
+        self.last_activity = time.monotonic()
 
         # power states
         # -1 = Screen off
@@ -62,7 +62,7 @@ class PowerManager:
         """
         Do all the wakeup things
         """
-        self.last_activity = time.time()
+        self.last_activity = time.monotonic()
         self.sleep_start_time = None
         self.screen_off_start_time = None
         self.power_state = 1
@@ -75,7 +75,7 @@ class PowerManager:
         """
         self.power_state = 0
         self.shared_state.set_power_state(0)
-        self.sleep_start_time = time.time()
+        self.sleep_start_time = time.monotonic()
         self.sleep_screen()
 
     def update(self, keep_awake: bool = False):
@@ -93,7 +93,7 @@ class PowerManager:
 
         if self.power_state > 0:
             # We are awake, should we sleep?
-            if time.time() - self.last_activity > self.get_sleep_timeout():
+            if time.monotonic() - self.last_activity > self.get_sleep_timeout():
                 self.go_to_sleep()
 
         elif self.power_state == 0:
@@ -109,7 +109,7 @@ class PowerManager:
             if (
                 screen_off_timeout > 0
                 and self.sleep_start_time is not None
-                and time.time() - self.sleep_start_time > screen_off_timeout
+                and time.monotonic() - self.sleep_start_time > screen_off_timeout
             ):
                 self.screen_off()
 
@@ -170,7 +170,7 @@ class PowerManager:
         """Completely blank screen and turn off LEDs"""
         self.power_state = -1
         self.shared_state.set_power_state(-1)
-        self.screen_off_start_time = time.time()
+        self.screen_off_start_time = time.monotonic()
         self.backlight.display_device.device.hide()
         self.backlight.set_keypad_brightness(0)
 
@@ -178,7 +178,7 @@ class PowerManager:
         """Pulse all LEDs briefly every hour"""
         if self.screen_off_start_time is None:
             return
-        seconds_into_hour = (time.time() - self.screen_off_start_time) % 3600
+        seconds_into_hour = (time.monotonic() - self.screen_off_start_time) % 3600
         if seconds_into_hour < 0.5:
             self.backlight.set_keypad_brightness(2)
         else:

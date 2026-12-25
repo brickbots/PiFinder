@@ -88,27 +88,27 @@ class TestBlinkingCursor:
         """Test cursor blinking with mocked time"""
         with patch("PiFinder.ui.radec_entry.time") as mock_time:
             # Cursor records start_time at construction.
-            mock_time.time.return_value = 0.0
+            mock_time.monotonic.return_value = 0.0
             cursor = BlinkingCursor(blink_interval=1.0)
 
             # At start (t=0), cursor should be visible
-            mock_time.time.return_value = 0.0
+            mock_time.monotonic.return_value = 0.0
             assert cursor.is_visible()
 
             # At t=0.5, still visible (within first half of cycle)
-            mock_time.time.return_value = 0.5
+            mock_time.monotonic.return_value = 0.5
             assert cursor.is_visible()
 
             # At t=1.0, should be invisible (second half of cycle)
-            mock_time.time.return_value = 1.0
+            mock_time.monotonic.return_value = 1.0
             assert not cursor.is_visible()
 
             # At t=1.5, still invisible
-            mock_time.time.return_value = 1.5
+            mock_time.monotonic.return_value = 1.5
             assert not cursor.is_visible()
 
             # At t=2.0, visible again (new cycle)
-            mock_time.time.return_value = 2.0
+            mock_time.monotonic.return_value = 2.0
             assert cursor.is_visible()
 
 

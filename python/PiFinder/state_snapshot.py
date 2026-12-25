@@ -303,7 +303,7 @@ class StateSnapshot:
             name: getattr(state, name)() for name in DEFAULTS if name != "datetime"
         }
         now = state.datetime()
-        values["datetime"] = None if now is None else (now, time.time())
+        values["datetime"] = None if now is None else (now, time.monotonic())
         return cls(values)
 
     def __init__(self, values: Optional[Dict[str, Any]] = None):
@@ -382,7 +382,7 @@ class StateSnapshot:
         if stored is None:
             return None
         dt, stored_at = stored
-        return dt + datetime.timedelta(seconds=time.time() - stored_at)
+        return dt + datetime.timedelta(seconds=time.monotonic() - stored_at)
 
     def utc_datetime(self):
         dt = self.datetime()

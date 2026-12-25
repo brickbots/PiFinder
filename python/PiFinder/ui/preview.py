@@ -121,7 +121,7 @@ class UIPreview(UIModule):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.last_update = time.time()
+        self.last_update = 0
         self.focus_zoom = FOCUS_NOMINAL_ZOOM
         self.last_focus_result = None
         self._tracked_focus_blobs: tuple[focus.Blob, ...] = ()
@@ -338,7 +338,7 @@ class UIPreview(UIModule):
         """Record a numeric HFD; missing measurements leave history frozen."""
         if hfd is None:
             return
-        now = time.time()
+        now = time.monotonic()
         self.focus_history.append((now, hfd))
         cutoff = now - FOCUS_WINDOW_S
         while self.focus_history and self.focus_history[0][0] < cutoff:
@@ -565,10 +565,10 @@ class UIPreview(UIModule):
         if drawable_width <= 0:
             return
 
-        # Wall time makes stale measurements visibly recede during missing
+        # Elapsed time makes stale measurements visibly recede during missing
         # frames. Missing frames add no samples; the next numeric sample prunes
         # expired history and starts drawing immediately at the right edge.
-        now = time.time()
+        now = time.monotonic()
         window_start = now - FOCUS_WINDOW_S
         while self.focus_history and self.focus_history[0][0] < window_start:
             self.focus_history.popleft()
@@ -790,7 +790,7 @@ class UIPreview(UIModule):
         metadata = self.snapshot.last_image_metadata()
         last_image_time = metadata["exposure_end"]
         image_updated = False
-        if last_image_time > self.last_update:
+        if last_image_time and last_image_time != self.last_update:
             image_updated = True
             raw_image = self.camera_image.copy()
 

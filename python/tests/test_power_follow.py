@@ -36,6 +36,7 @@ def status(phase: str, updated: float) -> MountStatus:
 def clock(monkeypatch):
     clock = Clock()
     monkeypatch.setattr(power_module.time, "time", clock)
+    monkeypatch.setattr(power_module.time, "monotonic", clock)
     return clock
 
 

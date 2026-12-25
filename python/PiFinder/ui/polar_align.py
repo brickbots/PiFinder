@@ -60,6 +60,9 @@ if TYPE_CHECKING:
 MAX_POINTS = 3
 # A camera solve older than this is considered stale for capture/guidance
 SOLVE_FRESH_SECS = 5.0
+# An older solve is not used for a capture. The system clock can also have
+# changed since the solve.
+SOLVE_MAX_AGE_SECS = 60.0
 # The minimum sweep between two neighbour points. A capture closer to the
 # point before it is dropped, and the user must rotate more. A platform
 # turns about 15° in total, so 3 points on a platform need a smaller step
@@ -164,7 +167,7 @@ class UIPolarAlign(UIModule):
         # mount still must do that rotation before the next capture.
         self._rotation_id = 0
         self._rotation_pending = False
-        # Mount mode: the time.time() of the last rotate_ra command.
+        # Mount mode: the time.monotonic() of the last rotate_ra command.
         self._rotation_sent = 0.0
         # Mount mode: True from a rotate_ra command until the wizard sends
         # end_rotation_tracking.
@@ -218,7 +221,27 @@ class UIPolarAlign(UIModule):
         dt = self.snapshot.datetime()
         if dt is None:
             return None
-        return dt - timedelta(seconds=time.time() - timestamp)
+        age = time.time() - timestamp
+        # Guard against a single-frame wall-clock step between solve and render.
+        if not 0 <= age <= SOLVE_MAX_AGE_SECS:
+            age = 0.0
+        return dt - timedelta(seconds=age)
+
+    def _solve_mono(self, timestamp: float) -> Optional[float]:
+        """The time.monotonic() of a time.time()-based solve timestamp. None
+        when the solve is too old, or when the system clock changed after it.
+        The next solve then has a correct time."""
+        age = time.time() - timestamp
+        if not 0 <= age <= SOLVE_MAX_AGE_SECS:
+            return None
+        return time.monotonic() - age
+
+    def _mono_datetime(self, mono_timestamp: float):
+        """UTC datetime of a time.monotonic()-based captured solve timestamp."""
+        dt = self.snapshot.datetime()
+        if dt is None:
+            return None
+        return dt - timedelta(seconds=time.monotonic() - mono_timestamp)
 
     def _camera_solve(self):
         """
@@ -243,7 +266,7 @@ class UIPolarAlign(UIModule):
         _cam, solve_time = self._camera_solve()
         if solve_time is None:
             return None
-        return time.time() - solve_time
+        return max(0.0, time.time() - solve_time)
 
     def _try_capture(self):
         """
@@ -253,8 +276,9 @@ class UIPolarAlign(UIModule):
         cam, solve_time = self._camera_solve()
         if cam is None or solve_time is None:
             return
-        if solve_time > self.capture_request_time:
-            self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_time))
+        solve_mono = self._solve_mono(solve_time)
+        if solve_mono is not None and solve_mono > self.capture_request_time:
+            self.solves.append((cam.RA, cam.Dec, cam.Roll, solve_mono))
             self._mount_ras.append(self._mount_ra())
             self._mount_has.append(self._mount_hour_angle())
             if self._last_step_too_small():
@@ -515,7 +539,7 @@ class UIPolarAlign(UIModule):
         )
         self._rotation_pending = True
         self._mount_turned = True
-        self._rotation_sent = time.time()
+        self._rotation_sent = time.monotonic()
         self.state = PAState.ROTATE
 
     def _check_rotation(self) -> None:
@@ -534,7 +558,7 @@ class UIPolarAlign(UIModule):
             self.state = PAState.AIM
             return
         if status.rotation_id != self._rotation_id:
-            if time.time() - self._rotation_sent > MOUNT_ANSWER_SECS:
+            if time.monotonic() - self._rotation_sent > MOUNT_ANSWER_SECS:
                 self._stop_rotation()
                 self.message(_("Mount did not answer"), 2)
                 self.state = PAState.AIM
@@ -546,7 +570,7 @@ class UIPolarAlign(UIModule):
             return
         self._rotation_pending = False
         # The frame must start after the mount is still.
-        self.capture_request_time = time.time() + MOUNT_SETTLE_SECS
+        self.capture_request_time = time.monotonic() + MOUNT_SETTLE_SECS
         self.state = PAState.WAIT_SOLVE
 
     def _stop_rotation(self) -> None:
@@ -559,7 +583,7 @@ class UIPolarAlign(UIModule):
         """True when location/time are available to compute a result."""
         if not self.snapshot.altaz_ready():
             return False
-        return self._solve_datetime(self.solves[-1][3]) is not None
+        return self._mono_datetime(self.solves[-1][3]) is not None
 
     def _recompute(self) -> bool:
         """
@@ -574,7 +598,7 @@ class UIPolarAlign(UIModule):
         if not self._gps_ready():
             return False
         location = self.snapshot.location()
-        dt_last = self._solve_datetime(self.solves[-1][3])
+        dt_last = self._mono_datetime(self.solves[-1][3])
 
         calc_utils.sf_utils.set_location(location.lat, location.lon, location.altitude)
         lst_deg = calc_utils.sf_utils.get_lst_hrs(dt_last) * 15.0  # 15 = 360°/24h
@@ -900,7 +924,7 @@ class UIPolarAlign(UIModule):
 
     def _draw_rotate(self):
         y = self.display_class.titlebar_height + 6
-        dots = "." * (int(time.time() * 2) % 4)
+        dots = "." * (int(time.monotonic() * 2) % 4)
         self.draw.text(
             (10, y),
             _("TURNING RA") + dots,
@@ -921,7 +945,7 @@ class UIPolarAlign(UIModule):
 
     def _draw_wait_solve(self):
         y = self.display_class.titlebar_height + 6
-        dots = "." * (int(time.time() * 2) % 4)
+        dots = "." * (int(time.monotonic() * 2) % 4)
         self.draw.text(
             (10, y),
             _("CAPTURING") + dots,
@@ -987,7 +1011,7 @@ class UIPolarAlign(UIModule):
 
         offset = self._current_offset()
         if offset is None:
-            dots = "." * (int(time.time() * 2) % 4)
+            dots = "." * (int(time.monotonic() * 2) % 4)
             self.draw.text(
                 (10, self.display_class.resY - (self.fonts.huge.height * 1.5)),
                 _("No solve") + dots,
@@ -1142,7 +1166,7 @@ class UIPolarAlign(UIModule):
                 self._rotation_pending = False
             if not self.solves and not self._plan_rotation():
                 return
-        self.capture_request_time = time.time()
+        self.capture_request_time = time.monotonic()
         self.state = PAState.WAIT_SOLVE
 
     def _turn_rest(self) -> None:

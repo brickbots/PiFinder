@@ -186,7 +186,7 @@ class RecoveryScreens:
         """Draw the screen on top and send it to the display."""
         top = self.stack[-1]
         top.update()
-        if time.time() < UIModule.message_until:
+        if time.monotonic() < UIModule.message_until:
             return
         frame = top.screen.convert(self.display_class.device.mode)
         self.display_class.device.display(frame)

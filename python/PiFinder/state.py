@@ -682,7 +682,7 @@ class SharedStateObj:
         if self.__datetime is None:
             return self.__datetime
         return self.__datetime + datetime.timedelta(
-            seconds=time.time() - self.__datetime_time
+            seconds=time.monotonic() - self.__datetime_time
         )
 
     def local_datetime(self):
@@ -730,7 +730,7 @@ class SharedStateObj:
             dt = dt.astimezone(pytz.utc)
 
         if force:
-            self.__datetime_time = time.time()
+            self.__datetime_time = time.monotonic()
             self.__datetime = dt
             self.__datetime_manual = True
             self.__publish_datetime()
@@ -741,7 +741,7 @@ class SharedStateObj:
             return
 
         if self.__datetime is None:
-            self.__datetime_time = time.time()
+            self.__datetime_time = time.monotonic()
             self.__datetime = dt
             self.__publish_datetime()
         else:
@@ -749,10 +749,10 @@ class SharedStateObj:
             # as some gps recievers send multiple updates that can
             # rewind and fastforward the clock
             curtime = self.__datetime + datetime.timedelta(
-                seconds=time.time() - self.__datetime_time
+                seconds=time.monotonic() - self.__datetime_time
             )
             if curtime < dt:
-                self.__datetime_time = time.time()
+                self.__datetime_time = time.monotonic()
                 self.__datetime = dt
                 self.__publish_datetime()
 

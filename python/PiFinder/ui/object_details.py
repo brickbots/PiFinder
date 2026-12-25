@@ -167,7 +167,7 @@ class EyepieceInput:
         import time
 
         self.digits.append(digit)
-        self.last_input_time = time.time()
+        self.last_input_time = time.monotonic()
 
         # Update focal length
         if len(self.digits) == 1:
@@ -186,7 +186,7 @@ class EyepieceInput:
             return False
         if len(self.digits) >= 2:
             return True
-        return time.time() - self.last_input_time > 1.5
+        return time.monotonic() - self.last_input_time > 1.5
 
     def reset(self):
         """Clear the input"""
@@ -919,7 +919,7 @@ class UIObjectDetails(UIModule):
         super().inactive()
 
     def active(self):
-        self.activation_time = time.time()
+        self.activation_time = time.monotonic()
         # Regenerate object info when returning to this screen
         # This ensures config changes (like LM) are applied
         self.update_object_info()
@@ -1637,7 +1637,7 @@ class UIObjectDetails(UIModule):
         self.update()
 
     def maybe_add_to_recents(self):
-        if self.activation_time < time.time() - self.__ACTIVATION_TIMEOUT:
+        if self.activation_time < time.monotonic() - self.__ACTIVATION_TIMEOUT:
             self.ui_state.add_recent(self.object)
             self.active()  # reset activation time
 

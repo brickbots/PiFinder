@@ -323,7 +323,7 @@ def show_next_message(ui_module: Any) -> None:
     The ``update_callback`` of the menu and the main loop call this. A
     UIModule and the MenuManager both have ``message``.
     """
-    if time.time() < UIModule.message_until:
+    if time.monotonic() < UIModule.message_until:
         return
     text = downloads.next_message()
     if text:

@@ -25,13 +25,14 @@ BRUSSELS_LAT, BRUSSELS_LON = 50.85, 4.35
 
 @pytest.fixture
 def frozen_clock(monkeypatch):
-    """Freeze the wall clock state.datetime() uses for drift.
+    """Freeze the monotonic clock state.datetime() uses for elapsed time.
 
-    datetime() returns __datetime + (time.time() - __datetime_time); pinning
-    time.time() makes that drift exactly zero so stored == read-back and the
-    assertions below are deterministic instead of off by the test's runtime.
+    datetime() returns __datetime + (time.monotonic() - __datetime_time);
+    pinning time.monotonic() makes that drift exactly zero so stored ==
+    read-back and the assertions below are deterministic instead of off by
+    the test's runtime.
     """
-    monkeypatch.setattr(state_mod.time, "time", lambda: 1_700_000_000.0)
+    monkeypatch.setattr(state_mod.time, "monotonic", lambda: 10_000.0)
 
 
 def _state_at(lat=0.0, lon=0.0):
@@ -203,3 +204,31 @@ def test_set_location_does_not_wait_for_the_finder_build():
     shared_state._SharedStateObj__tz_finder = None
     shared_state._SharedStateObj__build_tz_finder()
     assert shared_state.location().timezone != "UTC"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("wall_step_s", [10 * 86400, -10 * 86400])
+def test_datetime_survives_system_clock_step(monkeypatch, wall_step_s):
+    """A chrony/NTP wall-clock step must not double-step civil datetime or lock
+    out subsequent GPS time updates."""
+    wall = [1_790_000_000.0]
+    mono = [100.0]
+    monkeypatch.setattr(state_mod.time, "time", lambda: wall[0])
+    monkeypatch.setattr(state_mod.time, "monotonic", lambda: mono[0])
+
+    shared_state = SharedStateObj()
+    t0 = datetime.datetime(2026, 12, 7, 22, 0, 0, tzinfo=UTC)
+    shared_state.set_datetime(t0)
+
+    # 30s of real time pass, and chrony steps the OS wall clock by wall_step_s.
+    wall[0] += wall_step_s + 30.0
+    mono[0] += 30.0
+    assert shared_state.datetime() == t0 + datetime.timedelta(seconds=30)
+
+    # A fresher GPS tick arriving 5s later (slightly ahead of local monotonic
+    # drift) must still be accepted rather than rejected by a corrupted curtime.
+    mono[0] += 5.0
+    wall[0] += 5.0
+    t1 = t0 + datetime.timedelta(seconds=36)
+    shared_state.set_datetime(t1)
+    assert shared_state.datetime() == t1

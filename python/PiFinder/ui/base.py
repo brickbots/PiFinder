@@ -66,7 +66,7 @@ class RotatingInfoDisplay:
         self.interval = interval
         self.fade_speed = fade_speed
         self.show_sqm = False
-        self.last_switch = time.time()
+        self.last_switch = time.monotonic()
         self.progress = 1.0  # 1.0 = stable, <1.0 = transitioning
 
     @staticmethod
@@ -81,7 +81,7 @@ class RotatingInfoDisplay:
 
     def update(self, state):
         """Update state, returns (current_text, previous_text, progress)."""
-        now = time.time()
+        now = time.monotonic()
         if now - self.last_switch >= self.interval:
             self.show_sqm = not self.show_sqm
             self.last_switch = now
@@ -214,7 +214,7 @@ class UIModule:
         self.config_object: Config = config_object
 
         # anim timer stuff
-        self.last_update_time = time.time()
+        self.last_update_time = time.monotonic()
 
         # Rotating info: alternates between constellation and SQM value
         self._rotating_display = RotatingInfoDisplay()
@@ -360,7 +360,7 @@ class UIModule:
         if self.shared_state:
             self.publish_screen(self.shared_state, screen_to_display)
 
-        UIModule.message_until = timeout + time.time()
+        UIModule.message_until = timeout + time.monotonic()
         self.ui_state.set_message_timeout(UIModule.message_until)
 
     def _battery_icon(self, battery) -> str:
@@ -471,7 +471,7 @@ class UIModule:
         """
 
         # Don't redraw screen if message popup is active
-        if time.time() < UIModule.message_until:
+        if time.monotonic() < UIModule.message_until:
             return None
 
         if title_bar:
@@ -505,7 +505,7 @@ class UIModule:
                 self._gps_brightness = 0
             else:
                 gps_anim = (
-                    int(GPS_ANIM_RATE * (time.time() - self.last_update_time)) + 1
+                    int(GPS_ANIM_RATE * (time.monotonic() - self.last_update_time)) + 1
                 )
                 self._gps_brightness += gps_anim
                 if self._gps_brightness > 64:
@@ -536,8 +536,8 @@ class UIModule:
                     # a fresh cam solve sets unmoved to True
                     self._unmoved = True if cam_active else self._unmoved
                     if self._unmoved:
-                        time_since_cam_solve = time.time() - (
-                            solution.last_solve_success or 0.0
+                        time_since_cam_solve = max(
+                            0.0, time.time() - (solution.last_solve_success or 0.0)
                         )
                         var_fg = min(64, int(time_since_cam_solve / 3 * 64))
                     # self.draw.rectangle([115, 2, 125, 14], fill=bg)
@@ -579,7 +579,7 @@ class UIModule:
                         fill=fg,
                     )
 
-        self.last_update_time = time.time()
+        self.last_update_time = time.monotonic()
 
     # Marking menu items
     def cycle_display_mode(self):

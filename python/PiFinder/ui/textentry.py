@@ -118,7 +118,7 @@ class UITextEntry(UIModule):
 
         self.last_key = None
         self.KEYPRESS_TIMEOUT = 1
-        self.last_key_press_time = 0
+        self.last_key_press_time = -self.KEYPRESS_TIMEOUT - 1.0
         self.char_index = 0
         self.search_results: List[CompositeObject] = []
         self.search_results_len_str = "0"
@@ -164,7 +164,7 @@ class UITextEntry(UIModule):
         cursor_y = self.text_y
 
         # Draw inverted block cursor
-        if self.within_keypress_window(time.time()) and self.current_text:
+        if self.within_keypress_window(time.monotonic()) and self.current_text:
             char = self.current_text[-1]
             self.draw.rectangle(
                 [
@@ -369,7 +369,7 @@ class UITextEntry(UIModule):
         self.update_search_results()
 
     def key_number(self, number):
-        current_time = time.time()
+        current_time = time.monotonic()
         number_key = str(number)
         if not self.text_entry_mode and self.search_input_method == "t9":
             # In T9 mode we simply append the pressed digit
@@ -458,7 +458,7 @@ class UITextEntry(UIModule):
                 else 0,
                 "last_key": self.last_key,
                 "char_index": self.char_index,
-                "within_keypress_window": self.within_keypress_window(time.time())
+                "within_keypress_window": self.within_keypress_window(time.monotonic())
                 if self.last_key
                 else False,
             }

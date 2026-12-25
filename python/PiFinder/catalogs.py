@@ -128,7 +128,7 @@ class CatalogFilter:
     ):
         self.shared_state = shared_state
         # When was the last time filter params were changed?
-        self.dirty_time = time.time()
+        self.dirty_time = time.monotonic()
 
         self._magnitude = magnitude
         self._object_types = object_types
@@ -161,7 +161,7 @@ class CatalogFilter:
 
     def mark_dirty(self):
         """Mark the filter as dirty, triggering a re-filter on next check"""
-        self.dirty_time = time.time()
+        self.dirty_time = time.monotonic()
 
     def mark_catalog_content_dirty(self) -> None:
         self._catalog_content_dirty = True
@@ -270,7 +270,7 @@ class CatalogFilter:
             return False
         if not self._last_filtered_altaz_ready:
             return self.shared_state.altaz_ready()
-        if time.time() - self.dirty_time > self.ALTITUDE_STALE_SECONDS:
+        if time.monotonic() - self.dirty_time > self.ALTITUDE_STALE_SECONDS:
             return self.shared_state.altaz_ready()
         return False
 
@@ -316,7 +316,7 @@ class CatalogFilter:
     def evaluate(self, items) -> np.ndarray:
         """The verdicts for ``items`` at the current time and location."""
         self.calc_fast_aa(self.shared_state)
-        self.last_filtered_time = time.time()
+        self.last_filtered_time = time.monotonic()
         return self.verdicts(items)
 
     def apply(self, items):
@@ -418,7 +418,7 @@ class Catalog(CatalogBase):
             )
             self.filtered_objects = []
             self.filtered_objects_seq = []
-            self.last_filtered = time.time()
+            self.last_filtered = time.monotonic()
             return self.filtered_objects
 
         # Already filtered against the current criteria — reuse the cached
@@ -436,7 +436,7 @@ class Catalog(CatalogBase):
             len(self.get_objects()),
         )
         self.filtered_objects_seq = self._filtered_objects_to_seq()
-        self.last_filtered = time.time()
+        self.last_filtered = time.monotonic()
         return self.filtered_objects
 
     def invalidate_filter_cache(self) -> None:
@@ -642,7 +642,7 @@ class ArrayCatalog(Catalog):
             len(self.filtered_objects),
             self.get_count(),
         )
-        self.last_filtered = time.time()
+        self.last_filtered = time.monotonic()
         return self.filtered_objects
 
     # --- logged, search, names ---------------------------------------------

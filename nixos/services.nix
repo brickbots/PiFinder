@@ -734,13 +734,19 @@ in {
       app_healthy() {
         for i in $(seq 1 "$1"); do
           if systemctl is-active --quiet pifinder.service; then
-            UPTIME=$(systemctl show pifinder.service --property=ExecMainStartTimestamp --value)
-            START_EPOCH=$(date -d "$UPTIME" +%s 2>/dev/null || echo 0)
-            NOW_EPOCH=$(date +%s)
-            RUNNING_FOR=$((NOW_EPOCH - START_EPOCH))
-            if [ "$RUNNING_FOR" -ge 15 ]; then
-              echo "pifinder.service healthy (running ''${RUNNING_FOR}s)."
-              return 0
+            # Use monotonic timestamps so an NTP/GPS wall-clock step during
+            # boot can neither confirm a crash-looping build early nor roll
+            # back a healthy one.
+            START_MONO_US=$(systemctl show pifinder.service --property=ExecMainStartTimestampMonotonic --value)
+            read -r UP_SEC _ < /proc/uptime
+            NOW_MONO=''${UP_SEC%%.*}
+            if [ -n "$START_MONO_US" ] && [ "$START_MONO_US" -gt 0 ]; then
+              START_MONO=$((START_MONO_US / 1000000))
+              RUNNING_FOR=$((NOW_MONO - START_MONO))
+              if [ "$RUNNING_FOR" -ge 15 ]; then
+                echo "pifinder.service healthy (running ''${RUNNING_FOR}s)."
+                return 0
+              fi
             fi
           fi
           sleep 5
@@ -988,9 +994,11 @@ in {
   # (see hardware.nix — ttyAMA numbering shifts between kernels); USBAUTO lets
   # udev hotplug USB GPSes via gpsdctl. GPSD_SOCKET is intentionally omitted —
   # gpsd's default (/var/run/gpsd.sock) is already what we want.
+  # -n reads the GPS with no client connected, so chrony (time.nix) gets GPS
+  # time before PiFinder starts and while it is stopped.
   environment.etc."default/gpsd".text = ''
     DEVICES="/dev/gpsuart"
-    GPSD_OPTIONS="${lib.optionalString (cfg.gpsBaud != null) "-s ${toString cfg.gpsBaud}"}"
+    GPSD_OPTIONS="-n${lib.optionalString (cfg.gpsBaud != null) " -s ${toString cfg.gpsBaud}"}"
     USBAUTO="true"
   '';
 

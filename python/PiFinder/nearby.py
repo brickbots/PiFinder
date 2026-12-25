@@ -72,13 +72,14 @@ class Nearby:
         # fires permanently across the RA 0 wrap.
         deviation = great_circle_degrees(ra, dec, self.last_ra, self.last_dec)
         should = (
-            deviation > MAX_DEVIATION or (time.time() - self.last_refresh) > MAX_TIME
+            deviation > MAX_DEVIATION
+            or (time.monotonic() - self.last_refresh) > MAX_TIME
         )
         logger.debug(
             "Should refresh? %s, %s deg, %s s",
             should,
             deviation,
-            time.time() - self.last_refresh,
+            time.monotonic() - self.last_refresh,
         )
         return should
 
@@ -92,7 +93,7 @@ class Nearby:
         ra, dec = aligned.RA, aligned.Dec
         self.last_ra = ra
         self.last_dec = dec
-        self.last_refresh = time.time()
+        self.last_refresh = time.monotonic()
 
         self.result = self.closest_objects_finder.get_closest_objects(
             ra, dec, n=NEAREST_LIST_CAP
