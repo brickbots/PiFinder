@@ -213,17 +213,17 @@
       },
       {
         "available": true,
-        "built_at": "2026-12-19T07:50:18+00:00",
+        "built_at": "2026-12-25T11:55:12+00:00",
         "kind": "pr",
-        "label": "PR#721-a19d7ad",
+        "label": "PR#721-3fedef6",
         "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:feat/fullframe-solve` from the unstable channel. The review happens in https://github.com/mrosseel/PiFinder/pull/162, which targets the `nixos` branch.\n\nThe branch is based on `nixos`, so the diff against `main` also holds the NixOS work.\n\n## What changes\n\nThe plate solver uses the full camera frame instead of the center square. In an offline test on 160 frames from an imx462, 150 frames solved instead of 138, with a median of 78 matched stars instead of 27.5.\n\nThe option is on by default. Dev Tools > Full Frame switches it at run time.\n\n## What to test on a device\n\n- The solve time on a Pi 4, with Full Frame on and off.\n- The CPU load and the frame rate.\n- The auto-exposure. It finds more stars per frame, so it can choose shorter exposures.\n- The target position: the object must stay at the same place in the eyepiece with Full Frame on and off.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
         "number": 721,
         "source_ref": "feat/fullframe-solve",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "a19d7ad56fb74b5012b49f3cc7bcd6b238061641",
-        "store_path": "/nix/store/xyd2wymgr9nc9cx9xiy9x08wy32p4zjm-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "source_sha": "3fedef69735c6f7e571b9cbf88065af6431f9635",
+        "store_path": "/nix/store/df07sa50yippfm0ddaxn5487md24zw2b-nixos-system-pifinder-26.05.20261105.c56a87d",
         "title": "Full-frame plate solve",
-        "version": "PR#721-a19d7ad"
+        "version": "PR#721-3fedef6"
       },
       {
         "available": true,
@@ -283,6 +283,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-25T08:22:43+00:00",
+  "generated_at": "2026-12-25T11:55:12+00:00",
   "schema": 1
 }
