@@ -49,15 +49,19 @@ let
   packV1 = mkPack "v1" { catalog-images-0-0 = shardA1; catalog-images-0-2 = shardB; };
   packV2 = mkPack "v2" { catalog-images-0-0 = shardA2; catalog-images-0-2 = shardB; };
 
-  # The modules of the pack service, without the rest of the app.
-  pythonSrc = lib.fileset.toSource {
-    root = ../../../python;
-    fileset = lib.fileset.unions (map (f: ../../../python/PiFinder + "/${f}") [
-      "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
-      "generations.py" "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
-      "pack_service.py"
-    ]);
-  };
+  # The modules of the pack service, without the rest of the app. PiFinder.utils
+  # needs the astro_data folder next to python.
+  pythonSrc = "${lib.fileset.toSource {
+    root = ../../..;
+    fileset = lib.fileset.unions ([ ../../../astro_data/caldwell.desc ]
+      ++ map (f: ../../../python/PiFinder + "/${f}") [
+        "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
+        "generations.py" "hardware_detect.py" "i2c_adapters.py"
+        "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
+        "pack_service.py" "types/__init__.py" "types/hardware.py"
+        "upgrade_report.py" "utils.py"
+      ]);
+  }}/python";
   # data_packs.request_selection as the app calls it.
   packRequest = pkgs.writeShellScriptBin "pack-request" ''
     cd ${pythonSrc}
