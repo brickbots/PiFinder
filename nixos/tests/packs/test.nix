@@ -14,8 +14,12 @@
 # No step needs the internet.
 #
 #   nix build -L .#checks.x86_64-linux.packs
-{ pkgs, lib, ... }:
+#
+# pkgs needs nixos/libcamera-overlay.nix.
+{ pkgs, pifinderEnv }:
 let
+  inherit (pkgs) lib;
+
   # A test key. It signs only the test cache.
   publicKey = "packs-test-1:RP0lQSod/e8Jbpc/7Vbj+KWRNdidlOvR4ka18Ro/fAU=";
   secretKey = pkgs.writeText "packs-test.sec"
@@ -49,19 +53,13 @@ let
   packV1 = mkPack "v1" { catalog-images-0-0 = shardA1; catalog-images-0-2 = shardB; };
   packV2 = mkPack "v2" { catalog-images-0-0 = shardA2; catalog-images-0-2 = shardB; };
 
-  # The modules of the pack service, without the rest of the app.
-  pythonSrc = lib.fileset.toSource {
-    root = ../../../python;
-    fileset = lib.fileset.unions (map (f: ../../../python/PiFinder + "/${f}") [
-      "__init__.py" "data_packs.py" "delta_updates.py" "diagnostics.py"
-      "generations.py" "kept_file_repairs.py" "nixos_upgrade.py" "pack_adoption.py"
-      "pack_service.py"
-    ]);
-  };
+  # The app and its Python as on the device, so each module that the pack
+  # service loads is there.
+  pythonSrc = "${import ../../pkgs/pifinder-src.nix { inherit pkgs; }}/python";
   # data_packs.request_selection as the app calls it.
   packRequest = pkgs.writeShellScriptBin "pack-request" ''
     cd ${pythonSrc}
-    exec ${pkgs.python3}/bin/python3 -c '
+    exec ${pifinderEnv}/bin/python -c '
     import sys
     from PiFinder import data_packs
     sys.exit(0 if data_packs.request_selection(sys.argv[1], sys.argv[2] == "on") else 1)
@@ -86,7 +84,7 @@ in
     imports = [ ../../packs.nix ];
     options.pifinder.deltaUrl = lib.mkOption { default = ""; };
     config = {
-      _module.args.pifinderPythonEnv = pkgs.python3;
+      _module.args.pifinderPythonEnv = pifinderEnv;
       pifinder.packs.catalog-images.package = packV1;
       specialisation.v2.configuration.pifinder.packs.catalog-images.package = lib.mkForce packV2;
       systemd.services.pifinder-packs.serviceConfig.WorkingDirectory = lib.mkForce "${pythonSrc}";
