@@ -22,6 +22,7 @@ def device(monkeypatch, tmp_path):
     journal_dir.mkdir()
     (journal_dir / "machine-id").mkdir()
     monkeypatch.setattr(utils, "data_dir", data)
+    (tmp_path / "run").mkdir()
     monkeypatch.setattr(utils, "run_dir", tmp_path / "run")
     monkeypatch.setattr(utils, "get_version", lambda: "3.1.3")
     monkeypatch.setattr(diag_report, "PERSISTENT_JOURNAL_DIR", journal_dir)

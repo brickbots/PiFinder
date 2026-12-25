@@ -72,6 +72,7 @@ def test_a_missing_log_configuration_stops_with_a_clear_message(
     # Each process reads the log configuration, so PiFinder cannot run
     # without it.
     missing = tmp_path / "logconf_default.json"
+    monkeypatch.setattr(main_module.utils, "run_dir", tmp_path)
     monkeypatch.setattr(main_module.utils, "active_logconf_path", lambda: missing)
     with pytest.raises(SystemExit) as stop:
         main_module.make_log_helper(console_only)

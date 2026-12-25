@@ -527,10 +527,12 @@ class UIHarness:
                 f"{utils.pifinder_db} not found: run the fuzzer from python/"
             )
         sandbox = Path(enter(tempfile.TemporaryDirectory(prefix="pifinder_fuzz_")))
-        for sub in ("cache", "screenshots", "solver_debug_dumps"):
+        for sub in ("cache", "screenshots", "solver_debug_dumps", "run"):
             (sandbox / sub).mkdir()
         self._sandbox = sandbox
         enter(mock.patch.object(utils, "data_dir", sandbox))
+        # The debug logging switch is a file in the run folder.
+        enter(mock.patch.object(utils, "run_dir", sandbox / "run"))
         enter(mock.patch.object(utils, "observations_db", sandbox / "observations.db"))
         enter(
             mock.patch.object(utils, "debug_dump_dir", sandbox / "solver_debug_dumps")
