@@ -279,6 +279,7 @@ def main(
             # Load the UI modules in the background. All child processes are
             # forked now, so a background import cannot deadlock a child. A start
             # before READY slows the catalog load, because both need the GIL.
+            MultiprocLogging.start_config_reloader()
             lazy_import.preload(UI_PRELOAD_MODULES)
 
             if profiling is not None:
@@ -340,13 +341,13 @@ def make_log_helper(console_only: bool) -> MultiprocLogging:
     process. With `console_only` the log goes to the console, else to
     PiFinder_data/pifinder.log. Each process reads the log configuration,
     so without it PiFinder stops here with a message."""
-    logconf = utils.active_logconf_path()
+    logconf = utils.effective_logconf_path()
     try:
         if console_only:
             log_helper = MultiprocLogging(logconf, console_only=True)
         else:
             log_helper = MultiprocLogging(logconf, utils.data_dir / "pifinder.log")
-        MultiprocLogging.configurer(log_helper.get_queue())
+        MultiprocLogging.configurer(log_helper.get_queue(), watch=False)
     except FileNotFoundError as e:
         raise SystemExit(f"Cannot read the log configuration {logconf}: {e}")
     return log_helper

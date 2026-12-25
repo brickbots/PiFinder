@@ -23,9 +23,12 @@ import gi
 gi.require_version("NM", "1.0")
 from gi.repository import GLib, NM  # noqa: E402
 
+from PiFinder import wifi_scan  # noqa: E402
 from PiFinder.net_policy_core import (  # noqa: E402
     AP_DOWN,
     AP_UP,
+    SCAN,
+    SCAN_WAIT_SECONDS,
     PolicyState,
     Snapshot,
     decide,
@@ -42,6 +45,10 @@ WIFI_MODE_FILE = (
 TICK_SECONDS = 10
 # Collapse bursts of NM signals into one evaluation.
 DEBOUNCE_SECONDS = 2
+# NM80211Mode is exposed by PyGObject as "80211Mode" (not a valid Python
+# identifier; its INFRA member has value 2).
+_NM_80211_MODE = getattr(NM, "80211Mode", None)
+WIFI_MODE_INFRA = _NM_80211_MODE.INFRA if _NM_80211_MODE is not None else 2
 
 
 def _read_forced_ap() -> bool:
@@ -78,6 +85,11 @@ class NetPolicyDaemon:
         self._client.connect("device-removed", self._on_change)
         for dev in self._client.get_devices():
             self._hook_device(dev)
+        # Save a scan from before the daemon started at once. It can be old,
+        # so the first AP still waits for a new scan.
+        wifi = self._wifi_device()
+        if wifi is not None:
+            self._save_scan(wifi)
 
         GLib.timeout_add_seconds(TICK_SECONDS, self._on_tick)
         self._evaluate()
@@ -86,6 +98,18 @@ class NetPolicyDaemon:
 
     def _hook_device(self, dev: NM.Device) -> None:
         dev.connect("state-changed", self._on_change)
+        if dev.get_device_type() == NM.DeviceType.WIFI:
+            dev.connect("notify::last-scan", self._on_scan)
+
+    def _on_scan(self, dev, _pspec) -> None:
+        # libnm can send this notification before it updates the list of
+        # access points. The idle callback runs after the pending updates.
+        GLib.idle_add(self._on_scan_idle, dev)
+
+    def _on_scan_idle(self, dev) -> bool:
+        if self._save_scan(dev):
+            self._set_scan_ready()
+        return False  # one-shot
 
     def _on_device_added(self, _client, dev) -> None:
         self._hook_device(dev)
@@ -112,11 +136,22 @@ class NetPolicyDaemon:
 
     # -- state observation ---------------------------------------------------
 
-    def _wifi_iface(self) -> Optional[str]:
+    def _active_ap(self) -> Optional[NM.ActiveConnection]:
+        """The AP connection, also while it activates or deactivates."""
+        for ac in self._client.get_active_connections():
+            if ac.get_id() == AP_CONNECTION_NAME:
+                return ac
+        return None
+
+    def _wifi_device(self) -> Optional[NM.Device]:
         for dev in self._client.get_devices():
             if dev.get_device_type() == NM.DeviceType.WIFI:
-                return dev.get_iface()
+                return dev
         return None
+
+    def _wifi_iface(self) -> Optional[str]:
+        dev = self._wifi_device()
+        return dev.get_iface() if dev is not None else None
 
     def _snapshot(self) -> Snapshot:
         eth_connected = False
@@ -156,6 +191,8 @@ class NetPolicyDaemon:
         if action == AP_UP:
             logger.info("no connectivity after grace period — bringing AP up")
             self._ap_up()
+        elif action == SCAN:
+            self._request_scan()
         elif action == AP_DOWN:
             reason = (
                 "wired connectivity present"
@@ -164,6 +201,72 @@ class NetPolicyDaemon:
             )
             logger.info("%s — bringing AP down", reason)
             self._ap_down()
+
+    # -- WiFi scan for the Network page --------------------------------------
+
+    def _save_scan(self, dev: NM.Device) -> bool:
+        """Saves the networks of the last scan. False if there is none."""
+        # -1: no scan yet. In AP mode, NetworkManager does not scan and the
+        # list of access points is not valid.
+        if dev.get_last_scan() <= 0 or self._active_ap() is not None:
+            return False
+        access_points = []
+        for ap in dev.get_access_points():
+            # Only infrastructure APs can be joined by our saved profiles
+            # (which set 802-11-wireless.mode = infrastructure); skip Ad-Hoc.
+            if ap.get_mode() != WIFI_MODE_INFRA:
+                continue
+            ssid = ap.get_ssid()
+            access_points.append(
+                (
+                    ssid.get_data() if ssid else None,
+                    ap.get_strength(),
+                    int(ap.get_flags()),
+                    int(ap.get_wpa_flags()),
+                    int(ap.get_rsn_flags()),
+                )
+            )
+        try:
+            wifi_scan.save(wifi_scan.seen_networks(access_points))
+        except OSError as e:
+            logger.warning("could not save the WiFi scan: %s", e)
+            return False
+        return True
+
+    def _set_scan_ready(self) -> None:
+        """The first AP of a boot can come up. decide() makes the check."""
+        if not self._state.scan_ready:
+            self._state.scan_ready = True
+            self._evaluate()
+
+    def _request_scan(self) -> None:
+        dev = self._wifi_device()
+        if dev is None:
+            logger.info("no WiFi device yet; waiting before the AP comes up")
+            # Let device-added / notify::last-scan or the SCAN_WAIT_SECONDS
+            # timeout finish the wait instead of giving up at once.
+            GLib.timeout_add_seconds(SCAN_WAIT_SECONDS + 1, self._evaluate_once)
+            return
+        logger.info("scanning for WiFi networks before the AP comes up")
+        dev.request_scan_async(None, self._on_scan_requested, None)
+        # decide() gives AP_UP when the wait is over. +1: the timer is not exact.
+        GLib.timeout_add_seconds(SCAN_WAIT_SECONDS + 1, self._evaluate_once)
+
+    def _on_scan_requested(self, dev, result, _data) -> None:
+        try:
+            dev.request_scan_finish(result)
+        except GLib.Error as e:
+            # NetworkManager refuses a scan, for example while it connects or
+            # while a scan is already running. If NM already has a scan, save
+            # it and move on; otherwise keep waiting for notify::last-scan or
+            # the SCAN_WAIT_SECONDS timeout.
+            logger.warning("WiFi scan request failed: %s", e.message)
+            if self._save_scan(dev):
+                self._set_scan_ready()
+
+    def _evaluate_once(self) -> bool:
+        self._evaluate()
+        return False  # one-shot
 
     def _ap_up(self) -> None:
         conn = None
@@ -179,12 +282,11 @@ class NetPolicyDaemon:
         )
 
     def _ap_down(self) -> None:
-        for ac in self._client.get_active_connections():
-            if ac.get_id() == AP_CONNECTION_NAME:
-                self._client.deactivate_connection_async(
-                    ac, None, self._on_action_done, "deactivate"
-                )
-                return
+        ac = self._active_ap()
+        if ac is not None:
+            self._client.deactivate_connection_async(
+                ac, None, self._on_action_done, "deactivate"
+            )
 
     def _on_action_done(self, client, result, verb) -> None:
         try:

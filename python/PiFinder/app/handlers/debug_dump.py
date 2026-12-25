@@ -65,7 +65,7 @@ class DebugDump:
         if keycode == KeyboardInterface.ALT_RIGHT:
             # Additional debug information only for ALT_RIGHT
             # current screen
-            ss = menu_manager.stack[-1].screen.copy()
+            ss = menu_manager.screen_to_save()
             debug_solution = self.shared_state.solution()
             debug_location = self.shared_state.location()
             debug_dt = self.shared_state.datetime()

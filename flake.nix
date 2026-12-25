@@ -65,6 +65,7 @@
       nixos-hardware.nixosModules.raspberry-pi-4
       ./nixos/hardware.nix
       ./nixos/networking.nix
+      ./nixos/first-password.nix
       ./nixos/services.nix
       ./nixos/indi.nix
       ./nixos/time.nix
@@ -164,6 +165,13 @@
             mkdir -p ./files/var/lib/pifinder
             printf '%s\n' ${lib.escapeShellArg (builtins.toJSON currentBuild)} \
               > ./files/var/lib/pifinder/current-build.json
+            # The first boot makes a random access point name and passphrase,
+            # and deletes this file (pifinder-ap-profile in networking.nix).
+            # The migration image does not have it: it has no Connect WiFi
+            # screen that shows the passphrase.
+            touch ./files/var/lib/pifinder/ap-provision
+            # The same for the login password (nixos/first-password.nix).
+            touch ./files/var/lib/pifinder/password-provision
           '' + lib.optionalString fullImage (fullImagePacks config);
           sdImage.storePaths = lib.optionals fullImage
             (map (pack: pack.package) (lib.attrValues (fullPacks config)));
@@ -500,11 +508,7 @@
         ${uvShellEnv pyPkgs}
         ${pkgs.lib.optionalString web "export CHROME_BINARY=${browserPkgs.chromium}/bin/chromium"}
         export PYTHONPATH="${pkgs.libcamera}/lib/python3.13/site-packages:$PYTHONPATH"
-        export GI_TYPELIB_PATH="${pkgs.lib.makeSearchPath "lib/girepository-1.0" [
-          pkgs.networkmanager
-          pkgs.glib.out
-          pkgs.gobject-introspection
-        ]}:$GI_TYPELIB_PATH"
+        export GI_TYPELIB_PATH="${import ./nixos/pkgs/nm-typelibs.nix { inherit pkgs; }}:$GI_TYPELIB_PATH"
         export LIBCAMERA_IPA_MODULE_PATH="${pkgs.libcamera}/lib/libcamera"
       '';
     };
@@ -628,6 +632,16 @@
     # the networks converted from Pi OS, with virtual radios.
     checks.x86_64-linux.migration-wifi =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/test.nix;
+    # VM test of the access point: its random name and passphrase on a new SD
+    # image, and the change of both through sys_utils.
+    checks.x86_64-linux.ap-security =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/ap-security/test.nix;
+    # VM test of the WiFi scan that the Network page lists.
+    checks.x86_64-linux.wifi-scan =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/wifi-scan/test.nix;
+    # VM test of the random login password on a new SD image.
+    checks.x86_64-linux.first-password =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/first-password/test.nix;
     # The WiFi repair with 1000 random networks through the 2.6.4 converter.
     checks.x86_64-linux.migration-wifi-random =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;

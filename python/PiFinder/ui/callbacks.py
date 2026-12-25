@@ -413,6 +413,49 @@ def go_wifi_cli(ui_module: UIModule) -> None:
     restart_system(ui_module)
 
 
+def backup_to_share(ui_module: UIModule) -> None:
+    """Writes the backup zip to PiFinder_data. The user copies it from the
+    Samba share. The zip has no WiFi passwords, and the message says so."""
+    ui_module.message(_("Backup..."), 1)
+    try:
+        sys_utils.backup_userdata()
+    except OSError as e:
+        logger.warning("Could not write the backup: %s", e)
+        ui_module.message(_("Backup\nfailed"), 3)
+        return
+    ui_module.message(_("In PiFinder_data\nno WiFi pwds"), 4)
+
+
+def get_debug_logging(ui_module: UIModule) -> list[str]:
+    return ["on" if utils.debug_logging_on() else "off"]
+
+
+def debug_logging_on(ui_module: UIModule) -> None:
+    """Debug logging for all processes until the next boot."""
+    try:
+        utils.set_debug_logging(True)
+    except OSError as e:
+        logger.warning("Could not enable debug logging: %s", e)
+        ui_module.message(_("Debug log\nfailed"), 2)
+        return
+    # WARNING, so that the default log shows when debug was on.
+    logger.warning("Debug logging on")
+    ui_module.message(_("Debug log on\nuntil reboot"), 2)
+    ui_module.remove_from_stack()
+
+
+def debug_logging_off(ui_module: UIModule) -> None:
+    try:
+        utils.set_debug_logging(False)
+    except OSError as e:
+        logger.warning("Could not disable debug logging: %s", e)
+        ui_module.message(_("Debug log\nfailed"), 2)
+        return
+    logger.warning("Debug logging off")
+    ui_module.message(_("Debug log off"), 2)
+    ui_module.remove_from_stack()
+
+
 def get_wifi_mode(ui_module: UIModule) -> list[str]:
     """The live WiFi mode from NetworkManager, as the web UI shows it.
     No mode is selected when NetworkManager does not answer."""

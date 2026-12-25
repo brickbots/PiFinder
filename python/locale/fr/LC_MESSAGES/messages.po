@@ -347,7 +347,7 @@ msgstr "%(field)s ne doit pas dépasser %(maximum)s caractères"
 #. counts as two)
 #: PiFinder/server.py:139 PiFinder/server.py:181 views/data.html:102
 #: views/edit_eyepiece.html:33 views/equipment.html:69 views/equipment.html:117
-#: views/locations.html:62 views/network.html:62
+#: views/locations.html:62 views/network.html:116
 msgid "Name"
 msgstr "Nom"
 
@@ -963,7 +963,7 @@ msgid "Goto failed!"
 msgstr "Échec du goto !"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control.py:2087
+#: PiFinder/mount_client/control.py:2087 views/network.html:99
 msgid "Saved"
 msgstr "Enregistré"
 
@@ -1351,8 +1351,10 @@ msgid "Custom rate"
 msgstr "Perso."
 
 # AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: Quick Menu option that opens the WiFi Mode menu,
+#. at most 8 characters
 #: PiFinder/mount_client/report.py:135 PiFinder/ui/help/content.py:92
-#: views/index.html:14
+#: PiFinder/ui/wifi_connect.py:63 views/index.html:14
 msgid "Mode"
 msgstr "Mode"
 
@@ -1778,7 +1780,7 @@ msgid "Download"
 msgstr "Télécharger"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/data_packs.py:83 views/network.html:39
+#: PiFinder/ui/data_packs.py:83 views/network.html:69
 msgid "Update"
 msgstr "Mettre à jour"
 
@@ -1997,6 +1999,56 @@ msgstr ""
 "Définir d'abord\n"
 "la position"
 
+#: PiFinder/ui/diagnostics.py:108 PiFinder/ui/diagnostics.py:195
+#: PiFinder/ui/gpsstatus.py:260
+#, python-brace-format
+msgid "Error: {error}"
+msgstr "Erreur: {error}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py
+msgid "Take a photo of the QR code. Send the photo."
+msgstr "Prenez une photo du code QR. Envoyez la photo."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows the SQUARE key.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "{square}: show the QR code."
+msgstr "{square} : afficher le code QR."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "Take a photo of each of the {count} QR codes. Send all photos."
+msgstr ""
+"Prenez une photo de chacun des {count} codes QR. Envoyez toutes les "
+"photos."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {right}: the SQUARE and RIGHT keys.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "{square}: show QR code 1. {right}: next QR code."
+msgstr "{square} : afficher le code QR 1. {right} : code QR suivant."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows the SQUARE key.
+#: PiFinder/ui/diagnostics.py
+#, python-brace-format
+msgid "Or {square} {square}: a QR video of 10 s."
+msgstr "Ou {square} {square} : une vidéo QR de 10 s."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py:185
+msgid "Collecting..."
+msgstr "Collecte..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/diagnostics.py:201
+msgid "Preparing the video..."
+msgstr "Préparation de la vidéo..."
+
 #: PiFinder/ui/equipment.py:40
 msgid "No telescope selected"
 msgstr "Pas de telescope choisi"
@@ -2132,11 +2184,6 @@ msgstr "{square} Détails basculés"
 #, python-brace-format
 msgid "Sats seen/used: {sats_seen}/{sats_used}"
 msgstr "Sats vus/utilisés: {sats_seen}/{sats_used}"
-
-#: PiFinder/ui/gpsstatus.py:260
-#, python-brace-format
-msgid "Error: {error}"
-msgstr "Erreur: {error}"
 
 #: PiFinder/ui/gpsstatus.py:271
 #, python-brace-format
@@ -5080,6 +5127,63 @@ msgstr "ss"
 msgid "Enter Local Time"
 msgstr "Entrez heure locale"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/sat_groups.py:71 PiFinder/ui/web_login.py:98
+#: PiFinder/ui/wifi_connect.py:92
+msgid "No network"
+msgstr "Aucun réseau"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/web_login.py:105
+msgid "Scan to open the web interface"
+msgstr "Scannez pour ouvrir l'interface web"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: SQUARE shows the values as text
+#: PiFinder/ui/web_login.py:107 PiFinder/ui/wifi_connect.py:104
+msgid "Text"
+msgstr "Texte"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/web_login.py:112
+msgid "Set by you"
+msgstr "Le vôtre"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/web_login.py:118
+msgid "Address"
+msgstr "Adresse"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/web_login.py:119 PiFinder/ui/wifi_connect.py:112
+#: views/login.html:23 views/network.html:122
+msgid "Password"
+msgstr "Mot de passe"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/wifi_connect.py:91 views/network.html:22
+msgid "Client"
+msgstr "Client"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/wifi_connect.py:92
+msgid "Connected to"
+msgstr "Connecté à"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/wifi_connect.py:96
+msgid ""
+"Password\n"
+"not available"
+msgstr ""
+"Mot de passe\n"
+"indisponible"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/wifi_connect.py:101
+msgid "Scan to join the WiFi"
+msgstr "Scannez pour rejoindre le WiFi"
+
 #: PiFinder/ui/help/content.py:31
 msgid "ALIGN HELP"
 msgstr "AIDE ALIGN"
@@ -5235,7 +5339,8 @@ msgid "Select"
 msgstr "Choisir"
 
 #: PiFinder/ui/help/content.py:144 PiFinder/ui/help/content.py:163
-#: PiFinder/ui/help/content.py:205
+#: PiFinder/ui/help/content.py:205 PiFinder/ui/help/content.py:371
+#: PiFinder/ui/help/content.py:398 PiFinder/ui/help/content.py:431
 msgid "Back"
 msgstr "Retour"
 
@@ -5616,6 +5721,160 @@ msgstr ""
 #, python-brace-format
 msgid "{left} leaves the wizard at any time."
 msgstr "{left} quitte l'assistant à tout moment."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:367
+msgid "CONNECT WIFI"
+msgstr "CONNEXION WIFI"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:369 PiFinder/ui/help/content.py:397
+msgid "QR / Text"
+msgstr "QR / Texte"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:377
+msgid ""
+"Point the camera of your phone at the QR code to join the WiFi of the "
+"PiFinder. Or use the name and the password."
+msgstr ""
+"Pointez l'appareil photo du téléphone vers le QR code pour rejoindre le "
+"WiFi du PiFinder. Ou utilisez le nom et le mot de passe."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {right}. It shows a key icon.
+#: PiFinder/ui/help/content.py:381
+#, python-brace-format
+msgid "Then press {right} to open the web interface on your phone."
+msgstr ""
+"Appuyez ensuite sur {right} pour ouvrir l'interface web sur votre "
+"téléphone."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:384
+#, python-brace-format
+msgid ""
+"Hold {square} for the Quick Menu. Mode changes between Access Point and "
+"Client."
+msgstr ""
+"Maintenez {square} pour le menu rapide. Mode bascule entre point d'accès "
+"et client."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:395
+msgid "WEB LOGIN"
+msgstr "CONNEXION WEB"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:404
+msgid ""
+"Point the camera of your phone at the QR code. It opens the web "
+"interface, and logs you in. Your phone must be on the same WiFi."
+msgstr ""
+"Pointez l'appareil photo de votre téléphone vers le code QR. Il ouvre "
+"l'interface web et vous connecte. Votre téléphone doit être sur le même "
+"WiFi."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:409
+msgid ""
+"The code in the QR code works for a few minutes only. It is not your "
+"password."
+msgstr ""
+"Le code du QR code n'est valable que quelques minutes. Ce n'est pas votre"
+" mot de passe."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:414
+#, python-brace-format
+msgid ""
+"Press {square} for the address and the password. You can change the "
+"password on the Tools page of the web interface. It is also the password "
+"for SSH."
+msgstr ""
+"Appuyez sur {square} pour l'adresse et le mot de passe. Vous pouvez "
+"changer le mot de passe sur la page Outils de l'interface web. C'est "
+"aussi le mot de passe pour SSH."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:426
+msgid "DIAGNOSTICS"
+msgstr "DIAGNOSTIC"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:428
+msgid "Text / photo / video"
+msgstr "Texte / photo / vidéo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:430
+msgid "Next page"
+msgstr "Page suiv."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:437
+msgid ""
+"This report helps the PiFinder team find a fault. It has the version, the"
+" state of the parts and the last errors."
+msgstr ""
+"Ce rapport aide l'équipe PiFinder à trouver une panne. Il contient la "
+"version, l'état des composants et les dernières erreurs."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square} and {right}. They show key icons.
+#: PiFinder/ui/help/content.py:442
+#, python-brace-format
+msgid ""
+"Press {square} for QR codes. Take a photo of each page, from about 20 cm."
+" Press {right} for the next page."
+msgstr ""
+"Appuyez sur {square} pour les codes QR. Photographiez chaque page à "
+"environ 20 cm. Appuyez sur {right} pour la page suivante."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: keep {square}. It shows a key icon.
+#: PiFinder/ui/help/content.py:447
+#, python-brace-format
+msgid ""
+"Press {square} again for the QR video. It has more of the log. Film the "
+"screen from about 15 cm for 10 seconds, until the bar under the code is "
+"full again."
+msgstr ""
+"Appuyez encore sur {square} pour la vidéo QR. Elle contient plus du "
+"journal. Filmez l'écran à environ 15 cm pendant 10 secondes, jusqu'à ce "
+"que la barre sous le code soit de nouveau pleine."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:452
+msgid ""
+"Send the photos or the video by email or on Discord. Send the original "
+"files: some chat apps make them smaller, and the codes then cannot be "
+"read."
+msgstr ""
+"Envoyez les photos ou la vidéo par e-mail ou sur Discord. Envoyez les "
+"fichiers originaux : certaines applis de chat les réduisent, et les codes"
+" deviennent illisibles."
+
+# AI-TRANSLATED (claude): needs human review
+# AI-TRANSLATED (Gemini): needs human review
+#: PiFinder/ui/help/content.py:457
+msgid ""
+"The report has no passwords, but the logs can contain your location and "
+"network names."
+msgstr ""
+"Le rapport ne contient aucun mot de passe, mais les journaux peuvent "
+"contenir votre position et les noms de réseau."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:461
+msgid ""
+"With a network, the Tools page of the web interface has a file with more "
+"data."
+msgstr ""
+"Avec un réseau, la page Outils de l'interface web propose un fichier avec"
+" plus de données."
 
 #: PiFinder/ui/help/render.py:558
 msgid "more"
@@ -6722,104 +6981,133 @@ msgid "Login Required"
 msgstr "Connexion requise"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/login.html:23 views/network.html:68
-msgid "Password"
-msgstr "Mot de passe"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/login.html:25
+#: views/login.html:26
 msgid "Note: The default password is"
 msgstr "Note : le mot de passe par défaut est"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/login.html:25
+#: views/login.html:26
 msgid "You can change this using the Tool menu option"
 msgstr "Vous pouvez le modifier via le menu Outils"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:103
+#: views/login.html:28
+msgid "The PiFinder shows the password: Start > Web Login"
+msgstr "Le PiFinder affiche le mot de passe : Démarrer > Connexion web"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:44
 msgid "PiFinder Logs"
 msgstr "Journaux PiFinder"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:121
-msgid "Download All Logs"
-msgstr "Télécharger tous les journaux"
+#: views/logs.html:60 views/tools.html:32
+msgid "Download Diagnostics"
+msgstr "Télécharger le diagnostic"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:124 views/logs.html:262 views/logs.html:274
+#: views/logs.html:63 views/logs.html:238
 msgid "Pause"
 msgstr "Pause"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:127
-msgid "Resume from Current"
-msgstr "Reprendre d'ici"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/logs.html:130
-msgid "Restart from End"
-msgstr "Reprendre depuis la fin"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/logs.html:133
+#: views/logs.html:66
 msgid "Copy to Clipboard"
 msgstr "Copier dans le presse-papiers"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:136
-msgid "Upload Log Conf"
-msgstr "Envoyer config journal"
+#: views/logs.html:68
+msgid "Show"
+msgstr "Afficher"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:140 views/logs.html:340
-msgid "Select Log Configuration"
-msgstr "Choisir config journal"
+#: views/logs.html:69
+msgid "All lines"
+msgstr "Toutes les lignes"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:144
-msgid "Total lines:"
-msgstr "Lignes totales :"
+#: views/logs.html:70
+msgid "Warnings and errors"
+msgstr "Avertissements et erreurs"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:152
+#: views/logs.html:71
+msgid "Errors only"
+msgstr "Erreurs seulement"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:76
 msgid "Loading log files..."
 msgstr "Chargement des journaux..."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:262
+#: views/logs.html:77
+msgid "No log file yet"
+msgstr "Pas encore de fichier journal"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:78
+msgid "Lines shown:"
+msgstr "Lignes affichées :"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:85
+msgid "Advanced: log presets"
+msgstr "Avancé : préréglages du journal"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:88
+msgid ""
+"A preset sets the log level of each part of the PiFinder. It applies at "
+"once."
+msgstr ""
+"Un préréglage fixe le niveau de journal de chaque partie du PiFinder. Il "
+"s'applique tout de suite."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:90
+msgid "Log preset"
+msgstr "Préréglage du journal"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:92
+msgid "Upload Log Conf"
+msgstr "Envoyer config journal"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/logs.html:237
 msgid "Resume"
 msgstr "Reprendre"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:322 views/logs.html:330
+#: views/logs.html:255 views/logs.html:260
 msgid "Failed to copy"
 msgstr "Échec de la copie"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:327
+#: views/logs.html:259
 msgid "Copied!"
 msgstr "Copié !"
 
-# AI-TRANSLATED (claude): needs human review
-#: views/logs.html:355
-msgid "Switch log configuration to"
-msgstr "Basculer la config journal vers"
+# AI-TRANSLATED (Gemini): needs human review
+#: views/logs.html:295
+msgid "Could not switch log preset. Please reload."
+msgstr "Impossible de changer le profil de journaux. Veuillez recharger."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:355
-msgid "and restart PiFinder?"
-msgstr "et redémarrer le PiFinder ?"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/logs.html:375
+#: views/logs.html:305
 msgid "File must be named logconf_<name>.json"
 msgstr "Le fichier doit s'appeler logconf_<name>.json"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/logs.html:387
+#: views/logs.html:316
 msgid "Upload failed:"
 msgstr "Échec de l'envoi :"
+
+# AI-TRANSLATED (Gemini): needs human review
+#: views/logs.html:323
+msgid "Upload failed. Please reload and try again."
+msgstr "Échec de l’envoi. Veuillez recharger et réessayer."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:7
@@ -6977,42 +7265,88 @@ msgid "Network Settings"
 msgstr "Réglages réseau"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:18
+#: views/network.html:21
 msgid "Access Point"
 msgstr "Point d'accès"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:19
-msgid "Client"
-msgstr "Client"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/network.html:21
+#: views/network.html:24
 msgid "Wifi Mode"
 msgstr "Mode Wifi"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:27
+#: views/network.html:30
 msgid "AP Network Name"
 msgstr "Nom du réseau AP"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:33
-msgid "Host Name"
-msgstr "Nom d'hôte"
+#: views/network.html:36
+msgid "New AP Password"
+msgstr "Nouveau mot de passe AP"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:44
-msgid "Wifi Networks"
-msgstr "Réseaux Wifi"
-
-# AI-TRANSLATED (claude): needs human review
-#: views/network.html:69
+#: views/network.html:37 views/network.html:123
 msgid "Too Short"
 msgstr "Trop court"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/network.html:69
+#: views/network.html:39
+msgid "The access point has no password. Enter one to protect it."
+msgstr ""
+"Le point d'accès n'a pas de mot de passe. Saisissez-en un pour le "
+"protéger."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:41
+msgid ""
+"Leave this empty to keep the password. Start > Connect WiFi on the "
+"PiFinder shows it."
+msgstr ""
+"Laissez vide pour garder le mot de passe. Démarrer > Connexion WiFi sur "
+"le PiFinder l'affiche."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:51
+msgid "Not set"
+msgstr "Non défini"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:57
+msgid "WiFi Country"
+msgstr "Pays WiFi"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:63
+msgid "Host Name"
+msgstr "Nom d'hôte"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:74
+msgid "Wifi Networks"
+msgstr "Réseaux Wifi"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:92
+msgid "Networks that the PiFinder sees. Select one, then enter its password."
+msgstr ""
+"Réseaux que le PiFinder voit. Sélectionnez-en un, puis entrez son mot de "
+"passe."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:93
+#, python-brace-format
+msgid "Last scan: {minutes} min ago"
+msgstr "Dernière recherche : il y a {minutes} min"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:108
+msgid ""
+"The PiFinder has not seen any networks yet. Enter the name of your "
+"network."
+msgstr "Le PiFinder n'a encore vu aucun réseau. Entrez le nom de votre réseau."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/network.html:123
 msgid "Min 8 Characters or leave None"
 msgstr "Min 8 caractères ou laisser vide"
 
@@ -7107,12 +7441,35 @@ msgstr ""
 "d'accueil."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:28 views/tools.html:49
+#: views/tools.html:29
+msgid ""
+"If the PiFinder has a problem, download this file. Send it to the "
+"PiFinder team by email or on Discord."
+msgstr ""
+"Si le PiFinder a un problème, téléchargez ce fichier. Envoyez-le à "
+"l'équipe PiFinder par e-mail ou sur Discord."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:30
+msgid ""
+"The file has the logs and the state of the PiFinder. It has no passwords."
+" The logs can contain your location."
+msgstr ""
+"Le fichier contient les journaux et l'état du PiFinder. Il ne contient "
+"aucun mot de passe. Les journaux peuvent contenir votre position."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:33
+msgid "Live Logs"
+msgstr "Journaux en direct"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:41 views/tools.html:62
 msgid "Change Password"
 msgstr "Changer le mot de passe"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:30
+#: views/tools.html:43
 msgid ""
 "This will change the password for this web interface and the user account"
 " pifinder for ssh and other tools"
@@ -7121,27 +7478,27 @@ msgstr ""
 "utilisateur pifinder pour ssh et autres outils"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:36
+#: views/tools.html:49
 msgid "Current Password"
 msgstr "Mot de passe actuel"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:40
+#: views/tools.html:53
 msgid "New Password"
 msgstr "Nouveau mot de passe"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:44
+#: views/tools.html:57
 msgid "Re-Enter New Password"
 msgstr "Confirmer le nouveau mot de passe"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:58
+#: views/tools.html:71
 msgid "User Data and Settings"
 msgstr "Données et réglages utilisateur"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:60
+#: views/tools.html:73
 msgid ""
 "You can download a zip file of all your personal settings, observations "
 "and observing lists for safe keeping."
@@ -7150,39 +7507,57 @@ msgstr ""
 "observations et listes d'observation pour les conserver en sécurité."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:63
+#: views/tools.html:76
 msgid "Download Backup File"
 msgstr "Télécharger la sauvegarde"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:69
+#: views/tools.html:79
+msgid ""
+"The backup file holds your WiFi passwords and the passphrase of the "
+"PiFinder access point. Keep it in a safe place."
+msgstr ""
+"Le fichier de sauvegarde contient vos mots de passe WiFi et la phrase "
+"secrète du point d'accès PiFinder. Conservez-le en lieu sûr."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:80
+msgid ""
+"Tools > Backup on the PiFinder writes a backup to the PiFinder_data "
+"share. That backup has no WiFi passwords."
+msgstr ""
+"Outils > Sauvegarde sur le PiFinder écrit une sauvegarde dans le partage "
+"PiFinder_data. Cette sauvegarde n'a pas de mots de passe WiFi."
+
+# AI-TRANSLATED (claude): needs human review
+#: views/tools.html:86
 msgid "To restore a previously downloaded backup, upload it below"
 msgstr ""
 "Pour restaurer une sauvegarde téléchargée précédemment, envoyez-la ci-"
 "dessous"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:73
+#: views/tools.html:90
 msgid "Choose file"
 msgstr "Choisir un fichier"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:78
+#: views/tools.html:95
 msgid "Select backup file to restore"
 msgstr "Choisir la sauvegarde à restaurer"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:85
+#: views/tools.html:102
 msgid "Upload and Restore"
 msgstr "Envoyer et restaurer"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:92
+#: views/tools.html:109
 msgid "Restore User Data"
 msgstr "Restaurer les données utilisateur"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:93
+#: views/tools.html:110
 msgid ""
 "This will use the provided file to restore your user data. This will "
 "overwrite any existing preference and observations. Are you sure?"
@@ -7191,7 +7566,7 @@ msgstr ""
 "écrasera les préférences et observations existantes. Êtes-vous sûr ?"
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:96
+#: views/tools.html:113
 msgid "Do It"
 msgstr "Valider"
 
@@ -7422,11 +7797,6 @@ msgstr "Satellite"
 #: PiFinder/ui/sat_groups.py:70
 msgid "Group empty now"
 msgstr "Groupe vide"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/sat_groups.py:71
-msgid "No network"
-msgstr "Pas de réseau"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/sat_groups.py:72
@@ -8188,11 +8558,6 @@ msgstr ""
 " > Enreg. sur est Serveur ou Les deux. Les données ne sont pas chiffrées."
 
 # AI-TRANSLATED (claude): needs human review
-#: views/tools.html:100
-msgid "Address"
-msgstr "Adresse"
-
-# AI-TRANSLATED (claude): needs human review
 #: views/obs_nights.html:27 views/obs_nights.html:62
 msgid "uncertain times"
 msgstr "heures incertaines"
@@ -8811,6 +9176,201 @@ msgstr "Aucun pseudo"
 #: PiFinder/ui/menu_structure.py:1031
 msgid "Full Frame"
 msgstr "Image entière"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:542 PiFinder/server.py:930
+#, python-brace-format
+msgid "Too many incorrect passwords. Try again in {seconds} seconds."
+msgstr "Trop de mots de passe incorrects. Réessayez dans {seconds} secondes."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:564
+msgid "This login code is too old. Scan the QR code on the PiFinder again."
+msgstr ""
+"Ce code de connexion est trop ancien. Scannez à nouveau le code QR sur le"
+" PiFinder."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:831
+msgid ""
+"The WiFi network name must have 1 to 32 bytes. A letter with an accent "
+"uses 2 bytes."
+msgstr ""
+"Le nom du réseau WiFi doit avoir de 1 à 32 octets. Une lettre accentuée "
+"occupe 2 octets."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:836
+msgid ""
+"The WiFi password must have 8 to 63 characters: letters without accents, "
+"digits, spaces and symbols. A key of 64 hexadecimal digits is also "
+"correct. Leave it empty for an open network."
+msgstr ""
+"Le mot de passe WiFi doit avoir de 8 à 63 caractères : lettres sans "
+"accents, chiffres, espaces et symboles. Une clé de 64 chiffres "
+"hexadécimaux est aussi correcte. Laissez-le vide pour un réseau ouvert."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:872
+msgid "The AP network name must have 1 to 32 characters."
+msgstr "Le nom du réseau AP doit avoir de 1 à 32 caractères."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:875
+msgid ""
+"The AP password must have 8 to 63 characters: letters without accents, "
+"digits, spaces and symbols."
+msgstr ""
+"Le mot de passe AP doit avoir de 8 à 63 caractères : lettres sans "
+"accents, chiffres, espaces et symboles."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:879
+msgid "Select a WiFi country from the list."
+msgstr "Choisissez un pays WiFi dans la liste."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:890
+msgid "The access point settings were not saved."
+msgstr "Les réglages du point d'accès n'ont pas été enregistrés."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:899
+msgid "The WiFi country was not saved."
+msgstr "Le pays WiFi n'a pas été enregistré."
+
+# AI-TRANSLATED (Gemini): needs human review
+#: PiFinder/server.py:1402
+msgid "A diagnostics file is already being created. Please wait and try again."
+msgstr ""
+"Un fichier de diagnostic est déjà en cours de création. Veuillez "
+"patienter et réessayer."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1419
+msgid "Cannot make the diagnostics file"
+msgstr "Impossible de créer le fichier de diagnostic"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/server.py:1658
+msgid "The file is not a PiFinder backup."
+msgstr "Le fichier n'est pas une sauvegarde PiFinder."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: replaces a screen with a password in the web interface.
+#. Keep each line short.
+#: PiFinder/ui/base.py:310
+msgid ""
+"Private screen\n"
+"Look at the\n"
+"PiFinder"
+msgstr ""
+"Écran privé\n"
+"Regardez\n"
+"le PiFinder"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:344
+msgid "Backup..."
+msgstr "Sauvegarde..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:349
+msgid ""
+"Backup\n"
+"failed"
+msgstr ""
+"Sauvegarde\n"
+"échouée"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:351
+msgid ""
+"In PiFinder_data\n"
+"no WiFi pwds"
+msgstr ""
+"PiFinder_data,\n"
+"sans mdp WiFi"
+
+# AI-TRANSLATED (claude): needs human review
+# AI-TRANSLATED (Gemini): needs human review
+#: PiFinder/ui/callbacks.py:364 PiFinder/ui/callbacks.py:377
+msgid ""
+"Debug log\n"
+"failed"
+msgstr ""
+"Échec du\n"
+"journal debug"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:368
+msgid ""
+"Debug log on\n"
+"until reboot"
+msgstr ""
+"Débogage actif\n"
+"jusqu'au reboot"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py:380
+msgid "Debug log off"
+msgstr "Débogage arrêté"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:76
+msgid "Connect WiFi"
+msgstr "Connexion WiFi"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/help/content.py:370 PiFinder/ui/menu_structure.py:80
+#: PiFinder/ui/wifi_connect.py:102
+msgid "Web Login"
+msgstr "Connexion web"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:999
+msgid "Backup"
+msgstr "Sauvegarde"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1001 views/tools.html:28
+msgid "Diagnostics"
+msgstr "Diagnostic"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1007
+msgid "Report"
+msgstr "Rapport"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1012
+msgid "Debug Log"
+msgstr "Débogage"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/debug_switch.html:6
+msgid "Debug logging"
+msgstr "Journal de débogage"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/debug_switch.html:9
+msgid ""
+"More detail in the log for support. It starts at once. It stops when you "
+"switch off or reboot the PiFinder."
+msgstr ""
+"Plus de détails dans le journal pour le support. Démarre tout de suite. "
+"S'arrête quand vous éteignez ou redémarrez le PiFinder."
+
+# AI-TRANSLATED (Gemini): needs human review
+#: views/debug_switch_script.html:23 views/logs.html:214 views/logs.html:294
+#: views/logs.html:322
+msgid "Session expired. Please reload and log in again."
+msgstr "Session expirée. Rechargez la page et reconnectez-vous."
+
+# AI-TRANSLATED (Gemini): needs human review
+#: views/debug_switch_script.html:24
+msgid "Could not update debug logging. Please reload."
+msgstr "Impossible de modifier le journal de débogage. Veuillez recharger."
 
 #~ msgid "Integrator"
 #~ msgstr ""

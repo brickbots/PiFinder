@@ -14,11 +14,12 @@ import os
 import re
 import json
 import subprocess
+import tempfile
 import logging
 
-from PiFinder import generations, timez
+from PiFinder import generations, timez, wifi_spec
 from pathlib import Path
-from typing import Optional
+from typing import Dict, Iterator, List, Optional, Tuple, Union
 
 import dbus
 import pam
@@ -28,17 +29,29 @@ gi.require_version("NM", "1.0")
 from gi.repository import GLib, NM  # noqa: E402
 
 from PiFinder.sys_utils_base import (  # noqa: E402
+    AP_CONNECTION_NAME,
     NetworkBase,
+    is_valid_ap_name,
+    is_valid_ap_passphrase,
+    AP_NAME_FILE,
     BACKUP_PATH,  # noqa: F401
-    remove_backup,  # noqa: F401
+    HOSTNAME_FILE,
+    WIFI_COUNTRY_FILE,
     backup_userdata,  # noqa: F401
+    write_backup,  # noqa: F401
     restore_userdata,  # noqa: F401
+    apply_settings,  # noqa: F401
     restart_pifinder,  # noqa: F401
     check_and_sync_gpsd_config,  # noqa: F401
     update_gpsd_config,  # noqa: F401
 )
 
-AP_CONNECTION_NAME = "PiFinder-AP"
+# Not in PiFinder_data: that folder is a guest Samba share.
+AP_PASSPHRASE_FILE = Path("/var/lib/pifinder/ap/passphrase")
+# The password of this device (nixos/first-password.nix). No file: the device
+# has the old default password. An empty file: the user set a password.
+PASSWORD_FILE = Path("/var/lib/pifinder/login/password")
+DEFAULT_PASSWORD = "solveit"
 
 # Upper limit of main-context iterations for one cache refresh.
 NM_REFRESH_MAX_ITERATIONS = 100
@@ -108,6 +121,61 @@ def _nm_run_async(async_fn, *args):
     return state["result"]
 
 
+def _ap_security(passphrase: str) -> NM.SettingWirelessSecurity:
+    """WPA2 security for the AP, the same as pifinder-ap-profile sets at boot."""
+    s_wsec = NM.SettingWirelessSecurity.new()
+    s_wsec.set_property(NM.SETTING_WIRELESS_SECURITY_KEY_MGMT, "wpa-psk")
+    s_wsec.add_proto("rsn")
+    s_wsec.add_pairwise("ccmp")
+    s_wsec.add_group("ccmp")
+    s_wsec.set_property(
+        NM.SETTING_WIRELESS_SECURITY_PMF, int(NM.SettingWirelessSecurityPmf.DISABLE)
+    )
+    s_wsec.set_property(NM.SETTING_WIRELESS_SECURITY_PSK, passphrase)
+    return s_wsec
+
+
+def _write_secret(path: Path, text: str) -> None:
+    """Replace a file with one that only its owner can read."""
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except OSError:
+        Path(tmp).unlink(missing_ok=True)
+        raise
+
+
+def _read_or_none(path: Path) -> Optional[str]:
+    """The text of a file, or None if it does not exist."""
+    try:
+        return path.read_text()
+    except FileNotFoundError:
+        return None
+
+
+def _write_file(path: Path, text: str, secret: bool) -> None:
+    if secret:
+        _write_secret(path, text)
+    else:
+        path.write_text(text)
+
+
+def _restore_files(old: List[Tuple[Path, Optional[str], bool]]) -> None:
+    """Gives files their old text again. None: the file did not exist."""
+    for path, text, secret in old:
+        try:
+            if text is None:
+                path.unlink(missing_ok=True)
+            else:
+                _write_file(path, text, secret)
+        except OSError as e:
+            logger.error("Failed to restore %s: %s", path, e)
+
+
 def _get_system_bus() -> dbus.SystemBus:
     return dbus.SystemBus()
 
@@ -140,31 +208,56 @@ class Network(NetworkBase):
                 return "AP"
         return "Client"
 
-    def populate_wifi_networks(self) -> None:
-        """Get saved WiFi connections from NetworkManager."""
+    def _wifi_profiles(self) -> Iterator[Tuple[NM.RemoteConnection, bytes]]:
+        """The saved WiFi client profiles with their SSIDs. Not the AP."""
         self._refresh()
-        self._wifi_networks = []
-        network_id = 0
         for conn in self._client.get_connections():
             s_wifi = conn.get_setting_wireless()
-            if s_wifi is None:
-                continue
-            if conn.get_id() == AP_CONNECTION_NAME:
+            if s_wifi is None or conn.get_id() == AP_CONNECTION_NAME:
                 continue
             ssid_bytes = s_wifi.get_ssid()
-            ssid = (
-                ssid_bytes.get_data().decode("utf-8", "replace") if ssid_bytes else ""
-            )
+            yield conn, ssid_bytes.get_data() if ssid_bytes else b""
+
+    def populate_wifi_networks(self) -> None:
+        """Get saved WiFi connections from NetworkManager."""
+        self._wifi_networks = []
+        network_id = 0
+        for conn, ssid in self._wifi_profiles():
             self._wifi_networks.append(
                 {
                     "id": network_id,
                     "uuid": conn.get_uuid(),
-                    "ssid": ssid,
+                    "ssid": wifi_spec.ssid_text(ssid),
+                    "ssid_hex": ssid.hex(),
                     "psk": None,
                     "key_mgmt": "WPA-PSK",
                 }
             )
             network_id += 1
+
+    def get_wifi_secrets(self) -> List[Dict[str, str]]:
+        """The saved client networks with their passwords. A network with a
+        security that is not WPA-PSK, or whose password NetworkManager does
+        not give, is not in the list."""
+        section = NM.SETTING_WIRELESS_SECURITY_SETTING_NAME
+        secrets = []
+        for conn, ssid in self._wifi_profiles():
+            if not wifi_spec.is_valid_ssid(ssid) or wifi_spec.is_hidden_ssid(ssid):
+                continue
+            s_wsec = conn.get_setting_wireless_security()
+            if s_wsec is None:
+                secrets.append({"ssid_hex": ssid.hex(), "key_mgmt": "NONE", "psk": ""})
+                continue
+            if s_wsec.get_key_mgmt() != "wpa-psk":
+                continue
+            try:
+                result = _nm_run_async(conn.get_secrets_async, section, None)
+                psk = result.unpack()[section]["psk"]
+            except Exception as e:
+                logger.error("Failed to read the password of a network: %s", e)
+                continue
+            secrets.append({"ssid_hex": ssid.hex(), "key_mgmt": "WPA-PSK", "psk": psk})
+        return secrets
 
     def get_wifi_networks(self):
         """Return the saved networks, re-queried live from NetworkManager.
@@ -221,8 +314,13 @@ class Network(NetworkBase):
                 logger.error("Failed to delete connection '%s': %s", entry["ssid"], e)
         self.populate_wifi_networks()
 
-    def add_wifi_network(self, ssid, key_mgmt, psk=None):
-        """Add and connect to a WiFi network."""
+    def add_wifi_network(
+        self, ssid: Union[str, bytes], key_mgmt, psk=None, activate: bool = True
+    ):
+        """Add a WiFi network, and connect to it if `activate`. A str SSID is
+        saved as UTF-8."""
+        ssid_bytes = ssid if isinstance(ssid, bytes) else ssid.encode("utf-8")
+        ssid = wifi_spec.ssid_text(ssid_bytes)
         profile = NM.SimpleConnection.new()
 
         s_con = NM.SettingConnection.new()
@@ -234,7 +332,7 @@ class Network(NetworkBase):
         s_wifi = NM.SettingWireless.new()
         s_wifi.set_property(
             NM.SETTING_WIRELESS_SSID,
-            GLib.Bytes.new(ssid.encode("utf-8")),
+            GLib.Bytes.new(ssid_bytes),
         )
         s_wifi.set_property(NM.SETTING_WIRELESS_MODE, "infrastructure")
         profile.add_setting(s_wifi)
@@ -260,11 +358,26 @@ class Network(NetworkBase):
             self.populate_wifi_networks()
             return
 
+        # A network that is saved again replaces its old profile, for example
+        # to correct the password. The new profile is saved first, so a
+        # failure keeps the old one.
+        for old, old_ssid in self._wifi_profiles():
+            if old_ssid == ssid_bytes and old.get_uuid() != conn.get_uuid():
+                try:
+                    _nm_run_async(old.delete_async, None)
+                except Exception as e:
+                    logger.error(
+                        "Failed to delete the old profile of '%s': %s", ssid, e
+                    )
+
         # In AP mode, only save the profile. Activation on wlan0 stops the AP,
         # and a user on the AP loses the connection. NetworkManager uses the
         # saved profile when the unit goes to Client mode.
         if self.wifi_mode() != "Client":
             logger.info("Saved '%s'. AP mode is active, so it is not activated.", ssid)
+            self.populate_wifi_networks()
+            return
+        if not activate:
             self.populate_wifi_networks()
             return
 
@@ -280,57 +393,124 @@ class Network(NetworkBase):
 
         self.populate_wifi_networks()
 
-    def get_ap_name(self) -> str:
-        """Get the current AP SSID from the PiFinder-AP profile."""
+    def _ap_connection(self):
+        """The PiFinder-AP profile, or None when NetworkManager has none."""
         self._refresh()
         for conn in self._client.get_connections():
             if conn.get_id() == AP_CONNECTION_NAME:
-                s_wifi = conn.get_setting_wireless()
-                if s_wifi:
-                    ssid_bytes = s_wifi.get_ssid()
-                    if ssid_bytes:
-                        return ssid_bytes.get_data().decode("utf-8")
+                return conn
+        return None
+
+    def get_ap_name(self) -> str:
+        """Get the current AP SSID from the PiFinder-AP profile."""
+        conn = self._ap_connection()
+        s_wifi = conn.get_setting_wireless() if conn else None
+        ssid_bytes = s_wifi.get_ssid() if s_wifi else None
+        if ssid_bytes:
+            return wifi_spec.ssid_text(ssid_bytes.get_data())
         return "PiFinderAP"
 
-    def set_ap_name(self, ap_name: str) -> None:
-        """Change the AP SSID.
+    def get_ap_passphrase(self) -> Optional[str]:
+        """The passphrase in the PiFinder-AP profile, or None for an open AP.
 
-        Commit the new SSID to the PiFinder-AP profile and, when AP is the live
-        WiFi mode, re-activate the connection so the running access point
-        rebroadcasts under the new name without a reboot. (Clients must rejoin
-        anyway once the SSID changes.)
+        NetworkManager gives secrets only on request. If it does not give
+        the passphrase of a protected AP, the result is "".
         """
-        if ap_name == self.get_ap_name():
-            return
-        conn = None
-        for c in self._client.get_connections():
-            if c.get_id() == AP_CONNECTION_NAME:
-                conn = c
-                break
-        if conn is None:
+        conn = self._ap_connection()
+        if conn is None or conn.get_setting_wireless_security() is None:
+            return None
+        section = NM.SETTING_WIRELESS_SECURITY_SETTING_NAME
+        try:
+            secrets = _nm_run_async(conn.get_secrets_async, section, None)
+            return secrets.unpack()[section]["psk"]
+        except Exception as e:
+            logger.error("Failed to read the AP passphrase: %s", e)
+            return ""
+
+    def set_access_point(
+        self,
+        ap_name: str,
+        passphrase: Optional[str] = None,
+        reactivate: bool = True,
+    ) -> bool:
+        """Change the AP SSID, and the passphrase if one is given.
+
+        Both go into the PiFinder-AP profile in one commit. When the AP is
+        the live WiFi mode and ``reactivate`` is True, the connection is
+        activated again, so that the change applies without a reboot. Its
+        clients must connect again.
+        """
+        if not is_valid_ap_name(ap_name):
+            logger.error("Invalid access point name: %r", ap_name)
+            return False
+        if passphrase is not None and not is_valid_ap_passphrase(passphrase):
+            logger.error("Invalid access point passphrase")
+            return False
+        new_name = ap_name != self.get_ap_name()
+        if not new_name and passphrase is None:
+            return True
+        conn = self._ap_connection()
+        s_wifi = conn.get_setting_wireless() if conn else None
+        if conn is None or s_wifi is None:
             logger.error("Connection '%s' not found", AP_CONNECTION_NAME)
-            return
-        s_wifi = conn.get_setting_wireless()
-        if s_wifi is None:
-            return
-        s_wifi.set_property(
-            NM.SETTING_WIRELESS_SSID,
-            GLib.Bytes.new(ap_name.encode("utf-8")),
-        )
+            return False
+
+        # NixOS writes the AP profile again at each activation; the
+        # pifinder-ap-profile boot service applies these files to it. Persist
+        # the files before mutating the cached NM connection so an I/O failure
+        # leaves no uncommitted state in memory.
+        files: List[Tuple[Path, str, bool]] = []
+        if new_name:
+            files.append((AP_NAME_FILE, ap_name + "\n", False))
+        if passphrase is not None:
+            files.append((AP_PASSPHRASE_FILE, passphrase + "\n", True))
+        old = [(path, _read_or_none(path), secret) for path, _text, secret in files]
+        try:
+            for path, text, secret in files:
+                _write_file(path, text, secret)
+        except OSError as e:
+            logger.error("Failed to save the access point settings: %s", e)
+            _restore_files(old)
+            return False
+
+        old_ssid = s_wifi.get_ssid()
+        old_wsec = conn.get_setting_wireless_security()
+        if new_name:
+            s_wifi.set_property(
+                NM.SETTING_WIRELESS_SSID,
+                GLib.Bytes.new(ap_name.encode("utf-8")),
+            )
+        if passphrase is not None:
+            conn.add_setting(_ap_security(passphrase))
         try:
             _nm_run_async(conn.commit_changes_async, True, None)
         except Exception as e:
-            logger.error("Failed to update AP SSID: %s", e)
-            return
-        # NixOS writes the AP profile again at each activation; the
-        # pifinder-ap-name boot service applies this file to it.
-        data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
-        try:
-            (data_dir / "ap_name").write_text(ap_name + "\n")
-        except OSError as e:
-            logger.error("Failed to persist AP name: %s", e)
-        if self.wifi_mode() == "AP":
+            logger.error("Failed to update the access point: %s", e)
+            if new_name and old_ssid is not None:
+                s_wifi.set_property(NM.SETTING_WIRELESS_SSID, old_ssid)
+            if passphrase is not None:
+                if old_wsec is not None:
+                    conn.add_setting(old_wsec)
+                else:
+                    conn.remove_setting(NM.SettingWirelessSecurity)
+            _restore_files(old)
+            return False
+
+        if reactivate and self.wifi_mode() == "AP":
             self._activate_connection(AP_CONNECTION_NAME)
+        return True
+
+    def get_wifi_country(self) -> str:
+        try:
+            return WIFI_COUNTRY_FILE.read_text().strip()
+        except OSError:
+            return ""
+
+    def set_wifi_country(self, country: str) -> bool:
+        """Apply the WiFi country now and at each boot."""
+        if country == self.get_wifi_country():
+            return True
+        return _run(["sudo", "pifinder-set-wifi-country", country]).returncode == 0
 
     def get_connected_ssid(self) -> str:
         """Returns the SSID of the connected wifi network."""
@@ -351,7 +531,7 @@ class Network(NetworkBase):
         ssid_bytes = s_wifi.get_ssid()
         if ssid_bytes is None:
             return ""
-        return ssid_bytes.get_data().decode("utf-8")
+        return wifi_spec.ssid_text(ssid_bytes.get_data())
 
     _HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
 
@@ -379,8 +559,10 @@ class Network(NetworkBase):
                 ["sudo", "systemctl", "restart", "avahi-daemon.service"],
                 check=False,
             )
-        data_dir = Path(os.environ.get("PIFINDER_DATA", "/home/pifinder/PiFinder_data"))
-        (data_dir / "hostname").write_text(hostname)
+        try:
+            HOSTNAME_FILE.write_text(hostname + "\n")
+        except OSError as e:
+            logger.error("Failed to save the hostname: %s", e)
 
     def _go_ap(self) -> None:
         """Remember AP mode across reboots and activate the AP connection.
@@ -840,6 +1022,28 @@ def verify_password(username: str, password: str) -> bool:
     return p.authenticate(username, password, service="pifinder")
 
 
+def has_default_password_hint() -> bool:
+    """True if the password can be the old default of all devices."""
+    return not PASSWORD_FILE.exists()
+
+
+def get_known_password() -> Optional[str]:
+    """
+    The password that the PiFinder can show, or None if the user set their
+    own. A change over SSH does not change the file, so this checks it.
+    """
+    try:
+        password = PASSWORD_FILE.read_text().strip()
+    except FileNotFoundError:
+        password = DEFAULT_PASSWORD
+    except OSError as e:
+        logger.error("Failed to read the password file: %s", e)
+        return None
+    if password and verify_password("pifinder", password):
+        return password
+    return None
+
+
 def change_password(username: str, current_password: str, new_password: str) -> bool:
     """Change the pifinder user password via the pifinder-set-password wrapper."""
     if username != "pifinder" or "\n" in new_password:
@@ -852,7 +1056,14 @@ def change_password(username: str, current_password: str, new_password: str) -> 
         capture_output=True,
         text=True,
     )
-    return result.returncode == 0
+    if result.returncode != 0:
+        return False
+    try:
+        _write_secret(PASSWORD_FILE, "")
+    except OSError as e:
+        # The new password is set. get_known_password() refuses the old text.
+        logger.error("Failed to clear the password file: %s", e)
+    return True
 
 
 # ---------------------------------------------------------------------------

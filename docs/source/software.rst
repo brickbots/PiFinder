@@ -64,7 +64,8 @@ The first boot takes longer than a normal boot.  The PiFinder makes its file sys
 to fill the SD card.
 
 A new card has no saved WiFi networks.  When the PiFinder has no network, it starts its own
-WiFi network, called ``PiFinderAP``.  This is Access Point mode.
+WiFi network.  This is Access Point mode.  The first start makes a random name and a random
+password for this network.
 
 Set Up WiFi
 -----------
@@ -72,15 +73,18 @@ Set Up WiFi
 The PiFinder needs internet access for updates and for the catalog images.  Connect it to
 your WiFi network from the web interface:
 
-#. On your phone, tablet or computer, connect to the WiFi network ``PiFinderAP``.  It has no
-   password.
+#. On the PiFinder, select **Start > Connect WiFi**.  The screen shows a QR code.
+#. Point the camera of your phone or tablet at the code, and join the network.  For a computer,
+   press **SQUARE** to see the name and the password.
 #. In a web browser, open ``http://pifinder.local``.  If the page does not open, use
    ``http://10.10.10.1``.
-#. Click **Setup**, then **Network**.  When the web interface asks for the password, enter ``solveit``.
+#. Click **Setup**, then **Network**.  When the web interface asks for the password, press
+   **RIGHT** on the PiFinder to go to **Web Login**, and scan its QR code.  Or press
+   **SQUARE** there, and enter the password.
 #. Add your WiFi network and set the WiFi mode to **Client**.
 
-:ref:`connectivity:connecting to a new wifi network` gives each step with pictures.  Change
-the password on the Tools page of the web interface.
+:ref:`connectivity:connecting to a new wifi network` gives each step with pictures.  You can
+change the password on the Tools page of the web interface.
 
 Match the Settings to Your PiFinder
 -----------------------------------

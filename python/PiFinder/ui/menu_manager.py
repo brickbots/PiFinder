@@ -132,6 +132,7 @@ class MenuManager:
         self._stack_anim_end: float = 0
         self._stack_anim_seconds: float = 0
         self._stack_anim_direction: int = 0
+        self._stack_top_private: bool = False
 
         self.stack: list[UIModule] = []
         self.add_to_stack(menu_structure.pifinder_menu)
@@ -175,6 +176,7 @@ class MenuManager:
     def remove_from_stack(self) -> None:
         if len(self.stack) > 1:
             self._stack_top_image = self.stack[-1].screen.copy()
+            self._stack_top_private = self.stack[-1].private_screen
             self.stack[-1].inactive()
             self.stack.pop()
             self.stack[-1].active()
@@ -249,7 +251,7 @@ class MenuManager:
                 oldest.inactive()
 
     def message(self, message: str, timeout: float, size=None) -> None:
-        self.stack[-1].message(message, timeout, size=size)
+        self.stack[-1].message(message, timeout, size=size, private=self.is_private())
 
     def _cut_stack(self, depth: int) -> None:
         """Keeps the bottom ``depth`` screens. A running slide animation
@@ -345,9 +347,10 @@ class MenuManager:
             else:
                 top_image = self.stack[-1].screen
                 bottom_image = self.stack[-2].screen
-            bottom_image.paste(top_image, (top_pos, 0))
+            frame = bottom_image.copy()
+            frame.paste(top_image, (top_pos, 0))
 
-            self.update_screen(bottom_image)
+            self.update_screen(frame)
         else:
             self.update_screen(self.stack[-1].screen)
 
@@ -373,7 +376,27 @@ class MenuManager:
         UIModule.frame_rate.tick()
 
         if self.shared_state:
+            if self.is_private():
+                screen_to_display = self.stack[-1].private_notice()
             UIModule.publish_screen(self.shared_state, screen_to_display)
+
+    def is_private(self) -> bool:
+        """
+        True if the display shows a private screen (UIModule.private_screen).
+        An animation also shows a part of the screen below, or of the screen
+        that the user left.
+        """
+        if self.stack[-1].private_screen:
+            return True
+        if self._stack_anim_end <= time.monotonic():
+            return False
+        return self._stack_top_private or any(ui.private_screen for ui in self.stack)
+
+    def screen_to_save(self) -> Image.Image:
+        """The screen of the current module, for a file in PiFinder_data."""
+        if self.is_private():
+            return self.stack[-1].private_notice()
+        return self.stack[-1].screen.copy()
 
     def key_number(self, number):
         if self.help_images is not None:

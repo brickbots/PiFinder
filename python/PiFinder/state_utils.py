@@ -37,9 +37,14 @@ def sleep_for_framerate(shared_state: "PowerStateSource", limit_framerate=True) 
     global _last_wake
 
     try:
-        powered = shared_state.power_state() > 0
+        power_state = shared_state.power_state()
     except DEAD_MANAGER_EXCEPTIONS as e:
         raise SharedStateLost(str(e)) from e
+    # SharedStateObj never holds None. A proxy call that races the shutdown of
+    # the manager returns None, so None means that the manager has ended.
+    if power_state is None:
+        raise SharedStateLost("the shared-state manager returned no power state")
+    powered = power_state > 0
 
     if not powered:
         time.sleep(0.5)

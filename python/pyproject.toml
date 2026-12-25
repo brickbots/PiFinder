@@ -27,6 +27,8 @@ dependencies = [
     "flask",
     "flask-babel",
     "waitress",
+    # The QR code of the Connect WiFi screen
+    "qrcode",
     "requests",
     "pyjwt",
     "aiofiles",
@@ -83,6 +85,9 @@ dev = [
     "selenium",
     # pandas reads the Steinicke .xls catalog through xlrd (test_steinicke_parsing).
     "xlrd>=2.0.1",
+    # Reads QR codes: the tests decode the screen QR codes, and the
+    # diagnostics decoder (PiFinder.diag_decode) reads the photos.
+    "zxing-cpp",
     # mypy type stubs (main tracks these in requirements_dev.txt; here they
     # ride the uv dev group)
     "types-pytz",
@@ -94,6 +99,7 @@ dev = [
     "types-tqdm",
     "pandas-stubs",
     "types-waitress",
+    "types-qrcode",
 ]
 
 [build-system]

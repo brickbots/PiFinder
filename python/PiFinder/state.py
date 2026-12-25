@@ -338,6 +338,11 @@ class SharedStateObj:
         self.__datetime_time = None
         self.__datetime_manual = False  # True when manually set, blocks GPS overrides
         self.__screen = None
+        # The code of the Web Login screen (login_code.py). It logs a browser
+        # in, so it is not in __repr__, __str__ or an API. Keep the previous
+        # code during renewal so a code scanned just before rotation works.
+        self.__login_code = None
+        self.__previous_login_code = None
         self.__target_pixel = config.Config().active_target_pixel()
         self.__arch = None
         self.__camera_align = False
@@ -779,6 +784,22 @@ class SharedStateObj:
 
     def set_screen(self, v):
         self.__screen = v
+
+    def login_code(self):
+        return self.__login_code
+
+    def login_codes(self):
+        return tuple(
+            c for c in (self.__login_code, self.__previous_login_code) if c is not None
+        )
+
+    def set_login_code(self, v):
+        if v is None:
+            self.__login_code = None
+            self.__previous_login_code = None
+        elif v != self.__login_code:
+            self.__previous_login_code = self.__login_code
+            self.__login_code = v
 
     def cam_raw(self):
         return self.__cam_raw

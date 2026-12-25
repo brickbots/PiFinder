@@ -33,7 +33,7 @@ def rig(monkeypatch, tmp_path):
     camera = Image.new("L", (32, 32), 20)
     menu_manager = Mock()
     menu_manager.message.side_effect = lambda *a, **k: events.append(("message", a, k))
-    menu_manager.stack = [SimpleNamespace(screen=Image.new("RGB", (16, 16)))]
+    menu_manager.screen_to_save.return_value = Image.new("RGB", (16, 16))
     shared_state = Mock()
     shared_state.solution.return_value = {"RA": 1.0}
     shared_state.location.return_value = "Location(here)"

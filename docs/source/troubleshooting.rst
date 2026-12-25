@@ -127,6 +127,40 @@ At each start, when the card is almost full, the PiFinder deletes the files that
 uses before the software starts.  The start then takes longer.
 
 
+Sending diagnostics to the PiFinder team
+----------------------------------------
+
+When you ask for help, send the diagnostics of your PiFinder.  They contain the version,
+the state of the parts and the last errors.  They contain no passwords.  The logs can
+contain your location.  Select the way that works on your PiFinder:
+
+- **With the web interface.**  Open the Tools page of the
+  :ref:`web interface <connectivity:web interface>` and click **Download Diagnostics**.
+  Send the file by email or on Discord.  This also works when the screen of the PiFinder
+  is broken.  It does not need the internet: the phone can be on the WiFi of the PiFinder.
+- **With the screen, and no network.**  Select **Tools > Diagnostics > Report**.  The
+  screen shows a summary.  Press **SQUARE** for QR codes.  Take a photo of each page from
+  about 20 cm, and press **RIGHT** for the next page.
+- **A video of the screen.**  Press **SQUARE** again for the QR video.  It contains more of
+  the log than the photos.  Film the screen from about 15 cm for 10 seconds, until the bar
+  under the code is full again.  Hold the phone still.
+- **With the SD card in a computer.**  See the next section.
+
+Send the original photos or video by email or on Discord.  Some chat apps, such as
+WhatsApp, make photos and videos smaller, and the codes then cannot be read.
+
+For more detail, set **Debug logging** on before you make the fault happen again (see
+:ref:`connectivity:logging configuration`).
+
+The PiFinder team reads the photos or the video with this command, from the ``python``
+folder of the repository.  For a video, it needs ``ffmpeg``.
+
+.. code-block:: bash
+
+   uv run python -m PiFinder.diag_decode photo1.jpg photo2.jpg
+   uv run python -m PiFinder.diag_decode video.mp4
+
+
 Getting the details of a failure
 --------------------------------
 
@@ -142,7 +176,7 @@ three ways to get it:
 - **Over the network, also when the software does not start.**  Open the SMB share of the
   PiFinder (see :ref:`connectivity:shared data access`), then the **diagnostics** folder.
   It contains the 5 newest records.
-- **When the software runs.**  Use **Download All Logs** on the Logs page of the
+- **When the software runs.**  Use **Download Diagnostics** on the Tools page of the
   :ref:`web interface <connectivity:web interface>`.  The download contains the 5 newest
   records.  With mount control on, it also contains the journal of the mount INDI server
   since the last boot (``indiserver-journal.txt``).
@@ -390,9 +424,12 @@ Frequently Asked Questions
    can't reach the internet to check.  That is a connectivity issue, not a reason to re-image.
    Full details are in :ref:`user_guide:update software`.
 
-**What's the default password for the web interface?**
-   ``solveit``, all lowercase, one word.  You can view the home screen without it.  The other
-   pages require it.  You can change it on the web interface's Tools page.
+**What's the password for the web interface?**
+   Select **Start > Web Login** on the PiFinder, and press **SQUARE**.  Or scan its QR code
+   to log in without the password.  A new SD card has a random password.  A
+   PiFinder that you updated keeps its password.  The default there was ``solveit``, all
+   lowercase, one word.  You can view the home screen without the password.  The other pages
+   require it.  You can change it on the web interface's Tools page.
 
 **How long does the battery last?**
    About ten hours, and that is a floor.  It was measured with the camera solving

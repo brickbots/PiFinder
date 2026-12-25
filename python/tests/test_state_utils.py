@@ -75,3 +75,17 @@ def test_sleep_for_framerate_translates_dead_manager(exc):
     # recognised by the shared detector.
     assert info.value.__cause__ is exc
     assert state_utils.is_dead_manager_error(info.value) is True
+
+
+class _ShuttingDownManager:
+    """A proxy call that races the manager's shutdown returns None."""
+
+    def power_state(self):
+        return None
+
+
+@pytest.mark.unit
+def test_sleep_for_framerate_treats_none_as_dead_manager():
+    with pytest.raises(state_utils.SharedStateLost) as info:
+        state_utils.sleep_for_framerate(_ShuttingDownManager())
+    assert state_utils.is_dead_manager_error(info.value) is True

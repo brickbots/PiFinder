@@ -11,14 +11,19 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 
 | Folder | Check | What it tests |
 | --- | --- | --- |
+| [ap-security](ap-security/) | `ap-security` | The access point: a random name and passphrase on a new SD image, and the change of both. |
 | [app-smoke](app-smoke/) | `app-smoke` | The full app with fake hardware: start, menus, GoTo, stop and restart. |
 | [camera-switch](camera-switch/) | `camera-switch` | The camera switch selects the correct boot entry for each camera. |
 | [card-health](card-health/) | `card-health` | The card health verdict on a real btrfs file system: full, a damaged data block, read-only. |
 | [diagnostics](diagnostics/) | `diagnostics` | Diagnostics records go to the device, the FAT partition and the data folder. |
+| [first-password](first-password/) | `first-password` | The random password of the `pifinder` user on a new SD image. |
 | [migration-init](migration-init/) | `migration-init` | The Pi OS initramfs script that converts a card: each fault before the conversion starts Pi OS again, and a power loss at each later step continues to a correct card. |
 | [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random`, `migration-wifi-sources` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
 | [packs](packs/) | `packs` | Data packs: download, adoption of kept files, update and delete. |
+| [wifi-scan](wifi-scan/) | `wifi-scan` | The WiFi scan for the Network page: before a forced AP, in the grace period, and kept while the AP is up. |
 | [space-guard](space-guard/) | `space-guard` | The space guard frees space on a full card and keeps the paths in use. |
+
+The folder [common](common/) has the setup that more than one VM test uses.
 
 ## End-to-end scripts
 

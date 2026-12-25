@@ -125,5 +125,6 @@ def test_animation_survives_a_change_of_its_setting(direction):
     menu_manager.update()
 
     bottom = menu_manager.stack[-1 if direction == 1 else -2].screen
-    (_image, (position, _y)), _kwargs = bottom.paste.call_args
+    frame = bottom.copy.return_value
+    (_image, (position, _y)), _kwargs = frame.paste.call_args
     assert 0 <= position <= 128

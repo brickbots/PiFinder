@@ -3,23 +3,26 @@ import logging
 import time
 import uuid
 import os
-import re
 import argparse
+import tempfile
+import threading
 import sys
+import zipfile
 import multiprocessing
 import datetime
 from datetime import timezone
 
 import pydeepskylog as pds
+import pytz
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
-from PiFinder import diagnostics
+from PiFinder import diag_report
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.report import report_sections
 from PiFinder import telemetry_remote
 from PiFinder.types.mount import is_connected, status_lines
-from PiFinder import timez
+from PiFinder import timez, wifi_scan, wifi_spec
 from PiFinder.api_extensions import register_api_routes, screen_png
 from PiFinder.dev_web import register_dev_routes
 from PiFinder.db.observations_db import (
@@ -38,11 +41,14 @@ from PiFinder.equipment import (
     format_measurement,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder import login_code
 from PiFinder.location_log import log_position
+from PiFinder.login_throttle import LoginThrottle
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.sys_utils_base import is_valid_ap_name, is_valid_ap_passphrase
 
 from flask import Flask, request, jsonify, send_file, redirect, session, make_response
-from urllib.parse import quote, urlencode
+from urllib.parse import quote, urlencode, urlparse
 from flask_babel import Babel, gettext  # type: ignore[import-untyped]
 from werkzeug.routing import IntegerConverter
 from waitress import serve as waitress_serve
@@ -77,7 +83,11 @@ ALTITUDE_LIMITS = (-1000.0, 10000.0)
 
 # The log files the download zip takes: the live log and the backups that
 # RotatingFileHandler keeps (pifinder.log.1 to pifinder.log.5).
-LOG_FILE_RE = re.compile(r"^pifinder.*\.log(\.\d+)?$")
+# The live log page: the first answer has this many lines from the end of the
+# log, and no answer has more bytes than this.
+STREAM_TAIL_BYTES = 64 * 1024
+STREAM_FIRST_LINES = 500
+STREAM_MAX_BYTES = 256 * 1024
 
 
 def parse_coordinate(value, field_name):
@@ -267,6 +277,8 @@ class MockSharedState:
         self._screen_img = None
         self._solve_state = False
         self._solution = None
+        self._login_code = None
+        self._previous_login_code = None
 
     def location(self):
         return self._location
@@ -297,6 +309,22 @@ class MockSharedState:
 
     def datetime(self):
         return None
+
+    def login_code(self):
+        return self._login_code
+
+    def login_codes(self):
+        return tuple(
+            c for c in (self._login_code, self._previous_login_code) if c is not None
+        )
+
+    def set_login_code(self, v):
+        if v is None:
+            self._login_code = None
+            self._previous_login_code = None
+        elif v != self._login_code:
+            self._previous_login_code = self._login_code
+            self._login_code = v
 
 
 def server_locale():
@@ -479,30 +507,99 @@ class Server:
                 dec_text=dec_text,
             )
 
+        login_throttle = LoginThrottle()
+        code_throttle = LoginThrottle()
+
+        def safe_origin_url(url) -> str:
+            """Allow only same-origin paths for post-login redirects."""
+            if not isinstance(url, str) or "\\" in url:
+                return "/"
+            parsed = urlparse(url)
+            if not parsed.scheme and not parsed.netloc:
+                if url.startswith("/") and not url.startswith("//"):
+                    return url
+                return "/"
+            if parsed.scheme in ("http", "https") and parsed.netloc == request.host:
+                path = parsed.path or "/"
+                return f"{path}?{parsed.query}" if parsed.query else path
+            return "/"
+
+        def render_login(origin_url, status=200, headers=None, **values):
+            page = app.jinja_env.get_template("login.html").render(
+                title=gettext("Login"),
+                origin_url=safe_origin_url(origin_url),
+                default_password_hint=sys_utils.has_default_password_hint(),
+                **values,
+            )
+            resp_headers = {"Cache-Control": "no-store"}
+            if headers:
+                resp_headers.update(headers)
+            return page, status, resp_headers
+
         @app.route("/login", methods=["GET", "POST"])
         def login():
             if request.method == "POST":
                 password = request.form.get("password")
                 # Read from hidden form field (set by GET handler); fall back to session
-                origin_url = request.form.get("origin_url") or session.get(
-                    "origin_url", "/"
+                origin_url = safe_origin_url(
+                    request.form.get("origin_url") or session.get("origin_url", "/")
                 )
+                address = request.remote_addr or ""
+                wait = login_throttle.start_attempt(address)
+                if wait:
+                    return must_wait(origin_url, wait)
                 if sys_utils.verify_password("pifinder", password):
+                    login_throttle.success(address)
                     session["authenticated"] = True
                     session.pop("origin_url", None)
-                    return redirect(origin_url)
+                    response = redirect(origin_url)
+                    response.headers["Cache-Control"] = "no-store"
+                    return response
                 else:
-                    return app.jinja_env.get_template("login.html").render(
-                        title=gettext("Login"),
-                        origin_url=origin_url,
-                        error_message=gettext("Invalid Password"),
+                    return render_login(
+                        origin_url, error_message=gettext("Invalid Password")
                     )
+            elif "code" in request.args:
+                return login_with_code(request.args["code"])
             else:
                 # Prefer ?next= URL param (set by auth_required); fall back to session
-                origin_url = request.args.get("next", session.get("origin_url", "/"))
-                return app.jinja_env.get_template("login.html").render(
-                    title=gettext("Login"), origin_url=origin_url
+                origin_url = safe_origin_url(
+                    request.args.get("next", session.get("origin_url", "/"))
                 )
+                return render_login(origin_url)
+
+        def must_wait(origin_url, wait):
+            return render_login(
+                origin_url,
+                status=429,
+                headers={"Retry-After": str(wait)},
+                error_message=gettext(
+                    "Too many incorrect passwords. Try again in {seconds} seconds."
+                ).format(seconds=wait),
+            )
+
+        def login_with_code(code):
+            """The link in the QR code of the Web Login screen."""
+            address = request.remote_addr or ""
+            wait = code_throttle.start_attempt(address)
+            if wait:
+                return must_wait("/", wait)
+            if login_code.is_valid_any(
+                self.shared_state.login_codes(), code, time.monotonic()
+            ):
+                code_throttle.success(address)
+                session["authenticated"] = True
+                session.pop("origin_url", None)
+                response = redirect("/")
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            return render_login(
+                "/",
+                error_message=gettext(
+                    "This login code is too old. Scan the QR code on the "
+                    "PiFinder again."
+                ),
+            )
 
         @app.route("/remote")
         @auth_required
@@ -516,15 +613,27 @@ class Server:
                 title=_("Advanced")
             )
 
-        @app.route("/network")
-        @auth_required
-        def network_page():
-            show_new_form = request.args.get("add_new", 0)
-
+        def render_network_page(show_new_form=False, **values):
+            scan = self.network.get_last_scan()
+            wifi_networks = self.network.get_wifi_networks()
             return app.jinja_env.get_template("network.html").render(
                 title=_("Network"),
                 net=self.network,
-                show_new_form=show_new_form,
+                wifi_networks=wifi_networks,
+                # Without a saved network, the add form is the next step.
+                show_new_form=show_new_form or not wifi_networks,
+                scan=scan,
+                scan_minutes=wifi_scan.age_minutes(scan) if scan else 0,
+                saved_ssid_hex={n["ssid_hex"] for n in wifi_networks},
+                countries=sorted(pytz.country_names.items(), key=lambda item: item[1]),
+                **values,
+            )
+
+        @app.route("/network")
+        @auth_required
+        def network_page():
+            return render_network_page(
+                show_new_form=request.args.get("add_new", 0),
             )
 
         @app.route("/gps")
@@ -739,13 +848,32 @@ class Server:
         @app.route("/network/add", methods=["POST"])
         @auth_required
         def network_add():
-            ssid = request.form.get("ssid")
-            psk = request.form.get("psk")
-            if len(psk) < 8:
-                key_mgmt = "NONE"
-            else:
-                key_mgmt = "WPA-PSK"
-
+            name = request.form.get("ssid", "")
+            ssid_hex = request.form.get("ssid_hex", "")
+            psk = request.form.get("psk", "")
+            ssid = wifi_spec.form_ssid(name, ssid_hex)
+            error = None
+            if not wifi_spec.is_valid_ssid(ssid):
+                error = _(
+                    "The WiFi network name must have 1 to 32 bytes. A letter "
+                    "with an accent uses 2 bytes."
+                )
+            elif psk and not wifi_spec.is_valid_psk(psk):
+                error = _(
+                    "The WiFi password must have 8 to 63 characters: letters "
+                    "without accents, digits, spaces and symbols. A key of 64 "
+                    "hexadecimal digits is also correct. Leave it empty for an "
+                    "open network."
+                )
+            if error:
+                # The name stays in the form. The password does not.
+                return render_network_page(
+                    show_new_form=1,
+                    error_message=error,
+                    new_ssid=name,
+                    new_ssid_hex=ssid.hex() if ssid.hex() == ssid_hex else "",
+                )
+            key_mgmt = "WPA-PSK" if psk else "NONE"
             self.network.add_wifi_network(ssid, key_mgmt, psk)
             return redirect("/network")
 
@@ -759,23 +887,56 @@ class Server:
         @auth_required
         def network_update():
             wifi_mode = request.form.get("wifi_mode")
-            ap_name = request.form.get("ap_name")
+            ap_name = request.form.get("ap_name", "")
+            # An empty field keeps the password of the access point.
+            ap_password = request.form.get("ap_password") or None
+            wifi_country = request.form.get("wifi_country", "")
             host_name = request.form.get("host_name")
 
+            # Check all values first, so that an error changes nothing.
+            error = None
+            if not is_valid_ap_name(ap_name):
+                error = _("The AP network name must have 1 to 32 characters.")
+            elif ap_password and not is_valid_ap_passphrase(ap_password):
+                error = _(
+                    "The AP password must have 8 to 63 characters: letters "
+                    "without accents, digits, spaces and symbols."
+                )
+            elif wifi_country and wifi_country not in pytz.country_names:
+                error = _("Select a WiFi country from the list.")
+            if error:
+                return render_network_page(error_message=error)
+
+            # The country and the access point come before the mode, so that an
+            # access point that starts now has its password.
+            country_ok = not wifi_country or self.network.set_wifi_country(wifi_country)
+            if not self.network.set_access_point(
+                ap_name, ap_password, reactivate=(wifi_mode != "Client")
+            ):
+                return render_network_page(
+                    error_message=_("The access point settings were not saved.")
+                )
             self.network.set_wifi_mode(wifi_mode)
-            self.network.set_ap_name(ap_name)
             self.network.set_host_name(host_name)
 
             applied_host = self.network.get_host_name()
-            return app.jinja_env.get_template("network.html").render(
-                title=_("Network"),
-                net=self.network,
-                show_new_form=0,
+            return render_network_page(
+                error_message=None
+                if country_ok
+                else _("The WiFi country was not saved."),
                 status_message=_(
                     "Network settings updated — no restart needed. This device is "
                     "now reachable at http://{host}.local. If you changed the host "
                     "name, the previous address stops working, so reconnect there."
                 ).format(host=applied_host),
+            )
+
+        def render_tools(**values):
+            return app.jinja_env.get_template("tools.html").render(
+                title=_("Tools"),
+                debug_logging=utils.debug_logging_on(),
+                telemetry_server=telemetry_remote.server_address() or "",
+                **values,
             )
 
         @app.route("/tools/pwchange", methods=["POST"])
@@ -791,9 +952,19 @@ class Server:
                 )
 
             if new_passworda == new_passwordb:
+                address = request.remote_addr or ""
+                wait = login_throttle.start_attempt(address)
+                if wait:
+                    page = render_tools(
+                        error_message=gettext(
+                            "Too many incorrect passwords. Try again in {seconds} seconds."
+                        ).format(seconds=wait),
+                    )
+                    return page, 429, {"Retry-After": str(wait)}
                 if sys_utils.change_password(
                     "pifinder", current_password, new_passworda
                 ):
+                    login_throttle.success(address)
                     return render_tools(status_message=_("Password Changed"))
                 else:
                     return render_tools(error_message=_("Incorrect current password"))
@@ -1607,13 +1778,6 @@ class Server:
         def tools():
             return render_tools()
 
-        def render_tools(**messages):
-            return app.jinja_env.get_template("tools.html").render(
-                title=_("Tools"),
-                telemetry_server=telemetry_remote.server_address() or "",
-                **messages,
-            )
-
         @app.route("/tools/telemetry_server", methods=["POST"])
         @auth_required
         def tools_telemetry_server():
@@ -1625,114 +1789,104 @@ class Server:
         @app.route("/logs")
         @auth_required
         def logs_page():
-            return app.jinja_env.get_template("logs.html").render(title=_("Logs"))
+            return app.jinja_env.get_template("logs.html").render(
+                title=_("Logs"), debug_logging=utils.debug_logging_on()
+            )
 
         @app.route("/logs/stream")
         @auth_required
         def stream_logs():
-            import time
-
-            TAIL_BYTES = 100 * 1024  # serve only the last 100 KB on first load
-            t0 = time.monotonic()
+            """
+            The new lines of pifinder.log after ``position``, a byte offset.
+            Position 0, or a position after the end (the log rotated), gives
+            the last STREAM_FIRST_LINES lines and ``reset``. One answer has
+            at most STREAM_MAX_BYTES, so that a large log cannot block the
+            server. Bytes are decoded with "replace": a cut UTF-8 character
+            cannot stop the stream.
+            """
             try:
-                position = int(request.args.get("position", 0))
-                log_file = os.path.expanduser("~/PiFinder_data/pifinder.log")
-
-                try:
-                    file_size = os.path.getsize(log_file)
-                    logs_logger.debug(
-                        "stream_logs: position=%d file_size=%d", position, file_size
-                    )
-
-                    # Reset when file shrank (rotation) or on first call; tail large files.
-                    if position > file_size or position == 0:
-                        position = max(0, file_size - TAIL_BYTES)
-
-                    t1 = time.monotonic()
-                    with open(log_file, "r") as f:
-                        f.seek(position)
-                        new_lines = f.readlines()
-                        new_position = f.tell()
-                    logs_logger.debug(
-                        "stream_logs: read %d lines (%d bytes) in %.3fs",
-                        len(new_lines),
-                        new_position - position,
-                        time.monotonic() - t1,
-                    )
-
-                    if new_position - position > 1024 * 1024:
-                        logs_logger.warning(
-                            "stream_logs: large response %.1f MB",
-                            (new_position - position) / 1e6,
-                        )
-
-                    if new_lines:
-                        return jsonify({"logs": new_lines, "position": new_position})
-                    else:
-                        return jsonify({"logs": [], "position": new_position})
-                except FileNotFoundError:
-                    logger.error(f"Log file not found: {log_file}")
-                    return jsonify({"logs": [], "position": 0, "file_not_found": True})
-
-            except Exception as e:
-                logger.error(f"Error streaming logs: {e}")
+                position = max(0, int(request.args.get("position", 0)))
+            except ValueError:
+                position = 0
+            try:
+                with open(utils.data_dir / "pifinder.log", "rb") as f:
+                    size = f.seek(0, io.SEEK_END)
+                    reset = position == 0 or position > size
+                    start = max(0, size - STREAM_TAIL_BYTES) if reset else position
+                    f.seek(start)
+                    data = f.read(STREAM_MAX_BYTES)
+            except FileNotFoundError:
+                return jsonify({"logs": [], "position": 0, "file_not_found": True})
+            except OSError as e:
+                logs_logger.error("Cannot read the log: %s", e)
                 return jsonify({"logs": [], "position": position})
-            finally:
-                logger.debug("stream_logs: total %.3fs", time.monotonic() - t0)
+            # Only whole lines. The rest comes with the next poll, except a
+            # line that is longer than one answer.
+            end = data.rfind(b"\n") + 1
+            if end == 0 and len(data) == STREAM_MAX_BYTES:
+                end = len(data)
+            lines = data[:end].decode("utf-8", "replace").splitlines()
+            if reset:
+                # The tail starts in a line. Show only whole lines.
+                lines = lines[1:] if start > 0 else lines
+                lines = lines[-STREAM_FIRST_LINES:]
+            return jsonify({"logs": lines, "position": start + end, "reset": reset})
+
+        download_sem = threading.Semaphore(1)
 
         @app.route("/logs/download")
+        @app.route("/diagnostics/download")
         @auth_required
-        def download_logs():
-            import zipfile
-            import tempfile
-
+        def download_diagnostics():
+            if not download_sem.acquire(blocking=False):
+                return (
+                    render_tools(
+                        error_message=_(
+                            "A diagnostics file is already being created. Please wait and try again."
+                        )
+                    ),
+                    503,
+                    {"Retry-After": "10"},
+                )
+            bundle = None
             try:
-                # Create a temporary zip file
-                timestamp = timez.local_now().strftime("%Y%m%d_%H%M%S")
-
-                with tempfile.NamedTemporaryFile(
-                    delete=False, suffix=".zip"
-                ) as temp_file:
-                    zip_path = temp_file.name
-
-                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-                    # Add all log files
-                    log_dir = os.path.expanduser("~/PiFinder_data")
-                    for filename in os.listdir(log_dir):
-                        if LOG_FILE_RE.match(filename):
-                            file_path = os.path.join(log_dir, filename)
-                            zipf.write(file_path, filename)
-                    # The diagnostics records (ADR 0038) and the rollback
-                    # notice.
-                    for record in diagnostics.records():
-                        zipf.write(record.path, f"diagnostics/{record.path.name}")
-                    notice = os.path.join(log_dir, "upgrade_failed.json")
-                    if os.path.isfile(notice):
-                        zipf.write(notice, "upgrade_failed.json")
-                    journal = indi_drivers.server_journal()
-                    if journal:
-                        zipf.writestr("indiserver-journal.txt", journal)
-
-                # Send the zip file
-                def remove_file(response):
-                    try:
-                        os.remove(zip_path)
-                    except Exception:
-                        pass
-                    return response
-
-                return send_file(
-                    zip_path,
-                    as_attachment=True,
-                    download_name=f"logs_{timestamp}.zip",
-                    mimetype="application/zip",
-                )
-
+                # A file in the data folder, because /tmp is a small RAM disk on
+                # the device. The file has no name, and it is deleted when the
+                # response closes it.
+                bundle = tempfile.TemporaryFile(dir=utils.data_dir)
+                diag_report.write_bundle(bundle, self.shared_state)
             except Exception as e:
-                logger.error(f"Error creating log zip: {e}")
-                return app.jinja_env.get_template("logs.html").render(
-                    title=_("Logs"), error_message=_("Error creating log archive")
+                if bundle is not None:
+                    bundle.close()
+                logger.exception("Cannot make the diagnostics zip: %s", e)
+                return render_tools(error_message=_("Cannot make the diagnostics file"))
+            finally:
+                download_sem.release()
+            bundle.seek(0)
+            return send_file(
+                bundle,
+                as_attachment=True,
+                download_name=diag_report.bundle_name(),
+                mimetype="application/zip",
+            )
+
+        @app.route("/diagnostics/debug", methods=["POST"])
+        @auth_required
+        def set_debug_logging():
+            on = request.form.get("on") == "1"
+            try:
+                utils.set_debug_logging(on)
+            except OSError as e:
+                logger.warning("Could not change debug logging: %s", e)
+                return (
+                    jsonify(
+                        {"error": str(e), "debug_logging": utils.debug_logging_on()}
+                    ),
+                    500,
                 )
+            # WARNING, so that the default log shows when debug was on.
+            logger.warning("Debug logging %s", "on" if on else "off")
+            return jsonify({"debug_logging": utils.debug_logging_on()})
 
         @app.route("/logs/configs")
         @auth_required
@@ -1754,7 +1908,7 @@ class Server:
         @app.route("/logs/switch_config", methods=["POST"])
         @auth_required
         def switch_log_config():
-            """Persist the chosen log config to the data dir, then restart."""
+            """Saves the chosen preset. Each process applies it within seconds."""
             logconf_file = request.form.get("logconf_file", "").strip()
             try:
                 utils.set_active_logconf(logconf_file)
@@ -1766,9 +1920,7 @@ class Server:
             except Exception as e:
                 logger.error("Failed to switch log config: %s", e)
                 return jsonify({"status": "error", "message": str(e)})
-            return app.jinja_env.get_template("restart_pifinder.html").render(
-                title=_("Restarting PiFinder")
-            )
+            return jsonify({"status": "ok"})
 
         @app.route("/logs/upload_config", methods=["POST"])
         @auth_required
@@ -1925,27 +2077,30 @@ class Server:
         @app.route("/tools/backup")
         @auth_required
         def tools_backup():
-            _backup_file = sys_utils.backup_userdata()
-
-            # Assumes the standard backup location
+            # In memory, so that the zip is not in the guest share. Only this
+            # backup has the WiFi secrets: the user logged in for it.
+            backup = io.BytesIO()
+            sys_utils.write_backup(backup, self.network)
+            backup.seek(0)
             return send_file(
-                os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip"),
+                backup,
                 as_attachment=True,
+                download_name="PiFinder_backup.zip",
+                mimetype="application/zip",
             )
 
         @app.route("/tools/restore", methods=["POST"])
         @auth_required
         def tools_restore():
-            sys_utils.remove_backup()
             backup_file = request.files.get("backup_file")
             if backup_file:
-                backup_file.save(
-                    os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
-                )
-
-                sys_utils.restore_userdata(
-                    os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
-                )
+                try:
+                    settings = sys_utils.restore_userdata(backup_file.stream)
+                except zipfile.BadZipFile:
+                    return render_tools(
+                        error_message=_("The file is not a PiFinder backup.")
+                    )
+                sys_utils.apply_settings(self.network, settings)
 
             return app.jinja_env.get_template("restart_pifinder.html").render(
                 title=_("Restart PiFinder")
