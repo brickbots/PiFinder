@@ -150,6 +150,9 @@ PORT_BUSY_WAIT_S = 120.0
 # The driver needs about 3 s for a busy reply (three opens, 1 s apart),
 # so a CONNECT goes to the driver about every 8 s.
 PORT_BUSY_RETRY_S = 5.0
+# Time for the mount to report the position of a zero point sync. The drivers
+# read the position each second.
+ZERO_SYNC_WAIT_S = 3.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of some LX200 drivers.
 ALTAZ_SWITCHES = (
@@ -646,11 +649,20 @@ class MountControlIndi(MountControlBase):
             return
         if event not in ("def", "set"):
             return
+        position = self._position_in(prop)
+        if position is not None:
+            self._mount_current_position(*position, prop.state)
+
+    @staticmethod
+    def _position_in(prop: Optional[IndiProperty]) -> Optional[tuple[float, float]]:
+        """The RA and Dec (JNow degrees) of the position property."""
+        if prop is None:
+            return None
         ra_hours = prop.elements.get("RA")
         dec_deg = prop.elements.get("DEC")
         if not isinstance(ra_hours, float) or not isinstance(dec_deg, float):
-            return
-        self._mount_current_position(ra_hours * 15.0, dec_deg, prop.state)
+            return None
+        return ra_hours * 15.0, dec_deg
 
     def _mount_current_position(
         self, ra_deg: float, dec_deg: float, state: str = "Ok"
@@ -1153,6 +1165,30 @@ class MountControlIndi(MountControlBase):
 
     def pointing_model_enabled(self) -> bool:
         return self.settings.pointing_model == MODEL_PIFINDER
+
+    def sync_zero_points(self, ra_deg: float, dec_deg: float) -> bool:
+        device = self.device
+        if self._alignment_open or device is None:
+            return False
+
+        def reported() -> Optional[tuple[float, float]]:
+            return self._position_in(self.client.get_property(device, POSITION))
+
+        def taken() -> bool:
+            now = reported()
+            return now is not None and angular_distance(*now, ra_deg, dec_deg) < near
+
+        before = reported()
+        if before is None:
+            return False
+        near = angular_distance(*before, ra_deg, dec_deg) / 2.0
+        if not self.sync_mount(ra_deg, dec_deg):
+            return False
+        if self.client.wait_for(taken, ZERO_SYNC_WAIT_S):
+            return True
+        # sync_mount sets the position of the sync before the mount reports it.
+        self.current_ra, self.current_dec = reported() or before
+        return False
 
     def model_build_fault(self) -> str:
         if self.settings.pointing_model != MODEL_MOUNT:
@@ -1717,9 +1753,12 @@ class MountControlIndi(MountControlBase):
         self._last_drift = (last_ra, last_ra_se, last_dec, last_dec_se)
 
     def _has_custom_tracking(self) -> bool:
-        """The driver has the TRACK_CUSTOM track mode."""
+        """The driver has the TRACK_CUSTOM track mode, and it works. The OnStep
+        driver has the mode, but the commands that it sends set the guide rate
+        and do not change the tracking."""
         return (
             self.device is not None
+            and self.client.get_property(self.device, ONSTEP_TYPE_TEXT[0]) is None
             and self.client.get_value(
                 self.device, "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"
             )

@@ -491,9 +491,11 @@ Point model
 
    With **Point model** at **PiFinder**, the PiFinder calculates the model and
    applies it to each goto.  It works with every mount that reports its position.
-   It does not change a pointing model inside the mount.  The PiFinder does not
-   sync the mount in this mode, also with **Mount sync** On.  The menu then shows a
-   dash at **Mount sync**, and the setting has no effect.
+   It does not change a pointing model inside the mount.  The menu then
+   shows a dash at **Mount sync**, and the setting has no effect: the PiFinder does
+   not sync the mount to each plate solve.  An alt-az mount gets one sync when its
+   position is more than 1° off, because it calculates its tracking from that
+   position.  The model stays correct after this sync.
 
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
@@ -574,6 +576,7 @@ Point model
    - When the model is **Ready**, it also corrects the tracking after a goto.  The
      correction starts at once and continues when clouds stop the plate solves.
      Drift compensation corrects the rest.  The mount must accept custom track rates.
+     OnStep and OnStepX do not accept them.
      For the Moon and the Sun, the PiFinder adds the correction to the lunar or the
      solar rate.  There is no drift compensation at these rates.
      **Tracking** on the status page shows the correction.

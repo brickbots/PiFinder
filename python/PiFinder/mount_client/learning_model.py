@@ -21,7 +21,7 @@ import json
 import logging
 import math
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional, Sequence
 
@@ -194,6 +194,24 @@ class ModelLearner:
         self._last = []
         self._start_early()
         self._expected = None
+
+    def shift_zero_points(self, d_a: float, d_b: float) -> None:
+        """A sync moved the zero points of the mount by this angle. The
+        points before the sync move too, so the model does not lose them."""
+
+        def move(point: Point) -> Point:
+            return replace(
+                point,
+                mount_a=wrap180(point.mount_a + d_a),
+                mount_b=point.mount_b + d_b,
+            )
+
+        terms = [self._x] if self._before is None else [self._x, self._before[0]]
+        for values in terms:
+            values[_ZEROS] += (d_a, d_b)
+            values[_ZEROS[0]] = wrap180(values[_ZEROS[0]])
+        self._early = [move(point) for point in self._early]
+        self._last = [move(point) for point in self._last]
 
     def forget_early(self) -> None:
         """Go back to the terms before the early points."""
