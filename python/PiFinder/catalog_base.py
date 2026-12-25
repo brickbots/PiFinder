@@ -224,6 +224,7 @@ class TimerMixin:
         self.do_timed_task: Optional[Callable] = (
             None  # Will be bound to catalog's method
         )
+        self._task_lock = threading.Lock()
         logger.debug("TimerMixin initialized")
 
     def start_timer(self) -> None:
@@ -256,7 +257,14 @@ class TimerMixin:
             self._schedule_next_run()
 
     def _execute_task(self) -> None:
-        """Execute the timed task"""
+        """
+        Execute the timed task, unless the previous run is not ready yet. On a
+        slow start one run can take longer than the delay, and two runs at the
+        same time add the same objects twice.
+        """
+        if not self._task_lock.acquire(blocking=False):
+            logger.debug("Timed task still runs, skipping this run")
+            return
         try:
             if self.do_timed_task:
                 self.do_timed_task()
@@ -264,6 +272,8 @@ class TimerMixin:
                 logger.warning("TimerMixin: No do_timed_task method bound")
         except Exception as e:
             logger.error(f"Error in timed task: {e}", exc_info=True)
+        finally:
+            self._task_lock.release()
 
     def stop(self) -> None:
         """Stop the timer"""
