@@ -185,6 +185,20 @@
     "unstable": [
       {
         "available": true,
+        "built_at": "2026-12-25T12:35:33+00:00",
+        "kind": "pr",
+        "label": "PR#756-5473ae7",
+        "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:test/edge-build` from the unstable channel. **It has more risk than https://github.com/brickbots/PiFinder/pull/700.** Use #700 if you want the more stable test build.\n\nThe build is #700 plus three changes that can stop a PiFinder from working well:\n\n| Change | Review | What can go wrong |\n| --- | --- | --- |\n| GPS clock with chrony | https://github.com/mrosseel/PiFinder/pull/124 | The system clock jumps at the first GPS fix. |\n| Full-frame plate solve | https://github.com/mrosseel/PiFinder/pull/162 | A plate solve can take longer on a Pi 4. |\n| WiFi security and diagnostics | https://github.com/mrosseel/PiFinder/pull/219 | The WiFi connection can be lost. |\n\nIt also has a fix for the mount: a jump of the system clock does not give a follow a wrong aim any more (https://github.com/mrosseel/PiFinder/pull/308).\n\nEach change is reviewed and merged on its own. Nothing goes from this build into another branch.\n\n## Before you install\n\n- Keep a way to reach the PiFinder without WiFi: its own screen and keys. You can go back on the PiFinder in the software update screen.\n- To go back, select the newest build of #700 in the unstable channel.\n- Make a backup of your settings first.\n\n## What to test on a device\n\n**GPS clock**\n\n- Start with no internet (AP mode) and wait for a GPS fix. The time must be correct after about a minute.\n- Do a goto and a satellite follow while the first GPS fix arrives. The mount must stay on its target.\n- With **Mount on/off** on, look if the mount stays connected when the clock jumps.\n\n**Full-frame plate solve**\n\n- Compare the time of a plate solve with **Dev Tools > Full Frame** on and off.\n- An object must stay at the same place in the eyepiece with the setting on and off.\n- Do a goto with refine rounds and look at **First slew** on the **Mount status** page.\n\n**WiFi**\n\n- After the update, the AP name, the AP passphrase, the hostname, the login password and the saved networks must be the same as before.\n- Start > Connect WiFi and Start > Web Login: scan the QR codes with a phone.\n- The Network page: select a network, enter its password and connect.\n- SkySafari must connect over WiFi as before.\n\nIf something goes wrong, use **Tools > Diagnostics > Report** on the PiFinder, or the zip download on the web page, and add it to your report. The zip also has the log of the mount server.\n\n## Tested so far\n\nOn a computer and in virtual machines only: the unit and integration tests, 16 VM tests, and the INDI tests with the telescope simulator. Not yet tested on a real PiFinder.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
+        "number": 756,
+        "source_ref": "test/edge-build",
+        "source_repo": "mrosseel/PiFinder",
+        "source_sha": "5473ae753d4d6f4685a291fbcf54248eca03f686",
+        "store_path": "/nix/store/9ag1n7dgyy56c0wkgd8q1cahs3bfjm0h-nixos-system-pifinder-26.05.20261105.c56a87d",
+        "title": "INDI with GPS clock, full-frame solve and WiFi",
+        "version": "PR#756-5473ae7"
+      },
+      {
+        "available": true,
         "built_at": "2026-12-25T12:31:21+00:00",
         "kind": "pr",
         "label": "PR#751-6395c17",
@@ -283,6 +297,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-25T12:31:21+00:00",
+  "generated_at": "2026-12-25T12:35:33+00:00",
   "schema": 1
 }
