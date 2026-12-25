@@ -1352,6 +1352,10 @@ class MountControlBase:
     ) -> learning_model.ModelLearner:
         """The learner for this mount type. A new one when there is none."""
         if self._learner is None or self._learner.altaz != frame.altaz:
+            logger.info(
+                "Pointing model: new model of an %s mount",
+                "alt-az" if frame.altaz else "equatorial",
+            )
             self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
         # The solves show a new setup of the mount. The latitude is only for the
         # bend of the tube.
@@ -2830,9 +2834,10 @@ class MountControlBase:
         """Unix time from the time of PiFinder (GPS), or None without it.
 
         The system clock of a PiFinder without a network can be wrong by
-        seconds or more.
+        seconds or more. It also jumps when it gets the time from the GPS or
+        from NTP, so the time between two reads comes from time.monotonic().
         """
-        now = time.time()
+        now = time.monotonic()
         if (
             self._clock_offset is None
             or now - self._clock_offset_time > CLOCK_REFRESH_S

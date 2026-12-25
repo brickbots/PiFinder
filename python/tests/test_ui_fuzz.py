@@ -15,9 +15,20 @@ import time
 
 import pytest
 
+from PiFinder.state import SharedStateObj
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ROTATION_DONE,
+    ROTATION_TURNING,
+    is_connected,
+)
 from PiFinder.types.positioning import AlignOnRaDec
 from PiFinder.ui import menu_structure
 from PiFinder.ui.base import UIModule
+from PiFinder.ui.point_model import UIPointModel
+from PiFinder.ui.polar_align import PAState, UIPolarAlign
 from tools.ui_fuzz.coverage import BranchCoverage, Coverage, LineCoverage
 from tools.ui_fuzz.fuzzer import (
     ENTRY_PHRASES,
@@ -36,6 +47,7 @@ from tools.ui_fuzz.harness import (
     UIHarness,
     _AlignQueue,
     _CameraQueue,
+    _MountQueue,
 )
 
 # Findings that the campaign may report until their bug is fixed. Each one
@@ -370,6 +382,47 @@ def test_camera_stub_gives_a_new_frame_for_each_capture():
 
 
 @pytest.mark.unit
+def test_mount_stub_does_a_turn_and_stops():
+    state = SharedStateObj()
+    mount = _MountQueue(state)
+    turn = {"type": "rotate_ra", "angle_deg": 30.0, "id": 7}
+    mount.put(turn)  # no mount yet
+    assert state.mount_status() is None
+
+    mount.connect()
+    assert is_connected(state.mount_status())
+    ra = state.mount_status().ra_deg
+    mount.put(turn)
+    assert state.mount_status().rotation == ROTATION_TURNING
+    mount.finish()
+    assert state.mount_status().rotation == ROTATION_DONE
+    assert state.mount_status().rotation_id == 7
+    assert state.mount_status().ra_deg == pytest.approx(ra + 30.0)
+    # The camera sees the new place.
+    assert state.solution().pointing.aligned.solve.RA == pytest.approx(ra + 30.0)
+
+    mount.put({"type": "build_model"})
+    assert state.mount_status().build.state == BUILD_RUNNING
+    mount.put({"type": "stop_movement"})
+    assert state.mount_status().build.state == BUILD_STOPPED
+
+
+@pytest.mark.unit
+def test_mount_stub_ends_a_goto_with_a_fault():
+    state = SharedStateObj()
+    mount = _MountQueue(state)
+    mount.fault()  # no mount yet
+    assert state.mount_status() is None
+    mount.connect()
+    mount.put({"type": "goto_target", "ra": 10.0, "dec": 20.0})
+    assert state.mount_status().phase == "MOUNT_TARGET_ACQUISITION_MOVE"
+    mount.fault()
+    assert state.mount_status().error_count == 1
+    mount.lose()
+    assert not is_connected(state.mount_status())
+
+
+@pytest.mark.unit
 def test_camera_stub_applies_an_exposure_one_frame_late():
     state = FakeCameraState()
     camera = _CameraQueue(state, raw_frames=True)
@@ -416,6 +469,51 @@ def test_sqm_calibration_phrase_completes_the_wizard(harness, warm, last_step):
     result = harness.run(SQM_CALIBRATION + phrase[:-1], warm=warm)
     assert result.failure is None
     assert result.end_state[-1] == f"UISQMCalibration:sqm_calibration/{last_step}"
+
+
+def _find_page(node, page_class):
+    """The menu definition of a page, in the whole menu tree."""
+    if isinstance(node, dict):
+        if node.get("class") is page_class:
+            return node
+        node = list(node.values())
+    if isinstance(node, list):
+        for value in node:
+            found = _find_page(value, page_class)
+            if found is not None:
+                return found
+    return None
+
+
+@pytest.mark.integration
+def test_polar_align_phrase_completes_the_wizard(harness):
+    harness.reset(warm=True)
+    menu_manager = harness.menu_manager
+    page = _find_page(menu_structure.pifinder_menu, UIPolarAlign)
+    menu_manager.add_to_stack(page)
+    for key in SCREEN_PHRASES["UIPolarAlign"][0]:
+        harness.press(key)
+    assert menu_manager.stack[-1].state == PAState.ADJUST
+
+
+@pytest.mark.integration
+def test_point_model_phrase_builds_a_model(harness):
+    harness.reset(warm=True)
+    menu_manager = harness.menu_manager
+    page = _find_page(menu_structure.pifinder_menu, UIPointModel)
+    menu_manager.add_to_stack(page)
+    for key in SCREEN_PHRASES["UIPointModel"][0][:-1]:
+        harness.press(key)
+    assert harness.shared_state.mount_status().build.state == BUILD_DONE
+
+
+@pytest.mark.integration
+def test_the_escape_check_leaves_the_goto_question(harness):
+    """Key 1 on an object page asks for a goto to the next object."""
+    keys = ["RIGHT", "RIGHT", "RIGHT", "@MOUNT_ON", "1"]
+    result = harness.run(keys, warm=True, force_checks=True)
+    assert result.end_state[-1].startswith("UIObjectDetails")
+    assert result.failure is None
 
 
 @pytest.mark.integration

@@ -12,7 +12,7 @@ state left from an earlier run.
 
 An input is a key name or an event name. An event (a name that starts with
 "@") changes what the other processes give the UI: the GPS fix, the plate
-solve, the camera, the battery.
+solve, the camera, the battery, the mount.
 """
 
 import builtins
@@ -33,7 +33,7 @@ import threading
 import time
 import traceback
 import weakref
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
@@ -55,6 +55,25 @@ from PiFinder.displays import get_display
 from PiFinder.state import Location, SharedStateObj, UIState
 from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.types.hardware import BatteryState, ChargeStatus, HardwareCapabilities
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    MODEL_LEARNING,
+    MODEL_NONE,
+    ROTATION_DONE,
+    ROTATION_FAILED,
+    ROTATION_STALE,
+    ROTATION_STOPPED,
+    ROTATION_TURNING,
+    ModelBuild,
+    MountInfo,
+    MountModelInfo,
+    MountStatus,
+    PointingModelInfo,
+    is_connected,
+)
 from PiFinder.types.positioning import (
     AlignedResult,
     AlignOnRaDec,
@@ -66,7 +85,13 @@ from PiFinder.types.positioning import (
     SolveSource,
 )
 import PiFinder.ui as ui_pkg
-from PiFinder.ui import callbacks, console, menu_structure, sqm_calibration
+from PiFinder.ui import (
+    callbacks,
+    console,
+    menu_structure,
+    polar_align,
+    sqm_calibration,
+)
 from PiFinder.ui.base import FrameRate, UIModule
 from PiFinder.ui.menu_manager import MenuManager
 from PiFinder.ui.text_menu import UITextMenu
@@ -107,19 +132,26 @@ EVENTS = [
     "@BATTERY_CHARGING",
     "@PUSH_OBJECT",  # SkySafari sends a target: the main loop opens "recent"
     "@DEGRADED",  # the main loop shows the degraded message
+    "@MOUNT_ON",  # mount control on, with a connected mount that tracks
+    "@MOUNT_DONE",  # the goto, the RA rotation or the model build ends well
+    "@MOUNT_FAULT",  # the same motion ends with a fault
+    "@MOUNT_LOST",  # the mount does not answer any more
 ]
 INPUTS = KEYS + EVENTS
 
 # What a user tries, in order, to go back one level: LEFT, at most three
 # times (an entry screen goes back one box for each LEFT); leave a mode with
-# SQUARE, then LEFT; cancel with 0, then LEFT. And how many presses in all
-# must bring the user back to the top menu.
+# SQUARE, then LEFT; cancel with 0, then LEFT. The last one comes after the
+# 0: on the mount page 0 cancels a question, SQUARE closes the page, and LEFT
+# goes back. And how many presses in all must bring the user back to the top
+# menu.
 ESCAPE_SEQUENCES: tuple[tuple[str, ...], ...] = (
     ("LEFT",),
     ("LEFT", "LEFT"),
     ("SQUARE", "LEFT"),
     ("0",),
     ("0", "LEFT"),
+    ("SQUARE", "LEFT"),
 )
 ESCAPE_PRESSES = 80
 ESCAPE_CHECK_EVERY = 16
@@ -288,12 +320,15 @@ def _gps_fix(shared_state: SharedStateObj) -> None:
     )
 
 
-def _camera_solve(shared_state: SharedStateObj, ra: float = 83.82) -> None:
-    """Gives the shared state a fresh camera solve at ``ra``. Without a time
+def _camera_solve(
+    shared_state: SharedStateObj, ra: float = 83.82, dec: float = -5.39
+) -> None:
+    """Gives the shared state a fresh camera solve at that place. Without a time
     and a location there is no altitude and azimuth, as in the app."""
     civil = shared_state.datetime()
-    now = time.time() if civil is None else civil.timestamp()
-    direction = Pointing(RA=ra, Dec=-5.39, Roll=0.0)
+    # As in the app, the solve times are times of the system clock.
+    now = time.time()
+    direction = Pointing(RA=ra, Dec=dec, Roll=0.0)
     shared_state.set_solution(
         PointingEstimate(
             pointing=PointingMatrix(
@@ -406,6 +441,130 @@ class _CameraQueue(queue.Queue):
                 "sensor_temp_c": None,
             }
         )
+
+
+class _MountQueue(queue.Queue):
+    """The queue to the mount process, with a simulated mount.
+
+    The mount connects with connect(). It then takes the commands of the
+    UI: a goto, an RA rotation and a model build start at once and go on
+    until finish() or a stop command. After each change it publishes the
+    status and the details, as the mount process does.
+    """
+
+    def __init__(self, shared_state: SharedStateObj) -> None:
+        super().__init__()
+        self._shared_state = shared_state
+        self._status = MountStatus("MOUNT_UNKNOWN", "", None, 1.0, "Simulator", 0.0)
+        self._turn_deg = 0.0
+
+    def connect(self) -> None:
+        pointing = self._shared_state.solution().pointing.aligned.estimate
+        self._shared_state.set_mount_info(
+            MountInfo(
+                connected_at=time.time(),
+                connection="serial",
+                port="/dev/ttyUSB0",
+                baud="9600",
+                driver="Simulator",
+                mount_type="equatorial",
+                tracking=True,
+                model_state=MODEL_LEARNING,
+                pointing_model=PointingModelInfo(3, 0.1, 0.5, 0.2),
+                mount_model=MountModelInfo(MODEL_NONE),
+                first_slew_deg=0.4,
+            )
+        )
+        self._publish(
+            phase="MOUNT_TRACKING",
+            text="Tracking",
+            ra_deg=83.82 if pointing is None else pointing.RA,
+            dec_deg=-5.39 if pointing is None else pointing.Dec,
+        )
+
+    def lose(self) -> None:
+        self._fail_motion(ROTATION_STALE)
+        self._publish(phase="MOUNT_INIT_TELESCOPE", text="Connecting")
+
+    def finish(self) -> None:
+        """The motion ends at its target. The camera then has a new solve."""
+        status = self._status
+        if not is_connected(status):
+            return
+        ra, dec = status.ra_deg, status.dec_deg
+        if status.rotation == ROTATION_TURNING:
+            ra = (ra + self._turn_deg) % 360.0
+        elif status.phase == "MOUNT_TARGET_ACQUISITION_MOVE":
+            ra, dec = status.target_ra_deg, status.target_dec_deg
+        _camera_solve(self._shared_state, ra, dec)
+        build = status.build
+        if build is not None and build.state == BUILD_RUNNING:
+            build = ModelBuild(BUILD_DONE, 6, 6, 0.0, 6, time.time())
+        self._publish(
+            phase="MOUNT_TRACKING",
+            text="Tracking",
+            distance_deg=0.0 if status.target_ra_deg is not None else None,
+            ra_deg=ra,
+            dec_deg=dec,
+            rotation=ROTATION_DONE if status.rotation else "",
+            build=build,
+        )
+
+    def fault(self) -> None:
+        if not is_connected(self._status):
+            return
+        self._fail_motion(ROTATION_FAILED)
+        self._publish(
+            phase="MOUNT_STOPPED",
+            text="Stopped",
+            error="Goto failed!",
+            error_count=self._status.error_count + 1,
+        )
+
+    def put(self, item: Any, *args: Any, **kwargs: Any) -> None:
+        super().put(item, *args, **kwargs)
+        if not is_connected(self._status):
+            return
+        command = item["type"]
+        if command == "goto_target":
+            self._publish(
+                phase="MOUNT_TARGET_ACQUISITION_MOVE",
+                text="Slewing",
+                distance_deg=20.0,
+                target_ra_deg=float(item["ra"]),
+                target_dec_deg=float(item["dec"]),
+            )
+        elif command == "rotate_ra":
+            self._turn_deg = item["angle_deg"]
+            self._publish(
+                phase="MOUNT_RA_ROTATION",
+                text="Turning",
+                rotation_id=item["id"],
+                rotation=ROTATION_TURNING,
+            )
+        elif command == "build_model":
+            self._publish(
+                phase="MOUNT_MODEL_BUILD",
+                text="Model 1/6",
+                build=ModelBuild(BUILD_RUNNING, 1, 6, time.time() + 300.0),
+            )
+        elif command == "stop_movement":
+            self._fail_motion(ROTATION_STOPPED)
+            self._publish(phase="MOUNT_STOPPED", text="Stopped")
+
+    def _fail_motion(self, rotation: str) -> None:
+        """Ends an RA rotation and a model build without a good result."""
+        build = self._status.build
+        if build is not None and build.state == BUILD_RUNNING:
+            state = BUILD_STOPPED if rotation == ROTATION_STOPPED else BUILD_FAILED
+            build = ModelBuild(state, 2, 6, 0.0, 1, time.time(), "Goto failed!")
+        if self._status.rotation == ROTATION_TURNING:
+            self._status = replace(self._status, rotation=rotation)
+        self._status = replace(self._status, build=build)
+
+    def _publish(self, **changes: Any) -> None:
+        self._status = replace(self._status, updated=time.time(), **changes)
+        self._shared_state.set_mount_status(self._status)
 
 
 class _AlignQueue(queue.Queue):
@@ -546,6 +705,8 @@ class UIHarness:
         enter(mock.patch("timezonefinder.TimezoneFinder", _StubTimezoneFinder))
         enter(mock.patch("time.sleep", lambda *a, **k: None))
         enter(mock.patch.object(sqm_calibration, "time", _SkipClock()))
+        # The simulated mount does not vibrate after a turn.
+        enter(mock.patch.object(polar_align, "MOUNT_SETTLE_SECS", 0.0))
 
         fake_response = mock.Mock(text="1.0.0", status_code=200)
         enter(
@@ -695,6 +856,7 @@ class UIHarness:
         command_queues["align_command"] = _AlignQueue(
             shared_state, command_queues["align_response"]
         )
+        command_queues["mountcontrol"] = _MountQueue(shared_state)
         # A warm start has a camera with raw frames; a cold start has none.
         command_queues["camera"] = _CameraQueue(shared_state, raw_frames=warm)
         self.shared_state = shared_state
@@ -722,6 +884,7 @@ class UIHarness:
         state = self.shared_state
         assert mm is not None and state is not None
         camera = mm.command_queues["camera"]
+        mount = mm.command_queues["mountcontrol"]
         if name == "@GPS_FIX":
             _gps_fix(state)
         elif name == "@GPS_LOST":
@@ -768,6 +931,15 @@ class UIHarness:
             mm.jump_to_label("recent")
         elif name == "@DEGRADED":
             mm.message(_("Degraded\nCheck Status"), 5)
+        elif name == "@MOUNT_ON":
+            mm.config_object.set_option("mount_control", True)
+            mount.connect()
+        elif name == "@MOUNT_DONE":
+            mount.finish()
+        elif name == "@MOUNT_FAULT":
+            mount.fault()
+        elif name == "@MOUNT_LOST":
+            mount.lose()
         else:
             raise ValueError(f"unknown event {name!r}")
 

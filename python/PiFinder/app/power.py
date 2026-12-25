@@ -4,6 +4,13 @@ import time
 from typing import Any, Callable, Optional
 
 from PiFinder.app.backlight import Backlight
+from PiFinder.types.mount import keeps_awake
+
+
+def must_stay_awake(menu_manager: Any, snapshot: Any) -> bool:
+    """True while the screen on top or a mount goto must keep the PiFinder
+    awake."""
+    return menu_manager.keep_awake() or keeps_awake(snapshot.mount_status())
 
 
 class PowerManager:

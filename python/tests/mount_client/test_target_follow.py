@@ -326,6 +326,21 @@ def test_trusted_time_is_the_pifinder_time_not_the_system_clock():
     assert mount._trusted_time() == pytest.approx(gps.timestamp(), abs=1.0)
 
 
+@pytest.mark.parametrize("jump_s", [20.0, 86400.0, -3600.0])
+def test_a_jump_of_the_system_clock_does_not_move_the_follow(monkeypatch, jump_s):
+    """The GPS or NTP can set the system clock during a follow."""
+    clock = {"time": 1.8e9, "monotonic": 1000.0}
+    monkeypatch.setattr(time, "time", lambda: clock["time"])
+    monkeypatch.setattr(time, "monotonic", lambda: clock["monotonic"])
+    mount = FakeMount(rates_ok=True)
+    gps = datetime.datetime(2026, 12, 25, tzinfo=datetime.timezone.utc)
+    mount.shared_state.datetime.return_value = gps
+    assert mount._trusted_time() == pytest.approx(gps.timestamp(), abs=0.01)
+    clock["time"] += jump_s + 1.0
+    clock["monotonic"] += 1.0
+    assert mount._trusted_time() == pytest.approx(gps.timestamp() + 1.0, abs=0.01)
+
+
 def test_arrow_during_a_follow_corrects_the_path_and_keeps_the_follow():
     mount = FakeMount(rates_ok=True)
     mount.move_mount_offset = Mock(return_value=True)
