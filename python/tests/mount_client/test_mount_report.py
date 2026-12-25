@@ -182,6 +182,12 @@ def test_a_small_driver_leaves_the_values_empty():
     )
 
 
+def test_the_onstep_status_text_gives_the_mount_type():
+    driver = dict(FULL_DRIVER)
+    driver["OnStep Status"] = ("text", {"Mount Type": "AltAZ Mount"})
+    assert _indi(driver).mount_info().mount_type == "altaz"
+
+
 def test_no_driver_values_without_a_connected_mount():
     mount = _indi(FULL_DRIVER)
     mount.state = MountControlPhases.MOUNT_UNKNOWN
