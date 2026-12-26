@@ -42,20 +42,22 @@ Alt/Az sign convention
 """
 
 import numpy as np
-from scipy.spatial.transform import Rotation as R
-from scipy.optimize import minimize
 from skyfield.constants import C as _SPEED_OF_LIGHT_M_S
 from skyfield.framelib import (
     true_equator_and_equinox_of_date as _SKYFIELD_TETE_FRAME,
 )
-
 from PiFinder.calc_utils import sf_utils
+from PiFinder.lazy_import import lazy_module
 
-# Minimum angular sweep between the first and last solve for a valid result.
-# If the recovered sweep is below this threshold, the solves are too close
-# together to reliably determine the axis direction, and (nan, nan) is
-# returned for the axis quantities.  The sweep itself is still returned so
-# the caller can report it to the user and ask for more platform rotation.
+scipy_transform = lazy_module("scipy.spatial.transform")
+scipy_optimize = lazy_module("scipy.optimize")
+
+# The default minimum sweep between two neighbour solves (in time order),
+# and between the first and the last solve.  If one sweep is below the
+# minimum, the solves are too close together to determine the axis
+# direction, and get_platform_adjustments returns nan for the axis
+# quantities.  It still returns the sweep from the first to the last solve,
+# so the caller can tell the user to rotate more.
 MIN_SWEEP_DEG = 3.0
 
 
@@ -289,7 +291,7 @@ def _altaz_knob_rotation(axis, target, zen):
     t_h = target - np.dot(target, zen) * zen
     if np.linalg.norm(n_h) > 1e-12 and np.linalg.norm(t_h) > 1e-12:
         d_az = np.arctan2(np.dot(np.cross(n_h, t_h), zen), np.dot(n_h, t_h))
-        R_az = R.from_rotvec(d_az * zen).as_matrix()
+        R_az = scipy_transform.Rotation.from_rotvec(d_az * zen).as_matrix()
     else:
         R_az = np.eye(3)  # axis or pole at the zenith: no azimuth dof
     n1 = R_az @ axis
@@ -308,9 +310,11 @@ def _altaz_knob_rotation(axis, target, zen):
             # Antipodal within the plane: 180° about the horizontal pin.
             pin = np.cross(zen, target)
             pin /= np.linalg.norm(pin)
-            R_alt = R.from_rotvec(np.pi * pin).as_matrix()
+            R_alt = scipy_transform.Rotation.from_rotvec(np.pi * pin).as_matrix()
     else:
-        R_alt = R.from_rotvec(np.arctan2(s, cosg) * (c / s)).as_matrix()
+        R_alt = scipy_transform.Rotation.from_rotvec(
+            np.arctan2(s, cosg) * (c / s)
+        ).as_matrix()
 
     return R_alt @ R_az
 
@@ -342,8 +346,8 @@ def _predict_three_solves(n, theta1, theta2, ra0, dec0, roll0):
     This matches the convention used in _signed_sweep_angle.
     """
     M0 = attitude_mat(ra0, dec0, roll0)
-    R1 = R.from_rotvec(np.radians(theta1) * n).as_matrix()
-    R2 = R.from_rotvec(np.radians(theta2) * n).as_matrix()
+    R1 = scipy_transform.Rotation.from_rotvec(np.radians(theta1) * n).as_matrix()
+    R2 = scipy_transform.Rotation.from_rotvec(np.radians(theta2) * n).as_matrix()
     return (
         extract_plate_solve(M0),
         extract_plate_solve(R1 @ M0),
@@ -484,7 +488,7 @@ def _refine_axis_three_solves(obs, axis_seed, sigma_ra, sigma_dec, sigma_roll):
     best_seed_idx = int(np.argmin(costs))
     x0 = seeds[best_seed_idx]
 
-    result = minimize(
+    result = scipy_optimize.minimize(
         _three_solve_cost,
         x0,
         args=(obs, sigma_ra, sigma_dec, sigma_roll),
@@ -549,7 +553,7 @@ def _two_solve_axis(solve_a, solve_b):
 
     m1 = attitude_mat(ra1, dec1, roll1)
     m2 = attitude_mat(ra2, dec2, roll2)
-    r_clean = R.from_matrix(m2 @ m1.T).as_matrix()
+    r_clean = scipy_transform.Rotation.from_matrix(m2 @ m1.T).as_matrix()
 
     cos_theta = np.clip((np.trace(r_clean) - 1.0) / 2.0, -1.0, 1.0)
     sweep_deg = np.degrees(np.arccos(cos_theta))
@@ -577,6 +581,27 @@ def _two_solve_axis(solve_a, solve_b):
         axis = -axis
         sweep_deg = -sweep_deg
     return axis, sweep_deg
+
+
+def _step_sweeps(solves):
+    """The sweep in degrees between each two neighbour solves of an
+    epoch-aligned list (see _epoch_align_solves)."""
+    return [abs(_two_solve_axis(a, b)[1]) for a, b in zip(solves, solves[1:])]
+
+
+def step_sweeps(solves):
+    """
+    The sweep in degrees between each two neighbour solves, in time order.
+
+    solves : iterable of (ra, dec, roll, timestamp) tuples, as for
+             get_platform_adjustments.  The sweep is the mechanical rotation
+             between the two solves, with the same sidereal drift correction
+             as get_platform_adjustments.  Precession does not change the
+             angle of a rotation, so J2000 and JNOW solves give the same
+             result.
+    """
+    solves = sorted(solves, key=lambda s: s[3])
+    return _step_sweeps(_epoch_align_solves(solves, None))
 
 
 def _ignore_roll_axis(solves, sweep_deg, sigma_roll):
@@ -643,6 +668,7 @@ def get_platform_adjustments(
     sigma_roll=11.4592 / 60,
     ignore_roll=False,
     observation_jyear=None,
+    min_step_deg=MIN_SWEEP_DEG,
 ):
     """
     Calculate polar-axis misalignment from two or three plate solves.
@@ -698,6 +724,10 @@ def get_platform_adjustments(
                                 If None (default), coordinates are used as-is (JNOW).
                                 WARNING: most plate solvers output J2000 — omitting
                                 this with J2000 input gives results wrong by ~500".
+    min_step_deg      : float   The minimum sweep between two neighbour solves
+                                (in time order), and between the first and the
+                                last solve.  A smaller sweep gives nan for the
+                                axis quantities.  Default MIN_SWEEP_DEG.
 
     Returns
     -------
@@ -713,7 +743,8 @@ def get_platform_adjustments(
     sweep_deg : float  Signed mechanical rotation swept between first and last solve.
                        + = platform rotated following the stars.
                        - = platform rotated against the stars.
-                       If |sweep_deg| < MIN_SWEEP_DEG the solves are too close
+                       If |sweep_deg|, or the sweep between two neighbour
+                       solves, is below min_step_deg, the solves are too close
                        together; dAlt, dAz, axis_ra, axis_dec are all nan.
     axis_ra   : float  Right Ascension of the computed polar axis (degrees, JNOW).
     axis_dec  : float  Declination of the computed polar axis (degrees, JNOW).
@@ -729,7 +760,9 @@ def get_platform_adjustments(
                        average — expected from noise alone.  Values above ~3
                        are worth investigating; above ~10 indicates something
                        is genuinely wrong (failed solve, bumped platform, large
-                       camera flop).
+                       camera flop).  The same fit_quality is worse with a
+                       smaller sweep: fit_error_arcmin gives an estimate of
+                       the axis error from both.
 
                        For ignore_roll=True: the axis is derived from RA/Dec
                        only (cross-product), so the RA/Dec residuals are zero
@@ -758,8 +791,9 @@ def get_platform_adjustments(
     if axis is None:
         # No measurable rotation between the solves.
         return nan, nan, 0.0, nan, nan, nan
-    if abs(sweep_deg) < MIN_SWEEP_DEG:
-        # Same sign convention as the full-result sweep below.
+    if abs(sweep_deg) < min_step_deg or min(_step_sweeps(solves)) < min_step_deg:
+        # Two solves are too close together. Same sign convention as the
+        # full-result sweep below.
         return nan, nan, -sweep_deg, nan, nan, nan
 
     axis_dec = np.degrees(np.arcsin(np.clip(axis[2], -1.0, 1.0)))
@@ -804,6 +838,28 @@ def get_platform_adjustments(
     return dAlt, dAz, -sweep_deg, axis_ra, axis_dec, fit_quality
 
 
+def fit_error_arcmin(fit_quality, sweep_deg, sigma_deg=1 / 60):
+    """
+    An estimate of the axis error in arcminutes from the fit quality of a
+    three-solve fit.
+
+    fit_quality : float  The fit_quality of get_platform_adjustments.
+    sweep_deg   : float  The sweep from the first to the last solve.
+    sigma_deg   : float  The sigma of the fit (the default sigma_ra).
+
+    A moved point (a bump in Dec, for example) gives residuals of about
+    fit_quality sigma.  The axis error from such residuals grows as the
+    sweep gets smaller: about 2 / sin(sweep / 2) times the residual.
+    Simulations of bumps in Dec of 0.1° to 0.5°, at sweeps of 30° to 60°,
+    agree with this estimate to about 30 %.  The estimate is nan for a
+    two-solve result (no fit_quality) and for a sweep of 0.
+    """
+    half = np.radians(abs(sweep_deg)) / 2.0
+    if not np.isfinite(fit_quality) or np.sin(half) <= 0.0:
+        return float("nan")
+    return float(fit_quality * sigma_deg * 60.0 * 2.0 / np.sin(half))
+
+
 # ── Synthetic plate-solve generator ──────────────────────────────────────────
 
 
@@ -843,7 +899,9 @@ def make_solve_2(ra1, dec1, roll1, latitude, dAlt, dAz, sweep_deg, lst_deg):
     # rotation around NCP. The sign of from_rotvec therefore stays consistent
     # with NH when we leave the sign as-is after the SH axis construction.
     sign = 1 if latitude < 0 else -1
-    Rtrack = R.from_rotvec(np.radians(sign * sweep_deg) * axis).as_matrix()
+    Rtrack = scipy_transform.Rotation.from_rotvec(
+        np.radians(sign * sweep_deg) * axis
+    ).as_matrix()
     M2 = Rtrack @ M1
 
     return extract_plate_solve(M2)

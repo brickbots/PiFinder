@@ -6,13 +6,19 @@ guard that keeps a wedged V4L2 capture from freezing the camera process
 without ever overlapping two captures on a non-thread-safe camera.
 """
 
+import queue
 import threading
-from typing import Optional
+from typing import Callable, List, Optional
 
+import numpy as np
 import pytest
 from PIL import Image
 
-from PiFinder.camera_interface import CameraInterface
+from PiFinder import utils
+from PiFinder.camera_interface import CameraInterface, rotate_solve_frame
+from PiFinder.camera_profiles import CAMERA_PROFILES
+from PiFinder.solve_geometry import SolveGeometry, max_solve_frame_size
+from PiFinder.state import SharedStateObj
 
 
 class _ScriptedCamera(CameraInterface):
@@ -122,6 +128,98 @@ class TestCaptureWithTimeout:
         assert cam._capture_thread is None
 
 
+class _StopLoop(BaseException):
+    """Stops get_image_loop. The loop catches Exception, not BaseException."""
+
+
+class _FrameSteps:
+    """A command queue that runs one step after each frame of the camera loop.
+
+    The loop reads the queue once per frame when no command waits. Each read
+    runs the next step and reports an empty queue. When no steps remain, the
+    read stops the loop.
+    """
+
+    def __init__(self, steps: List[Callable[[], None]]):
+        self._steps = list(steps)
+
+    def get(self, block=True, timeout=None):
+        if not self._steps:
+            raise _StopLoop
+        self._steps.pop(0)()
+        raise queue.Empty
+
+
+class _NoOptionsConfig:
+    """A config with no options set."""
+
+    def get_option(self, option, default=None):
+        return default
+
+    def set_option(self, option, value):
+        pass
+
+
+@pytest.mark.unit
+class TestTestModeFollowsSharedState:
+    """The camera loop republishes the optical train when Test Mode changes.
+
+    Test Mode is a shared-state value (shared_state.test_mode()). The UI
+    process sets it, and the camera loop reads it on each frame. The test
+    image is about 10.2 deg wide. On an imx296 no lens gives a FOV gate that
+    includes 10.2 deg, so the train must be unknown while Test Mode is on
+    (issue #712).
+    """
+
+    def _run_loop(self, state, steps):
+        cam = _ScriptedCamera()
+        cam._camera_started = True
+        cam.exposure_time = 400000
+        cam.gain = 20
+        camera_image = Image.new("L", (512, 512))
+        solve_image = Image.new("L", (512, 512))
+        with pytest.raises(_StopLoop):
+            cam.get_image_loop(
+                state,
+                camera_image,
+                solve_image,
+                _FrameSteps(steps),
+                queue.Queue(),
+                _NoOptionsConfig(),
+            )
+
+    def test_test_mode_on_at_start_makes_the_train_unknown(self):
+        state = SharedStateObj()
+        state.set_test_mode(True)
+        seen: List[bool] = []
+
+        self._run_loop(state, [lambda: seen.append(state.optical_train_known())])
+
+        assert seen == [False]
+
+    def test_train_follows_test_mode_toggles(self):
+        state = SharedStateObj()
+        seen: List[bool] = []
+
+        def record_then_set_test_mode(on):
+            def step():
+                seen.append(state.optical_train_known())
+                state.set_test_mode(on)
+
+            return step
+
+        self._run_loop(
+            state,
+            [
+                record_then_set_test_mode(True),
+                record_then_set_test_mode(False),
+                lambda: seen.append(state.optical_train_known()),
+            ],
+        )
+
+        assert seen == [True, False, True]
+
+
 @pytest.mark.unit
 class TestOpticalTrainKnown:
     """Which cameras are entitled to a derived FOV gate.
@@ -163,3 +261,256 @@ class TestOpticalTrainKnown:
         from PiFinder.state import SharedStateObj
 
         assert SharedStateObj().optical_train_known() is True
+
+
+@pytest.mark.unit
+class TestTestModeOpticalTrain:
+    """Test Mode makes the optical train unknown while it is on (issue #712).
+
+    Test Mode replaces live frames with the bundled test image, which is about
+    10.2 deg wide. On an imx296 no lens gives a FOV gate that includes 10.2
+    deg, so with the live train still published Test Mode could never solve.
+    """
+
+    def _state(self):
+        from PiFinder.state import SharedStateObj
+
+        return SharedStateObj()
+
+    def test_test_mode_on_makes_a_live_camera_train_unknown(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+
+        assert state.optical_train_known() is False
+
+    def test_test_mode_off_restores_a_live_camera_train(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+        cam._set_test_mode(state, False)
+
+        assert state.optical_train_known() is True
+
+    def test_test_mode_off_keeps_the_debug_camera_train_unknown(self):
+        """Turning Test Mode off goes back to the camera's own answer."""
+        from PiFinder.camera_debug import CameraDebug
+
+        cam = CameraDebug(exposure_time=400000)
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+        assert state.optical_train_known() is False
+        cam._set_test_mode(state, False)
+        assert state.optical_train_known() is False
+
+    def test_test_mode_is_off_until_toggled(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        assert cam._publish_optical_train_known(state) is True
+        assert state.optical_train_known() is True
+
+
+class _PairCamera(_ScriptedCamera):
+    """A camera with a sensor profile, so the loop can solve the full frame.
+
+    The display frame is uniform grey 1. The solve frame is the whole imx462
+    sensor with a known gradient, so a test can see which frame went where.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self.profile = CAMERA_PROFILES["imx462"]
+        width, height = self.profile.raw_size
+        ramp = (np.arange(width * height) % 251).astype(np.uint8)
+        self.solve_frame = Image.fromarray(ramp.reshape(height, width))
+        self.pair_calls = 0
+
+    def capture_pair(self):
+        self.pair_calls += 1
+        return self.capture(), self.solve_frame
+
+
+class _FrameScript:
+    """Like _FrameSteps, but a step may return a camera command to send.
+
+    After a command the loop reads the queue again in the same frame, which
+    runs the next step at once.
+    """
+
+    def __init__(self, steps):
+        self._steps = list(steps)
+
+    def get(self, block=True, timeout=None):
+        if not self._steps:
+            raise _StopLoop
+        command = self._steps.pop(0)()
+        if command:
+            return command
+        raise queue.Empty
+
+
+class _OptionsConfig(_NoOptionsConfig):
+    def __init__(self, **options):
+        self._options = options
+
+    def get_option(self, option, default=None):
+        return self._options.get(option, default)
+
+
+@pytest.mark.unit
+class TestSolveFramePublishing:
+    """Which frame the camera loop gives the solver, frame by frame.
+
+    A full solve frame goes to solve_image only when the frame used the
+    full-frame mapping, and the metadata says so. Test Mode frames are the
+    512x512 test image with no sensor frame behind them, so they must go
+    through camera_image as a display frame. Before this, Test Mode with
+    full frame on published a blank full-size frame and never solved.
+    """
+
+    def _run(self, state, steps, cam=None, **options):
+        cam = cam or _PairCamera()
+        cam._camera_started = True
+        cam.exposure_time = 400000
+        cam.gain = 20
+        camera_image = Image.new("L", (512, 512))
+        solve_image = Image.new("L", max_solve_frame_size(), 7)
+        options.setdefault("screen_direction", "right")
+        with pytest.raises(_StopLoop):
+            cam.get_image_loop(
+                state,
+                camera_image,
+                solve_image,
+                _FrameScript(steps),
+                queue.Queue(),
+                _OptionsConfig(**options),
+            )
+        return cam, camera_image, solve_image
+
+    @staticmethod
+    def _frame_kind(state):
+        return state.last_image_metadata()["solve_full_frame"]
+
+    def test_a_live_frame_with_a_profile_is_solved_full_frame(self):
+        state = SharedStateObj()
+        seen = []
+
+        cam, _, solve_image = self._run(
+            state, [lambda: seen.append(self._frame_kind(state))]
+        )
+
+        assert seen == [True]
+        geometry = SolveGeometry.from_dict(state.solve_geometry())
+        assert geometry.full_frame
+        # screen_direction "right" turns the frame 90 deg CCW.
+        expected = rotate_solve_frame(cam.solve_frame, 90)
+        assert geometry.solve_size == (expected.height, expected.width)
+        published = solve_image.crop((0, 0, expected.width, expected.height))
+        assert np.array_equal(np.asarray(published), np.asarray(expected))
+
+    def test_test_mode_frames_are_display_frames(self):
+        state = SharedStateObj()
+        seen = []
+
+        def record_then_set_test_mode(on):
+            def step():
+                seen.append(self._frame_kind(state))
+                state.set_test_mode(on)
+
+            return step
+
+        cam, _, _ = self._run(
+            state,
+            [
+                record_then_set_test_mode(True),
+                record_then_set_test_mode(False),
+                lambda: seen.append(self._frame_kind(state)),
+            ],
+        )
+
+        assert seen == [True, False, True]
+        # Four frames ran (the loop stops on the read after the last step);
+        # the Test Mode frame did not read the sensor.
+        assert cam.pair_calls == 3
+
+    def test_test_mode_frame_shows_the_test_image(self):
+        state = SharedStateObj()
+        state.set_test_mode(True)
+        test_image = Image.open(
+            utils.pifinder_dir / "test_images" / "pifinder_debug_02.png"
+        ).convert("L")
+
+        _, camera_image, solve_image = self._run(state, [lambda: None])
+
+        assert state.last_image_metadata()["solve_full_frame"] is False
+        assert np.array_equal(np.asarray(camera_image), np.asarray(test_image))
+        # The solve buffer is untouched: the solver reads camera_image.
+        assert np.all(np.asarray(solve_image) == 7)
+
+    def test_the_option_turns_full_frame_off_at_start(self):
+        state = SharedStateObj()
+        seen = []
+
+        cam, _, _ = self._run(
+            state,
+            [lambda: seen.append(self._frame_kind(state))],
+            solver_full_frame=False,
+        )
+
+        assert seen == [False]
+        assert state.solve_geometry() is None
+        assert cam.pair_calls == 0
+
+    def test_the_option_switches_at_run_time(self):
+        state = SharedStateObj()
+        seen = []
+
+        def record():
+            seen.append(self._frame_kind(state))
+
+        self._run(
+            state,
+            [
+                record,
+                lambda: "solver_full_frame:off",
+                lambda: None,
+                record,
+                lambda: "solver_full_frame:on",
+                lambda: None,
+                record,
+            ],
+        )
+
+        assert seen == [True, False, True]
+
+    def test_a_camera_without_a_profile_solves_the_display_frame(self):
+        state = SharedStateObj()
+        seen = []
+
+        self._run(
+            state,
+            [lambda: seen.append(self._frame_kind(state))],
+            cam=_ScriptedCamera(),
+        )
+
+        assert seen == [False]
+        assert state.solve_geometry() is None
+
+    @pytest.mark.parametrize("camera_rotation", [45, 30])
+    def test_a_rotation_off_the_quarter_turns_solves_the_display_frame(
+        self, camera_rotation
+    ):
+        state = SharedStateObj()
+        seen = []
+
+        self._run(
+            state,
+            [lambda: seen.append(self._frame_kind(state))],
+            camera_rotation=camera_rotation,
+        )
+
+        assert seen == [False]

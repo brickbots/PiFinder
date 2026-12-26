@@ -83,6 +83,108 @@ For re-imaging instructions, see :ref:`user_guide:update software` and the
 :doc:`software` page.
 
 
+The PiFinder fails to start after an update
+-------------------------------------------
+
+If an update does not start, the PiFinder goes back to the last version that worked.  The
+screen then shows **Update failed** and **Rolled back**.  If the screen shows **HOLD SQUARE AT
+POWER ON FOR RECOVERY**, use recovery mode.
+
+Recovery mode starts only the software update screen.  It does not start the camera, the
+solver or the GPS, so it works when the normal software does not.  To start it:
+
+1. Turn the PiFinder off.
+2. Press and hold **SQUARE**.
+3. Turn the PiFinder on, and keep **SQUARE** held.
+4. Release **SQUARE** when the screen shows **RECOVERY MODE**.  This takes 10 to 20 seconds.
+
+The screen shows the **Rollback** list first.  It contains the versions that are on the
+PiFinder.  A check mark shows a version that started correctly before.  The version with
+**>** and "boots now" is the one that the PiFinder starts at the moment.  Select a version and
+then **Install**.  The PiFinder restarts with that version, and it keeps that version for
+the next starts.  A rollback needs no internet.  With WiFi in Client mode, the other update
+channels are also available.  To leave recovery mode without a change, turn the PiFinder off
+and on again.  If recovery mode itself does not start, the PiFinder goes back to the last
+version that worked and shows **Recovery failed**.  Recovery mode needs a software version
+that shows the **Rollback** channel in Software Upd.
+
+
+The SD card is full
+-------------------
+
+An update needs free space on the SD card for the download.  Before the download, the
+PiFinder compares the free space with the size of the update.  When the space is too small,
+it first deletes files that no version uses, then old versions except the two newest.  The
+screen shows **Freeing space** while it does this.  If the space is still too small, the
+screen shows **SD card full** with the space that the update needs and the free space.  The
+update then makes no change, and the current version stays.
+
+If the screen shows **SD CARD FULL** at the start, the PiFinder could not free enough space.
+Use recovery mode to go back to an earlier version, or copy your observations from the
+PiFinder and install the software again on a larger card.
+
+At each start, when the card is almost full, the PiFinder deletes the files that no version
+uses before the software starts.  The start then takes longer.
+
+
+Sending diagnostics to the PiFinder team
+----------------------------------------
+
+When you ask for help, send the diagnostics of your PiFinder.  They contain the version,
+the state of the parts and the last errors.  They contain no passwords.  The logs can
+contain your location.  Select the way that works on your PiFinder:
+
+- **With the web interface.**  Open the Tools page of the
+  :ref:`web interface <connectivity:web interface>` and click **Download Diagnostics**.
+  Send the file by email or on Discord.  This also works when the screen of the PiFinder
+  is broken.  It does not need the internet: the phone can be on the WiFi of the PiFinder.
+- **With the screen, and no network.**  Select **Tools > Diagnostics > Report**.  The
+  screen shows a summary.  Press **SQUARE** for QR codes.  Take a photo of each page from
+  about 20 cm, and press **RIGHT** for the next page.
+- **A video of the screen.**  Press **SQUARE** again for the QR video.  It contains more of
+  the log than the photos.  Film the screen from about 15 cm for 10 seconds, until the bar
+  under the code is full again.  Hold the phone still.
+- **With the SD card in a computer.**  See the next section.
+
+Send the original photos or video by email or on Discord.  Some chat apps, such as
+WhatsApp, make photos and videos smaller, and the codes then cannot be read.
+
+For more detail, set **Debug logging** on before you make the fault happen again (see
+:ref:`connectivity:logging configuration`).
+
+The PiFinder team reads the photos or the video with this command, from the ``python``
+folder of the repository.  For a video, it needs ``ffmpeg``.
+
+.. code-block:: bash
+
+   uv run python -m PiFinder.diag_decode photo1.jpg photo2.jpg
+   uv run python -m PiFinder.diag_decode video.mp4
+
+
+Getting the details of a failure
+--------------------------------
+
+Each time an update fails, the PiFinder rolls back, or the software does not start, the
+PiFinder writes a **diagnostics record**.  It is a text file with the cause, the free space
+and the last log lines.  Send it to the PiFinder team when you ask for help.  There are
+three ways to get it:
+
+- **With the SD card in a computer.**  Turn the PiFinder off and put the SD card in a card
+  reader.  The computer shows a drive named **FIRMWARE**.  Open **PIFINDER-DIAG.TXT** for the
+  newest record, or the **diagnostics** folder on the same drive for the 5 newest records.
+  This works with no network, also when the PiFinder does not start.
+- **Over the network, also when the software does not start.**  Open the SMB share of the
+  PiFinder (see :ref:`connectivity:shared data access`), then the **diagnostics** folder.
+  It contains the 5 newest records.
+- **When the software runs.**  Use **Download Diagnostics** on the Tools page of the
+  :ref:`web interface <connectivity:web interface>`.  The download contains the 5 newest
+  records.  With mount control on, it also contains the journal of the mount INDI server
+  since the last boot (``indiserver-journal.txt``).
+
+In recovery mode, the second line of the screen shows the newest record as **Last fault**,
+with its time.
+
+
 The camera view is blank or black
 ---------------------------------
 
@@ -322,9 +424,12 @@ Frequently Asked Questions
    can't reach the internet to check.  That is a connectivity issue, not a reason to re-image.
    Full details are in :ref:`user_guide:update software`.
 
-**What's the default password for the web interface?**
-   ``solveit``, all lowercase, one word.  You can view the home screen without it.  The other
-   pages require it.  You can change it on the web interface's Tools page.
+**What's the password for the web interface?**
+   Select **Start > Web Login** on the PiFinder, and press **SQUARE**.  Or scan its QR code
+   to log in without the password.  A new SD card has a random password.  A
+   PiFinder that you updated keeps its password.  The default there was ``solveit``, all
+   lowercase, one word.  You can view the home screen without the password.  The other pages
+   require it.  You can change it on the web interface's Tools page.
 
 **How long does the battery last?**
    About ten hours, and that is a floor.  It was measured with the camera solving
@@ -344,8 +449,8 @@ Frequently Asked Questions
       |v3_docs|
 
 **Where are my saved observations and images?**
-   On the PiFinder's network share, reachable at ``//pifinder.local/shared`` (connect as
-   guest, no password).  See :ref:`connectivity:shared data access`.
+   On the PiFinder's network share, reachable at ``//pifinder.local/PiFinder_data``
+   (connect as guest, no password).  See :ref:`connectivity:shared data access`.
 
 **Can I connect SkySafari?**
    Yes.  The PiFinder talks to SkySafari and other planetarium apps over WiFi.  See the
@@ -379,11 +484,9 @@ Frequently Asked Questions
    mode fully, with accelerometer tracking.
 
 **Can I control my motorized (GoTo) mount with the PiFinder?**
-   Not yet.  This is in active development.  It will rely on INDI support for your mount, so
-   even once the software is ready it may not work with every mount.  Check INDI's
-   supported-mount list at http://drivers.indilib.org/mounts/.  There is no arrival date yet,
-   because it depends on a planned move to a newer OS distribution with a more current version
-   of INDI.
+   Yes, as an experimental feature of the NixOS image.  The PiFinder moves the mount
+   through INDI, so your mount needs an INDI driver.  Check INDI's supported-mount list at
+   http://drivers.indilib.org/mounts/.  See :doc:`mount_control`.
 
 **The operating system clock is wrong.  Does that matter?**
    No.  The PiFinder runs standalone without internet, and the Raspberry Pi has no real-time
@@ -392,7 +495,12 @@ Frequently Asked Questions
    has been turned off for a while.  The software doesn't trust the system clock.  It uses GPS
    time for everything except log-file timestamps.
 
-   To sync the system clock to GPS time, run these commands in a terminal on the PiFinder:
+   On the NixOS image, chrony already syncs the system clock.  It uses GPS time as soon as
+   the GPS has a fix, and internet NTP servers when they are available.  To see the time
+   sources, run ``chronyc sources`` in a terminal on the PiFinder.
+
+   On a Raspberry Pi OS install, to sync the system clock to GPS time, run these commands in
+   a terminal on the PiFinder:
 
    .. code-block:: bash
 

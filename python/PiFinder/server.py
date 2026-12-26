@@ -1,21 +1,36 @@
 import io
-import json
 import logging
 import time
 import uuid
 import os
 import argparse
+import tempfile
+import threading
 import sys
+import zipfile
 import multiprocessing
+import datetime
 from datetime import timezone
 
 import pydeepskylog as pds
-from PIL import Image
+import pytz
 from PiFinder import utils, calc_utils, config
-from PiFinder import timez
+from PiFinder import data_browser
+from PiFinder import diag_report
+from PiFinder.mount_client import indi_drivers
+from PiFinder.mount_client import settings as mount_settings
+from PiFinder.mount_client.report import report_sections
+from PiFinder import telemetry_remote
+from PiFinder.types.mount import is_connected, status_lines
+from PiFinder import timez, wifi_scan, wifi_spec
+from PiFinder.api_extensions import register_api_routes, screen_png
+from PiFinder.dev_web import register_dev_routes
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
+from PiFinder import web_observations
+from PiFinder import web_satellites
+from PiFinder import satellites as satellite_data
 from PiFinder.equipment import (
     EYEPIECE_LIMITS,
     MOUNT_TYPES,
@@ -26,10 +41,14 @@ from PiFinder.equipment import (
     format_measurement,
 )
 from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder import login_code
+from PiFinder.location_log import log_position
+from PiFinder.login_throttle import LoginThrottle
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.sys_utils_base import is_valid_ap_name, is_valid_ap_passphrase
 
 from flask import Flask, request, jsonify, send_file, redirect, session, make_response
-from urllib.parse import quote
+from urllib.parse import quote, urlencode, urlparse
 from flask_babel import Babel, gettext  # type: ignore[import-untyped]
 from werkzeug.routing import IntegerConverter
 from waitress import serve as waitress_serve
@@ -61,6 +80,14 @@ SESSION_SECRET = str(uuid.uuid4())
 LATITUDE_LIMITS = (-90.0, 90.0)
 LONGITUDE_LIMITS = (-180.0, 180.0)
 ALTITUDE_LIMITS = (-1000.0, 10000.0)
+
+# The log files the download zip takes: the live log and the backups that
+# RotatingFileHandler keeps (pifinder.log.1 to pifinder.log.5).
+# The live log page: the first answer has this many lines from the end of the
+# log, and no answer has more bytes than this.
+STREAM_TAIL_BYTES = 64 * 1024
+STREAM_FIRST_LINES = 500
+STREAM_MAX_BYTES = 256 * 1024
 
 
 def parse_coordinate(value, field_name):
@@ -250,9 +277,23 @@ class MockSharedState:
         self._screen_img = None
         self._solve_state = False
         self._solution = None
+        self._login_code = None
+        self._previous_login_code = None
 
     def location(self):
         return self._location
+
+    def mount_status(self):
+        return None
+
+    def mount_info(self):
+        return None
+
+    def utc_datetime(self):
+        return None
+
+    def local_datetime(self):
+        return None
 
     def screen(self):
         return self._screen_img
@@ -262,6 +303,28 @@ class MockSharedState:
 
     def solution(self):
         return self._solution
+
+    def sky_sim(self):
+        return None
+
+    def datetime(self):
+        return None
+
+    def login_code(self):
+        return self._login_code
+
+    def login_codes(self):
+        return tuple(
+            c for c in (self._login_code, self._previous_login_code) if c is not None
+        )
+
+    def set_login_code(self, v):
+        if v is None:
+            self._login_code = None
+            self._previous_login_code = None
+        elif v != self._login_code:
+            self._previous_login_code = self._login_code
+            self._login_code = v
 
 
 def server_locale():
@@ -278,8 +341,11 @@ class Server:
         gps_queue=None,
         shared_state=None,
         is_debug=False,
+        display_resolution=(128, 128),
     ):
-        self.version_txt = f"{utils.pifinder_dir}/version.txt"
+        self._software_version = utils.get_version()
+        # Size of the blank screen image before the UI shows a screen
+        self.display_resolution = tuple(display_resolution)
         self.keyboard_queue = keyboard_queue or multiprocessing.Queue()
         self.ui_queue = ui_queue or multiprocessing.Queue()
         self.gps_queue = gps_queue or multiprocessing.Queue()
@@ -312,6 +378,13 @@ class Server:
             "LNG_DOWN": self.ki.LNG_DOWN,
             "LNG_RIGHT": self.ki.LNG_RIGHT,
             "LNG_SQUARE": self.ki.LNG_SQUARE,
+            # The long presses of the number keys: "LNG_1", "LNG_7".
+            **{
+                f"LNG_{number}": long_code
+                for number, (long_code, _hold_code) in (
+                    self.ki.LONG_NUMBER_KEYS.items()
+                )
+            },
             "POWER_BTN": self.ki.POWER_BTN,
         }
 
@@ -385,12 +458,8 @@ class Server:
         def home():
             # logger.debug("/ called")
             # Get version info
-            software_version = "Unknown"
-            try:
-                with open(self.version_txt, "r") as ver_f:
-                    software_version = ver_f.read()
-            except (FileNotFoundError, IOError) as e:
-                logger.warning(f"Could not read version file: {str(e)}")
+
+            software_version = self._software_version
 
             # Try to update GPS state
             try:
@@ -428,7 +497,7 @@ class Server:
                 software_version=software_version,
                 wifi_mode=self.network.wifi_mode(),
                 ip=self.network.local_ip(),
-                network_name=self.network.get_connected_ssid(),
+                network_name=self.network.get_active_label(),
                 gps_icon=gps_icon,
                 gps_text=gps_text,
                 lat_text=lat_text,
@@ -438,30 +507,99 @@ class Server:
                 dec_text=dec_text,
             )
 
+        login_throttle = LoginThrottle()
+        code_throttle = LoginThrottle()
+
+        def safe_origin_url(url) -> str:
+            """Allow only same-origin paths for post-login redirects."""
+            if not isinstance(url, str) or "\\" in url:
+                return "/"
+            parsed = urlparse(url)
+            if not parsed.scheme and not parsed.netloc:
+                if url.startswith("/") and not url.startswith("//"):
+                    return url
+                return "/"
+            if parsed.scheme in ("http", "https") and parsed.netloc == request.host:
+                path = parsed.path or "/"
+                return f"{path}?{parsed.query}" if parsed.query else path
+            return "/"
+
+        def render_login(origin_url, status=200, headers=None, **values):
+            page = app.jinja_env.get_template("login.html").render(
+                title=gettext("Login"),
+                origin_url=safe_origin_url(origin_url),
+                default_password_hint=sys_utils.has_default_password_hint(),
+                **values,
+            )
+            resp_headers = {"Cache-Control": "no-store"}
+            if headers:
+                resp_headers.update(headers)
+            return page, status, resp_headers
+
         @app.route("/login", methods=["GET", "POST"])
         def login():
             if request.method == "POST":
                 password = request.form.get("password")
                 # Read from hidden form field (set by GET handler); fall back to session
-                origin_url = request.form.get("origin_url") or session.get(
-                    "origin_url", "/"
+                origin_url = safe_origin_url(
+                    request.form.get("origin_url") or session.get("origin_url", "/")
                 )
+                address = request.remote_addr or ""
+                wait = login_throttle.start_attempt(address)
+                if wait:
+                    return must_wait(origin_url, wait)
                 if sys_utils.verify_password("pifinder", password):
+                    login_throttle.success(address)
                     session["authenticated"] = True
                     session.pop("origin_url", None)
-                    return redirect(origin_url)
+                    response = redirect(origin_url)
+                    response.headers["Cache-Control"] = "no-store"
+                    return response
                 else:
-                    return app.jinja_env.get_template("login.html").render(
-                        title=gettext("Login"),
-                        origin_url=origin_url,
-                        error_message=gettext("Invalid Password"),
+                    return render_login(
+                        origin_url, error_message=gettext("Invalid Password")
                     )
+            elif "code" in request.args:
+                return login_with_code(request.args["code"])
             else:
                 # Prefer ?next= URL param (set by auth_required); fall back to session
-                origin_url = request.args.get("next", session.get("origin_url", "/"))
-                return app.jinja_env.get_template("login.html").render(
-                    title=gettext("Login"), origin_url=origin_url
+                origin_url = safe_origin_url(
+                    request.args.get("next", session.get("origin_url", "/"))
                 )
+                return render_login(origin_url)
+
+        def must_wait(origin_url, wait):
+            return render_login(
+                origin_url,
+                status=429,
+                headers={"Retry-After": str(wait)},
+                error_message=gettext(
+                    "Too many incorrect passwords. Try again in {seconds} seconds."
+                ).format(seconds=wait),
+            )
+
+        def login_with_code(code):
+            """The link in the QR code of the Web Login screen."""
+            address = request.remote_addr or ""
+            wait = code_throttle.start_attempt(address)
+            if wait:
+                return must_wait("/", wait)
+            if login_code.is_valid_any(
+                self.shared_state.login_codes(), code, time.monotonic()
+            ):
+                code_throttle.success(address)
+                session["authenticated"] = True
+                session.pop("origin_url", None)
+                response = redirect("/")
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            return render_login(
+                "/",
+                error_message=gettext(
+                    "This login code is too old. Scan the QR code on the "
+                    "PiFinder again."
+                ),
+            )
 
         @app.route("/remote")
         @auth_required
@@ -475,15 +613,27 @@ class Server:
                 title=_("Advanced")
             )
 
-        @app.route("/network")
-        @auth_required
-        def network_page():
-            show_new_form = request.args.get("add_new", 0)
-
+        def render_network_page(show_new_form=False, **values):
+            scan = self.network.get_last_scan()
+            wifi_networks = self.network.get_wifi_networks()
             return app.jinja_env.get_template("network.html").render(
                 title=_("Network"),
                 net=self.network,
-                show_new_form=show_new_form,
+                wifi_networks=wifi_networks,
+                # Without a saved network, the add form is the next step.
+                show_new_form=show_new_form or not wifi_networks,
+                scan=scan,
+                scan_minutes=wifi_scan.age_minutes(scan) if scan else 0,
+                saved_ssid_hex={n["ssid_hex"] for n in wifi_networks},
+                countries=sorted(pytz.country_names.items(), key=lambda item: item[1]),
+                **values,
+            )
+
+        @app.route("/network")
+        @auth_required
+        def network_page():
+            return render_network_page(
+                show_new_form=request.args.get("add_new", 0),
             )
 
         @app.route("/gps")
@@ -491,12 +641,6 @@ class Server:
         def gps_page():
             self.update_gps()
             show_new_form = request.args.get("add_new", 0)
-            logger.debug(
-                "/gps: %f, %f, %f ",
-                self.lat or 0.0,
-                self.lon or 0.0,
-                self.altitude or 0.0,
-            )
 
             return app.jinja_env.get_template("gps.html").render(
                 title=_("GPS"),
@@ -542,9 +686,7 @@ class Server:
             gps_lock(latitude, longitude, height)
             if datetime_utc is not None:
                 time_lock(datetime_utc)
-            logger.debug(
-                "GPS update: %s, %s, %s, %s, %s", lat, lon, altitude, date_req, time_req
-            )
+            logger.debug("GPS update: %s, %s", date_req, time_req)
             time.sleep(1)  # give the gps thread a chance to update
             return redirect("/")
 
@@ -706,13 +848,32 @@ class Server:
         @app.route("/network/add", methods=["POST"])
         @auth_required
         def network_add():
-            ssid = request.form.get("ssid")
-            psk = request.form.get("psk")
-            if len(psk) < 8:
-                key_mgmt = "NONE"
-            else:
-                key_mgmt = "WPA-PSK"
-
+            name = request.form.get("ssid", "")
+            ssid_hex = request.form.get("ssid_hex", "")
+            psk = request.form.get("psk", "")
+            ssid = wifi_spec.form_ssid(name, ssid_hex)
+            error = None
+            if not wifi_spec.is_valid_ssid(ssid):
+                error = _(
+                    "The WiFi network name must have 1 to 32 bytes. A letter "
+                    "with an accent uses 2 bytes."
+                )
+            elif psk and not wifi_spec.is_valid_psk(psk):
+                error = _(
+                    "The WiFi password must have 8 to 63 characters: letters "
+                    "without accents, digits, spaces and symbols. A key of 64 "
+                    "hexadecimal digits is also correct. Leave it empty for an "
+                    "open network."
+                )
+            if error:
+                # The name stays in the form. The password does not.
+                return render_network_page(
+                    show_new_form=1,
+                    error_message=error,
+                    new_ssid=name,
+                    new_ssid_hex=ssid.hex() if ssid.hex() == ssid_hex else "",
+                )
+            key_mgmt = "WPA-PSK" if psk else "NONE"
             self.network.add_wifi_network(ssid, key_mgmt, psk)
             return redirect("/network")
 
@@ -726,13 +887,57 @@ class Server:
         @auth_required
         def network_update():
             wifi_mode = request.form.get("wifi_mode")
-            ap_name = request.form.get("ap_name")
+            ap_name = request.form.get("ap_name", "")
+            # An empty field keeps the password of the access point.
+            ap_password = request.form.get("ap_password") or None
+            wifi_country = request.form.get("wifi_country", "")
             host_name = request.form.get("host_name")
 
+            # Check all values first, so that an error changes nothing.
+            error = None
+            if not is_valid_ap_name(ap_name):
+                error = _("The AP network name must have 1 to 32 characters.")
+            elif ap_password and not is_valid_ap_passphrase(ap_password):
+                error = _(
+                    "The AP password must have 8 to 63 characters: letters "
+                    "without accents, digits, spaces and symbols."
+                )
+            elif wifi_country and wifi_country not in pytz.country_names:
+                error = _("Select a WiFi country from the list.")
+            if error:
+                return render_network_page(error_message=error)
+
+            # The country and the access point come before the mode, so that an
+            # access point that starts now has its password.
+            country_ok = not wifi_country or self.network.set_wifi_country(wifi_country)
+            if not self.network.set_access_point(
+                ap_name, ap_password, reactivate=(wifi_mode != "Client")
+            ):
+                return render_network_page(
+                    error_message=_("The access point settings were not saved.")
+                )
             self.network.set_wifi_mode(wifi_mode)
-            self.network.set_ap_name(ap_name)
             self.network.set_host_name(host_name)
-            return app.jinja_env.get_template("restart.html").render(title=_("Restart"))
+
+            applied_host = self.network.get_host_name()
+            return render_network_page(
+                error_message=None
+                if country_ok
+                else _("The WiFi country was not saved."),
+                status_message=_(
+                    "Network settings updated — no restart needed. This device is "
+                    "now reachable at http://{host}.local. If you changed the host "
+                    "name, the previous address stops working, so reconnect there."
+                ).format(host=applied_host),
+            )
+
+        def render_tools(**values):
+            return app.jinja_env.get_template("tools.html").render(
+                title=_("Tools"),
+                debug_logging=utils.debug_logging_on(),
+                telemetry_server=telemetry_remote.server_address() or "",
+                **values,
+            )
 
         @app.route("/tools/pwchange", methods=["POST"])
         @auth_required
@@ -742,26 +947,29 @@ class Server:
             new_passwordb = request.form.get("new_passwordb")
 
             if new_passworda == "" or current_password == "" or new_passwordb == "":
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"),
+                return render_tools(
                     error_message=_("You must fill in all password fields"),
                 )
 
             if new_passworda == new_passwordb:
+                address = request.remote_addr or ""
+                wait = login_throttle.start_attempt(address)
+                if wait:
+                    page = render_tools(
+                        error_message=gettext(
+                            "Too many incorrect passwords. Try again in {seconds} seconds."
+                        ).format(seconds=wait),
+                    )
+                    return page, 429, {"Retry-After": str(wait)}
                 if sys_utils.change_password(
                     "pifinder", current_password, new_passworda
                 ):
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), status_message=_("Password Changed")
-                    )
+                    login_throttle.success(address)
+                    return render_tools(status_message=_("Password Changed"))
                 else:
-                    return app.jinja_env.get_template("tools.html").render(
-                        title=_("Tools"), error_message=_("Incorrect current password")
-                    )
+                    return render_tools(error_message=_("Incorrect current password"))
             else:
-                return app.jinja_env.get_template("tools.html").render(
-                    title=_("Tools"), error_message=_("New passwords do not match")
-                )
+                return render_tools(error_message=_("New passwords do not match"))
 
         @app.route("/system/restart")
         @auth_required
@@ -1105,190 +1313,594 @@ class Server:
                 ),
             )
 
+        def _tsv_response(observations, filename):
+            response = make_response(observations)
+            response.headers["Content-Disposition"] = f"attachment; filename={filename}"
+            response.headers["Content-Type"] = "text/tsv"
+            return response
+
         @app.route("/observations")
         @auth_required
-        def obs_sessions():
+        def obs_nights():
             obs_db = ObservationsDatabase()
             if request.args.get("download", 0) == "1":
-                # Download all as TSV
-                observations = obs_db.observations_as_tsv()
+                return _tsv_response(obs_db.observations_as_tsv(), "observations.tsv")
 
-                response = make_response(observations)
-                response.headers["Content-Disposition"] = (
-                    "attachment; filename=observations.tsv"
-                )
-                response.headers["Content-Type"] = "text/tsv"
-                return response
+            nights = obs_db.get_nights()
+            for night in nights:
+                logs = obs_db.get_logs_by_night(night["night_key"])
+                night["ticks"] = web_observations.strip_ticks(night, logs)
+                night["hour_marks"] = web_observations.hour_marks(night)
 
-            # regular html page of sessions
-            sessions = obs_db.get_sessions()
-            metadata = {
-                "sess_count": len(sessions),
-                "object_count": sum(x["observations"] for x in sessions),
-                "total_duration": sum(x["duration"] for x in sessions),
-            }
-            return app.jinja_env.get_template("obs_sessions.html").render(
-                title=_("Observations"), sessions=sessions, metadata=metadata
+            return app.jinja_env.get_template("obs_nights.html").render(
+                title=_("Observations"),
+                nights=nights,
+                metadata=web_observations.night_summary(nights),
             )
+
+        @app.route("/observations/night/<night_key>")
+        @auth_required
+        def obs_night(night_key):
+            obs_db = ObservationsDatabase()
+            if request.args.get("download", 0) == "1":
+                return _tsv_response(
+                    obs_db.observations_as_tsv(night_key=night_key),
+                    f"observations_{night_key}.tsv",
+                )
+
+            logs = obs_db.get_logs_by_night(night_key)
+            night = next(
+                (n for n in obs_db.get_nights() if n["night_key"] == night_key),
+                None,
+            )
+            if night is None:
+                return redirect("/observations")
+
+            night["ticks"] = web_observations.strip_ticks(night, logs)
+            night["hour_marks"] = web_observations.hour_marks(night)
+            return app.jinja_env.get_template("obs_night_log.html").render(
+                title=_("Observing Night"),
+                night=night,
+                objects=web_observations.decorate_logs(logs),
+            )
+
+        @app.route("/observations/uncertain")
+        @auth_required
+        def obs_uncertain():
+            obs_db = ObservationsDatabase()
+            return app.jinja_env.get_template("obs_uncertain.html").render(
+                title=_("Uncertain times"),
+                objects=web_observations.decorate_logs(obs_db.get_uncertain_logs()),
+                date_format=web_observations.FORM_DATE_FORMAT,
+                time_format=web_observations.FORM_TIME_FORMAT,
+                error=request.args.get("error"),
+            )
+
+        @app.route("/observations/log/<int:observation_id>/time", methods=["POST"])
+        @auth_required
+        def obs_set_time(observation_id):
+            obs_db = ObservationsDatabase()
+            log = obs_db.get_log(observation_id)
+            if log is None:
+                return redirect("/observations/uncertain")
+            epoch = web_observations.form_epoch(
+                request.form.get("date", ""),
+                request.form.get("time", ""),
+                log["timezone"],
+            )
+            if epoch is None:
+                return redirect(f"/observations/uncertain?error={observation_id}")
+            obs_db.set_observation_time(observation_id, epoch)
+            return redirect("/observations/uncertain")
+
+        @app.route("/observations/object/<catalog>/<int:sequence>")
+        @auth_required
+        def obs_object(catalog, sequence):
+            obs_db = ObservationsDatabase()
+            lookup = web_observations.ObjectLookup()
+            obj = lookup.composite(catalog, sequence)
+            if obj is None:
+                # A listing whose catalog is no longer installed: the log
+                # entries survive, the object behind them doesn't.
+                return redirect("/observations")
+
+            return app.jinja_env.get_template("obs_object.html").render(
+                title=obj.display_name,
+                object=obj,
+                listings=lookup.other_listings(obj),
+                logs=web_observations.decorate_logs(obs_db.get_object_history(obj)),
+                has_image=web_observations.poss_image_path(obj) is not None,
+                has_chart=web_observations.gaia_catalog_available(),
+            )
+
+        @app.route("/observations/object/<catalog>/<int:sequence>/image.jpg")
+        @auth_required
+        def obs_object_image(catalog, sequence):
+            obj = web_observations.ObjectLookup().composite(catalog, sequence)
+            path = None if obj is None else web_observations.poss_image_path(obj)
+            if path is None:
+                return "", 404
+            return send_file(path, mimetype="image/jpeg")
+
+        def _now_utc_source():
+            """The time, and True when it comes from the GPS."""
+            now = self.shared_state.datetime()
+            if now is None:
+                return datetime.datetime.now(timezone.utc), False
+            if now.tzinfo is None:
+                return now.replace(tzinfo=timezone.utc), True
+            return now, True
+
+        def _now_utc():
+            return _now_utc_source()[0]
+
+        def _satellites_redirect(message="", error=""):
+            query = urlencode(
+                [
+                    (key, text)
+                    for key, text in (("msg", message), ("err", error))
+                    if text
+                ]
+            )
+            return redirect("/satellites" + ("?" + query if query else ""))
+
+        def _not_found(name):
+            return _satellites_redirect(
+                error=_("Not found: {norad}").format(norad=name)
+            )
+
+        @app.route("/satellites")
+        @auth_required
+        def satellites_page():
+            now, time_from_gps = _now_utc_source()
+            show_all = request.args.get("all", "0") == "1"
+            max_mag = request.args.get("maxmag", type=float)
+            if max_mag is None and not show_all:
+                max_mag = web_satellites.DEFAULT_MAX_MAG
+            location = self.shared_state.location()
+            passes, cache = web_satellites.upcoming_passes(
+                now, location, visible_only=not show_all, max_mag=max_mag
+            )
+            groups = web_satellites.group_status(now)
+            tracked = satellite_data.load_tracked(now)
+            return app.jinja_env.get_template("satellites.html").render(
+                title=_("Satellites"),
+                passes=passes,
+                cache=cache,
+                show_all=show_all,
+                max_mag=max_mag,
+                groups=groups,
+                catalog=web_satellites.catalog_summary(groups, tracked),
+                user_satellites=web_satellites.own_rows("user", now, tracked),
+                corrected_satellites=web_satellites.own_rows("corrected", now, tracked),
+                sky_now=web_satellites.sky_now(now, location, tracked),
+                time_from_gps=time_from_gps,
+                now_utc=now.strftime("%Y-%m-%d %H:%M"),
+                status_message=request.args.get("msg", ""),
+                error_message=request.args.get("err", ""),
+            )
+
+        @app.route("/satellites/add", methods=["POST"])
+        @auth_required
+        def satellites_add():
+            too_large = _("The file is too large. The limit is 1 MB.")
+            limit = web_satellites.MAX_UPLOAD_BYTES
+            # The request holds the file and the other form fields.
+            if (request.content_length or 0) > 2 * limit:
+                return _satellites_redirect(error=too_large)
+            text = request.form.get("elements", "")
+            upload = request.files.get("file")
+            if upload is not None and upload.filename:
+                content = upload.read(limit + 1)
+                if len(content) > limit:
+                    return _satellites_redirect(error=too_large)
+                text += "\n" + content.decode("utf-8", errors="replace")
+            found, errors = web_satellites.add_elements(
+                text,
+                name=request.form.get("name", ""),
+                norad=request.form.get("norad", ""),
+                std_mag=request.form.get("std_mag", ""),
+            )
+            message = ""
+            if found:
+                message = _("Saved {count}: {names}").format(
+                    count=len(found), names=", ".join(e.name for e in found[:10])
+                )
+            if not found and not errors:
+                errors = [_("Paste element sets or give a NORAD number")]
+            return _satellites_redirect(message, "; ".join(errors[:10]))
+
+        @app.route(
+            "/satellites/delete/<int:norad_id>",
+            methods=["POST"],
+            defaults={"kind": "user"},
+        )
+        @app.route(
+            "/satellites/corrected/delete/<int:norad_id>",
+            methods=["POST"],
+            defaults={"kind": "corrected"},
+        )
+        @auth_required
+        def satellites_delete(norad_id, kind):
+            if satellite_data.delete_element(kind, norad_id):
+                return _satellites_redirect(_("Deleted {norad}").format(norad=norad_id))
+            return _not_found(norad_id)
+
+        @app.route("/satellites/refresh", methods=["POST"])
+        @auth_required
+        def satellites_refresh():
+            """Update one group, or each selected group without a group."""
+            group = request.form.get("group", "")
+            groups = None
+            if group:
+                if group not in satellite_data.CELESTRAK_GROUPS:
+                    return _not_found(group)
+                if not satellite_data.load_selection().group_enabled(group):
+                    return _satellites_redirect(
+                        error=_("Select {name} first").format(name=group)
+                    )
+                groups = (group,)
+            # The file times come from the system clock, so the check of the
+            # last download uses the system clock too.
+            result = satellite_data.refresh_groups(
+                datetime.datetime.now(timezone.utc), force=True, groups=groups
+            )
+            return _satellites_redirect(*web_satellites.refresh_message(result))
+
+        @app.route("/satellites/enable", methods=["POST"])
+        @auth_required
+        def satellites_enable():
+            """Select a group, or enable or disable one satellite of the user.
+
+            A selected group without a file downloads at once.
+            """
+            kind = request.form.get("kind", "")
+            name = request.form.get("id", "")
+            enabled = request.form.get("enabled", "0") == "1"
+            try:
+                web_satellites.set_enabled(kind, name, enabled)
+            except ValueError:
+                return _not_found(name)
+            if not enabled:
+                return _satellites_redirect(_("Disabled {name}").format(name=name))
+            message = _("Enabled {name}").format(name=name)
+            error = ""
+            if kind == "group":
+                result = web_satellites.download_if_missing(
+                    name, datetime.datetime.now(timezone.utc)
+                )
+                if result is not None:
+                    downloaded, error = web_satellites.refresh_message(result)
+                    if downloaded:
+                        message += ". " + downloaded
+            return _satellites_redirect(message, error)
+
+        @app.route("/satellites/show/<int:norad_id>", methods=["POST"])
+        @auth_required
+        def satellites_show(norad_id):
+            """Open the satellite on the PiFinder, as a push from a planetarium."""
+            now = _now_utc()
+            detail = web_satellites.satellite_detail(
+                norad_id, now, self.shared_state.location(), days=0.0
+            )
+            if detail is None or not detail["enabled"]:
+                return _not_found(norad_id)
+            ra, dec = (
+                (detail["now"]["ra"], detail["now"]["dec"])
+                if detail["now"]
+                else (0.0, 0.0)
+            )
+            obj = satellite_data.make_object(norad_id, detail["name"], ra, dec)
+            self.shared_state.ui_state().add_recent(obj)
+            self.shared_state.ui_state().set_new_pushto(True)
+            self.ui_queue.put("push_object")
+            return redirect(f"/satellites/{norad_id}")
+
+        @app.route("/satellites/<int:norad_id>")
+        @auth_required
+        def satellite_page(norad_id):
+            now, time_from_gps = _now_utc_source()
+            detail = web_satellites.satellite_detail(
+                norad_id, now, self.shared_state.location()
+            )
+            if detail is None:
+                return _not_found(norad_id)
+            return app.jinja_env.get_template("satellite.html").render(
+                title=detail["name"],
+                sat=detail,
+                time_from_gps=time_from_gps,
+                now_utc=now.strftime("%Y-%m-%d %H:%M"),
+            )
+
+        @app.route("/api/satellites/passes")
+        @auth_required
+        def satellites_api_passes():
+            passes, cache = web_satellites.upcoming_passes(
+                _now_utc(),
+                self.shared_state.location(),
+                visible_only=request.args.get("all", "0") != "1",
+            )
+            return jsonify(
+                {
+                    "state": cache.get("state") if cache else None,
+                    "computed": cache.get("computed") if cache else None,
+                    "passes": passes,
+                }
+            )
+
+        @app.route("/observations/object/<catalog>/<int:sequence>/chart.png")
+        @auth_required
+        def obs_object_chart(catalog, sequence):
+            obj = web_observations.ObjectLookup().composite(catalog, sequence)
+            if obj is None:
+                return "", 404
+
+            fov = request.args.get("fov", type=float) or 1.0
+            chart = web_observations.render_chart(
+                obj, config.Config(), self.shared_state, fov=fov
+            )
+            if chart is None:
+                # The catalog is absent or still loading in the background;
+                # a later request finds it ready.
+                return "", 404
+            return send_file(io.BytesIO(chart), mimetype="image/png")
 
         @app.route("/observations/<session_id>")
         @auth_required
         def obs_session(session_id):
             obs_db = ObservationsDatabase()
             if request.args.get("download", 0) == "1":
-                # Download all as TSV
-                observations = obs_db.observations_as_tsv(session_id)
-
-                response = make_response(observations)
-                response.headers["Content-Disposition"] = (
-                    f"attachment; filename=observations_{session_id}.tsv"
+                return _tsv_response(
+                    obs_db.observations_as_tsv(session_id),
+                    f"observations_{session_id}.tsv",
                 )
-                response.headers["Content-Type"] = "text/tsv"
-                return response
 
-            session = obs_db.get_sessions(session_id)[0]
-            objects = obs_db.get_logs_by_session(session_id)
-            ret_objects = []
-            for obj in objects:
-                obj_ = dict(obj)
-                obj_notes = json.loads(obj_["notes"])
-                obj_["notes"] = "<br>".join(
-                    [f"{key}: {value}" for key, value in obj_notes.items()]
-                )
-                ret_objects.append(obj_)
-            return app.jinja_env.get_template("obs_session_log.html").render(
-                title=_("Session Log"), session=session, objects=ret_objects
+            # Sessions are software runs, not nights; a link to one lands on
+            # the night it was part of.
+            night_key = obs_db.night_key_for_session(session_id)
+            if night_key is None:
+                return redirect("/observations")
+            return redirect(f"/observations/night/{night_key}")
+
+        def render_mount(cfg, error_message=None, form=None, status_message=None):
+            values = mount_settings.MountSettings.from_config(cfg).as_dict()
+            if form is not None:
+                # Show what was typed after an error.
+                values.update({k: form.get(k, "") for k in values})
+                values["enabled"] = form.get("enabled") == "on"
+                values["limit_override"] = form.get("limit_override") == "on"
+                values["recenter"] = form.get("recenter") == "on"
+                values["tracking"] = form.get("tracking") == "on"
+                values["sync"] = form.get("sync") == "on"
+            manufacturers: dict[str, list[str]] = {}
+            for model in indi_drivers.mount_models():
+                manufacturers.setdefault(model.manufacturer, []).append(model.label)
+            status = self.shared_state.mount_status()
+            local_now = self.shared_state.local_datetime()
+            report = report_sections(
+                status,
+                self.shared_state.mount_info(),
+                mount_settings.MountSettings.from_config(cfg),
+                self.shared_state.location(),
+                self.shared_state.utc_datetime(),
+                None if local_now is None else local_now.tzinfo,
+            )
+            return app.jinja_env.get_template("mount.html").render(
+                title=_("Mount"),
+                values=values,
+                manufacturers=manufacturers,
+                usb_ports=mount_settings.usb_port_choices(),
+                baud_rates=mount_settings.BAUD_RATES,
+                min_alt_choices=mount_settings.MIN_ALT_CHOICES,
+                min_alt_off=mount_settings.MIN_ALT_OFF,
+                pointing_models=mount_settings.MODEL_CHOICES,
+                presets=mount_settings.presets(cfg),
+                clients=mount_settings.wifi_clients(),
+                status_lines=status_lines(status),
+                connected=is_connected(status),
+                parked=status is not None and status.parked,
+                report=report,
+                error_message=error_message,
+                status_message=status_message,
+            )
+
+        def apply_mount_settings(cfg, settings):
+            for option, value in settings.options().items():
+                cfg.set_option(option, value)
+            # The main process reloads the config and the mount process
+            # applies the settings at once.
+            self.ui_queue.put("reload_config")
+
+        @app.route("/mount")
+        @auth_required
+        def mount_page():
+            return render_mount(config.Config())
+
+        @app.route("/mount/update", methods=["POST"])
+        @auth_required
+        def mount_update():
+            cfg = config.Config()
+            try:
+                settings = mount_settings.settings_from_form(request.form)
+                if request.form.get("action") == "save_preset":
+                    preset = mount_settings.save_preset(
+                        cfg, request.form.get("preset_name", ""), settings
+                    )
+                    message = _("Preset {name} saved, settings applied").format(
+                        name=preset.name
+                    )
+                else:
+                    message = _("Settings applied")
+            except ValueError as e:
+                return render_mount(cfg, str(e), request.form)
+            apply_mount_settings(cfg, settings)
+            return render_mount(cfg, status_message=message)
+
+        @app.route("/mount/preset/apply", methods=["POST"])
+        @auth_required
+        def mount_preset_apply():
+            cfg = config.Config()
+            preset = mount_settings.find_preset(cfg, request.form.get("name", ""))
+            if preset is None:
+                return render_mount(cfg, _("Unknown preset"))
+            settings = preset.apply(mount_settings.MountSettings.from_config(cfg))
+            apply_mount_settings(cfg, settings)
+            return render_mount(
+                cfg,
+                status_message=_("Preset {name} applied").format(name=preset.name),
+            )
+
+        @app.route("/mount/park", methods=["POST"])
+        @auth_required
+        def mount_park():
+            # The main process sends the command to the mount process.
+            self.ui_queue.put("mount_park")
+            return render_mount(config.Config(), status_message=_("Parking"))
+
+        @app.route("/mount/unpark", methods=["POST"])
+        @auth_required
+        def mount_unpark():
+            self.ui_queue.put("mount_unpark")
+            return render_mount(config.Config(), status_message=_("Unparking"))
+
+        @app.route("/mount/preset/delete", methods=["POST"])
+        @auth_required
+        def mount_preset_delete():
+            cfg = config.Config()
+            name = request.form.get("name", "")
+            mount_settings.delete_preset(cfg, name)
+            return render_mount(
+                cfg, status_message=_("Preset {name} deleted").format(name=name)
             )
 
         @app.route("/tools")
         @auth_required
         def tools():
-            return app.jinja_env.get_template("tools.html").render(title=_("Tools"))
+            return render_tools()
+
+        @app.route("/tools/telemetry_server", methods=["POST"])
+        @auth_required
+        def tools_telemetry_server():
+            address = request.form.get("telemetry_server", "")
+            if telemetry_remote.set_server_address(address):
+                return render_tools(status_message=_("Telemetry server saved"))
+            return render_tools(error_message=_("Telemetry server not saved"))
 
         @app.route("/logs")
         @auth_required
         def logs_page():
-            return app.jinja_env.get_template("logs.html").render(title=_("Logs"))
+            return app.jinja_env.get_template("logs.html").render(
+                title=_("Logs"), debug_logging=utils.debug_logging_on()
+            )
 
         @app.route("/logs/stream")
         @auth_required
         def stream_logs():
-            import time
-
-            TAIL_BYTES = 100 * 1024  # serve only the last 100 KB on first load
-            t0 = time.monotonic()
+            """
+            The new lines of pifinder.log after ``position``, a byte offset.
+            Position 0, or a position after the end (the log rotated), gives
+            the last STREAM_FIRST_LINES lines and ``reset``. One answer has
+            at most STREAM_MAX_BYTES, so that a large log cannot block the
+            server. Bytes are decoded with "replace": a cut UTF-8 character
+            cannot stop the stream.
+            """
             try:
-                position = int(request.args.get("position", 0))
-                log_file = os.path.expanduser("~/PiFinder_data/pifinder.log")
-
-                try:
-                    file_size = os.path.getsize(log_file)
-                    logs_logger.debug(
-                        "stream_logs: position=%d file_size=%d", position, file_size
-                    )
-
-                    # Reset when file shrank (rotation) or on first call; tail large files.
-                    if position > file_size or position == 0:
-                        position = max(0, file_size - TAIL_BYTES)
-
-                    t1 = time.monotonic()
-                    with open(log_file, "r") as f:
-                        f.seek(position)
-                        new_lines = f.readlines()
-                        new_position = f.tell()
-                    logs_logger.debug(
-                        "stream_logs: read %d lines (%d bytes) in %.3fs",
-                        len(new_lines),
-                        new_position - position,
-                        time.monotonic() - t1,
-                    )
-
-                    if new_position - position > 1024 * 1024:
-                        logs_logger.warning(
-                            "stream_logs: large response %.1f MB",
-                            (new_position - position) / 1e6,
-                        )
-
-                    if new_lines:
-                        return jsonify({"logs": new_lines, "position": new_position})
-                    else:
-                        return jsonify({"logs": [], "position": new_position})
-                except FileNotFoundError:
-                    logger.error(f"Log file not found: {log_file}")
-                    return jsonify({"logs": [], "position": 0, "file_not_found": True})
-
-            except Exception as e:
-                logger.error(f"Error streaming logs: {e}")
+                position = max(0, int(request.args.get("position", 0)))
+            except ValueError:
+                position = 0
+            try:
+                with open(utils.data_dir / "pifinder.log", "rb") as f:
+                    size = f.seek(0, io.SEEK_END)
+                    reset = position == 0 or position > size
+                    start = max(0, size - STREAM_TAIL_BYTES) if reset else position
+                    f.seek(start)
+                    data = f.read(STREAM_MAX_BYTES)
+            except FileNotFoundError:
+                return jsonify({"logs": [], "position": 0, "file_not_found": True})
+            except OSError as e:
+                logs_logger.error("Cannot read the log: %s", e)
                 return jsonify({"logs": [], "position": position})
-            finally:
-                logger.debug("stream_logs: total %.3fs", time.monotonic() - t0)
+            # Only whole lines. The rest comes with the next poll, except a
+            # line that is longer than one answer.
+            end = data.rfind(b"\n") + 1
+            if end == 0 and len(data) == STREAM_MAX_BYTES:
+                end = len(data)
+            lines = data[:end].decode("utf-8", "replace").splitlines()
+            if reset:
+                # The tail starts in a line. Show only whole lines.
+                lines = lines[1:] if start > 0 else lines
+                lines = lines[-STREAM_FIRST_LINES:]
+            return jsonify({"logs": lines, "position": start + end, "reset": reset})
+
+        download_sem = threading.Semaphore(1)
 
         @app.route("/logs/download")
+        @app.route("/diagnostics/download")
         @auth_required
-        def download_logs():
-            import zipfile
-            import tempfile
-
+        def download_diagnostics():
+            if not download_sem.acquire(blocking=False):
+                return (
+                    render_tools(
+                        error_message=_(
+                            "A diagnostics file is already being created. Please wait and try again."
+                        )
+                    ),
+                    503,
+                    {"Retry-After": "10"},
+                )
+            bundle = None
             try:
-                # Create a temporary zip file
-                timestamp = timez.local_now().strftime("%Y%m%d_%H%M%S")
-
-                with tempfile.NamedTemporaryFile(
-                    delete=False, suffix=".zip"
-                ) as temp_file:
-                    zip_path = temp_file.name
-
-                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zipf:
-                    # Add all log files
-                    log_dir = os.path.expanduser("~/PiFinder_data")
-                    for filename in os.listdir(log_dir):
-                        if filename.startswith("pifinder") and filename.endswith(
-                            ".log"
-                        ):
-                            file_path = os.path.join(log_dir, filename)
-                            zipf.write(file_path, filename)
-
-                # Send the zip file
-                def remove_file(response):
-                    try:
-                        os.remove(zip_path)
-                    except Exception:
-                        pass
-                    return response
-
-                return send_file(
-                    zip_path,
-                    as_attachment=True,
-                    download_name=f"logs_{timestamp}.zip",
-                    mimetype="application/zip",
-                )
-
+                # A file in the data folder, because /tmp is a small RAM disk on
+                # the device. The file has no name, and it is deleted when the
+                # response closes it.
+                bundle = tempfile.TemporaryFile(dir=utils.data_dir)
+                diag_report.write_bundle(bundle, self.shared_state)
             except Exception as e:
-                logger.error(f"Error creating log zip: {e}")
-                return app.jinja_env.get_template("logs.html").render(
-                    title=_("Logs"), error_message=_("Error creating log archive")
+                if bundle is not None:
+                    bundle.close()
+                logger.exception("Cannot make the diagnostics zip: %s", e)
+                return render_tools(error_message=_("Cannot make the diagnostics file"))
+            finally:
+                download_sem.release()
+            bundle.seek(0)
+            return send_file(
+                bundle,
+                as_attachment=True,
+                download_name=diag_report.bundle_name(),
+                mimetype="application/zip",
+            )
+
+        @app.route("/diagnostics/debug", methods=["POST"])
+        @auth_required
+        def set_debug_logging():
+            on = request.form.get("on") == "1"
+            try:
+                utils.set_debug_logging(on)
+            except OSError as e:
+                logger.warning("Could not change debug logging: %s", e)
+                return (
+                    jsonify(
+                        {"error": str(e), "debug_logging": utils.debug_logging_on()}
+                    ),
+                    500,
                 )
+            # WARNING, so that the default log shows when debug was on.
+            logger.warning("Debug logging %s", "on" if on else "off")
+            return jsonify({"debug_logging": utils.debug_logging_on()})
 
         @app.route("/logs/configs")
         @auth_required
         def list_log_configs():
-            """Return all available logconf_*.json files with display names."""
-            import glob
-
+            """Return all available logconf_*.json presets with display names."""
+            active = utils.active_logconf_name()
             configs = []
-            active = (
-                os.path.realpath("pifinder_logconf.json")
-                if os.path.exists("pifinder_logconf.json")
-                else None
-            )
-            for path in sorted(glob.glob("logconf_*.json")):
-                stem = path[len("logconf_") : -len(".json")]
-                display = stem.replace("_", " ").title()
+            for name in utils.available_logconfs():
+                stem = name[len("logconf_") : -len(".json")]
                 configs.append(
                     {
-                        "file": path,
-                        "name": display,
-                        "active": os.path.realpath(path) == active,
+                        "file": name,
+                        "name": stem.replace("_", " ").title(),
+                        "active": name == active,
                     }
                 )
             return jsonify({"configs": configs})
@@ -1296,35 +1908,19 @@ class Server:
         @app.route("/logs/switch_config", methods=["POST"])
         @auth_required
         def switch_log_config():
-            """Atomically repoint pifinder_logconf.json to the chosen config, then restart."""
+            """Saves the chosen preset. Each process applies it within seconds."""
             logconf_file = request.form.get("logconf_file", "").strip()
-            if (
-                not logconf_file
-                or not logconf_file.startswith("logconf_")
-                or not logconf_file.endswith(".json")
-            ):
+            try:
+                utils.set_active_logconf(logconf_file)
+                logger.info("Switched log config to %s", logconf_file)
+            except (ValueError, FileNotFoundError):
                 return jsonify(
                     {"status": "error", "message": "Invalid log config file name"}
                 )
-            if not os.path.exists(logconf_file):
-                return jsonify(
-                    {
-                        "status": "error",
-                        "message": f"Log config file not found: {logconf_file}",
-                    }
-                )
-            try:
-                link = "pifinder_logconf.json"
-                tmp = link + ".tmp"
-                os.symlink(logconf_file, tmp)
-                os.replace(tmp, link)
-                logger.info("Switched log config to %s", logconf_file)
             except Exception as e:
                 logger.error("Failed to switch log config: %s", e)
                 return jsonify({"status": "error", "message": str(e)})
-            return app.jinja_env.get_template("restart_pifinder.html").render(
-                title=_("Restarting PiFinder")
-            )
+            return jsonify({"status": "ok"})
 
         @app.route("/logs/upload_config", methods=["POST"])
         @auth_required
@@ -1334,8 +1930,8 @@ class Server:
             if not upload:
                 logger.warning("No file provided for log config upload")
                 return jsonify({"status": "error", "message": "No file provided"})
-            filename = upload.filename
-            if not filename.startswith("logconf_") or not filename.endswith(".json"):
+            filename = os.path.basename(upload.filename or "")
+            if not utils.is_logconf_name(filename):
                 logger.warning("Invalid log config file name: %s", filename)
                 return jsonify(
                     {
@@ -1343,7 +1939,7 @@ class Server:
                         "message": "File must be named logconf_<name>.json",
                     }
                 )
-            if os.path.exists(filename):
+            if utils.find_logconf(filename) is not None:
                 logger.warning("Log config file already exists: %s", filename)
                 return jsonify(
                     {
@@ -1352,41 +1948,165 @@ class Server:
                     }
                 )
             try:
-                upload.save(filename)
+                utils.user_logconf_dir.mkdir(parents=True, exist_ok=True)
+                upload.save(str(utils.user_logconf_dir / filename))
                 logger.info("Uploaded log config: %s", filename)
                 return jsonify({"status": "ok", "file": filename})
             except Exception as e:
                 logger.error("Failed to save uploaded log config: %s", e)
                 return jsonify({"status": "error", "message": str(e)})
 
+        @app.route("/data")
+        @auth_required
+        def data_page():
+            return app.jinja_env.get_template("data.html").render(
+                title=_("Data"),
+                start_path=request.args.get("path", ""),
+                start_pattern=request.args.get("pattern", ""),
+            )
+
+        def data_error(exc, status=400):
+            return jsonify({"status": "error", "message": str(exc)}), status
+
+        @app.route("/data/api/list")
+        @auth_required
+        def data_list():
+            try:
+                root = data_browser.data_root()
+                listing = data_browser.list_dir(
+                    root,
+                    request.args.get("path", ""),
+                    request.args.get("pattern", ""),
+                )
+                listing["shortcuts"] = data_browser.shortcuts(root)
+                listing["status"] = "ok"
+                return jsonify(listing)
+            except data_browser.DataPathError as e:
+                return data_error(e, 404)
+
+        @app.route("/data/api/mkdir", methods=["POST"])
+        @auth_required
+        def data_mkdir():
+            body = request.get_json(silent=True) or {}
+            try:
+                new_path = data_browser.make_dir(
+                    data_browser.data_root(),
+                    body.get("path", ""),
+                    body.get("name", ""),
+                )
+                return jsonify({"status": "ok", "path": new_path})
+            except (data_browser.DataPathError, OSError) as e:
+                return data_error(e)
+
+        @app.route("/data/api/upload", methods=["POST"])
+        @auth_required
+        def data_upload():
+            rel_path = request.form.get("path", "")
+            files = request.files.getlist("files")
+            if not files:
+                return data_error(_("No file provided"))
+            saved = []
+            try:
+                for upload in files:
+                    saved.append(
+                        data_browser.save_upload(
+                            data_browser.data_root(),
+                            rel_path,
+                            upload.filename or "",
+                            upload.stream,
+                        )
+                    )
+            except (data_browser.DataPathError, OSError) as e:
+                logger.warning("Data upload failed: %s", e)
+                return data_error(e)
+            logger.info("Data upload: %s", ", ".join(saved))
+            return jsonify({"status": "ok", "saved": saved})
+
+        @app.route("/data/api/delete", methods=["POST"])
+        @auth_required
+        def data_delete():
+            body = request.get_json(silent=True) or {}
+            paths = body.get("paths")
+            if paths is None:
+                paths = [body.get("path", "")]
+            deleted = []
+            try:
+                for rel_path in paths:
+                    data_browser.delete(data_browser.data_root(), rel_path)
+                    deleted.append(rel_path)
+            except (data_browser.DataPathError, OSError) as e:
+                logger.warning("Data delete failed: %s", e)
+                return data_error(e)
+            logger.info("Data delete: %s", ", ".join(deleted))
+            return jsonify({"status": "ok", "deleted": deleted})
+
+        @app.route("/data/api/view")
+        @auth_required
+        def data_view():
+            try:
+                result = data_browser.read_text(
+                    data_browser.data_root(), request.args.get("path", "")
+                )
+                result["status"] = "ok"
+                return jsonify(result)
+            except data_browser.DataPathError as e:
+                return data_error(e, 404)
+
+        @app.route("/data/download")
+        @auth_required
+        def data_download():
+            rel_path = request.args.get("path", "")
+            root = data_browser.data_root()
+            try:
+                target = data_browser.resolve(root, rel_path)
+                if target.is_dir():
+                    zip_file, name = data_browser.zip_dir(root, rel_path)
+                    return send_file(
+                        zip_file,
+                        as_attachment=True,
+                        download_name=name,
+                        mimetype="application/zip",
+                    )
+                file_path = data_browser.file_for_download(root, rel_path)
+                return send_file(
+                    file_path, as_attachment=True, download_name=file_path.name
+                )
+            except data_browser.DataPathError as e:
+                return data_error(e, 404)
+
         @app.route("/tools/backup")
         @auth_required
         def tools_backup():
-            _backup_file = sys_utils.backup_userdata()
-
-            # Assumes the standard backup location
+            # In memory, so that the zip is not in the guest share. Only this
+            # backup has the WiFi secrets: the user logged in for it.
+            backup = io.BytesIO()
+            sys_utils.write_backup(backup, self.network)
+            backup.seek(0)
             return send_file(
-                os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip"),
+                backup,
                 as_attachment=True,
+                download_name="PiFinder_backup.zip",
+                mimetype="application/zip",
             )
 
         @app.route("/tools/restore", methods=["POST"])
         @auth_required
         def tools_restore():
-            sys_utils.remove_backup()
             backup_file = request.files.get("backup_file")
             if backup_file:
-                backup_file.save(
-                    os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
-                )
-
-                sys_utils.restore_userdata(
-                    os.path.expanduser("~/PiFinder_data/PiFinder_backup.zip")
-                )
+                try:
+                    settings = sys_utils.restore_userdata(backup_file.stream)
+                except zipfile.BadZipFile:
+                    return render_tools(
+                        error_message=_("The file is not a PiFinder backup.")
+                    )
+                sys_utils.apply_settings(self.network, settings)
 
             return app.jinja_env.get_template("restart_pifinder.html").render(
                 title=_("Restart PiFinder")
             )
+
+        register_dev_routes(app, self.shared_state, self.ui_queue, auth_required)
 
         @app.route("/key_callback", methods=["POST"])
         @auth_required
@@ -1417,22 +2137,9 @@ class Server:
 
         @app.route("/image")
         def serve_pil_image():
-            empty_img = Image.new(
-                "RGB", (60, 30), color=(73, 109, 137)
-            )  # create an image using PIL
-            img = None
-            try:
-                img = self.shared_state.screen()
-            except (BrokenPipeError, EOFError):
-                pass
-
-            if img is None:
-                img = empty_img
-            img_byte_arr = io.BytesIO()
-            img.save(img_byte_arr, format="PNG")  # adjust for your image format
-            img_byte_arr.seek(0)
-
-            return send_file(img_byte_arr, mimetype="image/png")
+            # The same PNG as /api/screen
+            png = screen_png(self.shared_state, self.display_resolution)
+            return send_file(io.BytesIO(png), mimetype="image/png")
 
         # # If you want to see a log of all requests for debugging, you can uncomment this:
         # @app.after_request
@@ -1443,8 +2150,6 @@ class Server:
         #     return response
 
         try:
-            from PiFinder.api_extensions import register_api_routes
-
             register_api_routes(app, self, require_auth=False)
         except Exception:
             logger.exception("Failed to register API extension routes")
@@ -1463,12 +2168,12 @@ class Server:
                 },
             )
             self.gps_queue.put(msg)
-            logger.debug("Putting location msg on gps_queue: {msg}")
+            log_position(logger, logging.DEBUG, "Location from the web", msg[1])
 
         def time_lock(time=timez.local_now()):
             msg = ("time", time)
             self.gps_queue.put(msg)
-            logger.debug("Putting time msg on gps_queue: {msg}")
+            logger.debug("Time from the web: %s", time)
 
         # Store the app reference for running
         self.app = app
@@ -1509,10 +2214,23 @@ class Server:
 
 
 def run_server(
-    keyboard_queue, ui_queue, gps_queue, shared_state, log_queue, verbose=False
+    keyboard_queue,
+    ui_queue,
+    gps_queue,
+    shared_state,
+    log_queue,
+    verbose=False,
+    display_resolution=(128, 128),
 ):
     MultiprocLogging.configurer(log_queue)
-    server = Server(keyboard_queue, ui_queue, gps_queue, shared_state, verbose)
+    server = Server(
+        keyboard_queue,
+        ui_queue,
+        gps_queue,
+        shared_state,
+        verbose,
+        display_resolution=display_resolution,
+    )
     server.run()
 
 

@@ -61,42 +61,14 @@ from web_test_utils import (
     login_to_locations,
     login_with_password,
     get_homepage_url,
+    navigate_to_page,
 )
 
 
 @pytest.mark.web
 def test_locations_page_load(driver):
     """Test that the locations page loads successfully using navigation menu"""
-    # Navigate to home page
-    driver.get(get_homepage_url())
-
-    # Wait for the page to load by checking for the navigation
-    WebDriverWait(driver, 10).until(
-        EC.presence_of_element_located((By.TAG_NAME, "nav"))
-    )
-
-    # Try to find Locations link in desktop menu first, then mobile menu
-    try:
-        # Desktop menu (visible on larger screens)
-        locations_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, ".hide-on-med-and-down a[href='/locations']")
-            )
-        )
-    except Exception:
-        # Mobile menu - need to click hamburger first
-        hamburger = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable((By.CLASS_NAME, "sidenav-trigger"))
-        )
-        hamburger.click()
-
-        # Wait for mobile menu to open and find Locations link
-        locations_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, "#nav-mobile a[href='/locations']")
-            )
-        )
-    locations_link.click()
+    navigate_to_page(driver, "/locations")
 
     # Check if we need to login (redirected to login page)
     try:
@@ -167,36 +139,6 @@ def test_locations_table_present(driver):
 
 
 @pytest.mark.web
-def test_locations_testloc_present(driver):
-    """Test that checks if test locations are present in the table"""
-    # Login and navigate to locations page
-    _login_to_interface(driver)
-    driver.get(f"{get_homepage_url()}/locations")
-
-    # Wait for table to load
-    WebDriverWait(driver, 10).until(
-        EC.presence_of_element_located((By.TAG_NAME, "table"))
-    )
-
-    # Check if "Test location" exists in the table
-    table_body = driver.find_element(By.TAG_NAME, "tbody")
-    existing_locations = table_body.find_elements(By.TAG_NAME, "tr")
-
-    has_test_location = False
-    for row in existing_locations:
-        cells = row.find_elements(By.TAG_NAME, "td")
-        if cells and "test location" in cells[0].text.lower():
-            has_test_location = True
-            break
-
-    assert has_test_location, "No test locations found in the Location Management table"
-
-    # This test documents the current state - it may pass or fail depending on existing data
-    # We don't assert here, just log the result for visibility
-    # Test locations present: {has_test_location}
-
-
-@pytest.mark.web
 def test_locations_add_test_locations(driver):
     """Test adding new test locations if they don't already exist"""
     # Login and navigate to locations page
@@ -216,7 +158,7 @@ def test_locations_add_test_locations(driver):
     for row in existing_locations:
         cells = row.find_elements(By.TAG_NAME, "td")
         if cells:
-            existing_location_names.append(cells[0].text.strip().lower())
+            existing_location_names.append(_location_name(cells[0]).lower())
 
     # Define all possible test locations
     all_test_locations = [
@@ -286,7 +228,7 @@ def test_locations_add_test_locations(driver):
     for row in existing_locations:
         cells = row.find_elements(By.TAG_NAME, "td")
         if cells and len(cells) >= 5:  # Name, Lat, Lon, Alt, Error columns
-            name = cells[0].text.strip().lower()
+            name = _location_name(cells[0]).lower()
             if "test location" in name:
                 found_locations[name] = {
                     "latitude": cells[1].text.strip(),
@@ -448,7 +390,7 @@ def test_locations_add_dms_location(driver):
         cells = row.find_elements(By.TAG_NAME, "td")
         if cells and "test location 4" in cells[0].text.lower():
             found_test_location_4 = {
-                "name": cells[0].text.strip(),
+                "name": _location_name(cells[0]),
                 "latitude": cells[1].text.strip(),
                 "longitude": cells[2].text.strip(),
                 "altitude": cells[3].text.strip(),
@@ -598,7 +540,7 @@ def test_locations_add_remote(driver):
     for row in existing_locations:
         cells = row.find_elements(By.TAG_NAME, "td")
         if cells and len(cells) >= 6:  # Ensure we have enough columns
-            name_column = cells[0].text.strip()  # Name is the 1st column (index 0)
+            name_column = _location_name(cells[0])
             if name_column.lower() == location_name.lower():
                 specific_location_found = True
                 found_location_data = {
@@ -631,7 +573,7 @@ def test_locations_add_remote(driver):
     for i, row in enumerate(existing_locations):
         cells = row.find_elements(By.TAG_NAME, "td")
         if cells and len(cells) >= 6:
-            name_column = cells[0].text.strip()
+            name_column = _location_name(cells[0])
             if name_column.lower() == location_name.lower():
                 location_row_index = i
                 break
@@ -689,7 +631,7 @@ def test_locations_add_remote(driver):
     for row in locations_after_delete:
         cells = row.find_elements(By.TAG_NAME, "td")
         if cells and len(cells) >= 6:
-            name_column = cells[0].text.strip()
+            name_column = _location_name(cells[0])
             if name_column.lower() == location_name.lower():
                 location_still_exists = True
                 break
@@ -948,6 +890,14 @@ def _login_to_interface(driver):
     except Exception:
         # No login required, already authenticated or directly accessible
         pass
+
+
+def _location_name(cell):
+    """The name in a name cell, without the star icon of the default location"""
+    text = cell.text
+    for icon in cell.find_elements(By.TAG_NAME, "i"):
+        text = text.replace(icon.text, "", 1)
+    return text.strip()
 
 
 def _add_new_location(driver, location_data):

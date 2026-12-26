@@ -11,19 +11,25 @@ Each one takes the current ui module as an argument
 import logging
 import gettext
 import time
-from datetime import datetime
 
 import pytz
 
-from typing import Any, TYPE_CHECKING
+from typing import Any, Callable, TYPE_CHECKING
+from PiFinder.mount_client import track_rates
 from PiFinder import utils, calc_utils
+from PiFinder.mount_client import network as mount_network
+from PiFinder.mount_client.settings import MountSettings
 from PiFinder import timez
+from PiFinder.location_log import log_position
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
-from PiFinder.ui.base import UIModule
+from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.mount_page import step_command, step_reset_message
+from PiFinder.ui.software import UIReleaseNotes
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
+from PiFinder.telemetry_remote import server_address
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 
 if TYPE_CHECKING:
@@ -54,13 +60,23 @@ def show_advanced_message(ui_module: UIModule) -> None:
     return
 
 
+def set_obj_chart_mark_fallback(ui_module: UIModule) -> None:
+    """Select the 'fallback' obj-chart mark source (entering its shape picker)."""
+    ui_module.config_object.set_option("obj_chart_mark_source", "fallback")
+
+
+def set_obj_chart_mark_custom(ui_module: UIModule) -> None:
+    """Select the 'custom' obj-chart mark source (entering its shape picker)."""
+    ui_module.config_object.set_option("obj_chart_mark_source", "custom")
+
+
 def reset_filters(ui_module: UIModule) -> None:
     """
     Reset all filters to default
     """
     ui_module.config_object.reset_filters()
 
-    new_filter = CatalogFilter(shared_state=ui_module.shared_state)
+    new_filter = CatalogFilter(shared_state=CurrentSnapshot())
     new_filter.load_from_config(ui_module.config_object)
 
     ui_module.catalogs.set_catalog_filter(new_filter)
@@ -72,13 +88,16 @@ def reset_filters(ui_module: UIModule) -> None:
 
 def activate_debug(ui_module: UIModule) -> None:
     """
-    Sets camera into debug
-    add fake gps info
+    Toggles test mode (fake camera image + fake GPS).
+    Main flips shared_state/config; the camera process follows
+    shared_state.test_mode() on its own.
     """
-    ui_module.command_queues["camera"].put("debug")
-    ui_module.command_queues["console"].put("Test Mode Activated")
     ui_module.command_queues["ui_queue"].put("test_mode")
-    ui_module.message(_("Test Mode"))
+
+
+def test_mode_on(ui_module: UIModule) -> bool:
+    """The checkbox of the Test Mode menu line."""
+    return bool(ui_module.config_object.get_option("test_mode", False))
 
 
 def set_exposure(ui_module: UIModule) -> None:
@@ -97,6 +116,25 @@ def set_exposure(ui_module: UIModule) -> None:
 def apply_brightness(ui_module: UIModule) -> None:
     """Re-apply display + keypad brightness from current config."""
     ui_module.command_queues["ui_queue"].put("set_brightness")
+
+
+def apply_show_fps(ui_module: UIModule) -> None:
+    """Show or hide the frame rate in the title bar, from current config."""
+    show_fps = ui_module.config_object.get_option("show_fps", False)
+    UIModule.frame_rate.visible = show_fps
+    ui_module.ui_state.set_show_fps(show_fps)
+
+
+def apply_solver_full_frame(ui_module: UIModule) -> None:
+    """Tell the camera to solve on the whole sensor or on the square crop.
+
+    The camera process reads the option once at start, so the change goes to
+    it as a command. It takes effect from the next frame.
+    """
+    full_frame = ui_module.config_object.get_option("solver_full_frame", True)
+    ui_module.command_queues["camera"].put(
+        "solver_full_frame:" + ("on" if full_frame else "off")
+    )
 
 
 def apply_sound_volume(ui_module: UIModule) -> None:
@@ -150,7 +188,7 @@ def get_camera_exposure_display(ui_module: UIModule) -> str:
     # For auto mode, get actual exposure from metadata
     if config_exp == "auto":
         try:
-            metadata = ui_module.shared_state.last_image_metadata()
+            metadata = ui_module.snapshot.last_image_metadata()
             if metadata and "exposure_time" in metadata:
                 actual_exp = metadata["exposure_time"]
                 exp_sec = actual_exp / 1_000_000
@@ -188,6 +226,57 @@ def shutdown(ui_module: UIModule) -> None:
     ui_module.command_queues["ui_queue"].put("play_shutdown_sound")
 
 
+def mount_settings_changed(ui_module: UIModule) -> None:
+    """The mount process applies the new mount settings at once."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None:
+        mount_queue.put({"type": "reload_config"})
+
+
+def mount_sync_not_used(ui_module: UIModule) -> str:
+    """Why the Mount sync setting has no effect now, or ""."""
+    if MountSettings.from_config(ui_module.config_object).sync_used:
+        return ""
+    return _("Not used with\npoint model")
+
+
+def mount_track_rate_changed(ui_module: UIModule) -> None:
+    """A fixed track rate applies at once. Auto tracks at the sidereal rate
+    until the next goto selects the rate of its object."""
+    rate = ui_module.config_object.get_option(track_rates.OPTION, track_rates.AUTO)
+    if rate not in track_rates.TRACK_RATES:
+        rate = track_rates.SIDEREAL
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None:
+        mount_queue.put({"type": "set_track_rate", "rate": rate})
+
+
+def mount_network_changed(ui_module: UIModule) -> None:
+    """Advanced > Mount Network: the firewall follows the marker file."""
+    mount_network.set_mount_network(
+        bool(ui_module.config_object.get_option("mount_network"))
+    )
+
+
+def mount_reconnect(ui_module: UIModule) -> None:
+    """Connect the mount again, for a mount that shows as connected but
+    does not answer. A parked mount stays parked."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    if mount_queue is not None:
+        mount_queue.put({"type": "init"})
+    ui_module.message(_("Reconnecting"), 1)
+
+
+def mount_reset_step(ui_module: UIModule) -> None:
+    """Set the manual move step of the mount to 20 % of the true field of
+    view of the eyepiece, as the mount page does when it opens."""
+    mount_queue = ui_module.command_queues.get("mountcontrol")
+    command = step_command(ui_module.config_object.equipment.calc_tfov())
+    if mount_queue is not None and command is not None:
+        mount_queue.put(command)
+    ui_module.message(step_reset_message(), 1.5)
+
+
 def restart_pifinder(ui_module: UIModule) -> None:
     """
     Uses systemctl to restart the PiFinder
@@ -205,22 +294,28 @@ def restart_system(ui_module: UIModule) -> None:
     sys_utils.restart_system()
 
 
-def switch_cam_imx477(ui_module: UIModule) -> None:
+def _switch_cam(ui_module: UIModule, switch: Callable[[], bool]) -> None:
+    """
+    Runs a camera switch and restarts the system. When the switch fails,
+    shows a message and does not restart: a restart boots the same camera.
+    """
     ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx477()
+    if not switch():
+        ui_module.message(_("Cam switch\nfailed"), 5)
+        return
     restart_system(ui_module)
+
+
+def switch_cam_imx477(ui_module: UIModule) -> None:
+    _switch_cam(ui_module, sys_utils.switch_cam_imx477)
 
 
 def switch_cam_imx296(ui_module: UIModule) -> None:
-    ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx296()
-    restart_system(ui_module)
+    _switch_cam(ui_module, sys_utils.switch_cam_imx296)
 
 
 def switch_cam_imx462(ui_module: UIModule) -> None:
-    ui_module.message(_("Switching cam"), 2)
-    sys_utils.switch_cam_imx462()
-    restart_system(ui_module)
+    _switch_cam(ui_module, sys_utils.switch_cam_imx462)
 
 
 def get_camera_lens(ui_module: UIModule) -> list[str]:
@@ -247,8 +342,8 @@ def get_camera_lens(ui_module: UIModule) -> list[str]:
     seeded from config when it is built and republished by both the menu's own
     ``set_camera_lens`` and self-heal, so it is never behind.
     """
-    profile = resolve_camera_profile(ui_module.shared_state.camera_type())
-    return [resolve_lens(profile, ui_module.shared_state.camera_lens()).key]
+    profile = resolve_camera_profile(ui_module.snapshot.camera_type())
+    return [resolve_lens(profile, ui_module.snapshot.camera_lens()).key]
 
 
 def set_camera_lens(ui_module: UIModule) -> None:
@@ -287,21 +382,7 @@ def set_camera_lens(ui_module: UIModule) -> None:
 
 
 def get_camera_type(ui_module: UIModule) -> list[str]:
-    cam_id = "000"
-
-    # read config.txt into a list
-    with open("/boot/config.txt", "r") as boot_in:
-        boot_lines = list(boot_in)
-
-    # Look for the line without a comment...
-    for line in boot_lines:
-        if line.startswith("dtoverlay=imx"):
-            cam_id = line[10:16]
-            # imx462 uses imx290 driver
-            if cam_id == "imx290":
-                cam_id = "imx462"
-
-    return [cam_id]
+    return sys_utils.get_camera_type()
 
 
 def switch_language(ui_module: UIModule) -> None:
@@ -314,7 +395,9 @@ def switch_language(ui_module: UIModule) -> None:
     lang.install()
     logger.info("Switch Language: %s", iso2_code)
     if iso2_code == "zh":
-        # Chinese requires a new font, so we have to restart
+        # The fonts load once at start. Chinese needs the CJK font, so restart.
+        # The CJK font also has Latin glyphs, so a switch away from Chinese
+        # shows correct text without a restart.
         restart_pifinder(ui_module)
 
 
@@ -330,10 +413,57 @@ def go_wifi_cli(ui_module: UIModule) -> None:
     restart_system(ui_module)
 
 
+def backup_to_share(ui_module: UIModule) -> None:
+    """Writes the backup zip to PiFinder_data. The user copies it from the
+    Samba share. The zip has no WiFi passwords, and the message says so."""
+    ui_module.message(_("Backup..."), 1)
+    try:
+        sys_utils.backup_userdata()
+    except OSError as e:
+        logger.warning("Could not write the backup: %s", e)
+        ui_module.message(_("Backup\nfailed"), 3)
+        return
+    ui_module.message(_("In PiFinder_data\nno WiFi pwds"), 4)
+
+
+def get_debug_logging(ui_module: UIModule) -> list[str]:
+    return ["on" if utils.debug_logging_on() else "off"]
+
+
+def debug_logging_on(ui_module: UIModule) -> None:
+    """Debug logging for all processes until the next boot."""
+    try:
+        utils.set_debug_logging(True)
+    except OSError as e:
+        logger.warning("Could not enable debug logging: %s", e)
+        ui_module.message(_("Debug log\nfailed"), 2)
+        return
+    # WARNING, so that the default log shows when debug was on.
+    logger.warning("Debug logging on")
+    ui_module.message(_("Debug log on\nuntil reboot"), 2)
+    ui_module.remove_from_stack()
+
+
+def debug_logging_off(ui_module: UIModule) -> None:
+    try:
+        utils.set_debug_logging(False)
+    except OSError as e:
+        logger.warning("Could not disable debug logging: %s", e)
+        ui_module.message(_("Debug log\nfailed"), 2)
+        return
+    logger.warning("Debug logging off")
+    ui_module.message(_("Debug log off"), 2)
+    ui_module.remove_from_stack()
+
+
 def get_wifi_mode(ui_module: UIModule) -> list[str]:
-    wifi_txt = f"{utils.pifinder_dir}/wifi_status.txt"
-    with open(wifi_txt, "r") as wfs:
-        return [wfs.read()]
+    """The live WiFi mode from NetworkManager, as the web UI shows it.
+    No mode is selected when NetworkManager does not answer."""
+    try:
+        return [sys_utils.get_wifi_mode()]
+    except Exception as e:  # noqa: BLE001 - the menu must open
+        logger.warning("Could not read the WiFi mode: %s", e)
+        return []
 
 
 def set_location(ui_module: UIModule) -> None:
@@ -344,9 +474,10 @@ def set_location(ui_module: UIModule) -> None:
     lat = ui_module.item_definition.get("lat", 0.0)
     lon = ui_module.item_definition.get("lon", 0.0)
     alt = ui_module.item_definition.get("alt", 0)
-    logger.info(f"Setting location to: lat={lat}, lon={lon}, alt={alt}")
+    fix = Location.make_fix(lat, lon, alt, "MANUAL")
+    log_position(logger, logging.INFO, "Setting location", fix[1])
 
-    ui_module.command_queues["gps"].put(Location.make_fix(lat, lon, alt, "MANUAL"))
+    ui_module.command_queues["gps"].put(fix)
     ui_module.message(
         _("{lat:.2f}, {lon:.2f}\n{alt}m alt").format(lat=lat, lon=lon, alt=alt),
         2,
@@ -365,7 +496,7 @@ def datetime_reset(ui_module: UIModule) -> None:
 
 def save_location(ui_module: UIModule) -> None:
     """Save current location — prompts for name via text entry."""
-    location = ui_module.shared_state.location()
+    location = ui_module.snapshot.location()
     if not location.lock:
         ui_module.message(_("No location lock"), 2)
         return
@@ -394,37 +525,6 @@ def save_location(ui_module: UIModule) -> None:
     ui_module.add_to_stack(item_definition)
 
 
-def set_time(ui_module: UIModule, time_str: str) -> None:
-    """
-    Sets the time from the time entry UI
-    """
-    logger.info(f"Setting time to: {time_str}")
-
-    # Location.timezone is Optional and pytz.timezone(None) raises, so fall
-    # back rather than crash on commit. set_location already settles the zone
-    # to UTC when it cannot resolve one; this covers a Location built directly.
-    timezone_str = ui_module.shared_state.location().timezone or "UTC"
-
-    # First create a datetime object (using today's date by default)
-    dt = timez.parse(time_str, "%H:%M:%S")
-
-    # Get the timezone object
-    timezone = pytz.timezone(timezone_str)
-
-    # Create a timezone-aware datetime by combining today's date with the time
-    # and localizing it to the specified timezone
-    # OS timezone may be different from target timezone so "now's date" needs
-    # to also be taken in the target timezone!!
-    now = datetime.now(timezone)
-    dt_with_date = timez.naive(
-        now.year, now.month, now.day, dt.hour, dt.minute, dt.second
-    )
-    dt_with_timezone = timezone.localize(dt_with_date)
-
-    ui_module.command_queues["gps"].put(("time_force", {"time": dt_with_timezone}))
-    ui_module.message(_("Time: {time}").format(time=time_str), 2)
-
-
 def set_datetime(ui_module: UIModule, date_str: str) -> None:
     """
     Sets both date and time from the date entry UI.
@@ -433,8 +533,10 @@ def set_datetime(ui_module: UIModule, date_str: str) -> None:
     time_str = ui_module.item_definition.get("time_str", "00:00:00")
     logger.info(f"Setting datetime to: {date_str} {time_str}")
 
-    # See set_time: fall back rather than raise on an unresolved zone.
-    timezone_str = ui_module.shared_state.location().timezone or "UTC"
+    # Location.timezone is Optional and pytz.timezone(None) raises, so fall
+    # back rather than crash on commit. set_location already settles the zone
+    # to UTC when it cannot resolve one; this covers a Location built directly.
+    timezone_str = ui_module.snapshot.location().timezone or "UTC"
     timezone = pytz.timezone(timezone_str)
 
     dt = timez.parse(f"{date_str} {time_str}", "%Y-%m-%d %H:%M:%S")
@@ -501,7 +603,7 @@ def create_custom_object_from_coords(
     # Generate description with coordinates in all supported formats
     description = generate_coordinate_description(ra_deg, dec_deg)
 
-    # Create the CompositeObject following the pattern from pos_server.py
+    # Create the CompositeObject following the pattern from telescope_server/lx200.py
     custom_object = CompositeObject.from_dict(
         {
             "id": -1,
@@ -571,8 +673,9 @@ def generate_custom_object_name(ui_module: UIModule) -> str:
 
 
 def telemetry_record_toggle(ui_module: UIModule) -> None:
-    """Toggle telemetry recording on/off via integrator command queue."""
-    enabled = ui_module.config_object.get_option("telemetry_record")
+    """Flip telemetry recording on/off in place (inline menu toggle)."""
+    enabled = not ui_module.config_object.get_option("telemetry_record")
+    ui_module.config_object.set_option("telemetry_record", enabled)
     if "integrator" in ui_module.command_queues:
         if enabled:
             ui_module.command_queues["integrator"].put(("telemetry_record_on", None))
@@ -582,6 +685,112 @@ def telemetry_record_toggle(ui_module: UIModule) -> None:
             ui_module.message("Telemetry\nStopped", 2)
     else:
         ui_module.message("No integrator\nqueue", 2)
+
+
+def telemetry_record_on(ui_module: UIModule) -> bool:
+    """The checkbox of the Record menu line."""
+    return bool(ui_module.config_object.get_option("telemetry_record"))
+
+
+def telemetry_destination_changed(ui_module: UIModule) -> None:
+    """A recording that runs continues as a new session at the new place."""
+    if (
+        ui_module.config_object.get_option("telemetry_destination") != "card"
+        and server_address() is None
+    ):
+        ui_module.message(_("Set address\non web page"), 3)
+    if telemetry_record_on(ui_module) and "integrator" in ui_module.command_queues:
+        ui_module.command_queues["integrator"].put(("telemetry_record_on", None))
+
+
+def explain_reports(ui_module: UIModule) -> None:
+    """Show what the selected Reports setting sends, and when."""
+    level = ui_module.config_object.get_option("reports")
+    if level == "off":
+        ui_module.message(_("Nothing is\nsent"), 2)
+        return
+    if level == "full":
+        text = _(
+            "PiFinder now sends a report automatically after each software "
+            "update. After a failure it also sends the system logs.\n"
+            "\n"
+            "WHEN\n"
+            "Failed update: at once. Good update: after the restart. "
+            "No internet: at a later start.\n"
+            "\n"
+            "SENT\n"
+            "Old and new version, result, last step, time and size of the "
+            "update, Pi model, camera. Your nickname, if you set one.\n"
+            "\n"
+            "SENT AFTER A FAILURE\n"
+            "Failed update or return to the old version: the diagnostics record, "
+            "up to 1 MB. It has the errors and the system logs. The logs can "
+            "contain WiFi names, network addresses and device names. The server "
+            "deletes the record after 90 days.\n"
+            "\n"
+            "NOT SENT\n"
+            "WiFi passwords, pictures, observing log.\n"
+            "\n"
+            "Set Reports to Off to stop."
+        )
+    else:
+        text = _(
+            "PiFinder now sends a short report automatically after each "
+            "software update.\n"
+            "\n"
+            "WHEN\n"
+            "Failed update: at once. Good update: after the restart. "
+            "No internet: at a later start.\n"
+            "\n"
+            "SENT\n"
+            "Old and new version, result, last step, time and size of the "
+            "update, Pi model, camera. Your nickname, if you set one.\n"
+            "\n"
+            "NOT SENT\n"
+            "Location, WiFi, logs, serial number.\n"
+            "\n"
+            "Set Reports to Off to stop."
+        )
+    ui_module.add_to_stack(
+        {
+            "name": _("Reports"),
+            "class": UIReleaseNotes,
+            "notes_text": text,
+        }
+    )
+
+
+def enter_report_nickname(ui_module: UIModule) -> None:
+    """Ask for the name that goes with each report. An empty name removes it."""
+
+    def _save(text: str) -> None:
+        nickname = text.strip()
+        ui_module.config_object.set_option("report_nickname", nickname)
+        if nickname:
+            ui_module.message(_("Saved\n{name}").format(name=nickname), 2)
+        else:
+            ui_module.message(_("No nickname"), 2)
+
+    ui_module.add_to_stack(
+        {
+            "name": _("Nickname"),
+            "title": _("Nickname"),
+            "class": UITextEntry,
+            "mode": "text_entry",
+            "initial_text": ui_module.config_object.get_option("report_nickname"),
+            "callback": _save,
+        }
+    )
+
+
+def telemetry_section_toggle(ui_module: UIModule) -> None:
+    """Apply a telemetry section on/off change to any live recording.
+
+    The section flag is already persisted to config by the menu; nudge the
+    integrator's recorder to re-read it so the change takes effect mid-session.
+    """
+    if "integrator" in ui_module.command_queues:
+        ui_module.command_queues["integrator"].put(("telemetry_update_sections", None))
 
 
 def update_gpsd_baud_rate(ui_module: UIModule) -> None:

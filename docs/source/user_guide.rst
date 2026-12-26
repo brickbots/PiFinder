@@ -117,6 +117,18 @@ right of the title bar show what the PiFinder knows:
 On rev4 a battery icon sits to the left of these icons.  See
 :ref:`user_guide:the battery indicator`.
 
+A mark at the right of a menu item shows what the item does:
+
+- **A checkbox**: a setting that is on or off
+- **A short value**, such as Med for Medium: the present value of a setting.  A setting where
+  you can select more than one value shows how many are selected
+- **Two small triangles**: a setting with a list of values.  You see these when the value is
+  too long or does not fit next to the name
+- **A flash**: **RIGHT** does the action at once, for example Reset Location
+- **A dash**, on a darker line: the setting has no effect now.  Press **RIGHT** to see
+  the reason
+- **No mark**: the item opens a menu or a screen
+
 For a bird's-eye view of every menu and what each menu item does, see the
 :doc:`menu_map`.
 
@@ -731,7 +743,7 @@ Deep-sky objects show as small symbols, one shape per object type.  Near where y
 the chart marks the objects your :ref:`filters <user_guide:filters>` allow.  It reveals
 fainter ones as you zoom in and keeps only the brightest as you zoom out, so the field never
 crowds.  The chart also marks objects on a loaded observing list.  To dim these markers, or
-switch them off, use the DSO Display setting under Chart... in the
+switch them off, use the DSO Display setting under Chart in the
 :ref:`user_guide:settings menu`.
 
 A brighter cross marks the object you last opened in :ref:`user_guide:object details`,
@@ -756,9 +768,9 @@ readout never names something you cannot see.  With DSO Display off, the cross i
 marker left, so the line goes blank once the cross drifts off the edge.  The readout also
 holds its choice until another marker comes clearly closer, so it does not flicker between
 two markers as your aim drifts.  To switch the line off, set Center Object to Off under
-Chart... in the :ref:`user_guide:settings menu`.  **RIGHT** then does nothing on the chart.
+Chart in the :ref:`user_guide:settings menu`.  **RIGHT** then does nothing on the chart.
 
-You decide how the chart is turned.  Select Coordinate Sys. under Chart... in the
+You decide how the chart is turned.  Select Coordinate Sys. under Chart in the
 :ref:`user_guide:settings menu`:
 
 - **Horizontal** (the default) keeps the horizon level and the zenith up, matching what you
@@ -824,7 +836,7 @@ The PiFinder has many catalogs, so this menu groups them by category.
 Common catalogs appear at the top level for quick reference.  Less common ones sit in
 sub-categories marked with an ellipsis (...).
 
-Here's the DSO... category as an example:
+Here's the DSO category as an example:
 
 .. image:: images/user_guide/filter_catalogs_dso.png
 
@@ -929,6 +941,8 @@ extension and, for ``.txt`` files, by the content itself:
      - ``.hct``
    * - `EQMOD tour <https://eq-mod.sourceforge.net/tour/>`_
      - ``.lst``
+   * - `AstroPlanner plan <https://www.ilangainc.com/astroplanner/>`_
+     - ``.apd``
    * - Plain text, one object name per line
      - ``.txt``
 
@@ -1024,9 +1038,10 @@ It covers every accepted header spelling, the coordinate forms, and the import n
 Object Images
 ---------------
 
-If you used the prebuilt PiFinder image, or have
-:ref:`downloaded<software:catalog image download>` the set of catalog images, you can see
-what the selected object looks like in sky-survey images.  These appear in the background of
+If you have :ref:`downloaded<software:catalog image download>` the catalog images, you can
+see what the selected object looks like in sky-survey images.  The prebuilt PiFinder image does
+not include the catalog images.  They are a data pack.  To get them, select Data packs from the
+:ref:`user_guide:tools` menu, then select Catalog images and Download.  These appear in the background of
 the :ref:`user_guide:object details` screen.  Press the **SQUARE** key to cycle through the
 pages of information about each object and view the images in full detail.
 
@@ -1060,7 +1075,7 @@ Two overlays help you read the image.  Letters near the edge of the field mark t
 directions, so you can relate the view to a chart.  You see two of N, S, E, and W,
 depending on how the image is rotated.  A thin outline traces the object's cataloged size
 and orientation.  When only the bright core shows in the eyepiece, that outline gives you a
-feel for the object's full extent.  You can switch both overlays off under Image... in the
+feel for the object's full extent.  You can switch both overlays off under Image in the
 :ref:`user_guide:settings menu`.
 
 .. image:: images/user_guide/object_image_overlays_docs.png
@@ -1068,6 +1083,11 @@ feel for the object's full extent.  You can switch both overlays off under Image
 
 The bottom left of the screen shows the source of the current image, and the left side
 shows the current FOV information.
+
+With the star data of a data pack, the PiFinder can also draw a star chart of the same
+field.  An object without an image shows this chart.  For an object that has the two,
+press and hold **SQUARE** on the image and select CHART from the
+:ref:`user_guide:quick menu` to see the chart.  Select IMAGE there to go back to the image.
 
 Logging Observations
 -----------------------
@@ -1097,6 +1117,20 @@ through the stars.
 When you're done, use the **UP/DOWN** arrows to select **SAVE LOG** and record your
 observation.  You can also save straight away, with no context, just to note that you
 observed an object.
+
+Logging without a time
+^^^^^^^^^^^^^^^^^^^^^^
+
+The PiFinder gets the time from the GPS, or from you in Place & Time.  If you log an object
+before it has a time, it still saves the observation.  It shows **Logged! Time uncertain**
+and uses the time of its own clock.  The PiFinder keeps no time while it is off, so that
+time can be wrong.
+
+To correct the time, open Observations in the web interface.  An observation with the
+uncertain time has an orange **time uncertain** mark.  Select the **uncertain times** mark at
+the top of the page to see only these observations.  Enter the correct date and time of
+each one, in the timezone that the page shows, and select **Save**.  The observation then
+moves to the correct night and has the mark **time corrected**.
 
 
 Observing Projects
@@ -1366,6 +1400,9 @@ you watch it.  To change the delay, or to turn sleep off, from the main menu sel
 Settings, select User Pref, then select Sleep Time.  The options are Off, 10s, 20s, 30s, 1m
 and 2m.
 
+The Focus screen keeps the PiFinder awake, so the star images and the HFD number keep
+updating.
+
 Sounds
 ------
 
@@ -1497,8 +1534,8 @@ option that matches it.
 Connectivity
 ==============
 
-The PiFinder hosts its own WiFi network, ``PiFinderAP`` (no password), so your phone or
-tablet can join it anywhere.  It can also join your home network instead.  Switch between
+The PiFinder hosts its own WiFi network, so your phone or tablet can join it anywhere.
+**Start > Connect WiFi** shows a QR code to join it.  It can also join your home network instead.  Switch between
 the two modes from the :ref:`user_guide:settings menu`, and check the current mode and
 address on the :ref:`user_guide:status screen`.  From a connected device the PiFinder
 answers at ``http://pifinder.local``.  The :doc:`connectivity` page covers the web
@@ -1539,6 +1576,25 @@ Some of the key information shown:
   arrived.  On a healthy link the names change constantly and the age stays under a
   second.  A frozen name with a climbing age, or names starting with ``?``, point to a
   GPS problem.  See :ref:`troubleshooting:the gps never locks`.
+- IMU and BATT, the check of the IMU and of the battery charger at startup.  If the IMU
+  does not answer correctly, IMU shows ``FAULT`` or ``ABSENT``, and the PiFinder shows
+  "IMU fault" after the start.  Plate solving still works, but the position changes only
+  after each solve, not while you move the telescope.  BATT shows ``OK``, ``FAULT``, or
+  ``--`` on a PiFinder without a battery.  After a fault, contact support.
+- The CARD rows at the end of the list.  They show the health of the SD card.
+
+  - CARD is ``OK``, ``WARN`` or ``FAULT``.  ``WARN`` means that a read or a write of the
+    card failed, or that the card is almost full.  ``FAULT`` means that the card has
+    damaged data, or that it is read-only (``RO``).  After a ``FAULT``, make a backup of
+    your data in the web interface.  Then write the release to the card again or use a new
+    card.  See :doc:`sd_card`.
+  - CARD ERR is ``0`` on a good card.  If not, it shows each type of error with its count:
+    ``w`` write, ``r`` read, ``f`` flush, ``c`` corruption, ``g`` generation.  The counts
+    stay after a restart.
+  - CARD FREE is the free space.
+
+  The PiFinder does not read the full card for this check.  ``OK`` means that it found no
+  error during normal use.  A card with the ext4 layout of an older release shows ``--``.
 
 Place & Time
 ----------------------------------
@@ -1638,31 +1694,51 @@ Updates happen on the PiFinder itself, so there is no need to send it anywhere. 
 often ship a version or two behind the latest release, so running an update is a normal part
 of your first night out.
 
-.. image:: images/user_guide/software_update_01_docs.png
-
 The PiFinder needs internet access, so put it in Client Mode connected to a WiFi network.
 See :ref:`connectivity:connecting to a new wifi network` for details.
 
-The PiFinder confirms it can reach the internet, then compares the current release version
-to the one installed.
+The screen shows the installed version at the top, then a channel, then the versions in that
+channel.  Press **RIGHT** on the channel to change it:
+
+* **Stable**: tested releases.  Use this channel unless you want to help test.
+* **Beta**: test releases of the next version.
+* **Rollback**: the versions that were installed on this PiFinder before.  This channel works
+  without internet, so you can go back to a version that worked.
+* **Unstable**: development builds.  This channel shows only when Dev Mode is on.  To turn
+  it on, select Experimental near the bottom of the Tools menu, select Dev Tools, then set
+  Dev Mode to On.
+
+.. image:: images/user_guide/software_update_01_docs.png
+
+Press **DOWN** to move into the list of versions.  The selected version shows when it was
+built.
 
 .. image:: images/user_guide/software_update_02_docs.png
 
-.. note::
-   If the release version shows as **unknown**, the PiFinder cannot reach the internet to
-   check.  It is either in Access Point mode, or its WiFi is not configured.  Put it in
-   Client mode on a network with internet access (see
-   :ref:`connectivity:connecting to a new wifi network`).  Re-imaging the SD card is not the
-   fix for this.  If WiFi is configured but the check still fails, move closer to the
-   router or re-enter the network details.
-
-If a new version is available, select the option presented to start the update.  This may
-take several minutes, and the PiFinder restarts when it's done.
-
-.. image:: images/user_guide/software_update_04_docs.png
-
+Press **RIGHT** to select the version.  The next screen shows the version and three options:
 
 .. image:: images/user_guide/software_update_03_docs.png
+
+* **Install** starts the update.  The PiFinder downloads the update, installs it and
+  restarts.  This can take several minutes.
+* **Notes** shows the release notes of the version.
+* **Cancel** goes back to the list.
+
+On battery, **Install** shows only when the battery has 20% charge or more.  Below that, the
+screen asks you to plug in USB-C power.  An update keeps the running version until the
+switch, so a flat battery during the download leaves the PiFinder as it was.
+
+Press **SQUARE** in the list to check for new versions again.
+
+.. note::
+   If the screen says it can't reach the update server, the PiFinder has no internet.  It is
+   either in Access Point mode, or its WiFi is not configured.  Put it in Client mode on a
+   network with internet access (see :ref:`connectivity:connecting to a new wifi network`).
+   Re-imaging the SD card is not the fix for this.  If WiFi is configured but the check still
+   fails, move closer to the router or re-enter the network details.
+
+If the PiFinder does not start after an update, use recovery mode.  See
+:ref:`troubleshooting:the pifinder fails to start after an update`.
 
 You can also download a pre-built image of any software release and write it to the
 PiFinder's SD card.  See our `release page <https://github.com/brickbots/PiFinder/releases>`_
@@ -1670,6 +1746,53 @@ for information about each release and a download link.
 
 Instructions for writing release images to an SD card are on the :doc:`software setup<software>`
 page.
+
+Reports
+^^^^^^^
+
+You can help the PiFinder project find bad updates.  In the :ref:`user_guide:settings menu`,
+select User Pref, then Reports, then Upgrades or Full.  The setting is Off until you change
+it.  When you select Upgrades or Full, a page shows what the PiFinder sends and when.
+
+* **Upgrades** sends a short report on each update.
+* **Full** sends the same report.  After an update that goes wrong, it also sends the system
+  logs.
+
+The PiFinder sends the report automatically.  There is no button to press.
+
+* **A failed update:** the PiFinder sends the report at once.
+* **A good update, or a return to the old version:** the PiFinder sends the report after the
+  restart.
+* **No internet:** the PiFinder keeps the report and sends it at a later start.
+
+The report has these items:
+
+* the version before the update and the version that you selected,
+* the result, for example: the update worked, it failed, the SD card was full, or the
+  PiFinder went back to the old version,
+* the last step of the update, and the cause of a return to the old version,
+* the time of each step and the size of the update,
+* the Raspberry Pi model, the PiFinder board type and the camera type,
+* your nickname, only if you set one.
+
+The nickname is optional.  Select Reports, then Nickname, and type a name of at most 12
+characters.  Press **LEFT** to save it.  With a nickname, the PiFinder team can find your reports
+when you ask for help.  To remove it, delete the text and press **LEFT**.
+
+The report has no location, no WiFi data, no logs and no number that identifies your
+PiFinder.  The server stores the report without your internet address.  As with each download,
+the access log of the server keeps the address for 30 days.
+
+With **Full**, the PiFinder also sends its diagnostics record when an update fails, when the SD
+card is full, or when the PiFinder goes back to the old version.  The record is a text file of at
+most 1 MB with the errors and the system logs.  It helps the PiFinder team to find the cause.
+The logs can contain the names of WiFi networks, network addresses and device names.  They do
+not contain your WiFi passwords, your pictures or your observing log.  The server deletes the
+record after 90 days.  You can read the record first: it is in the folder
+**PiFinder_data/diagnostics**.
+
+Set Reports to Off to stop.  At the next start, the PiFinder deletes the reports that it did
+not send yet.
 
 Polar Alignment
 ---------------------------
@@ -1688,9 +1811,24 @@ The tool solves the sky at two or three points while you rotate around that axis
 them.  You turn the platform, or slew the mount in right ascension only.  The PiFinder then
 works out where the axis points from how the view shifts.  The measurement is only as good
 as the solves behind it, so before you start make sure the PiFinder has a GPS lock, is
-focused, and is solving reliably.  Turn your mount's or platform's sidereal tracking off as
-well, because the measurement assumes the telescope holds still except when you rotate it
-yourself.
+focused, and is solving reliably.  When you turn the mount or the platform yourself, turn its
+sidereal tracking off as well, because the measurement assumes the telescope holds still
+except when you rotate it.
+
+The tool has two modes.  In the platform mode you turn the platform or the mount yourself.
+In the mount mode an equatorial GoTo mount turns its right ascension axis for you.  The first
+screen shows the mode in its title: **PLATFORM PA** or **MOUNT PA**.
+
+The PiFinder chooses the mode when you press **SQUARE** on the first screen.  It uses the
+mount mode when mount control is on and an equatorial mount is connected.  Otherwise it uses
+the platform mode.  The mode then stays for the whole measurement, and the top right of the
+capture screen shows **MOUNT** or **PLATFORM**.  A mount that you connect later does not
+change the mode.  To change it, press **-** to cancel, and then press **SQUARE** to start
+again.
+
+.. note::
+   The PiFinder cannot turn an alt-az mount around the polar axis.  With an alt-az mount
+   connected, the PiFinder shows **Alt-az mount: turn by hand** and uses the platform mode.
 
 .. image:: images/user_guide/polar_align_intro_docs.png
 
@@ -1701,21 +1839,80 @@ yourself.
    the declination axis and slew only in right ascension.  During adjustment, move the axis
    itself with your altitude and azimuth adjusters, not by slewing the telescope.
 
-To take a measurement, open Polar Align and press **SQUARE** to begin, then:
+To take a measurement in the platform mode, open Polar Align and press **SQUARE** to begin,
+then:
 
-1. Aim the telescope near the pole and wait for the screen to report a recent solve.  Press
-   **SQUARE** to capture the first point.  :ref:`user_guide:getting a good measurement`
-   below gives the best aim and sweep for each mount.
-2. Rotate around the axis by at least about 10°, turning the platform or slewing in right
+1. Aim the telescope a few degrees away from the pole, not at it.  The screen shows how far
+   the live solve is from the pole, for example **Pole 8° OK**.  In the platform mode, aim
+   2° to 12° from the pole.  If the line says **far** or **near**, the screen tells you
+   which way to move.  Wait for the screen to report a recent solve, and press **SQUARE** to
+   capture the first point.  :ref:`user_guide:getting a good measurement` below gives the
+   best aim and sweep for each mount.
+2. Rotate around the axis by at least 5°, turning the platform or slewing in right
    ascension only.  Wait for a fresh solve, then press **SQUARE** for the second point.
-3. For a stronger result, rotate farther and capture a third point.  Three points let the
-   PiFinder check how well the captures agree.  To stop at two points instead, press **0**
-   to solve now.
+3. For a stronger result, rotate at least 5° farther and capture a third point.  Three
+   points let the PiFinder check how well the captures agree.  To stop at two points
+   instead, press **0** to solve now.
 
 .. image:: images/user_guide/polar_align_aim_docs.png
 
-If the screen says 'Rotate more', the captures were too close together to pin down the axis.
-Rotate farther and capture again.
+In the platform mode, each point must be at least 5° from the point before it.  Thus a
+platform with 15° of travel gives 3 points, for example at 0°, 7° and 15°.  If the screen says
+'Rotate more', the last capture was too close to the point before it, and the PiFinder
+dropped it.  Rotate farther and capture again.  Points at equal steps give the best result.
+
+To take a measurement in the mount mode, open Polar Align and press **SQUARE** to begin,
+then:
+
+1. Press **5** for the GoTo start.  The mount moves to a start about 8° from the pole, with
+   room for both turns, and the screen shows **The mount moves**.  You can also aim by hand,
+   6° to 12° from the pole, until the screen shows **OK**, for example **Pole 8° OK**.  When
+   the mount stands still, wait for a recent solve, and press **SQUARE** to capture the
+   first point.
+2. The mount turns its right ascension axis, and the screen shows **TURNING RA**.  Keep clear
+   of the telescope.  When the mount stands still, the PiFinder waits 2 seconds and captures
+   the second point by itself.
+3. The mount turns again in the same direction and by the same angle.  The PiFinder then
+   captures the third point.
+
+Each turn is 30° or less, and at least 11°.  Both turns go in one direction, so your aim is
+one end of the sweep.  The PiFinder chooses the direction before the first turn.  When both directions have room, it
+turns toward the meridian, because the telescope points higher there.  The turns stay 3°
+away from the meridian, and the telescope stays above 15° altitude, or above the altitude
+limit of the mount settings when that is higher.  If the mount has no room for the turns,
+the screen tells you what to do:
+
+- **Too low: aim higher**.  Only the altitude limit stops the turns.  Aim the telescope
+  higher and try again, or press **5** for the GoTo start.
+- **No room to turn: press 5**.  Press **5** for the GoTo start, which has room for both
+  turns.
+
+A German equatorial mount that tracked past the meridian without a flip has its
+counterweight up.  A turn further in that direction can hit the pier.  When the mount reports
+its pier side, the PiFinder then turns only toward the meridian.  If that turn has no room,
+the screen shows **Flip sides: press 5**.  The GoTo start moves the telescope to the other
+side of the mount, and the counterweight goes down.
+
+Press **-** to stop a turn.  If the mount does not finish a turn, the screen says so.  Press
+**SQUARE** to turn the rest of the turn, or **-** to cancel.  If the mount turned 11° or more
+since the last point, the screen shows the angle, for example **Turned 26°**.  Then press
+**SQUARE** to capture the point there, or **5** to turn the rest.  The turns together never
+go past the planned sweep.  If a turn went too far, the next turn is shorter.  If no room is
+left for the third point, the screen shows **No room to turn**.  Press **0** to solve with
+the points so far.  The same applies when the screen shows **Mount
+lost** or **Mount did not answer**: press **SQUARE** when the mount is back.  While the mount
+is lost, the hint shows only **CANCEL**.  In both cases the PiFinder sends a stop to the
+mount.  Thus the mount does not turn by itself when it answers again.
+
+When the PiFinder refuses a key press, the screen tells you what to do, for example **Unpark
+the mount**, **Connect the mount** or **Wait for GPS lock**.  The mount also checks each turn.
+If it refuses a turn, it shows the cause and the action, for example **Mount slewing: wait**,
+**Mount parked: unpark first**, **Flip sides: press 5** or **No room to turn: aim higher**.
+
+The mount tracks during the turns and the captures.  With **Tracking** Off in the mount
+settings, the PiFinder turns tracking on before the first turn and shows **Tracking on**.
+After the last capture the mount tracks as the setting says again.  A stop, a park, a
+cancel, or leaving the tool also ends this tracking.
 
 Once it has enough rotation, the PiFinder switches to a live readout showing how far the
 axis is from the pole, as push-to offsets in altitude and azimuth.  Turn your altitude and
@@ -1743,14 +1940,19 @@ the PiFinder solves again.
 .. image:: images/user_guide/polar_align_adjust_docs.png
 
 The top line summarises the measurement: the number of points used, the total sweep, and,
-for a three-point solve, a fit rating of ``ok``, ``mid``, or ``bad``.  A poor fit usually
-means something moved between captures that shouldn't have, so it's worth redoing.
+for a three-point solve, a fit rating of ``ok``, ``mid``, or ``bad``.  The rating is an
+estimate of the error in the result.  ``ok`` means less than 15 arcminutes, ``mid`` less than
+30, and ``bad`` 30 or more.  The rating uses the fit and the sweep together, so the same fit
+is worse after a smaller sweep.  A poor fit usually means something moved between captures
+that shouldn't have, for example a bump of the telescope.  Redo the measurement.
 
 Press and hold **SQUARE** to open the :ref:`user_guide:quick menu`, which gathers the
 advanced actions.  **STATS** opens a read-only detail view.  **REDO PT** drops just the
 last point so you can recapture it.  **Roll On/Off** switches between a full three-axis
 fit and an RA/Dec-only fit that ignores camera roll, which is useful after a camera flop.
-:ref:`user_guide:getting a good measurement` covers which fit suits each mount.
+:ref:`user_guide:getting a good measurement` covers which fit suits each mount.  During a
+turn and the capture after it, **REDO PT** keeps the points, and **Roll On/Off** changes only
+the fit after the last capture.
 
 .. image:: images/user_guide/polar_align_marking_menu_docs.png
 
@@ -1772,7 +1974,7 @@ most strongly in camera roll.  Wider sweeps are better in theory, but in practic
 spot is a moderate sweep taken close to the pole, which keeps the PiFinder's attitude nearly
 constant.
 
-On an equatorial mount:
+On an equatorial mount that you turn yourself, in the platform mode:
 
 - Point the declination axis so the telescope sits roughly 7–10° off the mount's polar axis.
   Measure from wherever that axis points now, not from where the true pole is.
@@ -1780,6 +1982,15 @@ On an equatorial mount:
   screen roughly vertical, and the first and last captures 15–22° either side of it.
 - Set Roll Off in the Quick Menu.  Flexure shows up most strongly in roll, so the fit is
   better without it.
+
+On an equatorial mount in the mount mode:
+
+- Point the telescope roughly 7–10° off the mount's polar axis, as above.  The GoTo start
+  (key **5**) does this for you.
+- The mount sweeps two turns of up to 30° each from your aim, so the first capture is one
+  end of the sweep and not the middle.
+- The fit starts with Roll On, as every measurement does.  Set Roll Off in the Quick Menu
+  for the fit without roll.
 
 On an equatorial platform:
 

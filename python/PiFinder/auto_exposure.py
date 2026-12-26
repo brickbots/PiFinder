@@ -211,7 +211,7 @@ class ExposureSNRController:
         logger.info(
             f"AutoExposure SNR: target_bg={target_background}, "
             f"range=[{min_background}, {max_background}] ADU, "
-            f"exp_range=[{min_exposure / 1000:.0f}, {max_exposure / 1000:.0f}]ms, "
+            f"exp_range=[{min_exposure/1000:.0f}, {max_exposure/1000:.0f}]ms, "
             f"adjustment={adjustment_factor}x"
         )
 
@@ -251,7 +251,7 @@ class ExposureSNRController:
         background = float(np.percentile(img_array, 10))
 
         logger.debug(
-            f"SNR AE: bg={background:.1f}, min={min_bg:.1f} ADU, exp={current_exposure / 1000:.0f}ms"
+            f"SNR AE: bg={background:.1f}, min={min_bg:.1f} ADU, exp={current_exposure/1000:.0f}ms"
         )
 
         # Determine adjustment
@@ -262,14 +262,14 @@ class ExposureSNRController:
             new_exposure = int(current_exposure * self.adjustment_factor)
             logger.info(
                 f"SNR AE: Background too low ({background:.1f} < {min_bg:.1f}), "
-                f"increasing exposure {current_exposure / 1000:.0f}ms → {new_exposure / 1000:.0f}ms"
+                f"increasing exposure {current_exposure/1000:.0f}ms → {new_exposure/1000:.0f}ms"
             )
         elif background > self.max_background:
             # Too bright - decrease exposure
             new_exposure = int(current_exposure / self.adjustment_factor)
             logger.info(
                 f"SNR AE: Background too high ({background:.1f} > {self.max_background}), "
-                f"decreasing exposure {current_exposure / 1000:.0f}ms → {new_exposure / 1000:.0f}ms"
+                f"decreasing exposure {current_exposure/1000:.0f}ms → {new_exposure/1000:.0f}ms"
             )
         else:
             # Background is in acceptable range
@@ -382,12 +382,14 @@ class ExposurePIDController:
         # Rate limiting: only when decreasing (too many stars)
         # When increasing (too few stars), respond immediately for faster recovery
         if error < 0:  # Too many stars, going down
-            current_time = time.time()
-            time_since_last = current_time - self._last_adjustment_time
-            if time_since_last < self.update_interval:
+            current_time = time.monotonic()
+            if (
+                self._last_adjustment_time > 0
+                and current_time - self._last_adjustment_time < self.update_interval
+            ):
                 return None  # Skip debug log for performance
         else:
-            current_time = time.time()  # Only get time when needed
+            current_time = time.monotonic()  # Only get time when needed
 
         # Select gains: conservative when decreasing, aggressive when increasing
         kp, ki, kd = self.gains_decrease if error < 0 else self.gains_increase

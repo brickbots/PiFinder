@@ -4,6 +4,12 @@
 <div class="row valign-wrapper" style="margin: 0px;">
   <div class="col s12">
         <h5 class="grey-text">{{ _('Network Settings') }}</h5>
+        {% if error_message %}
+        <p class="red-text" id="network_error">{{ error_message }}</p>
+        {% endif %}
+        {% if status_message %}
+        <p class="green-text">{{ status_message }}</p>
+        {% endif %}
   </div>
 </div>
 <div class="card grey darken-2">
@@ -26,6 +32,33 @@
         </div>
         <div class="row">
             <div class="input-field col s12">
+                <input id="ap_password" type="text" name="ap_password" autocomplete="off" maxlength="63" class="validate" pattern=".{8,63}">
+                <label for="ap_password">{{ _('New AP Password') }}</label>
+                <span class="helper-text" data-error="{{ _('Too Short') }}">
+                {% if net.get_ap_passphrase() is none %}
+                    {{ _('The access point has no password. Enter one to protect it.') }}
+                {% else %}
+                    {{ _('Leave this empty to keep the password. Start > Connect WiFi on the PiFinder shows it.') }}
+                {% endif %}
+                </span>
+            </div>
+        </div>
+        <div class="row">
+            <div class="input-field col s12">
+                {% set current_country = net.get_wifi_country() %}
+                <select name="wifi_country" id="wifi_country">
+                    {% if not current_country %}
+                    <option value="" selected>{{ _('Not set') }}</option>
+                    {% endif %}
+                    {% for code, country in countries %}
+                    <option value="{{ code }}" {% if current_country == code %}selected{% endif %}>{{ country }}</option>
+                    {% endfor %}
+                </select>
+                <label>{{ _('WiFi Country') }}</label>
+            </div>
+        </div>
+        <div class="row">
+            <div class="input-field col s12">
                 <input value="{{ net.get_host_name() }}" id="host_name" type="text" name="host_name">
                 <label for="host_name">{{ _('Host Name') }}</label>
             </div>
@@ -33,17 +66,7 @@
     </form>
   </div>
   <div class="card-action">
-    <a href="#modal_restart" class="btn modal-trigger">{{ _('Update and Restart') }}</a>
-  </div>
-</div>
-<div id="modal_restart" class="modal">
-  <div class="modal-content">
-    <h4>{{ _('Save and Restart') }}</h4>
-    <p>{{ _('This will update the network settings and restart the PiFinder. You may have to adjust your network settings to re-connect. Are you sure?') }}</p>
-  </div>
-  <div class="modal-footer">
-    <a href="#" onClick="document.getElementById('network_form').submit();" class="modal-close btn-flat">{{ _('Do It') }}</a>
-    <a href="#!" class="modal-close btn-flat">{{ _('Cancel') }}</a>
+    <a href="#" onClick="document.getElementById('network_form').submit(); return false;" class="btn">{{ _('Update') }}</a>
   </div>
 </div>
 <div class="row valign-wrapper" style="margin: 0px;">
@@ -63,9 +86,33 @@
       <tr class="grey-text text-lighten-1">
         <td> 
         <form class="col s12" action="/network/add" method="post" id="new_network_form">
+          <div class="row" id="seen_networks">
+            <div class="col s12">
+            {% if scan and scan.networks %}
+              <p>{{ _('Networks that the PiFinder sees. Select one, then enter its password.') }}
+                <span class="grey-text">{{ _('Last scan: {minutes} min ago').format(minutes=scan_minutes) }}</span></p>
+              <div class="collection" style="border: none;">
+              {% for seen in scan.networks %}
+                <a href="#!" class="collection-item grey darken-1 white-text seen-network"
+                   data-ssid="{{ seen.ssid }}" data-ssid-hex="{{ seen.ssid_hex }}" data-password="{{ 1 if seen.password else 0 }}">
+                  {{ seen.ssid }}
+                  {% if seen.ssid_hex in saved_ssid_hex %}<span class="grey-text text-lighten-2">({{ _('Saved') }})</span>{% endif %}
+                  <span class="secondary-content white-text">
+                    {% if seen.password %}<i class="material-icons tiny">lock</i>{% endif %}
+                    {{ seen.signal }}%
+                  </span>
+                </a>
+              {% endfor %}
+              </div>
+            {% else %}
+              <p class="grey-text">{{ _('The PiFinder has not seen any networks yet. Enter the name of your network.') }}</p>
+            {% endif %}
+            </div>
+          </div>
           <div class="row">
             <div class="input-field col s12">
-              <input placeholder="SSID" id="ssid" type="text" name="ssid">
+              <input placeholder="SSID" id="ssid" type="text" name="ssid" value="{{ new_ssid or '' }}">
+              <input id="ssid_hex" type="hidden" name="ssid_hex" value="{{ new_ssid_hex or '' }}">
               <label for="ssid">{{ _('Name') }}</label>
             </div>
           </div>
@@ -79,15 +126,17 @@
           <div class="row">
             <div class="input-field col s12">
               <a href="#" class="btn modal-trigger" onClick="document.getElementById('new_network_form').submit();">{{ _('Save') }}</a>
+              {% if wifi_networks %}
               &nbsp;
               <a href="/network" class="btn modal-trigger">{{ _('Cancel') }}</a>
+              {% endif %}
             </div>
           </div>
         </form>
         </td>
       </tr>
 {% endif %}
-{% for network in net.get_wifi_networks() %}
+{% for network in wifi_networks %}
   {% include 'network_item.html' %}
 {% endfor %}
    </table>
@@ -105,5 +154,26 @@ document.addEventListener('DOMContentLoaded', function() {
     var elems = document.querySelectorAll('.modal');
         var instances = M.Modal.init(elems);
           });
+
+// A network from the scan list fills the name. A password network then
+// needs its password. An open network needs none.
+document.querySelectorAll('.seen-network').forEach(function(item) {
+  item.addEventListener('click', function(event) {
+    event.preventDefault();
+    var ssid = document.getElementById('ssid');
+    var password = document.getElementById('password');
+    if (ssid.value !== item.dataset.ssid || item.dataset.password !== '1') {
+      password.value = '';
+    }
+    ssid.value = item.dataset.ssid;
+    // The bytes of the name. The server uses them while the name field
+    // still shows this network.
+    document.getElementById('ssid_hex').value = item.dataset.ssidHex;
+    if (item.dataset.password === '1') {
+      password.focus();
+    }
+    M.updateTextFields();
+  });
+});
 </script>
 {% endblock %}

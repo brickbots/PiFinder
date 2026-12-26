@@ -8,15 +8,17 @@ This module contains the base UIModule class
 import time
 import uuid
 from itertools import cycle
-from typing import Type, Union
+from typing import Union
 
 from PIL import Image, ImageDraw
-from PiFinder import utils
-from PiFinder.image_util import make_red
 from PiFinder.displays import DisplayBase
 from PiFinder.config import Config
+from PiFinder.ui.help import help_screens
 from PiFinder.ui.marking_menus import MarkingMenu
+from PiFinder.ui.ui_utils import wrap_words_to_width
 from PiFinder.catalogs import Catalogs
+from PiFinder.state import initial_snapshot
+from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.types.hardware import ChargeStatus
 from typing import Any, TYPE_CHECKING
 
@@ -33,30 +35,53 @@ if TYPE_CHECKING:
 GPS_ANIM_RATE = 128
 
 
+class FrameRate:
+    """
+    Frames per second of the whole UI. One instance is shared by all
+    screens, so the rate stays correct when the menu changes screen.
+    """
+
+    def __init__(self):
+        self.fps = 0
+        # Show the rate in the title bar in place of the screen title.
+        self.visible = False
+        self._count = 0
+        self._window_start = time.monotonic()
+
+    def tick(self) -> None:
+        """Counts one frame sent to the display."""
+        self._count += 1
+        now = time.monotonic()
+        elapsed = now - self._window_start
+        if elapsed >= 1.0:
+            self.fps = round(self._count / elapsed)
+            self._count = 0
+            self._window_start = now
+
+
 class RotatingInfoDisplay:
     """Alternates between constellation and SQM with cross-fade animation."""
 
-    def __init__(self, shared_state, interval=3.0, fade_speed=0.15):
-        self.shared_state = shared_state
+    def __init__(self, interval=3.0, fade_speed=0.15):
         self.interval = interval
         self.fade_speed = fade_speed
         self.show_sqm = False
-        self.last_switch = time.time()
+        self.last_switch = time.monotonic()
         self.progress = 1.0  # 1.0 = stable, <1.0 = transitioning
 
-    def _get_text(self, use_sqm):
+    @staticmethod
+    def _get_text(state, use_sqm):
         if use_sqm:
-            sqm = self.shared_state.sqm()
+            sqm = state.sqm()
             if sqm and sqm.last_update is not None:
                 return f"{sqm.value:.1f}"
             return "---"
-        else:
-            sol = self.shared_state.solution()
-            return sol.constellation if sol and sol.constellation else "---"
+        sol = state.solution()
+        return sol.constellation if sol and sol.constellation else "---"
 
-    def update(self):
+    def update(self, state):
         """Update state, returns (current_text, previous_text, progress)."""
-        now = time.time()
+        now = time.monotonic()
         if now - self.last_switch >= self.interval:
             self.show_sqm = not self.show_sqm
             self.last_switch = now
@@ -64,14 +89,15 @@ class RotatingInfoDisplay:
         if self.progress < 1.0:
             self.progress = min(1.0, self.progress + self.fade_speed)
         return (
-            self._get_text(self.show_sqm),
-            self._get_text(not self.show_sqm),
+            self._get_text(state, self.show_sqm),
+            self._get_text(state, not self.show_sqm),
             self.progress,
         )
 
-    def draw(self, draw, x, y, font, colors, max_brightness=255, inverted=False):
-        """Draw with cross-fade animation. inverted=True for dark text on light bg."""
-        current, previous, progress = self.update()
+    def draw(self, state, draw, x, y, font, colors, max_brightness=255, inverted=False):
+        """Draw with cross-fade animation. inverted=True for dark text on light bg.
+        ``state`` is the frame's StateSnapshot."""
+        current, previous, progress = self.update(state)
         if progress < 1.0:
             fade_out = progress < 0.5
             t = progress * 2 if fade_out else (progress - 0.5) * 2
@@ -101,9 +127,14 @@ class RotatingInfoDisplay:
 class UIModule:
     __title__ = "BASE"
     __help_name__ = ""
+    # True for a screen with a password. The web interface shows the screen
+    # without a login, and screenshots go to a guest share, so both get
+    # private_notice() instead (ADR 0055).
+    private_screen = False
     __uuid__ = str(uuid.uuid1()).split("-")[0]
     _config_options: dict
     _CAM_ICON = ""
+    _CAM_ICON_HOLLOW = ""
     _IMU_ICON = ""
     _GPS_ICON = "󰤉"
     _LEFT_ARROW = ""
@@ -113,6 +144,8 @@ class UIModule:
     _CHECKMARK = ""
     _SQUARE_ = "󰝤"
     _ARROWS_ = ""
+    # A menu line that acts at once.
+    _ACTION = "\uf0e7"
     _PLUS_ = "󰐕"
     _MINUS_ = "󰍴"
     _PLUSMINUS_ = "󰐕/󰍴"
@@ -132,10 +165,20 @@ class UIModule:
     keep_awake = False
     _display_mode_list: Union[list[None], list[str]] = [None]  # List of display modes
     marking_menu: Union[None, MarkingMenu] = None
+    # Counted by the menu manager for each frame it sends to the display.
+    frame_rate = FrameRate()
+    # Time until which a message popup covers the screen. Only the UI
+    # process shows messages, so a class attribute replaces a shared-state
+    # read on every frame.
+    message_until = 0.0
+    # The shared state for the current frame. The main loop reads it once
+    # per frame (StateReader.read); screens read state from here and write
+    # it through self.shared_state setters.
+    snapshot: StateSnapshot = initial_snapshot()
 
     def __init__(
         self,
-        display_class: Type[DisplayBase],
+        display_class: DisplayBase,
         camera_image,
         shared_state,
         command_queues,
@@ -174,16 +217,11 @@ class UIModule:
 
         self.config_object: Config = config_object
 
-        # FPS
-        self.fps = 0
-        self.frame_count = 0
-        self.last_fps_sample_time = time.time()
-
         # anim timer stuff
-        self.last_update_time = time.time()
+        self.last_update_time = time.monotonic()
 
         # Rotating info: alternates between constellation and SQM value
-        self._rotating_display = RotatingInfoDisplay(self.shared_state)
+        self._rotating_display = RotatingInfoDisplay()
 
     def active(self):
         """
@@ -199,56 +237,23 @@ class UIModule:
         """
         pass
 
+    def help_name(self) -> str:
+        """The help to show now: ``__help_name__``. A module whose help
+        depends on its display mode overrides this."""
+        return self.__help_name__
+
     def help(self) -> Union[None, list[Image.Image]]:
         """
-        Called when help is selected from the
-        marking menu.  Should render the
-        help screens as a list of images to be displayed
-        up/down arrow will scroll through images
+        Called when help is selected from the marking menu. Returns the
+        help screens of ``help_name()`` (a key of ``help.content.HELP``)
+        drawn for this display, or None if the module has no help. UP/DOWN
+        page through them.
         """
-        if self.__help_name__ == "":
+        name = self.help_name()
+        if name == "":
             return None
-
-        help_image_list = []
-        help_image_path = utils.pifinder_dir / "help" / self.__help_name__
-        for i in range(1, 10):
-            try:
-                help_image = Image.open(help_image_path / f"{i}.png")
-            except FileNotFoundError:
-                break
-
-            # help_image_list.append(
-            #    convert_image_to_mode(help_image, self.colors.mode)
-            # )
-
-            red_help_image = make_red(help_image, self.colors)
-
-            # Help PNGs are authored at 128x128, but luma requires every
-            # displayed image to match the device resolution. Normalise each
-            # frame onto a black resX x resY canvas (centred) so it renders on
-            # any panel; scale down first if a frame is larger than the display
-            # so it always fits. Derived from the display, not special-cased to
-            # 176.
-            res = (self.display_class.resX, self.display_class.resY)
-            if red_help_image.size != res:
-                if red_help_image.width > res[0] or red_help_image.height > res[1]:
-                    red_help_image = red_help_image.copy()
-                    red_help_image.thumbnail(res)
-                frame = Image.new("RGB", res, self.colors.get(0))
-                frame.paste(
-                    red_help_image,
-                    (
-                        (res[0] - red_help_image.width) // 2,
-                        (res[1] - red_help_image.height) // 2,
-                    ),
-                )
-                red_help_image = frame
-
-            help_image_list.append(red_help_image)
-
-        if help_image_list == []:
-            return None
-        return help_image_list
+        lang = self.config_object.get_option("language", "en")
+        return help_screens(name, self.display_class, lang)
 
     def update(self, force=False) -> None:
         """
@@ -304,16 +309,42 @@ class UIModule:
             fill=self.colors.get(255),
         )
 
-    def message(self, message, timeout: float = 2, size=None):
+    def private_notice(self) -> Image.Image:
+        """The image that replaces a private screen outside the PiFinder."""
+        image = Image.new("RGB", self.display_class.resolution)
+        draw = ImageDraw.Draw(image)
+        font = self.fonts.bold
+        # TRANSLATORS: replaces a screen with a password in the web interface.
+        # Keep each line short.
+        lines = _("Private screen\nLook at the\nPiFinder").split("\n")
+        y = (image.height - len(lines) * (font.height + 2)) // 2
+        for line in lines:
+            x = max(0, (image.width - font.font.getbbox(line)[2]) // 2)
+            draw.text((x, y), line, font=font.font, fill=self.colors.get(255))
+            y += font.height + 2
+        return image.convert(self.display_class.device.mode)
+
+    def message(self, message, timeout: float = 2, size=None, private: bool = False):
         """
         Creates a box with text in the center of the screen.
-        Waits timeout in seconds
+        Waits timeout in seconds. A line that is wider than the box goes on
+        to the next line at a space, or inside a word that is wider than the
+        box. The default box grows to hold all lines.
         """
+        font = self.fonts.bold.font
+        box_w = self.display_class.resX - 10 if size is None else size[2] - size[0]
+        # 4 px of air at each side of the text.
+        text_w = box_w - 8
+        lines = []
+        for line in message.split("\n"):
+            lines.extend(wrap_words_to_width(line, font.getlength, text_w) or [""])
+        message = "\n".join(lines)
         if size is None:
             # Centre the popup box on the screen, deriving from the display
             # resolution (was hardcoded to 128: (5, 44, 123, 84)).
-            box_w = self.display_class.resX - 10
             box_h = round(self.display_class.resY * 40 / 128)
+            text_h = self.draw.multiline_textbbox((0, 0), message, font=font)[3]
+            box_h = max(box_h, text_h + 10)
             x0 = 5
             y0 = (self.display_class.resY - box_h) // 2
             size = (x0, y0, x0 + box_w, y0 + box_h)
@@ -327,7 +358,13 @@ class UIModule:
         self.draw.rectangle(size, fill=self.colors.get(0), outline=self.colors.get(128))
 
         line_length = int((size[2] - size[0]) / self.fonts.bold.width)
-        message = " " * int((line_length - len(message)) / 2) + message
+        pad = int((line_length - len(message)) / 2)
+        # Wide characters (Chinese) take more room than the font width: the
+        # padding stops at the right side of the box.
+        first_line = message.split("\n")[0]
+        while pad > 0 and font.getlength(" " * pad + first_line) > text_w:
+            pad -= 1
+        message = " " * max(pad, 0) + message
 
         self.draw.text(
             (size[0] + 4, size[1] + 5),
@@ -340,9 +377,12 @@ class UIModule:
 
         # Update shared state so web interface shows the popup message
         if self.shared_state:
-            self.shared_state.set_screen(screen_to_display)
+            if self.private_screen or private:
+                screen_to_display = self.private_notice()
+            self.publish_screen(self.shared_state, screen_to_display)
 
-        self.ui_state.set_message_timeout(timeout + time.time())
+        UIModule.message_until = timeout + time.monotonic()
+        self.ui_state.set_message_timeout(UIModule.message_until)
 
     def _battery_icon(self, battery) -> str:
         """Pick the title-bar battery glyph for a ``BatteryState``.
@@ -379,21 +419,37 @@ class UIModule:
             return self._BATT_80
         return self._BATT_FULL
 
+    # Bytes of the last frame sent to shared state (see publish_screen)
+    _published_frame: Union[None, bytes] = None
+
+    @classmethod
+    def publish_screen(cls, shared_state, image: Image.Image) -> None:
+        """
+        Sends a frame to shared state for the web API, only when it differs
+        from the last frame sent. Each send pickles the image and is a round
+        trip to the shared-state process. All UI code sends frames through
+        here, so the comparison always holds the frame the API serves.
+        """
+        frame = image.tobytes()
+        if frame != cls._published_frame:
+            shared_state.set_screen(image)
+            UIModule._published_frame = frame
+
     def _draw_battery_icon(self, fg) -> bool:
         """Draw the battery indicator to the left of the GPS/solver icons.
 
         Only rendered on battery-enabled hardware once a real reading exists;
-        ``shared_state.battery()`` is ``None`` both on non-battery boards and in
+        ``snapshot.battery()`` is ``None`` both on non-battery boards and in
         the brief window before the monitor's first sample, so we show nothing
         rather than a fake level.
 
         returns True if the battery indicator was drawn (has battery)
                 False if no battery hardware
         """
-        hardware = self.shared_state.hardware()
+        hardware = self.snapshot.hardware()
         if not (hardware and hardware.has_bq25895):
             return False
-        battery = self.shared_state.battery()
+        battery = self.snapshot.battery()
         if battery is None:
             return False
 
@@ -418,6 +474,7 @@ class UIModule:
     def _draw_titlebar_rotating_info(self, x, y, fg):
         """Draw rotating constellation/SQM in title bar (dark text on gray bg)."""
         self._rotating_display.draw(
+            self.snapshot,
             self.draw,
             x,
             y,
@@ -435,7 +492,7 @@ class UIModule:
         """
 
         # Don't redraw screen if message popup is active
-        if time.time() < self.ui_state.message_timeout():
+        if time.monotonic() < UIModule.message_until:
             return None
 
         if title_bar:
@@ -450,7 +507,9 @@ class UIModule:
             # track titlebar_height across displays (was hardcoded for 128).
             title_y = max(0, (tb_height - self.fonts.bold.height) // 2)
             icon_y = (tb_height - self.fonts.icon_bold_large.height) // 2
-            title_text = str(self.fps) if self.ui_state.show_fps() else _(self.title)
+            title_text = (
+                str(self.frame_rate.fps) if self.frame_rate.visible else _(self.title)
+            )
             # Truncate so the title never runs under the right-side status icons.
             # They start at the GPS icon (~0.8*resX); leave a small gap. Derived
             # from the screen size + bold font, so it adapts to 128/176/320.
@@ -459,15 +518,15 @@ class UIModule:
             if len(title_text) > title_max_chars:
                 title_text = title_text[: title_max_chars - 1] + "…"
             self.draw.text((6, title_y), title_text, font=self.fonts.bold.font, fill=fg)
-            imu = self.shared_state.imu()
+            imu = self.snapshot.imu()
             moving = True if imu and imu.quat and imu.moving else False
 
             # GPS status
-            if self.shared_state.altaz_ready():
+            if self.snapshot.altaz_ready():
                 self._gps_brightness = 0
             else:
                 gps_anim = (
-                    int(GPS_ANIM_RATE * (time.time() - self.last_update_time)) + 1
+                    int(GPS_ANIM_RATE * (time.monotonic() - self.last_update_time)) + 1
                 )
                 self._gps_brightness += gps_anim
                 if self._gps_brightness > 64:
@@ -490,22 +549,33 @@ class UIModule:
                 self._unmoved = False
 
             if self.shared_state:
-                if self.shared_state.solve_state():
-                    solution = self.shared_state.solution()
+                if self.snapshot.solve_state():
+                    solution = self.snapshot.solution()
+                    if solution is None:
+                        return
                     cam_active = solution.is_camera_solve()
                     # a fresh cam solve sets unmoved to True
                     self._unmoved = True if cam_active else self._unmoved
                     if self._unmoved:
-                        time_since_cam_solve = time.time() - (
-                            solution.last_solve_success or 0.0
+                        time_since_cam_solve = max(
+                            0.0, time.time() - (solution.last_solve_success or 0.0)
                         )
                         var_fg = min(64, int(time_since_cam_solve / 3 * 64))
                     # self.draw.rectangle([115, 2, 125, 14], fill=bg)
 
                     if self._unmoved:
+                        # In test mode the camera feed is faked, and the sky
+                        # simulator makes the solves. Both show the hollow
+                        # (outline) camera icon as a subtle indicator rather
+                        # than a bright inverted box.
+                        is_test = (
+                            self.config_object.get_option("test_mode", False)
+                            or self.snapshot.sky_sim() is not None
+                        )
+                        icon_x = self.display_class.resX * 0.91
                         self.draw.text(
-                            (self.display_class.resX * 0.91, icon_y),
-                            self._CAM_ICON,
+                            (icon_x, icon_y),
+                            self._CAM_ICON_HOLLOW if is_test else self._CAM_ICON,
                             font=self.fonts.icon_bold_large.font,
                             fill=var_fg,
                         )
@@ -530,15 +600,7 @@ class UIModule:
                         fill=fg,
                     )
 
-        # FPS
-        self.frame_count += 1
-        if int(time.time()) - self.last_fps_sample_time > 0:
-            # flipped second
-            self.fps = self.frame_count
-            self.frame_count = 0
-            self.last_fps_sample_time = int(time.time())
-
-        self.last_update_time = time.time()
+        self.last_update_time = time.monotonic()
 
     # Marking menu items
     def cycle_display_mode(self):
@@ -550,6 +612,11 @@ class UIModule:
         self.display_mode = next(self._display_mode_cycle)
 
     def key_number(self, number):
+        pass
+
+    def key_long_number(self, number: int, held: bool = False) -> None:
+        """A long press of a number key. ``held``: the key is still down,
+        and arrow_hold_end comes at the release."""
         pass
 
     def key_plus(self):
@@ -569,6 +636,14 @@ class UIModule:
         pass
 
     def key_long_right(self):
+        pass
+
+    def arrow_hold(self, direction: str) -> None:
+        """An arrow is held down (keypad scanner). Most screens ignore it."""
+        pass
+
+    def arrow_hold_end(self) -> None:
+        """The held arrow, or the key of a held long press, was released."""
         pass
 
     def key_up(self):
@@ -597,3 +672,15 @@ class UIModule:
         first press raises the confirmation and a second press confirms.
         """
         self.jump_to_label("shutdown")
+
+
+class CurrentSnapshot:
+    """
+    Reads like the shared-state proxy, from the snapshot of the current frame
+    (``UIModule.snapshot``). For UI-process objects that keep a state object
+    for their whole life and only read it, such as the catalog filter and
+    Nearby.
+    """
+
+    def __getattr__(self, name):
+        return getattr(UIModule.snapshot, name)

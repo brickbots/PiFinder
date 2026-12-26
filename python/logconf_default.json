@@ -28,7 +28,8 @@
         // This is the main logging configuration
         //
         "": {
-            "level": "ERROR",
+            // WARNING: the warnings help when a user sends diagnostics.
+            "level": "WARNING",
             "handlers": ["console"]
             // The file handler is added automatically by code
         },

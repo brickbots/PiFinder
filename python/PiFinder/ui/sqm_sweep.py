@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from PiFinder.i18n import N_
 from PiFinder import utils
 from PiFinder.ui.base import UIModule
 
@@ -41,7 +42,7 @@ class UISQMSweep(UIModule):
     4. Save full metadata (SQM details, solve, noise floor estimator)
     """
 
-    __title__ = "SQM SWEEP"
+    __title__ = N_("SQM SWEEP")
     __help_name__ = ""
 
     def __init__(self, *args, **kwargs):
@@ -51,6 +52,8 @@ class UISQMSweep(UIModule):
         self.sqm_input = ""  # User input for SQM value
         self.sweep_started = False
         self.start_time = None
+        self.start_mono = None
+        self._existing_sweep_dirs: set[Path] = set()
         self.sweep_dir = None  # Track the actual sweep directory
         self.initial_file_count = None  # Files that existed before we started
         self.total_images = 20  # Expected number of images
@@ -178,6 +181,11 @@ class UISQMSweep(UIModule):
             # Start sweep
             self.sweep_started = True
             self.start_time = time.time()
+            self.start_mono = time.monotonic()
+            captures_dir = Path(utils.data_dir) / "captures"
+            self._existing_sweep_dirs = (
+                set(captures_dir.glob("sweep_*")) if captures_dir.exists() else set()
+            )
             # Send command with reference SQM
             cmd = (
                 f"capture_exp_sweep:{self.reference_sqm if self.reference_sqm else 0.0}"
@@ -225,7 +233,7 @@ class UISQMSweep(UIModule):
         )
 
         # Estimated time remaining based on actual progress
-        elapsed = int(time.time() - self.start_time)
+        elapsed = int(time.monotonic() - self.start_mono)
         if file_count > 0:
             avg_time_per_image = elapsed / file_count
             remaining = int(avg_time_per_image * (self.total_images - file_count))
@@ -248,26 +256,36 @@ class UISQMSweep(UIModule):
         # camera process that dies mid-sweep and never writes the file.
         if file_count >= self.total_images:
             metadata_ready = self._sweep_metadata_file() is not None
-            timed_out = time.time() - self.start_time > self.estimated_duration * 3
+            timed_out = time.monotonic() - self.start_mono > self.estimated_duration * 3
             if metadata_ready or timed_out:
                 self._add_detailed_metadata()
                 self.state = SweepState.COMPLETE
+
+    def _find_sweep_dir(self) -> Path | None:
+        """Locate the sweep directory created after this sweep started."""
+        captures_dir = Path(utils.data_dir) / "captures"
+        if not captures_dir.exists():
+            return None
+        all_dirs = list(captures_dir.glob("sweep_*"))
+        new_dirs = [d for d in all_dirs if d not in self._existing_sweep_dirs]
+        candidates = new_dirs or [
+            d
+            for d in all_dirs
+            if self.start_time is not None
+            and d.stat().st_ctime >= (self.start_time - 1)
+        ]
+        if not candidates:
+            return None
+        return max(candidates, key=lambda p: p.stat().st_ctime)
 
     def _sweep_metadata_file(self):
         """Path of this sweep's sweep_metadata.json once the camera process
         has written it, else None."""
         try:
-            captures_dir = Path(utils.data_dir) / "captures"
-            sweep_dirs = [
-                d
-                for d in captures_dir.glob("sweep_*")
-                if d.stat().st_ctime >= (self.start_time - 1)
-            ]
-            if not sweep_dirs:
+            sweep_dir = self._find_sweep_dir()
+            if sweep_dir is None:
                 return None
-            metadata_file = (
-                max(sweep_dirs, key=lambda p: p.stat().st_ctime) / "sweep_metadata.json"
-            )
+            metadata_file = sweep_dir / "sweep_metadata.json"
             return metadata_file if metadata_file.exists() else None
         except OSError:
             return None
@@ -275,22 +293,9 @@ class UISQMSweep(UIModule):
     def _get_sweep_files_since_start(self):
         """Count PNG files in sweep directory created after we started"""
         try:
-            captures_dir = Path(utils.data_dir) / "captures"
-            if not captures_dir.exists():
+            most_recent_sweep = self._find_sweep_dir()
+            if most_recent_sweep is None:
                 return 0
-
-            # Find sweep directories created after we started (with tolerance)
-            sweep_dirs = []
-            for sweep_dir in captures_dir.glob("sweep_*"):
-                # Check if directory was created after we started (minus 1 second tolerance)
-                if sweep_dir.stat().st_ctime >= (self.start_time - 1):
-                    sweep_dirs.append(sweep_dir)
-
-            if not sweep_dirs:
-                return 0
-
-            # Use the most recent one (should be ours)
-            most_recent_sweep = max(sweep_dirs, key=lambda p: p.stat().st_ctime)
 
             # Count processed PNG files (the ones we care about for progress)
             png_files = list(most_recent_sweep.glob("*_processed.png"))
@@ -305,17 +310,11 @@ class UISQMSweep(UIModule):
             from PiFinder.sqm.noise_floor import NoiseFloorEstimator
 
             # Find the sweep directory
-            captures_dir = Path(utils.data_dir) / "captures"
-            sweep_dirs = [
-                d
-                for d in captures_dir.glob("sweep_*")
-                if d.stat().st_ctime >= (self.start_time - 1)
-            ]
-            if not sweep_dirs:
+            sweep_dir = self._find_sweep_dir()
+            if sweep_dir is None:
                 logger.warning("No sweep directory found for metadata update")
                 return
 
-            sweep_dir = max(sweep_dirs, key=lambda p: p.stat().st_ctime)
             metadata_file = sweep_dir / "sweep_metadata.json"
 
             if not metadata_file.exists():
