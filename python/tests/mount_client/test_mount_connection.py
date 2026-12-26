@@ -719,9 +719,9 @@ def test_mount_uses_the_rate_signs_of_its_pier_side():
     assert mount.rate_signs.dec.sign == 1.0
 
 
-def test_a_held_arrow_makes_one_step_on_an_alt_az_mount():
+def test_a_held_arrow_makes_one_step_on_an_alt_az_mount_without_a_location():
     """INDI moves an alt-az mount with the motion switches in altitude and
-    azimuth, not in sky directions."""
+    azimuth. These directions need a location and a time."""
     mount = _mount(MotionClient(MOTION_DRIVER), "wifi")
     mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "wifi")
     mount.start_motion = Mock(return_value=True)
@@ -744,9 +744,9 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
         {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
     )
     mount = _mount(client, "usb")
-    assert not mount.continuous_motion()
+    assert mount.is_altaz()
     client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
-    assert mount.continuous_motion()
+    assert not mount.is_altaz()
 
 
 @pytest.mark.parametrize(
@@ -760,7 +760,8 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
 def test_each_alt_az_sign_counts_for_the_rotation_and_the_held_arrow(props, label):
     """The RA rotation (is_altaz) and the held arrow (continuous_motion)
     use one alt-az check: the INDI mount type, the OnStep mount type, or
-    the model label."""
+    the model label. The mount has no location here, so a held arrow of an
+    alt-az mount makes one step."""
     mount = _mount(MotionClient({**MOTION_DRIVER, **props}), "usb")
     mount.settings = MountSettings(True, label, "usb")
     assert mount.is_altaz()
@@ -1826,7 +1827,7 @@ def test_a_mount_without_slew_rates_keeps_the_rate():
     assert mount.mount_status().slew_rate == ""
 
 
-def test_an_alt_az_mount_shows_no_rate():
+def test_an_alt_az_mount_without_a_location_shows_no_rate():
     """A held arrow makes steps there: no slew rate."""
     client = MotionClient(
         {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}

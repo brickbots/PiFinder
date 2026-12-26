@@ -31,6 +31,7 @@ from PiFinder.location_log import log_position
 
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import learning_model
+from PiFinder.mount_client import motion_signs
 from PiFinder.mount_client import mount_model
 from PiFinder.mount_client import pointing_model
 
@@ -47,6 +48,11 @@ from PiFinder.mount_client.known_port import (
     KnownPort,
     KnownPortStore,
     identify,
+)
+from PiFinder.mount_client.motion_signs import (
+    MotionSigns,
+    axis_directions,
+    axis_offset,
 )
 from PiFinder.mount_client.port_search import PortSearch
 from PiFinder.mount_client.rate_signs import (
@@ -114,6 +120,12 @@ GOTO_END_TOLERANCE_DEG = 1.0
 SLEW_TIMEOUT_S = 300.0
 # A direction part above this (about 22.5° off the axis) moves that axis.
 MOTION_AXIS_THRESHOLD = 0.38
+# A continuous move of an alt-az mount shows its direction after this
+# distance, plus twice the rate of the sky for a mount that does not track.
+MOTION_CLEAR_DEG = 0.02
+MOTION_DRIFT_DEG_S = 2 * 15.04 / 3600
+# An axis can still turn from an earlier move for this time.
+MOTION_SETTLE_S = 2.0
 # The firmware property of the OnStep and LX200 drivers.
 FIRMWARE_INFO = "Firmware Info"
 # TELESCOPE_MOUNT_TYPE elements of an equatorial mount.
@@ -138,6 +150,9 @@ PORT_BUSY_WAIT_S = 120.0
 # The driver needs about 3 s for a busy reply (three opens, 1 s apart),
 # so a CONNECT goes to the driver about every 8 s.
 PORT_BUSY_RETRY_S = 5.0
+# Time for the mount to report the position of a zero point sync. The drivers
+# read the position each second.
+ZERO_SYNC_WAIT_S = 3.0
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of some LX200 drivers.
 ALTAZ_SWITCHES = (
@@ -188,6 +203,30 @@ RATE_CHECK_MIN_DEG_S = 0.002
 # A position report older than this is the start of a sign check at the
 # time of the check, not at the time of the report.
 RATE_SAMPLE_MAX_AGE_S = 1.0
+
+
+@dataclass
+class AxisMotion:
+    """A running continuous move of an alt-az mount."""
+
+    # The request of start_motion.
+    north: float
+    east: float
+    rate: Optional[float]
+    # The directions of the axes: -1, 0 or 1.
+    alt: int
+    az: int
+    # The time.time() from which a position report shows this move only.
+    settled: float
+    # The position and the time at the start of the measurement.
+    start: Optional[tuple[tuple[float, float], float]] = None
+
+
+def _axis_motion_sign(moved_deg: float, clear_deg: float) -> int:
+    """1 or -1 for the direction of a motion of at least clear_deg, else 0."""
+    if abs(moved_deg) < clear_deg:
+        return 0
+    return 1 if moved_deg > 0 else -1
 
 
 def _motion_sign(moved_deg_s: float, requested_deg_s: float) -> int:
@@ -361,6 +400,7 @@ class MountControlIndi(MountControlBase):
         settings: MountSettings,
         load_settings: Optional[Callable[[], MountSettings]] = None,
         rate_sign_store: Optional[RateSignStore] = None,
+        motion_sign_store: Optional[RateSignStore] = None,
         known_port_store: Optional[KnownPortStore] = None,
         model_store: Optional[learning_model.ModelStore] = None,
         indi_host: str = "localhost",
@@ -417,6 +457,10 @@ class MountControlIndi(MountControlBase):
         # The signs of the custom track rates of this driver, for each pier
         # side (set_track_rates, adjust_mount_drift_rates).
         self.rate_signs = RateSigns(rate_sign_store)
+        # The signs of the motion switches of an alt-az mount, and its
+        # running continuous move (start_motion, check_motion_direction).
+        self.motion_signs = MotionSigns(motion_sign_store)
+        self._axis_motion: Optional[AxisMotion] = None
         # The USB device of the mount from the last good connect.
         self.known_ports = known_port_store or KnownPortStore()
         self.port_search = PortSearch()
@@ -605,11 +649,20 @@ class MountControlIndi(MountControlBase):
             return
         if event not in ("def", "set"):
             return
+        position = self._position_in(prop)
+        if position is not None:
+            self._mount_current_position(*position, prop.state)
+
+    @staticmethod
+    def _position_in(prop: Optional[IndiProperty]) -> Optional[tuple[float, float]]:
+        """The RA and Dec (JNow degrees) of the position property."""
+        if prop is None:
+            return None
         ra_hours = prop.elements.get("RA")
         dec_deg = prop.elements.get("DEC")
         if not isinstance(ra_hours, float) or not isinstance(dec_deg, float):
-            return
-        self._mount_current_position(ra_hours * 15.0, dec_deg, prop.state)
+            return None
+        return ra_hours * 15.0, dec_deg
 
     def _mount_current_position(
         self, ra_deg: float, dec_deg: float, state: str = "Ok"
@@ -1028,6 +1081,7 @@ class MountControlIndi(MountControlBase):
         self._connection_lost = False
         logger.info("Telescope device: %s", self.device)
         self.rate_signs.load(self.settings.model)
+        self.motion_signs.load(self.settings.model)
 
         if not self._switch_on("CONNECTION", "CONNECT") and not self._connect_driver():
             return False
@@ -1111,6 +1165,30 @@ class MountControlIndi(MountControlBase):
 
     def pointing_model_enabled(self) -> bool:
         return self.settings.pointing_model == MODEL_PIFINDER
+
+    def sync_zero_points(self, ra_deg: float, dec_deg: float) -> bool:
+        device = self.device
+        if self._alignment_open or device is None:
+            return False
+
+        def reported() -> Optional[tuple[float, float]]:
+            return self._position_in(self.client.get_property(device, POSITION))
+
+        def taken() -> bool:
+            now = reported()
+            return now is not None and angular_distance(*now, ra_deg, dec_deg) < near
+
+        before = reported()
+        if before is None:
+            return False
+        near = angular_distance(*before, ra_deg, dec_deg) / 2.0
+        if not self.sync_mount(ra_deg, dec_deg):
+            return False
+        if self.client.wait_for(taken, ZERO_SYNC_WAIT_S):
+            return True
+        # sync_mount sets the position of the sync before the mount reports it.
+        self.current_ra, self.current_dec = reported() or before
+        return False
 
     def model_build_fault(self) -> str:
         if self.settings.pointing_model != MODEL_MOUNT:
@@ -1675,9 +1753,12 @@ class MountControlIndi(MountControlBase):
         self._last_drift = (last_ra, last_ra_se, last_dec, last_dec_se)
 
     def _has_custom_tracking(self) -> bool:
-        """The driver has the TRACK_CUSTOM track mode."""
+        """The driver has the TRACK_CUSTOM track mode, and it works. The OnStep
+        driver has the mode, but the commands that it sends set the guide rate
+        and do not change the tracking."""
         return (
             self.device is not None
+            and self.client.get_property(self.device, ONSTEP_TYPE_TEXT[0]) is None
             and self.client.get_value(
                 self.device, "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"
             )
@@ -2127,7 +2208,7 @@ class MountControlIndi(MountControlBase):
 
     def held_slew_rate(self) -> str:
         """The label of held_rate_element. Empty when a held arrow makes
-        steps (an alt-az mount) or the driver has no slew rates."""
+        steps (see continuous_motion) or the driver has no slew rates."""
         element = self.held_rate_element()
         if element is None or self.device is None or not self.continuous_motion():
             return ""
@@ -2141,12 +2222,21 @@ class MountControlIndi(MountControlBase):
         fastest: bool = False,
     ) -> bool:
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
-        moves both axes. rate (0 to 1) selects from the driver's slew rates,
+        moves both axes. The switches move an alt-az mount in altitude and
+        azimuth, so the sky direction becomes axis directions there
+        (_altaz_motion). rate (0 to 1) selects from the driver's slew rates,
         slowest to fastest; None selects the rate of the step
         (held_rate_element). fastest selects the fastest rate and keeps the
         rate from before for restore_slew_rate."""
         if self.device is None:
             return False
+        self._axis_motion = None
+        ns, we = north, east
+        if self.is_altaz():
+            self._axis_motion = self._altaz_motion(north, east, rate)
+            if self._axis_motion is None:
+                return False
+            ns, we = self._altaz_switches(self._axis_motion)
         self._reset_tracking_rate()
         names = self.available_slew_rates
         element: Optional[str] = None
@@ -2163,11 +2253,11 @@ class MountControlIndi(MountControlBase):
         if element is not None:
             self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
-        if abs(north) > MOTION_AXIS_THRESHOLD:
-            element = "MOTION_NORTH" if north > 0 else "MOTION_SOUTH"
+        if abs(ns) > MOTION_AXIS_THRESHOLD:
+            element = "MOTION_NORTH" if ns > 0 else "MOTION_SOUTH"
             moved = self._set_switch("TELESCOPE_MOTION_NS", element) or moved
-        if abs(east) > MOTION_AXIS_THRESHOLD:
-            element = "MOTION_EAST" if east > 0 else "MOTION_WEST"
+        if abs(we) > MOTION_AXIS_THRESHOLD:
+            element = "MOTION_EAST" if we > 0 else "MOTION_WEST"
             moved = self._set_switch("TELESCOPE_MOTION_WE", element) or moved
         logger.info("Continuous move N %+.2f E %+.2f: %s", north, east, moved)
         return moved
@@ -2179,9 +2269,79 @@ class MountControlIndi(MountControlBase):
 
     def continuous_motion(self) -> bool:
         """INDI drivers move an alt-az mount with TELESCOPE_MOTION_NS/WE in
-        altitude and azimuth, not in sky directions, so a held arrow makes
-        one step there."""
-        return not self.is_altaz()
+        altitude and azimuth. The axis directions of a sky direction need a
+        location, a time and a mount position."""
+        return not self.is_altaz() or (
+            self._mount_position() is not None and self._mount_frame() is not None
+        )
+
+    def _mount_position(self) -> Optional[tuple[float, float]]:
+        """The RA/Dec that the mount reports, without the pointing model."""
+        if self.current_ra is None or self.current_dec is None:
+            return None
+        return self.current_ra, self.current_dec
+
+    def _altaz_motion(
+        self, north: float, east: float, rate: Optional[float]
+    ) -> Optional[AxisMotion]:
+        """The axis directions of a move in the sky direction (north, east)
+        from the mount position, or None when they are not known."""
+        frame = self._mount_frame()
+        position = self._mount_position()
+        target = self.step_target(north, east, MOTION_CLEAR_DEG)
+        if frame is None or position is None or target is None:
+            return None
+        alt, az = axis_directions(frame, position, target)
+        if not alt and not az:
+            return None
+        now = time.time()
+        settled = self._last_motion + MOTION_SETTLE_S
+        start = (position, now) if now >= settled else None
+        return AxisMotion(north, east, rate, alt, az, settled, start)
+
+    def _altaz_switches(self, motion: AxisMotion) -> tuple[float, float]:
+        """The directions of the north and east switches for the move."""
+        return (
+            motion.alt * self.motion_signs.alt.sign,
+            motion.az * self.motion_signs.az.sign,
+        )
+
+    def check_motion_direction(self) -> None:
+        """Turn an axis of an alt-az mount that moves the wrong way.
+
+        The drivers do not agree on the directions of the motion switches
+        (see motion_signs.py). The motion is measured between two position
+        reports, in the frame of one moment, so the turn of the sky does not
+        count. A sign that turned starts the move again."""
+        motion = self._axis_motion
+        if self._motion_started is None or motion is None:
+            self._axis_motion = None
+            return
+        position, reported = self._mount_position(), self.current_time
+        if position is None or reported < motion.settled:
+            return
+        if motion.start is None:
+            motion.start = (position, reported)
+            return
+        last_position, last_time = motion.start
+        frame = self._mount_frame()
+        if frame is None or position == last_position:
+            return
+        clear = MOTION_CLEAR_DEG + MOTION_DRIFT_DEG_S * max(0.0, reported - last_time)
+        alt, az = axis_offset(frame, last_position, position)
+        alt_motion = _axis_motion_sign(alt * motion.alt, clear)
+        az_motion = _axis_motion_sign(az * motion.az, clear)
+        if not alt_motion and not az_motion:
+            return
+        motion.start = (position, reported)
+        if not self.motion_signs.measure(alt_motion, az_motion):
+            return
+        logger.info("Continuous move goes the wrong way, turning it")
+        if not self.stop_motion() or not self.start_motion(
+            motion.north, motion.east, motion.rate
+        ):
+            self._stop_motion()
+            self.warn(_("Mount did not move!"))
 
     def mount_type(self) -> str:
         """ALTAZ for an alt-az mount (is_altaz), EQ_FORK when
@@ -2375,6 +2535,9 @@ def run(
         log_queue,
         settings_from_config(),
         rate_sign_store=RateSignStore(utils.data_dir / RATE_SIGNS_FILE_NAME),
+        motion_sign_store=RateSignStore(
+            utils.data_dir / motion_signs.FILE_NAME, keys=(motion_signs.STORE_KEY,)
+        ),
         known_port_store=KnownPortStore(utils.data_dir / KNOWN_PORT_FILE_NAME),
         model_store=learning_model.ModelStore(
             utils.data_dir / learning_model.FILE_NAME
