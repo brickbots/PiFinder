@@ -158,6 +158,7 @@ _COVERAGE_SKIP: dict[str, str] = {
         "notes-payload item_definition; not reachable from the menu tree "
         "and needs live update-channel state to construct."
     ),
+    "ListWrap": "The base class of the menus and the object page, not a screen.",
 }
 
 # Bound on the auto-sweep so a handler that keeps pushing modules

@@ -7684,6 +7684,16 @@ msgstr "昵称"
 msgid "No nickname"
 msgstr "无昵称"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to top"
+msgstr "再按：到开头"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to end"
+msgstr "再按：到末尾"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -7992,4 +8002,3 @@ msgstr "无昵称"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Network Setup"
 #~ msgstr "网络设置"
-

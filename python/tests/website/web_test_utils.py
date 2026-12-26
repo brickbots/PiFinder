@@ -60,7 +60,8 @@ def login_to_observations(driver):
 
 def press_keys(driver, keys):
     """
-    Helper function to press keys on remote UI
+    Helper function to press keys on remote UI. "^" moves the cursor of the
+    menu to its first item.
     """
     # Press each key in sequence
     for key_char in keys:
@@ -93,7 +94,9 @@ def press_keys(driver, keys):
             "W": "extra WAIT",
         }
 
-        if key_char in key_mapping:
+        if key_char == "^":
+            move_to_top(driver)
+        elif key_char in key_mapping:
             if key_char == "W":
                 time.sleep(1)
                 continue
@@ -167,20 +170,30 @@ def get_current_selection(driver) -> dict:
     return data
 
 
+def move_to_top(driver) -> None:
+    """
+    Press UP until the cursor of the menu is on the first item. A fixed number
+    of presses does not work: at the start of a list, two presses go to its end.
+    """
+    time.sleep(1)  # The keys before this one reach the UI process.
+    index = get_current_selection(driver).get("current_index", 0)
+    press_keys(driver, "U" * index)
+
+
 def navigate_to_root_menu(driver) -> dict:
     """
     Navigate to the top-level PiFinder menu, landing on the Objects item.
 
     Sends LONG+LEFT to reset the navigation stack to root (also exits any
-    active marking/context menu), then presses UP six times to reach the
-    Start item, then DOWN twice to land on Objects.
+    active marking/context menu), then moves to the Start item at the top, then
+    presses DOWN twice to land on Objects.
 
     Must be called while on the /remote page (i.e. after login_to_remote).
     Returns the /api/current-selection response dict.
     """
     return press_keys_and_validate(
         driver,
-        "ZLUUUUUUDD",
+        "ZL^DD",
         {
             "ui_type": "UITextMenu",
             "title": "PiFinder",
