@@ -82,3 +82,25 @@ def test_decimal_aperture_written_as_a_string_still_loads(config_dir):
 
     assert cfg.equipment.telescopes[0].aperture_mm == 279.5
     assert cfg.equipment.telescopes[0].name == "Deep Space"
+
+
+@pytest.mark.unit
+def test_corrupt_config_json_falls_back_to_defaults(config_dir, caplog):
+    (config_dir / "config.json").write_text("{truncated")
+
+    cfg = config.Config()
+
+    assert cfg.get_option("display_brightness") is not None
+    assert "Could not load config" in caplog.text
+
+
+@pytest.mark.unit
+def test_undecodable_locations_falls_back_to_empty(config_dir, caplog):
+    (config_dir / "config.json").write_text(
+        json.dumps({"locations": {"locations": [{"latitude": "bad"}]}})
+    )
+
+    cfg = config.Config()
+
+    assert cfg.locations.locations == []
+    assert "Could not load saved locations" in caplog.text

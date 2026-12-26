@@ -1,0 +1,582 @@
+"""Tests for the UI fuzzer (tools/ui_fuzz) and a short fuzz campaign.
+
+The unit tests drive the fuzzer with a fake target, so they are fast and
+exact. The integration test runs a seeded campaign against the real headless
+UI and fails on any finding that is not in KNOWN_FINDINGS.
+
+Run from python/ (catalog paths are relative to it):
+    pytest -m unit tests/test_ui_fuzz.py
+    pytest -m integration tests/test_ui_fuzz.py
+"""
+
+import logging
+import queue
+import time
+
+import pytest
+
+from PiFinder.types.positioning import AlignOnRaDec
+from PiFinder.ui import menu_structure
+from PiFinder.ui.base import UIModule
+from tools.ui_fuzz.coverage import BranchCoverage, Coverage, LineCoverage
+from tools.ui_fuzz.fuzzer import (
+    ENTRY_PHRASES,
+    SCREEN_PHRASES,
+    Fuzzer,
+    TestCase,
+    read_script,
+    write_findings,
+)
+from tools.ui_fuzz.harness import (
+    EVENTS,
+    INPUTS,
+    Failure,
+    RunResult,
+    Step,
+    UIHarness,
+    _AlignQueue,
+    _CameraQueue,
+)
+
+# Findings that the campaign may report until their bug is fixed. Each one
+# needs a reason. Remove the entry with the fix, so the campaign guards it.
+KNOWN_FINDINGS: dict[str, str] = {}
+
+# The shrunk key lists of fixed findings. Each must run without a failure,
+# so a fixed bug stays fixed. (keys, warm start, what the bug was)
+REGRESSION_CASES = [
+    (
+        ["DOWN", "DOWN", "DOWN", "RIGHT", "DOWN", "DOWN", "DOWN", "RIGHT"]
+        + ["POWER_BTN"],
+        False,
+        "Console singleton: the console of an earlier run opened the shutdown "
+        "menu on the menu manager of that run.",
+    ),
+    (
+        ["UP", "UP", "RIGHT", "DOWN", "RIGHT", "PLUS", "SQUARE", "LEFT"],
+        False,
+        "Align with no solve: an arrow key in align mode indexed "
+        "visible_stars while it was None.",
+    ),
+    (
+        ["DOWN", "DOWN", "RIGHT", "RIGHT", "DOWN", "DOWN", "DOWN", "RIGHT"]
+        + ["DOWN", "RIGHT", "POWER_BTN", "LNG_LEFT"],
+        False,
+        "Menu animation on: LNG_LEFT during a slide-in cut the stack to one "
+        "screen while update() still read stack[-2].",
+    ),
+    (
+        ["DOWN"] * 3
+        + ["RIGHT", "DOWN", "DOWN", "RIGHT", "DOWN", "RIGHT", "DOWN", "RIGHT"]
+        + ["DOWN", "RIGHT", "RIGHT"],
+        False,
+        "Load Location with no saved location: DOWN set the item index to "
+        "-1, and RIGHT twice indexed the empty list.",
+    ),
+    (
+        ["DOWN"] * 3
+        + ["RIGHT", "DOWN", "DOWN", "RIGHT", "DOWN", "DOWN", "RIGHT"]
+        + ["2", "3", "4", "5", "6", "RIGHT", "MINUS", "RIGHT", "RIGHT", "RIGHT"],
+        True,
+        "Set Time/Date: RIGHT on the last date box sent a year of three "
+        "digits to the date parser.",
+    ),
+    (
+        ["RIGHT", "RIGHT", "5", "DOWN", "DOWN", "DOWN", "RIGHT"] + ["DOWN"] * 7,
+        False,
+        "Object details: an object with a catalog size of 0 made "
+        "pydeepskylog log an error for the contrast reserve.",
+    ),
+    (
+        ["DOWN", "RIGHT", "LNG_SQUARE", "LEFT", "SQUARE", "SQUARE"]
+        + ["UP"] * 22
+        + ["SQUARE", "UP", "UP"],
+        True,
+        "SQM calibration: one update() waited 30 s for the plate solve of a "
+        "sky frame.",
+    ),
+]
+
+CAMPAIGN_SEED = 1
+# A run count, not a time: the same cases run on a slow and on a fast
+# computer. The menu walk uses about 2,050 of the runs.
+CAMPAIGN_RUNS = 3000
+# The campaign is split in this many parts, which pytest-xdist runs in
+# parallel. Each part walks the top menu and its share of the menus below
+# it, then fuzzes with its share of the runs.
+CAMPAIGN_SHARDS = 4
+
+
+class FakeTarget:
+    """Fails with an exception when the keys hold UP, UP, RIGHT in order
+    (other keys may come between). Each distinct key pressed is a "state".
+    A menu of two items gives the seeds."""
+
+    def __init__(self):
+        self.runs = 0
+
+    def run(self, keys, warm, force_checks=False):
+        self.runs += 1
+        result = RunResult(states={("root",)})
+        wanted = ["UP", "UP", "RIGHT"]
+        for step, key in enumerate(keys):
+            result.states.add(("root", key))
+            result.trace.append(Step("root", key, 0, ("root", key)))
+            if wanted and key == wanted[0]:
+                wanted.pop(0)
+                if not wanted:
+                    result.failure = Failure(
+                        kind="exception",
+                        signature="exception Fake",
+                        message="fake",
+                        step=step,
+                    )
+                    return result
+        # A menu of two items; the screen is named by the last key.
+        result.end_state = ("root", keys[-1] if keys else "root")
+        result.menu_targets = [["RIGHT"], ["DOWN", "RIGHT"]]
+        return result
+
+
+@pytest.mark.unit
+def test_minimize_finds_the_shortest_failing_keys():
+    target = FakeTarget()
+    fuzzer = Fuzzer(target, log=lambda text: None)
+    keys = ["DOWN", "UP", "LEFT", "5", "UP", "SQUARE", "RIGHT", "PLUS"]
+    failure = target.run(keys, warm=True).failure
+    small, small_failure = fuzzer.minimize(TestCase(keys, warm=True), failure)
+    assert small.keys == ["UP", "UP", "RIGHT"]
+    # The fake fails in both start states, so the minimizer drops "warm".
+    assert small.warm is False
+    assert small_failure.signature == "exception Fake"
+
+
+@pytest.mark.unit
+def test_mutations_use_known_keys_and_stay_bounded():
+    fuzzer = Fuzzer(FakeTarget(), seed=3, log=lambda text: None)
+    fuzzer.corpus = []
+    case = TestCase(["UP"] * 10)
+    for _ in range(500):
+        case = fuzzer.mutate(case)
+        assert set(case.keys) <= set(INPUTS)
+        assert len(case.keys) <= 300
+
+
+class ScreenTarget:
+    """One screen where only PLUS finds something new."""
+
+    def run(self, keys, warm, force_checks=False):
+        result = RunResult(states={("root",)}, end_screen="Screen")
+        for key in keys:
+            gain = 1 if key == "PLUS" else 0
+            result.new_coverage += gain
+            result.trace.append(Step("Screen", key, gain, ("root",)))
+        return result
+
+
+@pytest.mark.unit
+def test_keys_that_found_something_on_a_screen_come_more_often():
+    fuzzer = Fuzzer(ScreenTarget(), seed=0, log=lambda text: None)
+    for _ in range(50):
+        fuzzer.execute(TestCase(["PLUS", "UP", "DOWN", "RIGHT"]))
+    on_screen = fuzzer._random_keys(2000, "Screen")
+    anywhere = fuzzer._random_keys(2000)
+    assert on_screen.count("PLUS") > 2 * anywhere.count("PLUS")
+    assert 5 * on_screen.count("UP") < anywhere.count("UP")
+    # A screen with no results uses the plain weights.
+    assert set(fuzzer._random_keys(2000, "Other")) == set(INPUTS)
+
+
+@pytest.mark.unit
+def test_a_case_whose_mutations_find_something_is_picked_more_often():
+    fuzzer = Fuzzer(ScreenTarget(), seed=0, log=lambda text: None)
+    fuzzer.execute(TestCase(["PLUS"]))
+    fuzzer.execute(TestCase(["PLUS", "PLUS"]))
+    first, second = fuzzer.corpus
+    second.found = first.found
+    second.case = first.case
+    second.children = 5
+    picks = [fuzzer._pick() for _ in range(300)]
+    assert picks.count(second) > picks.count(first)
+
+
+@pytest.mark.unit
+def test_load_corpus_drops_the_cases_that_add_nothing(tmp_path):
+    path = tmp_path / "corpus.jsonl"
+    path.write_text(
+        '{"keys": ["UP", "DOWN", "LEFT"], "warm": false}\n'
+        '{"keys": ["UP"], "warm": false}\n'
+        '{"keys": ["DOWN", "LEFT"], "warm": false}\n'
+        '{"keys": ["NO_SUCH_KEY"], "warm": false}\n'
+    )
+    fuzzer = Fuzzer(FakeTarget(), log=lambda text: None)
+    assert fuzzer.load_corpus(path) == 3
+    # The long case has only states that the two short cases have.
+    assert [entry.case.keys for entry in fuzzer.corpus] == [["UP"], ["DOWN", "LEFT"]]
+    # The menu walk still runs after a load.
+    fuzzer.fuzz(max_executions=20)
+    assert (False, ("DOWN", "RIGHT")) in fuzzer.seen_cases
+
+
+@pytest.mark.unit
+def test_a_key_script_keeps_events_and_the_start_state(tmp_path):
+    case = TestCase(["UP", "@GPS_LOST", "RIGHT"], warm=True)
+    failure = Failure(kind="exception", signature="exception X", message="x", step=2)
+    fuzzer = Fuzzer(FakeTarget(), log=lambda text: None)
+    fuzzer.findings["exception X"] = type(
+        "F", (), {"failure": failure, "case": case, "original_length": 9}
+    )()
+    (path,) = write_findings(fuzzer.findings, tmp_path)
+    lines = path.read_text().splitlines()
+    # The app's script reader takes each line without "#" for a key.
+    assert [line for line in lines if not line.startswith("#")] == ["UP", "RIGHT"]
+    assert read_script(path) == case
+
+
+@pytest.mark.unit
+def test_branch_coverage_counts_a_new_branch_and_a_new_loop_count():
+    namespace: dict = {}
+    source = (
+        "def probe(n, flag):\n"
+        "    for _ in range(n):\n"
+        "        pass\n"
+        "    if flag:\n"
+        "        return 1\n"
+        "    return 0\n"
+    )
+    exec(compile(source, "<fuzz-branch-probe>", "exec"), namespace)
+    probe = namespace["probe"]
+
+    with BranchCoverage("<fuzz-branch-probe>") as coverage:
+        probe(1, False)
+        assert coverage.take_new() > 0
+        probe(1, False)
+        assert coverage.take_new() == 0
+        probe(1, True)  # the other side of the if
+        assert coverage.take_new() > 0
+        probe(5, True)  # the loop runs more often
+        assert coverage.take_new() > 0
+        probe(5, True)
+        assert coverage.take_new() == 0
+
+
+class FakeSolveState:
+    def __init__(self, solved):
+        self.solved = solved
+
+    def solve_state(self):
+        return self.solved
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("solved, pixel", [(True, 256.0), (False, -1.0)])
+def test_align_stub_answers_at_once(solved, pixel):
+    responses: queue.Queue = queue.Queue()
+    commands = _AlignQueue(FakeSolveState(solved), responses)
+    commands.put(AlignOnRaDec(ra=10.0, dec=20.0))
+    assert responses.get_nowait().x_target == pixel
+
+
+@pytest.mark.unit
+def test_fuzz_records_a_finding_once_with_its_shortest_case():
+    fuzzer = Fuzzer(FakeTarget(), seed=0, log=lambda text: None)
+    fuzzer.fuzz(max_executions=400)
+    assert list(fuzzer.findings) == ["exception Fake"]
+    assert fuzzer.findings["exception Fake"].case.keys == ["UP", "UP", "RIGHT"]
+    # The seeds come from the fake menu.
+    assert any(entry.case.keys == ["DOWN", "RIGHT"] for entry in fuzzer.corpus)
+
+
+@pytest.mark.unit
+def test_write_findings_makes_a_replayable_key_script(tmp_path):
+    fuzzer = Fuzzer(FakeTarget(), seed=0, log=lambda text: None)
+    fuzzer.fuzz(max_executions=200)
+    (path,) = write_findings(fuzzer.findings, tmp_path)
+    lines = path.read_text().splitlines()
+    assert lines[0].startswith("# UI fuzzer finding: exception")
+    assert [line for line in lines if not line.startswith("#")] == [
+        "UP",
+        "UP",
+        "RIGHT",
+    ]
+
+
+@pytest.mark.unit
+def test_line_coverage_reports_each_line_once():
+    # A probe with its own file name, so the lines of this test do not count.
+    namespace: dict = {}
+    exec(
+        compile("def probe(x):\n    return x + 1\n", "<fuzz-probe>", "exec"), namespace
+    )
+    probe = namespace["probe"]
+
+    with LineCoverage("<fuzz-probe>") as coverage:
+        coverage.take_new()
+        probe(1)
+        first = coverage.take_new()
+        probe(2)
+        second = coverage.take_new()
+    assert first == 1
+    assert second == 0
+
+
+@pytest.fixture(scope="module")
+def harness():
+    with UIHarness() as ui:
+        yield ui
+
+
+def _has_module_state(node):
+    if isinstance(node, dict):
+        return "state" in node or any(_has_module_state(v) for v in node.values())
+    if isinstance(node, list):
+        return any(_has_module_state(item) for item in node)
+    return False
+
+
+@pytest.mark.integration
+def test_harness_leaves_no_module_in_the_menu_tree():
+    with UIHarness() as ui:
+        # The chart is a stateful item: the menu tree keeps its module.
+        ui.run(["UP", "RIGHT"], warm=True)
+        assert _has_module_state(menu_structure.pifinder_menu)
+    assert not _has_module_state(menu_structure.pifinder_menu)
+
+
+class FakeCameraState:
+    """The two shared state calls that the camera stub makes."""
+
+    def __init__(self):
+        self.metadata = None
+        self.raw = None
+
+    def set_last_image_metadata(self, metadata):
+        self.metadata = metadata
+
+    def set_cam_raw(self, raw):
+        self.raw = raw
+
+
+@pytest.mark.unit
+def test_camera_stub_gives_a_new_frame_for_each_capture():
+    state = FakeCameraState()
+    camera = _CameraQueue(state, raw_frames=False)
+    camera.put("capture")
+    first_end = state.metadata["exposure_end"]
+    camera.put("capture")
+    assert state.metadata["exposure_end"] > first_end
+    assert state.raw is None
+    assert camera.qsize() == 2
+
+
+@pytest.mark.unit
+def test_camera_stub_applies_an_exposure_one_frame_late():
+    state = FakeCameraState()
+    camera = _CameraQueue(state, raw_frames=True)
+    camera.put("set_exp_transient:1000")
+    camera.put("capture")
+    assert state.metadata["exposure_time"] == 400000
+    camera.put("capture")
+    assert state.metadata["exposure_time"] == 1000
+    assert state.metadata["actual_exposure_us"] == 1000
+    assert state.raw.dtype == "uint16"
+
+
+ENTER_COORDS = ["DOWN"] * 3 + [
+    "RIGHT",
+    "DOWN",
+    "DOWN",
+    "RIGHT",
+    "DOWN",
+    "RIGHT",
+    "RIGHT",
+]
+SQM_CALIBRATION = ["DOWN", "RIGHT", "LNG_SQUARE", "LEFT"]
+
+
+@pytest.mark.integration
+def test_entry_phrases_replace_the_values_of_a_warm_start(harness):
+    """The MINUS counts of the phrases fit the values that a warm start fills
+    in: the three phrases, one after the other, set a new location."""
+    keys = ENTER_COORDS + ENTRY_PHRASES[7] + ENTRY_PHRASES[8] + ENTRY_PHRASES[9]
+    harness.reset(warm=True)
+    for key in keys:
+        harness.press(key)
+    fixes = list(harness.menu_manager.command_queues["gps"].queue)
+    assert [fix[1]["altitude"] for fix in fixes] == [100]
+    assert fixes[0][1]["lat"] == pytest.approx(45.3, abs=0.01)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("warm, last_step", [(True, "RESULTS"), (False, "ERROR")])
+def test_sqm_calibration_phrase_completes_the_wizard(harness, warm, last_step):
+    """With raw frames (warm) the calibration gives a result. Without (cold)
+    it stops with an error, as with the debug camera."""
+    phrase = SCREEN_PHRASES["UISQMCalibration"][0]
+    result = harness.run(SQM_CALIBRATION + phrase[:-1], warm=warm)
+    assert result.failure is None
+    assert result.end_state[-1] == f"UISQMCalibration:sqm_calibration/{last_step}"
+
+
+@pytest.mark.integration
+def test_harness_walks_into_a_menu_and_back(harness):
+    result = harness.run(["RIGHT"], warm=False)
+    assert result.failure is None
+    assert len(result.states) == 2
+    # The escape check brought the UI back to the top menu.
+    assert len(harness.menu_manager.stack) == 1
+
+
+@pytest.mark.integration
+def test_harness_reports_an_exception_with_its_step(harness, monkeypatch):
+    def broken(self):
+        raise RuntimeError("boom")
+
+    top = type(harness.menu_manager.stack[0])
+    monkeypatch.setattr(top, "key_plus", broken)
+    result = harness.run(["DOWN", "PLUS", "UP"], warm=False)
+    assert result.failure is not None
+    assert result.failure.kind == "exception"
+    assert result.failure.step == 1
+    assert "RuntimeError" in result.failure.signature
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "keys,warm,bug", REGRESSION_CASES, ids=[c[2][:30] for c in REGRESSION_CASES]
+)
+def test_fixed_findings_stay_fixed(harness, keys, warm, bug):
+    result = harness.run(keys, warm=warm, force_checks=True)
+    assert result.failure is None, f"{bug}\n{result.failure.detail}"
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("warm", [False, True])
+def test_harness_runs_each_event_on_the_top_menu(harness, warm):
+    result = harness.run(EVENTS + ["UP"], warm=warm, force_checks=True)
+    assert result.failure is None, result.failure.detail
+    # @PUSH_OBJECT opened the recent list.
+    assert len(result.end_state) == 2
+
+
+@pytest.mark.integration
+def test_events_change_what_the_ui_reads(harness):
+    harness.reset(warm=True)
+    state = harness.shared_state
+    harness.press("@GPS_LOST")
+    assert not state.location().lock
+    harness.press("@SOLVE_LOST")
+    assert not state.solve_state()
+    harness.press("@SOLVE")
+    assert state.solve_state()
+    harness.press("@BATTERY_LOW")
+    assert state.battery().state_of_charge_pct == 4
+
+
+@pytest.mark.integration
+def test_harness_reports_a_logged_exception_at_warning_level(harness, monkeypatch):
+    def handled(self):
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            logging.getLogger("UI").warning("could not do it", exc_info=True)
+
+    monkeypatch.setattr(type(harness.menu_manager.stack[0]), "key_plus", handled)
+    result = harness.run(["PLUS"], warm=False)
+    assert result.failure is not None
+    assert result.failure.kind == "logged-error"
+
+
+@pytest.mark.integration
+def test_harness_reports_a_blank_screen(harness, monkeypatch):
+    def blank(self):
+        self.clear_screen()
+
+    monkeypatch.setattr(type(harness.menu_manager.stack[0]), "update", blank)
+    result = harness.run(["UP"], warm=False)
+    assert result.failure is not None
+    assert result.failure.kind == "blank-screen"
+
+
+@pytest.mark.integration
+def test_harness_reports_a_module_that_stays_in_memory(harness, monkeypatch):
+    kept = []
+    menu = type(harness.menu_manager.stack[0])
+    real_update = menu.update
+
+    def update(self, force=False):
+        kept.append(self)
+        return real_update(self, force)
+
+    monkeypatch.setattr(menu, "update", update)
+    result = harness.run(["RIGHT"], warm=False, force_checks=True)
+    assert result.failure is not None
+    assert result.failure.kind == "leak"
+    kept.clear()
+    monkeypatch.undo()
+    assert harness.run(["RIGHT"], warm=False, force_checks=True).failure is None
+
+
+@pytest.mark.integration
+def test_a_kept_log_record_is_not_a_leak(harness, caplog):
+    """The software screen logs a warning with an exception from its worker
+    thread. caplog keeps that record until the test ends."""
+    keys = ["DOWN", "DOWN", "DOWN", "RIGHT", "DOWN", "DOWN", "DOWN", "DOWN", "RIGHT"]
+    with caplog.at_level(logging.WARNING):
+        result = harness.run(keys, warm=False, force_checks=True)
+    assert "Software update check failed" in caplog.text
+    assert result.failure is None
+
+
+@pytest.mark.integration
+def test_harness_tells_what_each_key_found(monkeypatch):
+    with Coverage() as coverage, UIHarness(coverage=coverage.take_new) as ui:
+        first = ui.run(["RIGHT", "LEFT"], warm=False)
+        # The second of the frame counter ends during the next key.
+        monkeypatch.setattr(UIModule.frame_rate, "_window_start", 0.0)
+        second = ui.run(["RIGHT", "LEFT"], warm=False)
+    assert [step.key for step in first.trace] == ["RIGHT", "LEFT"]
+    assert first.trace[0].new_coverage > 0
+    assert first.trace[0].screen == first.trace[1].screen.replace("Object", "Text")
+    assert first.new_coverage >= sum(step.new_coverage for step in first.trace)
+    assert second.new_coverage == 0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("shard", range(CAMPAIGN_SHARDS))
+def test_fuzz_campaign_finds_no_new_failures(tmp_path, shard):
+    """A short seeded campaign against the real UI, one part of it.
+
+    It fails on a finding that is not in KNOWN_FINDINGS. The finding is
+    written as a .pfs key script; the failure message names it.
+    """
+    # The fuzzer collects the errors and the warnings itself; the INFO
+    # records would only slow the campaign.
+    logging.disable(logging.INFO)
+    try:
+        with Coverage() as coverage, UIHarness(coverage=coverage.take_new) as ui:
+            fuzzer = Fuzzer(
+                ui,
+                seed=CAMPAIGN_SEED + shard,
+                log=print,
+                shard=(shard, CAMPAIGN_SHARDS),
+            )
+            started = time.monotonic()
+            stats = fuzzer.fuzz(max_executions=CAMPAIGN_RUNS // CAMPAIGN_SHARDS)
+            print(stats.summary(), f"in {time.monotonic() - started:.0f}s")
+    finally:
+        logging.disable(logging.NOTSET)
+
+    new = {
+        signature: finding
+        for signature, finding in fuzzer.findings.items()
+        if signature not in KNOWN_FINDINGS
+    }
+    paths = write_findings(new, tmp_path)
+    assert not new, "new UI fuzzer findings:\n" + "\n".join(
+        f"{finding.signature}: {finding.failure.message} -> {path}"
+        for finding, path in zip(new.values(), paths)
+    )
+    # The menu walk alone reaches dozens of screens; far fewer means the
+    # harness or the walk broke.
+    assert stats.states >= 50

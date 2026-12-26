@@ -6,6 +6,7 @@ This module contains all the UI Module classes
 
 """
 
+from PiFinder.i18n import N_
 from PiFinder import obslog
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder.ui.base import UIModule
@@ -20,7 +21,7 @@ class UILog(UIModule):
     """
 
     __help_name__ = "log"
-    __title__ = "LOG"
+    __title__ = N_("LOG")
     _STAR = ""
 
     def __init__(self, *args, **kwargs):
@@ -160,7 +161,7 @@ class UILog(UIModule):
             fill=(0, 0, 0, 100),
         )
 
-        if not self.shared_state.solve_state():
+        if not self.snapshot.solve_state():
             self.draw.text(
                 (0, self.display_class.titlebar_height + 3),
                 _("No Solve Yet"),
@@ -243,14 +244,16 @@ class UILog(UIModule):
             fill=self.colors.get(255),
         )
 
-    def record_object(self):
+    def record_object(self) -> bool:
         """
         Creates a session if needed
         then records the current target
 
         _object should be a target like CompositeObject
 
-        These will be jsonified when logging
+        These will be jsonified when logging. Without a known time the
+        entry gets the system clock and an uncertain-time mark (obslog).
+        Returns False when the database refuses the entry.
         """
         # build notes
         log_eyepiece = self.config_object.equipment.active_eyepiece
@@ -261,7 +264,7 @@ class UILog(UIModule):
             log_eyepiece = f"{log_eyepiece.focal_length_mm}mm {log_eyepiece.name}"
 
         notes = {
-            "schema_ver": 2,
+            "schema_ver": 3,
             "transparency": self.config_object.get_option(
                 "session.log_transparency", "NA"
             ),
@@ -270,18 +273,26 @@ class UILog(UIModule):
             "observability": self.log_observability,
             "appeal": self.log_appeal,
         }
+        # Measured sky brightness at the moment of logging; absent when the
+        # radiometer has not produced a reading (see obslog.sqm_note).
+        sqm = obslog.sqm_note(self.snapshot.sqm(), self.snapshot.sqm_details())
+        if sqm is not None:
+            notes["sqm"] = sqm
         self._observing_session = obslog.Observation_session(
             self.shared_state, self.__uuid__
         )
 
-        self._observing_session.log_object(
+        logged = self._observing_session.log_object(
             catalog=self.object.catalog_code,
             sequence=self.object.sequence,
-            solution=self.shared_state.solution(),
+            solution=self.snapshot.solution(),
             notes=notes,
         )
+        if not logged:
+            return False
         self.catalogs.mark_logged(self.object)
         self.reset_config()
+        return True
 
     def key_number(self, number: int):
         """
@@ -299,8 +310,14 @@ class UILog(UIModule):
         Log the logging
         """
         if self.menu_index == 0:
-            self.record_object()
-            self.message(_("Logged!"))
+            if not self.record_object():
+                self.message(_("Not Logged"))
+                return
+            if self.snapshot.local_datetime() is None:
+                # The user corrects the time on the web page (Observations).
+                self.message(_("Logged!\nTime uncertain"))
+            else:
+                self.message(_("Logged!"))
             self.remove_from_stack()
             return
 
