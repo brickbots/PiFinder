@@ -8729,6 +8729,32 @@ msgstr "昵称"
 msgid "No nickname"
 msgstr "无昵称"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py
+msgid "5 try again"
+msgstr "5 重试"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Off target"
+msgstr "偏离目标"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "No plate solve"
+msgstr "无解析"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Refine stopped: no plate solve"
+msgstr "校正已停止：无解析"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "Refine stopped: {distance} off target"
+msgstr "校正已停止：偏离目标 {distance}"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
