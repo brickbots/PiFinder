@@ -202,31 +202,22 @@ def navigate_to_page(driver, page_path):
         EC.presence_of_element_located((By.TAG_NAME, "nav"))
     )
 
-    # Try to find link in desktop menu first, then mobile menu
-    try:
-        # Desktop menu (visible on larger screens)
-        page_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, f".hide-on-med-and-down a[href='{page_path}']")
-            )
-        )
-    except Exception:
-        # Mobile menu - need to click hamburger first
-        hamburger = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable((By.CLASS_NAME, "sidenav-trigger"))
-        )
+    # The mobile menu opens with the menu button. On a desktop the link is in
+    # the bar or in one of its dropdowns.
+    hamburger = driver.find_element(By.CLASS_NAME, "sidenav-trigger")
+    if hamburger.is_displayed():
         hamburger.click()
-
-        # Wait for mobile menu to open and find page link.
-        # Use JS click: Safari's sidenav animation may not be complete even
-        # when element_to_be_clickable passes, causing ElementNotInteractable.
-        page_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, f"#nav-mobile a[href='{page_path}']")
-            )
+        selector = f"#nav-mobile a[href='{page_path}']"
+    else:
+        selector = (
+            f".hide-on-med-and-down a[href='{page_path}'], "
+            f".dropdown-content a[href='{page_path}']"
         )
-        driver.execute_script("arguments[0].click();", page_link)
-        return
+    page_link = WebDriverWait(driver, 5).until(
+        EC.presence_of_element_located((By.CSS_SELECTOR, selector))
+    )
+    # Use JS click: Safari's sidenav animation may not be complete, and a
+    # link in a closed dropdown is not visible.
     driver.execute_script("arguments[0].click();", page_link)
 
 

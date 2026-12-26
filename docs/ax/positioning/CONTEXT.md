@@ -34,6 +34,10 @@ The positioning system tracks **two axes** (the camera optical axis, and the ali
 The pointing at the camera's optical centre. The IMU dead-reckoning anchor is `pointing.camera.solve` paired with `last_solve_imu`. Never `aligned.*` — the IMU is rigidly attached to the camera, not the eyepiece.
 _Avoid_: camera_center (legacy field name), optical axis pointing, image center.
 
+**IMU to camera rotation** (`q_imu2cam`):
+The rotation that turns an IMU sample into a camera direction. The fixed rotation comes from `screen_direction`. `ImuCameraAngle` learns the correction for this device from plate solves before and after a push of the telescope, and the integrator uses it only when it predicted the last pushes better ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
+_Avoid_: IMU alignment (alignment is the camera to the eyepiece).
+
 **Aligned axis** (`aligned`):
 The pointing at the calibrated eyepiece centre — i.e. RA/Dec at the **target pixel** (see below). What every downstream consumer ultimately reads.
 _Avoid_: eyepiece pointing (fine in user-facing copy; in dev prose say "aligned"), target_pixel (that name is now reserved for the image-space pixel coordinate, not the RA/Dec — see below).
@@ -178,6 +182,22 @@ _Avoid_: reading bare `datetime()` for display (it returns UTC after normalisati
 The process that fuses fresh plate-solves with IMU samples and publishes the result. Single owner of the `solve`-state values (`pointing.camera.solve`, `pointing.aligned.solve`) and the `ImuDeadReckoning` instance.
 _Avoid_: fuser, merger.
 
+**Sky simulator**:
+`sky_sim.SkySimulator`, started with `--sky-sim FILE|NAME|default` or from the web page **Dev > Sky simulator**. A solve source in the integrator: it replaces the solver output with solves made from a **pointing source** (`mount`, `fixed_radec`, `fixed_altaz`, `path`) plus a **pointing error**, noise, failures and scenario events in time. For tests and demos with no sky (see [ADR 0056](../../adr/0056-sky-simulator-is-a-solve-source.md)).
+_Avoid_: camera simulator (it makes no frames), replay (that is a telemetry recording).
+
+**Tour** (sky simulator):
+A `.pifinder` observing list with objects, that the sky simulator visits in list order, with a stop time on each object and a slew speed between them, from its `sky_sim` object or the web page. It runs as a `path` source (see [ADR 0057](../../adr/0057-sky-simulator-tours-are-observing-lists.md)).
+_Avoid_: path (that is the pointing source), trajectory (that is the clicked points on the web page).
+
+**Scenario** (sky simulator):
+A `.pifinder` observing list with no objects, and the sky simulator settings in its `sky_sim` object: the pointing source, the pointing error, noise, failures and events. For what has no objects, such as the `mount` source or a fixed alt/az.
+_Avoid_: tour (that is an observing list).
+
+**Pointing source**:
+The part of the sky simulator that tells where the telescope points, as a JNow position and whether it moves. Scenario files select it with `"source"`.
+_Avoid_: target (that is the object a user selects).
+
 **Anchor**:
 The IMU dead-reckoning reference: the pair of `pointing.camera.solve` (camera-axis truth from the latest plate-solve) and `imu_anchor` (the IMU quaternion sampled on the same frame). Owned by the integrator. Updated only on successful plate-solves; preserved across failed solves so dead-reckoning continues.
 _Avoid_: last_image_solve (legacy name), last_solve (this is the *state* name on a `PointingAxis`, not a field), last_solution.
@@ -231,7 +251,7 @@ The checked-in visual derivation tool (`pointing_model/docs/imu2cam_tool.html`) 
 _Avoid_: orientation tool.
 
 **Screen direction** (`screen_direction`):
-Configuration field that tells `ImuDeadReckoning` how the display/IMU is physically mounted relative to the optical axis. Used to bake in axis conventions on initialisation. Surfaced to users as the **PiFinder Type** setting (Settings → Advanced); the user docs call the physical build variants *configurations* (Left/Right/Straight/Flat). The setting's value list is wider than any one product generation — it includes legacy variants (Flat v2), Analog Sky device builds (AS Bloom, AS Heart), and rev4 PiFinder builds (Rev4 Left/Right/Straight) — so user docs must scope claims like "there are N configurations" to a generation (DIY v2.5 builds: Left/Right/Flat; assembled v3 units: Left/Right/Straight/Flat).
+Configuration field that tells `ImuDeadReckoning` how the display/IMU is physically mounted relative to the optical axis. Used to bake in axis conventions on initialisation. Surfaced to users as the **PiFinder Type** setting (Settings → Advanced); the user docs call the physical build variants *configurations* (Left/Right/Straight/Flat). The setting's value list is wider than any one product generation — it includes legacy variants (Flat v2), Analog Sky device builds (AS Bloom, AS Heart), and rev4 PiFinder builds (Rev4 Left/Right/Straight) — so user docs must scope claims like "there are N configurations" to a generation (DIY v2.5 builds: Left/Right/Flat; assembled v3 units: Left/Right/Straight/Flat). The default is `right`. A rev4 board with no saved value saves `rev4_right` at the start of the main process (`Config.save_board_screen_direction`).
 _Avoid_: orientation, mount direction.
 
 ### Alignment

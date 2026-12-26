@@ -235,6 +235,42 @@ def test_editing_an_eyepiece_with_a_bad_value_leaves_it_untouched(equipment_clie
     assert not cfg.saved
 
 
+# ── the saved list stays sorted and keeps the active eyepiece ──────
+
+
+@pytest.mark.unit
+def test_added_eyepiece_is_sorted_and_keeps_the_active_one(equipment_client):
+    client, cfg = equipment_client
+    cfg.equipment.set_active_eyepiece(cfg.equipment.eyepieces[0])  # the 25 mm
+
+    response = client.post(
+        "/equipment/add_eyepiece/-1", data=eyepiece_form(focal_length_mm="7.5")
+    )
+
+    assert SUCCESS_EYEPIECE in response.text
+    lengths = [ep.focal_length_mm for ep in cfg.equipment.eyepieces]
+    assert lengths == [7.5, 25]
+    assert cfg.equipment.active_eyepiece.focal_length_mm == 25
+
+
+@pytest.mark.unit
+def test_edited_eyepiece_is_sorted_and_keeps_the_active_one(equipment_client):
+    client, cfg = equipment_client
+    cfg.equipment.add_eyepiece(an_eyepiece(name="Long", focal_length_mm=32))
+    cfg.equipment.set_active_eyepiece(cfg.equipment.eyepieces[1])  # the 32 mm
+
+    # Edit the 25 mm to 40 mm: it moves after the active 32 mm.
+    response = client.post(
+        "/equipment/add_eyepiece/0",
+        data=eyepiece_form(name="Plossl", focal_length_mm="40"),
+    )
+
+    assert SUCCESS_EYEPIECE in response.text
+    lengths = [ep.focal_length_mm for ep in cfg.equipment.eyepieces]
+    assert lengths == [32, 40]
+    assert cfg.equipment.active_eyepiece.name == "Long"
+
+
 # ── indices nobody owns used to raise IndexError as a 500 ──────────
 
 

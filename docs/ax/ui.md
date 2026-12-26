@@ -55,7 +55,7 @@ that it draws into.
 `MenuManager.update()` asks the active module to redraw, then pushes the
 resulting image both to the physical display and onto `shared_state` so
 the web/API layer can mirror it. The whole UI runs in the **main
-process** (see `main.py`); other processes interact with it only through
+process** (`main.py` and the `PiFinder.app` package, ADR 0059); other processes interact with it only through
 `shared_state` and the `command_queues`.
 
 ---
@@ -82,6 +82,7 @@ keys observed across the whole tree (counts from a grep over
 | `pre_callback` / `post_callback` | callable | Run before `add_to_stack` / after a selection commits — `text_menu.py:193`, `:268`. |
 | `value_callback` | callable | Computes the initially-selected value(s) for the list — `text_menu.py:43`. |
 | `name_suffix_callback` | callable | Computes a dynamic suffix appended to an item's display name each redraw — `text_menu.py:120`. |
+| `not_used_callback` | callable | Gives the reason why a setting has no effect now, or `""`. The line then has a dash, and **RIGHT** shows the reason. |
 | `custom_callback` | callable | Used by entry screens (date/time/location/radec) — read in those constructors. |
 | `start_index` | `int` | Initial cursor position for a `UITextMenu` — `text_menu.py:28`. |
 | `stateful` | `bool` | If true, the instantiated module is cached on the item dict as `item["state"]` and reused next time — `menu_manager.py:211`. |
@@ -178,9 +179,9 @@ Key things the constructor does:
   message popup is still showing (`ui_state.message_timeout()`).
 - `clear_screen()` / `message(...)` (`base.py:219`, `:233`) — helpers;
   `message` draws a transient popup and sets a timeout on `ui_state`.
-- `help()` (`base.py:180`) — returns a list of help images loaded from
-  `utils.pifinder_dir / "help" / __help_name__ / N.png`, or `None` if
-  `__help_name__` is empty. Triggered from the marking menu.
+- `help()` (`base.py`) — returns the help screens of `__help_name__`
+  drawn for this display, or `None` if `__help_name__` is empty.
+  Triggered from the marking menu. See section 6.1.
 
 ### 3.3 The `key_*` methods
 
@@ -226,7 +227,8 @@ ultimately reflects.
 ## 4. `MenuManager`
 
 `MenuManager` (`PiFinder/ui/menu_manager.py:107`) is constructed once in
-`main.py:524` and owns the live UI.
+`main()` of `main.py` and owns the live UI. The event loop
+(`PiFinder.app.app.App`) calls `MenuManager.update()` each pass.
 
 ### 4.1 The stack model
 
@@ -268,7 +270,8 @@ recent object's detail screen (`menu_manager.py:396`).
 direction keys: if help mode is on it exits help and swallows the press,
 if a marking menu is open it closes it and swallows the press, otherwise
 it forwards to `stack[-1].key_power()`. The power keycode (`POWER_BTN`)
-arrives in `main.py`'s dispatch in the same `keycode > 99` band as the
+arrives in the key dispatch (`KeyDispatcher` in
+`PiFinder/app/handlers/keys.py`) in the same `keycode > 99` band as the
 `ALT_*`/`LNG_*` codes.
 
 ### 4.3 The render loop
@@ -326,20 +329,43 @@ A **marking menu** is a four-direction radial overlay (up/down/left/right
 slices) drawn on top of the current screen. The data model is two
 dataclasses in `marking_menus.py`: `MarkingMenu` (the four
 `MarkingMenuOption`s) and `MarkingMenuOption` (`enabled`, `label`,
-`selected`, `callback`, `menu_jump`). `up` defaults to a "HELP" option
-(`marking_menus.py:38`).
+`selected`, `callback`, `menu_jump`, `is_help`). `up` defaults to the
+HELP option from `help_option()`: its label is translated, and `is_help`
+marks it.
 
 - A long-press of square (`key_long_square`, `menu_manager.py:357`)
   pushes the active module's `self.marking_menu` onto
   `self.marking_menu_stack` and renders it; pressing again exits.
 - While the marking menu is up, direction keys call `mm_select`
   (`menu_manager.py:483`): a `MarkingMenuOption` whose `callback` is
-  itself a `MarkingMenu` opens a nested marking menu; `label == "HELP"`
-  loads `self.help()`; `menu_jump` calls `jump_to_label`; a plain
+  itself a `MarkingMenu` opens a nested marking menu; an option with
+  `is_help` loads `self.help()`; `menu_jump` calls `jump_to_label`; a plain
   `callback` is invoked with `(marking_menu, option)`.
 - `render_marking_menu` (`marking_menus.py:49`) draws the pie slices,
   curved labels and arrows over a dimmed copy of the screen captured into
   `self.marking_menu_bg`.
+
+### 6.1 Help screens
+
+The help of a screen is text, drawn when the user opens it (ADR 0051).
+
+- `ui/help/content.py` has one function per help. It returns pages:
+  `KeyPage` (title, key rows, optional text) and `TextPage` (text, an
+  optional icon such as the heart). `HELP` maps each `__help_name__` to
+  its function. The functions call `_()` when they run, so the help
+  follows a language change.
+- A `{name}` placeholder in the text, such as `{square}` or
+  `{plusminus}`, draws a key icon. `render.KEY_ICONS` lists the names.
+  Translations must keep the placeholders; `tests/test_help.py` checks
+  the `.po` files.
+- `ui/help/render.py` lays the pages out for the display. Sizes come from
+  the display fonts, `titlebar_height` and the `help_key_font_size` knob.
+  Text wraps by pixel width, and CJK text wraps at each character. A page
+  that does not fit continues on the next screen, with "more" marks.
+- `help_screens()` (`ui/help/__init__.py`) keeps the drawn screens per
+  help, language and display.
+- `python/scripts/help_preview.py OUT_DIR` writes a contact sheet of all
+  help screens per language and display.
 
 ---
 
@@ -375,8 +401,8 @@ hardware, or network dependency at construct or update time — are:
 | `UITextEntry` | `textentry.py:104` | In catalog-search mode opens `ObjectsDatabase` (the bundled `pifinder_objects.db`) and calls `catalogs.search_by_t9` / `search_by_text`. |
 | `UISQM` | `sqm.py:54` | `update()` calls `self.camera_image.copy()` — needs a real `camera_image` (a `PIL.Image`, **not** `None`). Reads `shared_state.sqm()`, sends camera commands. |
 | `UIPreview` | `preview.py:213` | Also `self.camera_image.copy()` — needs a real camera image; reads `shared_state.last_image_metadata()`. |
-| `UISoftware` | `software.py:55`–`:74` | Constructor `open()`s `version.txt` and `wifi_status.txt` from `utils.pifinder_dir` (must exist). Update path does `requests.get(...)` to GitHub — network. |
-| `UIStatus` | `status.py:47`, `:152` | `open()`s `wifi_status.txt` and `/sys/class/thermal/thermal_zone0/temp` (Linux/Pi-only file). |
+| `UISoftware` | `software.py:392` | Constructor reads the version with `utils.get_version()`. `active()` reads the live WiFi mode from `sys_utils`. The update path fetches the update manifest from GitHub — network. |
+| `UIStatus` | `status.py:54`, `:193` | Reads the WiFi mode from `sys_utils` and `open()`s `/sys/class/thermal/thermal_zone0/temp` (Linux/Pi-only file). |
 | `UIGPSStatus` | `gpsstatus.py:58` | Sends to `command_queues["gps"]`; reads `shared_state.location()/sats()`. No data file, but the GPS process must be alive for live data. |
 | `UIEquipment` | `equipment.py:5` | Imports `utils.get_sys_utils()` at module import (falls back to `sys_utils_fake` off-Pi). Reads `config_object.equipment`. |
 | `UILocationList` | `location_list.py:46` | Reads/writes locations via `command_queues["gps"]`; expects `item_definition["items"]` populated with location values. |
@@ -448,7 +474,7 @@ shared_state.set_ui_state(UIState())   # required — base.py:134 reads ui_state
 ```
 
 In the real app these are wrapped in a `multiprocessing.BaseManager`
-proxy (`StateManager` in `main.py:133`–`:138`) **only so the object can
+proxy (`StateManager` in `PiFinder/app/startup.py`) **only so the object can
 be shared across the camera/solver/GPS/web processes**. For an in-process
 test harness that proxy is unnecessary — a direct `SharedStateObj()` is
 both sufficient and faster. The one mandatory step is installing a
@@ -467,7 +493,8 @@ code paths stay inert without a GPS lock and datetime (`altaz_ready()` is
 ### 9.3 `camera_image` — cheap PIL image (must be real for SQM/preview)
 
 In the app this is a manager-shared `Image.new("RGB",(512,512))`
-(`main.py:430`). For tests, a plain `PIL.Image.new("RGB",(512,512))` is
+(`shared_image` in `main()` of `main.py`, made just before the camera
+process starts). For tests, a plain `PIL.Image.new("RGB",(512,512))` is
 fine. It may be `None` for most modules, but `UISQM` and `UIPreview`
 call `self.camera_image.copy()` in `update()`, so pass a real image if
 exercising those.
@@ -476,7 +503,8 @@ exercising those.
 
 A `dict` mapping `"camera" | "console" | "ui_queue" | "align_command" |
 "align_response" | "gps"` to `queue.Queue` (or
-`multiprocessing.Queue`) objects (`main.py:330`). For tests, plain
+`multiprocessing.Queue`) objects (`Queues.command_queues()` in
+`PiFinder/app/queues.py`). For tests, plain
 `queue.Queue()` instances work — nothing reads them back unless you also
 run the consumer processes, but several modules `.put()` onto them in
 `active()`/key handlers, so the keys must exist or you get a `KeyError`.
@@ -492,15 +520,15 @@ required for `equipment.*` and `filter.*` reads and for
 
 Two options:
 
-- **Empty:** `Catalogs([])` (as `main.py:363` does for the boot console)
+- **Empty:** `Catalogs([])` (as `main()` of `main.py` does for the boot console)
   — fine for modules that don't read catalog content (most menus, entry
   screens, chart, status). Note `UITextMenu`/object screens will show
   nothing.
 - **Real:** `CatalogBuilder().build(shared_state, ui_queue)`
-  (`main.py:514`; see the Catalog deep-dive). This reads the bundled
+  (`main()` of `main.py`; see the Catalog deep-dive). This reads the bundled
   `astro_data/pifinder_objects.db` (tracked) and is needed by
   `UIObjectList`/`UIObjectDetails`/`UITextEntry` search. It also wants a
-  `CatalogFilter` installed (`main.py:517`) for filtering to work.
+  `CatalogFilter` installed (as `main()` of `main.py` does) for filtering to work.
 
 ### 9.7 `item_definition` — the menu-item dict
 

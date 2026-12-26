@@ -7,8 +7,11 @@ This module contains the UI Status class
 
 import time
 
+from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder import calc_utils
+from PiFinder import card_health
+from PiFinder.types.hardware import CHECK_FAULT, CHECK_OK
 from PiFinder import utils
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll, SpaceCalculatorFixed
 from PiFinder.ui.layout import rows_below_titlebar
@@ -42,8 +45,9 @@ def _format_gps_comms(comms) -> str:
         return "--"
     name, stamp = comms
     # Monotonic, because the GPS is what sets the wall clock and a wall-clock
-    # age inverts the instant a fix lands. main.py takes the stamp with this
-    # same process's clock, which is the only way the subtraction is valid.
+    # age inverts the instant a fix lands. The GPS handler of the main loop
+    # (PiFinder.app.handlers.gps) takes the stamp with this same process's
+    # clock, which is the only way the subtraction is valid.
     age = _format_comms_age(time.monotonic() - stamp)
     # NAV-TIMEGPS would not fit the 14-character value column; TIMEGPS does.
     if name.startswith("NAV-"):
@@ -51,12 +55,43 @@ def _format_gps_comms(comms) -> str:
     return f"{name} {age}"
 
 
+def _card_rows(health: card_health.CardHealth) -> dict:
+    """The CARD rows from the health of the card (ADR 0058).
+
+    CARD has the verdict, with RO for a card that is read-only. CARD ERR has
+    0, or each error counter that is not 0 with its first letter (w, r, f,
+    c, g). CARD FREE has the free space.
+    """
+    verdict = health.verdict
+    if health.read_only:
+        verdict += " RO"
+    if health.errors is None:
+        errors = "--"
+    else:
+        counted = [
+            f"{name[0]}{count}" for name, count in health.errors.items() if count
+        ]
+        errors = " ".join(counted) or "0"
+    if health.free is None:
+        free = "--"
+    else:
+        free = card_health.format_size(health.free, short=True)
+    return {"CARD": verdict, "CARD ERR": errors, "CARD FREE": free}
+
+
+def _charger_row(hardware) -> str:
+    """The BATT row: the startup check of the battery charger. An absent
+    charger (rev3, or rev4 without a battery) shows "--"."""
+    check = hardware.charger_check if hardware else None
+    return check if check in (CHECK_OK, CHECK_FAULT) else "--"
+
+
 class UIStatus(UIModule):
     """
     Displays various status information
     """
 
-    __title__ = "STATUS"
+    __title__ = N_("STATUS")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -83,13 +118,14 @@ class UIStatus(UIModule):
             "LCL TM": "--",
             "UTC TM": "--",
             "CPU TMP": "--",
+            "BATT": "--",
+            "CARD": "--",
+            "CARD ERR": "--",
+            "CARD FREE": "--",
         }
 
-        with open(f"{utils.pifinder_dir}/wifi_status.txt", "r") as wfs:
-            wifi_mode = wfs.read()
-        self.status_dict["WIFI"] = "Client" if wifi_mode == "Client" else "AP"
-
         self.last_temp_time = 0
+        self.last_card_time = 0
         self.last_IP_time = 0
         self.net = sys_utils.Network()
         self.text_layout = TextLayouter(
@@ -107,8 +143,8 @@ class UIStatus(UIModule):
         """
         Updates all the status dict values
         """
-        if self.shared_state.solve_state():
-            solution = self.shared_state.solution()
+        if self.snapshot.solve_state():
+            solution = self.snapshot.solution()
 
             # Time since last solve
             if solution.last_solve_success:
@@ -141,37 +177,42 @@ class UIStatus(UIModule):
                 self.status_dict["RA/DEC"] = "--/--"
             else:
                 hh, mm, _ = calc_utils.ra_to_hms(aligned.RA)
-                self.status_dict["RA/DEC"] = (
-                    f"{hh:02.0f}h{mm:02.0f}m/{aligned.Dec :.2f}"
-                )
+                self.status_dict["RA/DEC"] = f"{hh:02.0f}h{mm:02.0f}m/{aligned.Dec:.2f}"
 
             # AZ/ALT
             if solution.Az is None or solution.Alt is None:
                 self.status_dict["AZ/ALT"] = "--/--"
             else:
                 self.status_dict["AZ/ALT"] = (
-                    f"{solution.Az : >6.2f}/{solution.Alt : >6.2f}"
+                    f"{solution.Az: >6.2f}/{solution.Alt: >6.2f}"
                 )
 
-        imu = self.shared_state.imu()
+        hardware = self.snapshot.hardware()
+        self.status_dict["BATT"] = _charger_row(hardware)
+        imu = self.snapshot.imu()
         # IMU Status & reading
-        if imu:
+        if hardware and not hardware.imu_usable:
+            # The startup check found no IMU or a bad one: no readings.
+            self.status_dict["IMU"] = hardware.imu_check
+            self.status_dict["IMU qw,qx"] = "--"
+            self.status_dict["IMU qy,qz"] = "--"
+        elif imu:
             if imu.quat is not None:
                 if imu.moving:
                     mtext = "Moving"
                 else:
                     mtext = "Static"
-                self.status_dict["IMU"] = f"{mtext : >11}" + " " + str(imu.status)
+                self.status_dict["IMU"] = f"{mtext: >11}" + " " + str(imu.status)
 
-                self.status_dict["IMU qw,qx"] = f"{imu.quat.w:>.2f},{imu.quat.x : >.2f}"
-                self.status_dict["IMU qy,qz"] = f"{imu.quat.y:>.2f},{imu.quat.z : >.2f}"
+                self.status_dict["IMU qw,qx"] = f"{imu.quat.w:>.2f},{imu.quat.x: >.2f}"
+                self.status_dict["IMU qy,qz"] = f"{imu.quat.y:>.2f},{imu.quat.z: >.2f}"
         else:
             self.status_dict["IMU"] = "--"
             self.status_dict["IMU qw,qx"] = "--"
             self.status_dict["IMU qy,qz"] = "--"
 
-        location = self.shared_state.location()
-        sats = self.shared_state.sats()
+        location = self.snapshot.location()
+        sats = self.snapshot.sats()
         self.status_dict["GPS"] = [
             f"GPS {sats[0]}/{sats[1]}" if sats else "GPS 0/0",
             f"{location.lat:.2f}/{location.lon:.2f}",
@@ -180,12 +221,12 @@ class UIStatus(UIModule):
         self.status_dict["GPS ALT"] = f"{location.altitude:.1f}m"
         last_lock = location.last_gps_lock
         self.status_dict["GPS LCK"] = last_lock if last_lock else "--"
-        self.status_dict["GPS MSG"] = _format_gps_comms(self.shared_state.gps_comms())
+        self.status_dict["GPS MSG"] = _format_gps_comms(self.snapshot.gps_comms())
 
         # use datetimes explictly converted to the timezone we want to print
         # datetime() can be in any timezone and time() will just ignore TZ
-        utc_dt = self.shared_state.utc_datetime()
-        local_dt = self.shared_state.local_datetime()
+        utc_dt = self.snapshot.utc_datetime()
+        local_dt = self.snapshot.local_datetime()
         if utc_dt:
             self.status_dict["UTC TM"] = utc_dt.time().isoformat()[:8]
         if local_dt:
@@ -198,18 +239,21 @@ class UIStatus(UIModule):
             try:
                 with open("/sys/class/thermal/thermal_zone0/temp", "r") as f:
                     raw_temp = int(f.read().strip())
-                self.status_dict["CPU TMP"] = f"{raw_temp / 1000 : >13.1f}"
+                self.status_dict["CPU TMP"] = f"{raw_temp / 1000: >13.1f}"
             except FileNotFoundError:
                 self.status_dict["CPU TMP"] = "Error"
 
+        if time.time() - self.last_card_time > 10:
+            self.last_card_time = time.time()
+            self.status_dict.update(_card_rows(card_health.read()))
+
         if time.time() - self.last_IP_time > 20:
             self.last_IP_time = time.time()
-            # IP address
+            # Live network state: WIFI radio mode, the reachable IP, and the
+            # active-uplink label (Ethernet when wired, else SSID / AP name).
+            self.status_dict["WIFI"] = self.net.wifi_mode()
             self.status_dict["IP"] = self.net.local_ip()
-            if self.net.wifi_mode() == "AP":
-                self.status_dict["SSID"] = self.net.get_ap_name()
-            else:
-                self.status_dict["SSID"] = self.net.get_connected_ssid()
+            self.status_dict["SSID"] = self.net.get_active_label()
 
     def update(self, force=False):
         self.update_status_dict()

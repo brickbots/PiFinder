@@ -1,5 +1,6 @@
 from typing import Any, TYPE_CHECKING
 
+from PiFinder.i18n import N_
 from PiFinder.state import Location
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.ui.text_menu import UITextMenu
@@ -14,7 +15,7 @@ if TYPE_CHECKING:
 class UILocationList(UITextMenu):
     """UI for managing saved locations"""
 
-    __title__ = "Load Location"
+    __title__ = N_("Load Location")
 
     def __init__(self, *args, **kwargs):
         # Set up menu items before calling parent init

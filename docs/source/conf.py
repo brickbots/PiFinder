@@ -33,7 +33,7 @@ autosectionlabel_prefix_document = True
 # every page describes the v3 hardware.  Notes that flag a v3 difference end
 # with it, so the URL only needs changing here.
 rst_epilog = """
-.. |min_software| replace:: 2.2.0
+.. |min_software| replace:: 3.1.3
 .. |v3_docs| replace:: The `v3 manual <https://pifinder.readthedocs.io/en/v3_hardware/>`__ covers that hardware throughout.
 """
 

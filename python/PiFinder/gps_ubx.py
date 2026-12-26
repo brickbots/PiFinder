@@ -9,6 +9,7 @@ import time
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.gps_comms import CommsPublisher
 from PiFinder.gps_ubx_parser import UBXParser
+from PiFinder.location_log import log_position, quality
 import logging
 
 logger = logging.getLogger("GPS.parser")
@@ -56,7 +57,7 @@ async def process_messages(
 
     async for msg in parser_iterator():
         msg_class = msg.get("class", "")
-        logger.debug("GPS: %s: %s", msg_class, msg)
+        logger.debug("GPS: %s: %s", msg_class, quality(msg))
 
         # One reading per event, shared by everything below, so the comms
         # stamp and the NAV-SAT freshness window agree on when this arrived.
@@ -120,7 +121,7 @@ async def process_messages(
                         },
                     )
                 )
-                logger.debug("GPS fix: %s", msg)
+                log_position(logger, logging.DEBUG, "GPS fix", msg)
 
         elif msg_class == "NAV-TIMEGPS":
             if "time" in msg and "valid" in msg and msg["valid"]:
@@ -135,7 +136,7 @@ async def process_messages(
                     )
                 )
             else:
-                logger.debug(f"TIMEGPS message does not qualify: {msg}")
+                logger.debug("TIMEGPS message does not qualify: %s", quality(msg))
 
         elif msg_class == "NAV-PVT":
             if "numSV" in msg:
@@ -159,7 +160,7 @@ async def process_messages(
                         },
                     )
                 )
-                logger.debug("GPS fix: %s", msg)
+                log_position(logger, logging.DEBUG, "GPS fix", msg)
 
         # Wait a bit more on processing, if messages pile up in the queue
         if gps_queue.qsize() > 50:
