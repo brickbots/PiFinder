@@ -102,6 +102,10 @@ class MountStatus:
     without the target in the center, until the next command. ``text`` is
     then the reason, and ``distance_deg`` the distance of the last plate
     solve, None without one.
+    ``mount_ra_deg`` and ``mount_dec_deg`` are the position that the mount
+    itself reports, without the point model and the pointing offset.
+    ``moving`` is True during a goto or another slew. ``event_count`` is the
+    number of mount events up to now (mount_client.events).
     """
 
     phase: str
@@ -127,6 +131,10 @@ class MountStatus:
     pier_side: str = ""
     build: Optional[ModelBuild] = None
     refine_stopped: bool = False
+    mount_ra_deg: Optional[float] = None
+    mount_dec_deg: Optional[float] = None
+    moving: bool = False
+    event_count: int = 0
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
@@ -190,7 +198,9 @@ class MountInfo:
     ``model_state`` is MODEL_*, or empty with the point model setting off.
     ``mount_model`` is None unless the setting is on the model of the mount.
     ``first_slew_deg`` is the distance from the target to the first plate
-    solve after the last goto, before a refine round.
+    solve after the last goto, before a refine round. ``alignment_points`` is
+    the number of sync points that the INDI alignment subsystem of the driver
+    has, None for a driver without it.
     """
 
     connected_at: Optional[float] = None
@@ -214,6 +224,7 @@ class MountInfo:
     model_state: str = ""
     mount_model: Optional[MountModelInfo] = None
     first_slew_deg: Optional[float] = None
+    alignment_points: Optional[int] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING
