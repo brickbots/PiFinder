@@ -64,7 +64,7 @@ class RotatingMount(MountControlBase):
     def is_slewing(self) -> bool:
         return self.slewing
 
-    def is_altaz(self) -> bool:
+    def driver_altaz(self) -> bool:
         return self.altaz
 
     def pier_side(self) -> str:

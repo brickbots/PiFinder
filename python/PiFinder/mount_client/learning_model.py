@@ -27,7 +27,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from PiFinder.mount_client.pointing_model import Point, PointingModel, wrap180
+from PiFinder.mount_client.pointing_model import ALTAZ, Point, PointingModel, wrap180
 
 logger = logging.getLogger("MountControl")
 
@@ -124,9 +124,14 @@ _STEP_DEG = 1e-4
 class ModelLearner:
     """The model of one mount, and how sure it is."""
 
-    def __init__(self, altaz: bool, lat: float):
+    def __init__(self, altaz: bool, lat: float, noise_deg: float = _NOISE_DEG):
         self.altaz = altaz
         self.lat = lat
+        self._noise_deg = noise_deg
+        # The kind of the mount that the solves show (mount_kind.py), or "",
+        # and what the driver reported then.
+        self.kind = ""
+        self.driver_altaz = altaz
         self._x = np.zeros(len(_TERMS))
         self._cov = np.diag(_USUAL**2)
         # The points since the last new setup.
@@ -260,7 +265,7 @@ class ModelLearner:
             self.learned = now
         hours = max(0.0, now - self.learned) / 3600.0 if self.points else 0.0
         cov = self._cov + np.diag((_DRIFT * hours) ** 2)
-        noise = np.eye(2) * _NOISE_DEG**2
+        noise = np.eye(2) * self._noise_deg**2
         if self.points == 0:
             self._x[_ZEROS] = 0.0
             self._x[_ZEROS] = self.model.shift_at(point)
@@ -283,6 +288,15 @@ class ModelLearner:
         self._last = [*self._last, point][-_KEPT_POINTS:]
         self._expected = None
         return True
+
+    def log_density(self, point: Point) -> float:
+        """How well the model predicts a point, before it learns from it: the
+        log of the density. It is for a comparison with another model of the
+        same mount."""
+        off, slope = self._compare(self._x, point)
+        spread = slope @ self._cov @ slope.T + np.eye(2) * self._noise_deg**2
+        _sign, size = np.linalg.slogdet(spread)
+        return -0.5 * (float(off @ np.linalg.solve(spread, off)) + float(size))
 
     def _is_unusual(self, off: np.ndarray) -> bool:
         if len(self._last) < READY_POINTS:
@@ -414,9 +428,9 @@ class ModelLearner:
             cost = float(away @ weight @ away)
             for point in points:
                 off, slope = self._compare(x, point)
-                normal += slope.T @ slope / _NOISE_DEG**2
-                side += slope.T @ off / _NOISE_DEG**2
-                cost += float(off @ off) / _NOISE_DEG**2
+                normal += slope.T @ slope / self._noise_deg**2
+                side += slope.T @ off / self._noise_deg**2
+                cost += float(off @ off) / self._noise_deg**2
             step = np.linalg.solve(normal, side)
             if float(np.max(np.abs(step))) < _STEP_DEG:
                 break
@@ -427,6 +441,8 @@ class ModelLearner:
         return {
             "altaz": self.altaz,
             "lat": self.lat,
+            "kind": self.kind,
+            "driver_altaz": self.driver_altaz,
             "terms": dict(zip(_NAMES, (float(v) for v in self._x))),
             "covariance": self._cov.tolist(),
             "points": self.points,
@@ -441,6 +457,11 @@ class ModelLearner:
         cov = np.array(data["covariance"], dtype=float)
         if cov.shape != learner._cov.shape:
             raise ValueError("covariance has a bad shape")
+        # A file from before the measured kind has none.
+        kind = str(data.get("kind", ""))
+        if kind and (kind == ALTAZ) == learner.altaz:
+            learner.kind = kind
+            learner.driver_altaz = data.get("driver_altaz") is True
         learner.points = int(data["points"])
         learner.learned = float(data["learned"])
         if not (

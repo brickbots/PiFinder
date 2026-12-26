@@ -1735,7 +1735,7 @@ class MountControlIndi(MountControlBase):
     def is_slewing(self) -> bool:
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
-    def is_altaz(self) -> bool:
+    def driver_altaz(self) -> bool:
         """True for an alt-az mount: the driver reports it (ONSTEP_TYPES,
         ALTAZ_SWITCHES), or the model label says so, for a driver without a
         mount type property."""
@@ -2301,9 +2301,12 @@ class MountControlIndi(MountControlBase):
 
     def _mount_type(self) -> str:
         """The mount type for the status page: "altaz" (is_altaz),
-        "equatorial" when the driver reports it, else ""."""
+        "equatorial" when the solves show it or the driver reports it,
+        else ""."""
         if self.is_altaz():
             return "altaz"
+        if self.measured_kind():
+            return "equatorial"
         element, _label = self._switch_label("TELESCOPE_MOUNT_TYPE")
         return "equatorial" if element in EQUATORIAL_TYPES else ""
 

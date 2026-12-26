@@ -357,7 +357,9 @@ Mount status
      **Parked**), the time since the connect, the mount, the USB port or the network
      address, and the baud rate of a USB mount.
    - **Driver**: the INDI driver and its version, the firmware name, number and date
-     (OnStep), and the mount type (alt-az or equatorial).
+     (OnStep), and the mount type (alt-az or equatorial).  **Type from** tells where
+     the type comes from: the **Driver** or the **Plate solves** (see **Point
+     model**).
    - **Tracking**: tracking on or off as the mount reports it, the track mode
      (sidereal, lunar, solar or a custom rate) and the pier side.
    - **Position**: the RA and Dec of the mount (of date), the altitude and the
@@ -520,6 +522,15 @@ Point model
    cannot be correct on top of old sync points.  With **Point model** at
    **PiFinder**, the PiFinder deletes them before it learns or builds its model.
    With **Off** or **Mount**, the PiFinder does not delete sync points.
+
+   The model needs the type of the mount, alt-az or equatorial.  The driver tells it,
+   but some drivers tell a wrong type.  With **Point model** at **PiFinder**, the
+   PiFinder also measures the type: it compares the plate solves with a model of each
+   type.  The result is usually clear after 5 to 9 gotos to different parts of the
+   sky, or after a build and some gotos.  When it is not the type of the driver, the
+   PiFinder uses the measured type and makes the model again from the same plate
+   solves.  A mount with very small errors can stay without a result.  The PiFinder
+   then uses the type of the driver.
 
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
