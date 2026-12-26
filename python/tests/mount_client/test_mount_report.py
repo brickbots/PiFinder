@@ -2,12 +2,15 @@
 the report, and the lines of the mount status page."""
 
 import datetime
+from dataclasses import replace
 from queue import Queue
 from unittest.mock import Mock
 
 import pytest
 
+from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client.indi_client import IndiProperty
+from PiFinder.mount_client.learning_model import ModelLearner
 from PiFinder.mount_client.report import format_duration, report_sections
 from PiFinder.mount_client.settings import (
     MIN_ALT_OFF,
@@ -182,6 +185,31 @@ def test_a_small_driver_leaves_the_values_empty():
     )
 
 
+@pytest.mark.parametrize(
+    "kind, reported, shown",
+    [
+        (pointing_model.ALTAZ, "EQ_GEM", ("altaz", "ALTAZ")),
+        (pointing_model.EQUATORIAL, "ALTAZ", ("equatorial", "EQ_GEM")),
+        (pointing_model.EQUATORIAL_FLIPS, "ALTAZ", ("equatorial", "EQ_GEM")),
+    ],
+)
+def test_the_measured_mount_type_wins(kind, reported, shown):
+    """The plate solves show another type than the driver."""
+    types = {name: name == reported for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
+    mount = _indi({**SMALL_DRIVER, "TELESCOPE_MOUNT_TYPE": ("switch", types)})
+    mount.settings = replace(mount.settings, pointing_model=MODEL_PIFINDER)
+    mount.shared_state.location.return_value = None
+    mount.shared_state.datetime.return_value = None
+    learner = ModelLearner(kind == pointing_model.ALTAZ, 51.0)
+    learner.kind, learner.driver_altaz = kind, reported == "ALTAZ"
+    mount._learner = learner
+    info = mount.mount_info()
+    assert (info.mount_type, mount.mount_type()) == shown
+    assert info.mount_type_measured
+    rows = _rows(report_sections(_status(), info, ON, _location(), None, None, NOW))
+    assert rows["Driver"]["Type from"] == "Plate solves"
+
+
 def test_the_onstep_status_text_gives_the_mount_type():
     driver = dict(FULL_DRIVER)
     driver["OnStep Status"] = ("text", {"Mount Type": "AltAZ Mount"})
@@ -294,6 +322,7 @@ def test_the_report_of_a_full_driver():
         "Firmware": "OnStepX 10.24c",
         "FW date": "Mar 10 2025",
         "Type": "Equatorial",
+        "Type from": "Driver",
     }
     assert rows["Tracking"] == {"State": "On", "Mode": "Lunar", "Pier side": "West"}
     position = rows["Position"]
