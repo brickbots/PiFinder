@@ -2,7 +2,8 @@
 Telemetry recording and replay for the integrator.
 
 Records IMU samples and plate solves with accurate timing to JSONL files
-in ~/PiFinder_data/telemetry/. Replay mode converts recorded events back
+in ~/PiFinder_data/telemetry/, or sends the same lines to a server without a
+write to the card (:mod:`PiFinder.telemetry_remote`). Replay mode converts recorded events back
 into :class:`SolveResult` / :class:`ImuSample` messages that the
 integrator feeds through its normal apply/advance paths for bench
 testing.
@@ -11,18 +12,30 @@ testing.
 import copy
 import json
 import logging
+import os
 import queue
 import threading
 import time
 from collections import deque
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
-
-import quaternion as quaternion_module
 
 from PiFinder import calc_utils
 from PiFinder import utils
 from PiFinder import timez
+from PiFinder.sqm.camera_profiles import get_camera_profile
+from PiFinder.lazy_import import lazy_module
+
+try:
+    from PiFinder.sqm import airglow
+except ImportError:
+    # The airglow model is an optional part of the SQM stack; on a branch
+    # without it there are simply no airglow constants to snapshot.
+    airglow = None  # type: ignore[assignment]
+from PiFinder.imu_raw import ACCEL_UNIT, GYRO_UNIT, new_readings
+from PiFinder.mount_client.events import new_events
+from PiFinder.telemetry_remote import RemoteSession, server_address
 from PiFinder.types.positioning import (
     FailedSolve,
     ImuSample,
@@ -30,8 +43,11 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SuccessfulSolve,
 )
+from PiFinder.types.mount import MountInfo, MountStatus
 
 logger = logging.getLogger("Telemetry")
+
+quaternion_module = lazy_module("quaternion")
 
 TELEMETRY_DIR = Path(utils.data_dir) / "telemetry"
 
@@ -41,10 +57,82 @@ _R = 5  # decimal places for float rounding (BNO055 is ~14-bit)
 # Stationary IMU downsampling: record every Nth sample when not moving
 _STATIONARY_DECIMATION = 10
 
+# Independently toggleable recording sections. "imu"/"sqm"/"solve"/"target"
+# each gate one event class in the session file; "images" gates saving the
+# solve-frame PNGs alongside solve events. Stored as a list of enabled names
+# under the single ``telemetry_sections`` config option (a multi-select
+# checklist in the menu); an absent/None value means all enabled.
+#
+# "imu_raw" ships OFF by default too: it reads the IMU bus 100 times a second,
+# and adds about 15 MB for each hour. See PiFinder.imu_raw.
+#
+# "images" ships OFF by default: one 512x512 PNG is written per solve, so at a
+# typical ~1 solve/s it costs ~300 MB/hour against a few MB/hour for every
+# other section combined. Turn it on deliberately, for short diagnostic runs.
+SECTION_NAMES = ("imu", "imu_raw", "sqm", "solve", "target", "images")
+SECTION_CONFIG_OPTION = "telemetry_sections"
+
+# Session size cap (MB, 0 = unlimited). Frames are written by the camera
+# process, so the recorder measures the session directory rather than counting
+# its own writes. On reaching the cap the Images section is suspended — that is
+# the only unbounded consumer; the event log keeps running at a few MB/hour so
+# a capped session stays useful instead of going dark.
+MAX_SESSION_MB_OPTION = "telemetry_max_session_mb"
+
+
+# Where a recording goes: "card", "server" or "both". With "server" nothing goes
+# to the card. The location file never goes to the server.
+DESTINATION_OPTION = "telemetry_destination"
+SERVER, BOTH = "server", "both"
+
+# Seconds between two looks at the raw IMU readings. A batch has 0.6 s of them.
+RAW_IMU_POLL_S = 0.1
+
+# Seconds between two recorded radiometer samples. The sky changes slowly.
+RADIO_INTERVAL_S = 1.0
+
+# Seconds between two looks at the mount, and between two recorded positions of
+# a mount that moves. A change of the phase is recorded at the next look.
+MOUNT_POLL_S = 0.5
+MOUNT_POSITION_S = 1.0
+
+# The records of the mount control: the state, one event, and the details. They
+# have no section: they are small, and only a connected mount makes them. A
+# replay does not use them.
+MOUNT_STATE, MOUNT_EVENT, MOUNT_INFO = "mnt", "mnt_ev", "mnt_info"
+MOUNT_RECORDS = (MOUNT_STATE, MOUNT_EVENT, MOUNT_INFO)
+
 
 def _rf(v):
     """Round a float for compact serialization."""
     return round(v, _R)
+
+
+def _rfn(v):
+    """Round a float, or pass through None (for optional fields)."""
+    return None if v is None else round(v, _R)
+
+
+def _sqm_calibration_snapshot(camera_type):
+    """Every SQM/airglow constant for a camera, for the session header.
+
+    Snapshots the full camera profile (zero points, FOV, pedestal, band
+    offsets, …) plus the airglow calibration so a recorded session stays
+    recomputable even if these numbers change in code later — the radio-event
+    ingredients are only reproducible against the constants that produced them.
+    Returns None for an unknown or unset camera.
+    """
+    if not camera_type:
+        return None
+    try:
+        profile = get_camera_profile(camera_type)
+    except Exception:
+        return None
+    snapshot = {"profile": asdict(profile)}
+    cal = airglow.calibration(camera_type) if airglow is not None else None
+    if cal is not None:
+        snapshot["airglow"] = cal
+    return snapshot
 
 
 def _serialize_quat(q):
@@ -54,16 +142,6 @@ def _serialize_quat(q):
     try:
         return [_rf(q.w), _rf(q.x), _rf(q.y), _rf(q.z)]
     except (AttributeError, TypeError):
-        return None
-
-
-def _serialize_vec(v):
-    """Serialize a 3-tuple/list to rounded list, or None."""
-    if v is None:
-        return None
-    try:
-        return [_rf(v[0]), _rf(v[1]), _rf(v[2])]
-    except (TypeError, IndexError):
         return None
 
 
@@ -77,9 +155,18 @@ class TelemetryRecorder:
 
     def __init__(self):
         self.enabled = False
-        self.images_enabled = False
+        # Per-section record gates (including "images"); refreshed from config
+        # on start() and by apply_sections() so menu toggles reach an
+        # in-progress recording.
+        self.sections = {name: True for name in SECTION_NAMES}
+        # Session size cap; 0 disables it. _session_bytes is refreshed by the
+        # flush loop, so the cap is checked at most every 5 s.
+        self.max_session_bytes = 0
+        self._session_bytes = 0
+        self._cap_logged = False
         self._buffer = deque(maxlen=300)
         self._file = None
+        self._remote = None
         self._flush_thread = None
         self._stop_event = threading.Event()
         self._flush_lock = threading.Lock()
@@ -87,13 +174,18 @@ class TelemetryRecorder:
         self._last_flush = 0.0
         self._imu_skip_count = 0
         self._last_imu_timestamp = None
+        self._last_raw_time = 0.0
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._reset_mount()
         self._dropped_events = 0
         self._header_cfg = None
         self._dt_recorded = False
         self._loc_recorded = False
+        # The error of a write that failed. The flush thread can set it. The
+        # integrator loop then stops the recording (TelemetryManager.flush).
+        self.failure = None
 
     def _append(self, record):
         """Serialize a record into the buffer, counting overflow drops."""
@@ -106,30 +198,65 @@ class TelemetryRecorder:
         """Start a new recording session."""
         if self.enabled:
             self.stop()
+        self.failure = None
 
-        TELEMETRY_DIR.mkdir(parents=True, exist_ok=True)
         timestamp = timez.local_now().strftime("%Y%m%d_%H%M%S")
-        self._session_dir = TELEMETRY_DIR / timestamp
-        self._session_dir.mkdir(parents=True, exist_ok=True)
-        session_file = self._session_dir / "session.jsonl"
-
-        self._file = open(session_file, "a")
+        destination = cfg.get_option(DESTINATION_OPTION)
+        if destination in (SERVER, BOTH) and server_address() is None:
+            logger.warning("No telemetry server: the recording goes to the card")
+            destination = None
+        try:
+            if destination != SERVER:
+                self._session_dir = TELEMETRY_DIR / timestamp
+                self._session_dir.mkdir(parents=True, exist_ok=True)
+                self._file = open(self._session_dir / "session.jsonl", "a")
+            if destination in (SERVER, BOTH):
+                self._remote = RemoteSession(timestamp, self._session_dir)
+        except OSError as e:
+            self.failure = e
+            self._close_outputs()
+            return
         self.enabled = True
+        self.apply_sections(cfg)
         self._last_flush = time.time()
 
         # Reset per-session state
         self._imu_skip_count = 0
         self._last_imu_timestamp = None
+        self._last_raw_time = time.time()
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._reset_mount()
         self._dropped_events = 0
+        try:
+            cap_mb = float(cfg.get_option(MAX_SESSION_MB_OPTION) or 0)
+        except (TypeError, ValueError):
+            cap_mb = 0
+        self.max_session_bytes = int(max(cap_mb, 0) * 1024 * 1024)
+        self._session_bytes = 0
+        self._cap_logged = False
 
-        # Write header (no location — written to separate .location file)
+        # Write header (no location — written to separate .location file).
+        # camera_type + sqm_calibration snapshot the SQM/airglow constants
+        # (zero point, FOV, pedestal, red response, …) so the logged radio
+        # ingredients can be recomputed under a future calculation.
         dt = shared_state.datetime()
+        camera_type = None
+        try:
+            candidate = shared_state.camera_type()
+            if isinstance(candidate, str):
+                camera_type = candidate
+        except Exception:
+            pass
         self._header_cfg = {
             "screen_direction": cfg.get_option("screen_direction"),
             "mount_type": cfg.get_option("mount_type"),
+            "camera_type": camera_type,
+            "sqm_calibration": _sqm_calibration_snapshot(camera_type),
+            "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
+            # The solves are J2000. The mount records are not.
+            "mount_epoch": "JNow",
         }
         header = {
             "t": time.time(),
@@ -142,7 +269,9 @@ class TelemetryRecorder:
 
         # Write location to a separate file to avoid leaking it in shared recordings
         location = shared_state.location()
-        self._loc_recorded = self._write_location_sidecar(location)
+        self._loc_recorded = self._session_dir is None or self._write_location_sidecar(
+            location
+        )
 
         # Start flush thread
         self._stop_event.clear()
@@ -150,7 +279,23 @@ class TelemetryRecorder:
             target=self._flush_loop, daemon=True, name="telemetry-flush"
         )
         self._flush_thread.start()
-        logger.info("Telemetry recording started: %s", session_file)
+        logger.info(
+            "Telemetry recording started: %s",
+            self._session_dir or f"server {timestamp}",
+        )
+
+    def apply_sections(self, cfg):
+        """Refresh the per-section record gates from config.
+
+        Reads the ``telemetry_sections`` checklist (a list of enabled names);
+        an absent value means all enabled. Safe to call on a live recording: a
+        menu toggle takes effect on the next event of that class without
+        restarting the session.
+        """
+        enabled = cfg.get_option(SECTION_CONFIG_OPTION)
+        if enabled is None:
+            enabled = SECTION_NAMES
+        self.sections = {name: name in enabled for name in SECTION_NAMES}
 
     def _write_location_sidecar(self, location):
         """Write the .location sidecar. Returns True if written."""
@@ -162,7 +307,11 @@ class TelemetryRecorder:
             "lon": location.lon,
             "altitude": location.altitude,
         }
-        loc_file.write_text(json.dumps(loc_data))
+        try:
+            loc_file.write_text(json.dumps(loc_data))
+        except OSError as e:
+            self.failure = e
+            return False
         return True
 
     def update_session_context(self, dt, location):
@@ -198,11 +347,18 @@ class TelemetryRecorder:
             self._flush_thread.join(timeout=2)
             self._flush_thread = None
         self._do_flush()
-        if self._file:
-            self._file.close()
-            self._file = None
-        self._session_dir = None
+        self._close_outputs()
         logger.info("Telemetry recording stopped")
+
+    def _close_outputs(self):
+        for output in self._outputs():
+            try:
+                output.close()
+            except OSError as e:
+                # The close writes what the last flush did not write.
+                logger.warning("Telemetry: cannot close an output: %s", e)
+        self._file = self._remote = None
+        self._session_dir = None
 
     def record_imu(self, imu):
         """Record an :class:`ImuSample`. No-op if disabled.
@@ -214,7 +370,7 @@ class TelemetryRecorder:
         When stationary, only records every _STATIONARY_DECIMATION-th sample
         to reduce file size during long sessions.
         """
-        if not self.enabled or imu is None:
+        if not self.enabled or not self.sections["imu"] or imu is None:
             return
         if imu.timestamp == self._last_imu_timestamp:
             return  # same sample re-polled by a faster loop
@@ -233,29 +389,76 @@ class TelemetryRecorder:
             "q": _serialize_quat(imu.quat),
             "mv": moving,
             "st": imu.status,
-            "gyro": _serialize_vec(imu.gyro),
-            "accel": _serialize_vec(imu.accel),
         }
         self._append(record)
 
-    def record_radio(self, sample):
-        """Record one radiometer sample event (camera-side sky background).
+    @property
+    def wants_raw_imu(self):
+        return self.enabled and self.sections["imu_raw"]
 
-        Fields: t = capture epoch [s], exp = driver-reported exposure [s],
-        bg = background median [ADU], mad = median absolute deviation [ADU],
-        grad = quadrant gradient [ADU], seq = camera frame sequence.
-        Dedupes on sequence and rate-limits to ~1 Hz: the integrator loop
-        polls far faster than frames arrive at night, and daytime short
-        exposures produce many frames per second.
-        """
-        if not self.enabled or not sample:
+    def record_imu_raw(self, batch):
+        """Record the new readings of a batch from the IMU process.
+
+        Each reading of ``s`` is [milliseconds after ``t``, acceleration x y z,
+        turn rate x y z]. The header has the units. The acceleration has
+        gravity in it, and the axes are those of the IMU."""
+        if not self.wants_raw_imu:
             return
+        readings = new_readings(batch, self._last_raw_time)
+        if not readings:
+            return
+        self._last_raw_time = readings[-1][0]
+        start = _rf(readings[0][0])
+        self._append(
+            {
+                "t": start,
+                "e": "imur",
+                "s": [[round((r[0] - start) * 1000, 1), *r[1:]] for r in readings],
+            }
+        )
+
+    def radio_due(self, now):
+        """True when the SQM section records and the last radiometer sample is
+        at least RADIO_INTERVAL_S old at ``now``."""
+        return (
+            self.enabled
+            and self.sections["sqm"]
+            and now - self._last_radio_time >= RADIO_INTERVAL_S
+        )
+
+    def is_new_radio(self, sample):
+        """True when record_radio would record this sample."""
+        if not sample:
+            return False
         seq = sample.get("sequence")
         t = sample.get("captured_at")
         if seq is None or t is None or seq == self._last_radio_sequence:
+            return False
+        return self.radio_due(t)
+
+    def record_radio(self, sample, sqm=None, floor=None):
+        """Record one radiometer sample event (camera-side sky background).
+
+        Ingredients (raw inputs — a future SQM/airglow algorithm can recompute
+        the sky brightness from these alone): exp = exposure [s], bg / red /
+        blue = green/red/blue Bayer background medians [ADU] (red/blue None on
+        mono sensors), ped = per-frame optical-black pedestal [ADU] (None if
+        the sensor exposes no shielded pixels), px = photometry image side
+        [px], mad = background MAD [ADU], grad = quadrant gradient [ADU].
+
+        Derived (audit only — what the device published at capture time, so the
+        floor and its warm-up are visible without a rerun; do NOT treat as
+        ground truth if the calculation later changes): sqm = sky brightness
+        [mag/arcsec²], floor = applied airglow floor [ADU/s].
+
+        seq = camera frame sequence. Dedupes on sequence and rate-limits to
+        ~1 Hz: the integrator loop polls far faster than frames arrive at
+        night, and daytime short exposures produce many frames per second.
+        """
+        if not self.is_new_radio(sample):
             return
-        if t - self._last_radio_time < 1.0:
-            return
+        seq = sample["sequence"]
+        t = sample["captured_at"]
         self._last_radio_sequence = seq
         self._last_radio_time = t
         self._append(
@@ -267,6 +470,12 @@ class TelemetryRecorder:
                 "bg": _rf(sample.get("background_per_pixel")),
                 "mad": _rf(sample.get("background_mad")),
                 "grad": _rf(sample.get("background_gradient")),
+                "red": _rfn(sample.get("background_red")),
+                "blue": _rfn(sample.get("background_blue")),
+                "ped": _rfn(sample.get("optical_black_pedestal")),
+                "px": sample.get("pixels_per_side"),
+                "sqm": _rfn(sqm),
+                "floor": _rfn(floor),
             }
         )
 
@@ -279,7 +488,7 @@ class TelemetryRecorder:
 
         Returns the timestamp used for the record, or None if not recorded.
         """
-        if not self.enabled or solve_result is None:
+        if not self.enabled or not self.sections["solve"] or solve_result is None:
             return None
         t = time.time()
         success = isinstance(solve_result, SuccessfulSolve)
@@ -308,7 +517,7 @@ class TelemetryRecorder:
 
     def record_target(self, target, alt=None, az=None):
         """Record a target change event. Pass None when target is cleared."""
-        if not self.enabled:
+        if not self.enabled or not self.sections["target"]:
             return
         if target is None:
             target_id = None
@@ -341,9 +550,136 @@ class TelemetryRecorder:
             }
         self._append(record)
 
+    def _reset_mount(self):
+        self.mount_events_seen = 0
+        self._last_mount = None
+        self._last_mount_time = 0.0
+        self._last_mount_info = {}
+
+    def record_mount_status(self, status):
+        """Record where the mount says that it is, after a change.
+
+        ``ra`` and ``dec`` are the position that the mount reports, before the
+        point model and the pointing offset of PiFinder. ``mv`` is True during a
+        slew, ``ph`` is the phase and ``side`` the pier side."""
+        if not self.enabled:
+            return
+        position = [_rfn(status.mount_ra_deg), _rfn(status.mount_dec_deg)]
+        state = [status.moving, status.phase, status.pier_side]
+        if self._last_mount == (position, state):
+            return
+        if (
+            self._last_mount is not None
+            and self._last_mount[1] == state
+            and status.updated - self._last_mount_time < MOUNT_POSITION_S
+        ):
+            return
+        self._last_mount = (position, state)
+        self._last_mount_time = status.updated
+        self._append(
+            {
+                "t": _rf(status.updated),
+                "e": MOUNT_STATE,
+                "ra": position[0],
+                "dec": position[1],
+                "mv": status.moving,
+                "ph": status.phase,
+                "side": status.pier_side,
+            }
+        )
+
+    def record_mount_events(self, events):
+        """Record the new events of the mount process: gotos, syncs, model
+        points and faults (mount_client.events). The first call also gives the
+        last events from before the start of the recording."""
+        if not self.enabled:
+            return
+        for event in new_events(events, self.mount_events_seen):
+            self.mount_events_seen = event["n"]
+            values = {k: v for k, v in event.items() if k != "n"}
+            self._append({"t": values.pop("t"), "e": MOUNT_EVENT, **values})
+
+    def record_mount_info(self, info):
+        """Record the details of the mount (MountInfo) that changed: the driver,
+        the mount type, the firmware, the point model and so on."""
+        if not self.enabled:
+            return
+        details = asdict(info)
+        # The port can be the network address of the mount.
+        del details["port"]
+        changed = {
+            name: value
+            for name, value in details.items()
+            if name not in self._last_mount_info or self._last_mount_info[name] != value
+        }
+        if changed:
+            self._last_mount_info = details
+            self._append({"t": _rf(time.time()), "e": MOUNT_INFO, **changed})
+
+    def _outputs(self):
+        return [output for output in (self._file, self._remote) if output]
+
+    def image_path(self, t):
+        """Where the camera process must write the image of the solve at ``t``."""
+        if not self.enabled:
+            return None
+        folder = self._remote.image_dir if self._remote else self._session_dir
+        path = folder / f"img_{t:.3f}.png"
+        if self._remote:
+            self._remote.add_image(path)
+        return path
+
     def get_session_dir(self):
         """Return current session directory path, or None."""
         return self._session_dir
+
+    @property
+    def session_bytes(self) -> int:
+        """Bytes on disk for this session as of the last flush."""
+        return self._session_bytes
+
+    @property
+    def images_capped(self) -> bool:
+        """True once the session has grown past its size cap.
+
+        Frame saving is suspended while this holds; the (small) event log
+        continues, so the cap bounds growth without ending the session.
+        """
+        return bool(self.max_session_bytes) and (
+            self._session_bytes >= self.max_session_bytes
+        )
+
+    def _refresh_session_bytes(self):
+        """Measure the session directory (event log plus any saved frames).
+
+        Frames are written by the camera process, so the recorder cannot count
+        them as it writes; measuring the directory captures both. Called from
+        the flush path, i.e. at most every 5 seconds.
+        """
+        if not self.max_session_bytes:
+            return
+        total = 0
+        if self._session_dir is None:
+            if self._remote is None:
+                return
+            total = self._remote.sent_bytes
+        else:
+            try:
+                with os.scandir(self._session_dir) as entries:
+                    for entry in entries:
+                        if entry.is_file():
+                            total += entry.stat().st_size
+            except OSError:
+                return  # a transient stat failure must not break recording
+        self._session_bytes = total
+        if self.images_capped and not self._cap_logged:
+            self._cap_logged = True
+            logger.warning(
+                "Telemetry session reached its %d MB cap (%d MB recorded); "
+                "suspending frame capture, event log continues",
+                self.max_session_bytes // (1024 * 1024),
+                total // (1024 * 1024),
+            )
 
     def flush(self):
         """Time-gated flush - only actually flushes every 5 seconds."""
@@ -355,14 +691,15 @@ class TelemetryRecorder:
             self._last_flush = now
 
     def _do_flush(self):
-        """Flush the buffer to disk.
+        """Flush the buffer to the session file or the server.
 
         Locked: the background flush thread and the integrator loop's
         time-gated flush may run concurrently, and interleaved writes
         would scramble event order.
         """
         with self._flush_lock:
-            if not self._file or not self._buffer:
+            outputs = self._outputs()
+            if not outputs:
                 return
             if self._dropped_events:
                 logger.warning(
@@ -376,15 +713,22 @@ class TelemetryRecorder:
                     lines.append(self._buffer.popleft())
                 except IndexError:
                     break
-            if lines:
-                self._file.writelines(lines)
-                self._file.flush()
+            try:
+                for output in outputs:
+                    output.writelines(lines)
+                    output.flush()
+            except OSError as e:
+                self.failure = e
 
     def _flush_loop(self):
-        """Background thread that flushes every 5 seconds."""
+        """Background thread that flushes every 5 seconds, and faster while the
+        socket of the server connection is full or an image waits."""
         while not self._stop_event.is_set():
-            self._stop_event.wait(5.0)
+            self._stop_event.wait(0.2 if self._remote and self._remote.busy else 5.0)
             self._do_flush()
+            # Runs unconditionally: frames can grow the session even in a
+            # stretch where no events were buffered to flush.
+            self._refresh_session_bytes()
 
 
 class TelemetryPlayer:
@@ -428,7 +772,7 @@ class TelemetryPlayer:
                     continue
                 if event.get("e") == "hdr":
                     self.header = event
-                else:
+                elif event.get("e") not in MOUNT_RECORDS:
                     self.events.append(event)
 
         if skipped:
@@ -538,15 +882,11 @@ class TelemetryPlayer:
         q = event.get("q")
         if not q:
             return None
-        gyro = event.get("gyro")
-        accel = event.get("accel")
         return ImuSample(
             quat=quaternion_module.quaternion(q[0], q[1], q[2], q[3]),
             timestamp=event["t"],
             status=event.get("st", 0),
             moving=event.get("mv", False),
-            gyro=tuple(gyro) if gyro else None,
-            accel=tuple(accel) if accel else None,
         )
 
 
@@ -566,13 +906,19 @@ class TelemetryManager:
         self._console_queue = console_queue
         self._camera_command_queue = camera_command_queue
         self._recorder = TelemetryRecorder()
-        self._recorder.images_enabled = bool(cfg.get_option("telemetry_images"))
         self._player = None
+        # One console notice per session when the size cap suspends frames.
+        self._cap_announced = False
         # Pre-replay state to restore when replay ends.
         self._saved_location = None
         self._datetime_overridden = False
+        # The time.monotonic() of the next look at the raw IMU readings.
+        self._raw_poll = 0.0
+        # The time.monotonic() of the next look at the mount.
+        self._mount_poll = 0.0
         if cfg.get_option("telemetry_record"):
             self._recorder.start(cfg, shared_state)
+        self._request_raw_imu()
 
     @property
     def replaying(self):
@@ -585,22 +931,30 @@ class TelemetryManager:
         try:
             cmd = command_queue.get(block=False)
             if isinstance(cmd, tuple):
-                self._handle_command(cmd[0], cmd[1])
+                self.handle_command(cmd[0], cmd[1])
         except queue.Empty:
             pass
 
-    def _handle_command(self, cmd_name, cmd_arg):
+    def handle_command(self, cmd_name, cmd_arg):
         """Dispatch a telemetry command."""
+        self._dispatch(cmd_name, cmd_arg)
+        self._request_raw_imu()
+
+    def _dispatch(self, cmd_name, cmd_arg):
         if cmd_name == "telemetry_record_on":
-            self._recorder.images_enabled = bool(
-                self._cfg.get_option("telemetry_images")
-            )
+            self._cap_announced = False
             self._recorder.start(self._cfg, self._shared_state)
-            self._console_queue.put("Telemetry: Recording")
+            if self._recorder.enabled:
+                self._console_queue.put("Telemetry: Recording")
 
         elif cmd_name == "telemetry_record_off":
             self._recorder.stop()
             self._console_queue.put("Telemetry: Stopped")
+
+        elif cmd_name == "telemetry_update_sections":
+            # A section toggle in the menu; apply it to a live recording so the
+            # change takes effect without stopping and restarting the session.
+            self._recorder.apply_sections(self._cfg)
 
         elif cmd_name == "replay":
             logger.info("Entering replay mode: %s", cmd_arg)
@@ -651,37 +1005,113 @@ class TelemetryManager:
             logger.warning("Skipping malformed replay event: %s", e)
         return None
 
-    def record_radio(self, sample):
-        """Record a radiometer sample event (no-op while replaying)."""
-        if self.replaying:
+    def record_radio(self):
+        """Record the last radiometer sample (no-op while replaying).
+
+        Pulls the last published SQM value and applied airglow floor from
+        shared state so each camera-side background frame is stamped with the
+        sky brightness the device was reporting at the time.
+
+        The integrator calls this 30 times per second, and each read of the
+        shared state is a call to another process. So nothing is read until a
+        sample is due, and the SQM values only for a sample to record.
+        """
+        if self.replaying or not self._recorder.radio_due(time.time()):
             return
-        self._recorder.record_radio(sample)
+        sample = self._shared_state.sqm_radiometer_sample()
+        if not self._recorder.is_new_radio(sample):
+            return
+        sqm_value = None
+        floor = None
+        try:
+            sqm_state = self._shared_state.sqm()
+            if sqm_state is not None:
+                sqm_value = getattr(sqm_state, "value", None)
+            details = self._shared_state.sqm_details()
+            if details:
+                floor = details.get("skyglow_floor")
+        except Exception:
+            # Shared-state access must never break recording.
+            pass
+        self._recorder.record_radio(sample, sqm=sqm_value, floor=floor)
 
     def record_solve(self, solve_result, predicted=None):
-        """Record a solve event and send save_image command if enabled."""
+        """Record a solve event and save the frame if both sections are on.
+
+        ``record_solve`` returns a timestamp only when the Solves section is
+        enabled, so image saving is naturally gated on solves as well as the
+        Images section.
+        """
         if self.replaying:
             return
         t = self._recorder.record_solve(solve_result, predicted)
+        if t is not None and self._recorder.images_capped:
+            if not self._cap_announced:
+                self._cap_announced = True
+                self._console_queue.put("Telemetry: Size cap, frames off")
+            return
         if (
             t is not None
-            and self._recorder.images_enabled
+            and self._recorder.sections.get("images")
             and self._camera_command_queue is not None
         ):
-            session_dir = self._recorder.get_session_dir()
-            if session_dir:
-                self._camera_command_queue.put(
-                    f"save_image:{session_dir / f'img_{t:.3f}.png'}"
-                )
+            path = self._recorder.image_path(t)
+            if path:
+                self._camera_command_queue.put(f"save_image:{path}")
 
     def record_imu(self, imu):
         if self.replaying:
             return
         self._recorder.record_imu(imu)
 
+    def _request_raw_imu(self):
+        """Tell the IMU process if it must read the raw values."""
+        self._shared_state.set_imu_raw_wanted(
+            self._recorder.wants_raw_imu and not self.replaying
+        )
+
+    def _poll_raw_imu(self):
+        """The batches overlap, so a check now and then is sufficient."""
+        now = time.monotonic()
+        if not self._recorder.wants_raw_imu or self.replaying or now < self._raw_poll:
+            return
+        self._raw_poll = now + RAW_IMU_POLL_S
+        self._recorder.record_imu_raw(self._shared_state.imu_raw())
+
+    def _poll_mount(self):
+        """Record what the mount process wrote to the shared state."""
+        now = time.monotonic()
+        if not self._recorder.enabled or self.replaying or now < self._mount_poll:
+            return
+        self._mount_poll = now + MOUNT_POLL_S
+        status = self._shared_state.mount_status()
+        if not isinstance(status, MountStatus):
+            return
+        self._recorder.record_mount_status(status)
+        if status.event_count > self._recorder.mount_events_seen:
+            self._recorder.record_mount_events(self._shared_state.mount_events())
+        info = self._shared_state.mount_info()
+        if isinstance(info, MountInfo):
+            self._recorder.record_mount_info(info)
+
     def flush(self):
         self._poll_target()
+        self._poll_raw_imu()
+        self._poll_mount()
         self._update_session_context()
         self._recorder.flush()
+        self._stop_after_failure()
+
+    def _stop_after_failure(self):
+        """End a recording that cannot write, for example on a full card."""
+        error = self._recorder.failure
+        if error is None:
+            return
+        logger.error("Telemetry recording stopped, a write failed: %s", error)
+        self._recorder.stop()
+        self._recorder.failure = None
+        self._request_raw_imu()
+        self._console_queue.put("Telemetry: Write failed")
 
     def _update_session_context(self):
         """Late-bind session datetime/location once they become available."""

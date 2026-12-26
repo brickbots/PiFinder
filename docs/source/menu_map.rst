@@ -101,8 +101,8 @@ for how the lists work.
        BC --> Comets
        BC --> NGC
        BC --> Messier
-       BC --> DSO["DSO... (14 catalogs)"]
-       BC --> Stars["Stars... (7 catalogs)"]
+       BC --> DSO["DSO (14 catalogs)"]
+       BC --> Stars["Stars (7 catalogs)"]
        SF --> RA["Reset All"]
        SF --> Cat["Catalogs"]
        SF --> Type
@@ -116,7 +116,7 @@ All Filtered
    you've set strict filters.
 By Catalog
    View one catalog at a time, still narrowed by your filters.  Common catalogs
-   sit at the top.  The rest are grouped under DSO... and Stars....  See
+   sit at the top.  The rest are grouped under DSO and Stars.  See
    :doc:`catalogs` for what each catalog contains.
 
    Planets
@@ -127,12 +127,12 @@ By Catalog
       The New General Catalogue.
    Messier
       The 110 Messier objects.
-   DSO...
+   DSO
       Less-common deep-sky catalogs: Abell planetary nebulae, Arp peculiar
       galaxies, Barnard dark nebulae, Caldwell, Collinder open clusters,
       extragalactic globulars, Harris globulars, Herschel 400, IC, Lyngå open
       clusters, Messier, NGC, Sharpless emission nebulae, and the TAAS 200 list.
-   Stars...
+   Stars
       Star catalogs: bright named stars, every IAU-named star, the SAC double,
       asterism and red-star lists, RASC and WDS doubles, and TLK's hand-picked
       variable stars.
@@ -160,7 +160,7 @@ Set Filters
    Catalogs
       Select which catalogs feed the All Filtered list.  You can select more
       than one.  The grouping matches By Catalog: Planets, Comets, NGC,
-      Messier, DSO..., and Stars....
+      Messier, DSO, and Stars.
    Type
       Limit by object type: galaxy, open cluster, cluster with nebulosity,
       globular, nebula, planetary nebula, dark nebula, star, double and triple
@@ -200,9 +200,9 @@ The Settings menu holds every user-configurable item.  See
 .. mermaid::
 
    flowchart LR
-       Settings --> UP["User Pref..."]
-       Settings --> CH["Chart..."]
-       Settings --> IM["Image..."]
+       Settings --> UP["User Pref"]
+       Settings --> CH["Chart"]
+       Settings --> IM["Image"]
        Settings --> CE["Camera Exp"]
        Settings --> WM["WiFi Mode"]
        Settings --> MT["Mount Type"]
@@ -213,8 +213,10 @@ The Settings menu holds every user-configurable item.  See
        ADV --> GPS["GPS Settings"]
        GPS --> GT["GPS Type"]
        GPS --> GB["GPS Baud Rate"]
+       ADV --> GN["GoTo Names"]
+       ADV --> MN["Mount Network"]
 
-User Pref...
+User Pref
    Day-to-day interface preferences.
 
    Key Bright
@@ -226,7 +228,8 @@ User Pref...
    Sleep Time
       How long the PiFinder waits before power-save dims the screen.  Values:
       Off, 10s to 2m.  Only key presses reset the timer.  Moving the PiFinder
-      wakes it from sleep but does not keep it awake.
+      wakes it from sleep but does not keep it awake.  The Focus screen keeps
+      the PiFinder awake.
    Menu Anim
       Menu scrolling animation speed.  Values: Off, Fast, Medium, Slow.
    Scroll Speed
@@ -239,7 +242,12 @@ User Pref...
       this to match how you read the arrows at the telescope.
    Language
       Interface language.  Values: English, German, French, Spanish, Chinese.
-Chart...
+   Reports
+      Tell the PiFinder project how each software update ends.  Values: Off,
+      Upgrades, Full (also sends the system logs after an update that goes
+      wrong).  The default is Off.  Nickname is an optional name for your
+      reports.  See :ref:`user_guide:reports`.
+Chart
    How the Chart screen draws the sky.
 
    Coordinate Sys.
@@ -257,7 +265,7 @@ Chart...
       Name the object nearest the middle of the chart, on a line along the
       bottom.  Values: Off, On (the default).  Press **RIGHT** on the chart to
       open that object's details.
-Image...
+Image
    Overlays on the :ref:`object image <user_guide:object images>`.
 
    NSEW Labels
@@ -305,6 +313,17 @@ Advanced
          Serial speed for the receiver.  rev4 PiFinders carry a 10th-generation
          UBlox receiver and run at 115200.  The older receiver in v3 and v2.5
          PiFinders runs at 9600.
+   GoTo Names
+      A GoTo from SkySafari or Stellarium sends only a position.  With this on,
+      the PiFinder shows the catalog object at that position, for example
+      **M 52**.  With this off, it shows a **PUSH** object with only the
+      position.  Values: Off, On.  The default is On.
+   Mount Network
+      Lets an INDI client such as KStars/Ekos use the mount directly, on port
+      7625.  The INDI server of the mount runs only while mount control is on.
+      With this off, only the PiFinder uses the mount, and INDI clients connect
+      to the PiFinder on port 7624.  Values: Off, On.  The default is Off.  See
+      :ref:`mount_control:skysafari and other indi clients`.
 IMU Sensit.
    How readily telescope motion switches pointing from a camera solve to the
    motion-sensor estimate.  Values: Off (ignore the sensor), Very Low, Low,
@@ -336,8 +355,10 @@ information or perform actions.  See :ref:`user_guide:tools`.
        SL --> EC["Enter Coords"]
        SL --> LL["Load Location"]
        SL --> SV["Save Location"]
+       Exp --> MC["Mount Control"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
+       DT --> DM["Dev Mode"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -380,6 +401,61 @@ Test Mode
 Experimental
    Features still under development.
 
+   Mount Control
+      Move a GoTo mount through INDI.  See :doc:`mount_control`.
+
+      Mount status
+         The status page of the mount: connection, driver, tracking,
+         position, settings and the last fault.  Up and down scroll.
+      Mount on/off
+         Values: Off, On.
+      Select mount
+         The mount model, by manufacturer, from the installed INDI drivers.
+      Arrows
+         Values: Eyepiece view (default), Compass.  What the direction keys and
+         the arrows move to on the mount page.
+      Reset step
+         The step of a manual move goes back to 20% of the eyepiece field of
+         view.
+      Tracking
+         Values: Off, On (default).  Off: the mount does not track, also after
+         a connect, an unpark or a goto.
+      Mount sync
+         Values: Off, On (default).  Off: the PiFinder never syncs the mount.
+         It adds the offset from the plate solves to each goto.
+      Point model
+         Values: Off (default), PiFinder, Mount.  PiFinder: each goto gets a
+         correction for the tilt and the cone error of the mount.  Mount: the
+         mount does this with its own model (OnStep).
+      Build model
+         Measures the errors of the mount for the point model.  The page asks
+         first, because the telescope goes one time around the sky.
+      Track Rate
+         Values: Auto (default), Sidereal, Lunar, Solar.  Auto: the lunar rate
+         for the Moon, the solar rate for the Sun, the sidereal rate for all
+         other objects.
+      Connection
+         Values: USB, WiFi.
+      WiFi Address
+         Values: Driver default, OnStep 192.168.0.1, SkyWatcher 192.168.4.1.
+         Other addresses: the Mount page of the web interface.
+      Port
+         Values: Auto (default), /dev/ttyUSB0, /dev/ttyUSB1, /dev/ttyACM0,
+         /dev/ttyACM1.
+      Baud Rate
+         Values: 9600, 19200, 38400, 57600, 115200.
+      Reconnect
+         Connect the mount again, for a mount that does not answer.
+      Min altitude
+         Values: Off, 0° (default), 5°, 10°, 15°, 20°, 30°.  No goto or move
+         below this altitude.
+      Set mount limit
+         Values: Off (default), On.  On: the PiFinder writes the minimum
+         altitude to the mount's own limit.
+      Keep centred
+         Values: Off (default), On.  On: after a goto, the PiFinder centres
+         the object again when it drifts more than a quarter of the field
+         of view off centre.
    Polar Align
       For equatorial platforms: capture two or three solves while rotating the
       platform, then use the platform's altitude and azimuth adjusters until the
@@ -388,9 +464,19 @@ Experimental
    Dev Tools
       Developer instrumentation.
 
+      Dev Mode
+         Off or On.  On adds the Unstable channel to Software Upd, with
+         development builds and builds of open pull requests.  See
+         :ref:`user_guide:update software`.
+
       Telemetry
          Record the IMU and plate solve data from a session, optionally
-         including camera Images.  Load a saved recording to replay it.  This
+         including camera Images.  The section Raw IMU adds the readings of the
+         gyroscope and the accelerometer, 100 each second (about 15 MB for each
+         hour).  Save to has the values SD card, Server and Both.
+         With Server the recording goes to your own computer
+         and not to the SD card.  Enter its address on the Tools page of the
+         web interface.  Your GPS location is not sent.  Load a saved recording to replay it.  This
          is intended for diagnosing and developing the PiFinder.
 Power
    Shut down or restart the PiFinder.

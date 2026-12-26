@@ -46,6 +46,9 @@ _Avoid_: canvas, frame (a "frame" is a camera image).
 The general scrolling-list module (`ui/text_menu.py`). The root menu and every submenu are `UITextMenu` instances; it handles single/multi selection and writes `config_option`s.
 _Avoid_: list module, text list.
 
+**Menu mark**:
+The sign at the right of a menu item (`ui/menu_marks.py`): a checkbox for an on/off setting or a direct switch (`checked_callback`), the short value of a setting (at most three characters, from `SHORT_VALUES`), the select icon when the value is not known, too long or does not fit, a flash for an item with `acts_at_once`, and a dash on a darker line for a setting without effect now (`not_used_callback` gives the reason, which **RIGHT** shows). An item that opens a menu or a screen has none. A new setting value with more than three characters needs an entry in `SHORT_VALUES`, or the item shows the select icon.
+
 **Carousel**:
 The centre-magnified scrolling list a `UITextMenu` draws: the focus line (the selected item) sits at the vertical centre in the large font at full brightness, and neighbouring rows shrink and dim with distance (a "fisheye" falloff). `UIObjectList` uses a uniform-row variant (every row in the base font, the focus row in bold). Row geometry — count, positions, fonts, the focus selection box — is computed by `ui/layout.py` (`carousel_layout` / `list_layout`) from the display instance's `resolution`, `titlebar_height`, font metrics and the `menu_visible_items` knob, so the same code lays out on the 128 and 176 panels.
 _Avoid_: fisheye menu (in code/glossary — describe it as the carousel), spinner, wheel.
@@ -65,7 +68,7 @@ _Avoid_: gated menu item, hard block, disabled screen (the menu never refuses to
 ### Navigation
 
 **MenuManager**:
-The single object (`ui/menu_manager.py`) that owns the navigation stack, dispatches keys to the active module, runs the render loop, and serialises UI state for the API. Constructed once in `main.py`.
+The single object (`ui/menu_manager.py`) that owns the navigation stack, dispatches keys to the active module, runs the render loop, and serialises UI state for the API. Constructed once in `main()` of `main.py`; the event loop (`PiFinder.app.app.App`) calls it each pass.
 _Avoid_: navigator, router, controller.
 
 **Stack** (the navigation stack):
@@ -127,12 +130,16 @@ The four-direction radial overlay (`MarkingMenu`) drawn over the current screen,
 _Avoid_: radial menu, context menu, pie menu (the rendering is a pie, but the concept is "marking menu").
 
 **Marking-menu option** (`MarkingMenuOption`):
-One slice of a marking menu: a `label` plus a `callback`, a nested `MarkingMenu`, or a `menu_jump`. The `up` slice defaults to HELP.
+One slice of a marking menu: a `label` plus a `callback`, a nested `MarkingMenu`, or a `menu_jump`. The `up` slice defaults to HELP, the option with `is_help` set.
 _Avoid_: marking item, menu button.
 
 **Marking-menu stack**:
 `MenuManager.marking_menu_stack` — the stack of currently-open (possibly nested) marking menus. Non-empty means the UI is in marking-menu mode and direction keys select options instead of reaching the active module.
 _Avoid_: overlay stack.
+
+**Help page**:
+One page of a screen's on-device help (`KeyPage` or `TextPage` in `ui/help/model.py`), written as translatable text with `{name}` key-icon placeholders. The renderer draws it on one or more **help screens**: the images the user pages through with UP and DOWN. A screen names its help with `__help_name__`.
+_Avoid_: help image (the help is text now), help file.
 
 ### Text entry
 

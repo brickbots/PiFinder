@@ -23,10 +23,12 @@ the design rationale is [ADR 0016](../../../adr/0016-pifinder-native-observing-l
 | Argo Navis | `.txt` | read + write | |
 | NexTour | `.hct` | read + write | |
 | EQMOD tour | `.lst` | read + write | `!J2000` epoch header. |
+| AstroPlanner | `.apd` | read | An SQLite database. See [AstroPlanner import](#astroplanner-import). |
 | Plain text | `.txt` | read + write | Names only; the fallback when content can't be sniffed. |
 
 Format is detected by extension first, then by content sniffing; unrecognized
-content degrades to plain text.
+content degrades to plain text. A file with the SQLite header is read as
+AstroPlanner, whatever its extension.
 
 ## The `.pifinder` format
 
@@ -38,6 +40,7 @@ A `.pifinder` file is a JSON object:
 | `name` | string | yes | Display name of the list. |
 | `epoch` | string | no (default `"J2000"`) | File-level default coordinate epoch, e.g. `"J2000"`, `"J2016.0"`. Coordinate entries inherit it unless they override it. |
 | `objects` | array | yes | The entries (see below). |
+| `sky_sim` | object | no | PiFinder extension: the settings of the PiFinder sky simulator (see "Simulating the sky" in the developer guide). Other readers ignore it. |
 
 Each element of `objects` is **one of two kinds**, distinguished by whether it
 carries `catalog_code`.
@@ -200,18 +203,48 @@ whose normalized columns include `Name` plus `RA` and/or `Dec`.
 these paths (decimal/hours/colon/sexagesimal, aliases, whitespace, matching vs
 opt-out, and header errors).
 
+## AstroPlanner import
+
+An AstroPlanner plan file (`.apd`) is an SQLite 3 database. The reader
+(`read_astroplanner` in `obslist_formats.py`) opens it read-only and reads the
+`Objects` table, in `SortOrder` order. PiFinder never writes this format.
+
+| Column | Used as |
+|---|---|
+| `ID` | The first catalog name, e.g. `NGC7662`, `M31`, `Cr401`, `CGCS5791`. |
+| `Name` | More catalog names. The cell is split at commas, parentheses, ` & ` and ` - `, and quotes are removed: `NGC404 - "Mirach's Ghost"` gives `NGC404` and `Mirach's Ghost`. |
+| `RA` | Right ascension in **hours**, J2000. The reader multiplies it by 15. |
+| `Dec` | Declination in degrees, J2000. |
+| `Magnitude` | The magnitude. `999` or `99` means unknown. |
+| `Type` | The object type, mapped to a [type code](#object-type-codes) (`Galaxy` to `Gx`, `P Neb` to `PN`, `Carbon` to `*`). Other types become `?`. |
+| `Notes` | The description. A note in RTF becomes plain text. |
+
+**Resolution.** Each catalog name (the `ID`, then the `Name` parts) goes
+through the designation parser, as SkySafari catalog numbers do. If none
+names a catalog object, the entry name goes through the name lookup. The
+entry name is the first part of the `Name` cell. When the `Name` cell holds
+commas, it is an alias list or an author list, and the entry name is the
+`ID`. An entry that does not resolve becomes an OBS target at its own
+coordinates.
+
+**List name.** The list name is the file name.
+
+**Errors.** A file that is not an SQLite database, or that has no `Objects`
+table, gives the error `Not an AstroPlanner file: ...`.
+
 ## Reader vs writer
 
 The reference reader and writer are deliberately **not symmetric**:
 
 - **Reader** — lenient and epoch-agnostic: accepts any `epoch` (precessing to
   J2000), tolerates a missing file-level `epoch` (defaults J2000), and ignores
-  unknown properties.
+  unknown properties, also `sky_sim`.
 - **Writer** — emits catalog keys, J2000 coordinates, structured magnitudes,
   size/extent geometry, and notes, so a round trip is lossless. It always stamps
   the file-level `epoch` (self-describing) and writes a per-entry `epoch` only
   when it overrides the file default. Within PiFinder everything is J2000, so the
-  writer emits J2000; the format itself permits any epoch.
+  writer emits J2000; the format itself permits any epoch. The writer does not
+  write `sky_sim`.
 
 ## Validation
 

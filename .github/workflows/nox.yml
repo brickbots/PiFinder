@@ -1,31 +1,160 @@
 name: nox
+# The nixos branch manages the Python environment with uv2nix (pyproject.toml +
+# uv.lock) instead of nox + requirements*.txt. This runs the ruff, mypy and
+# pytest checks in the flake dev shell, the same Nix environment that
+# developers and the PiFinder use. The workflow keeps upstream's "nox" name so
+# PR check wiring stays identical across branches.
+#
 # Run on pushes to the long-lived branches and on pull requests. Restricting
-# `push` to main/release means a push to a feature branch with an open PR only
+# `push` to those branches means a push to a feature branch with an open PR only
 # triggers the `pull_request` run (not also a `push` run), so a PR gets a single
 # run per push instead of two.
+#
+# On a push, a job that passes puts its dev shell in the PiFinder cache, so
+# developers and later jobs download the shell and do not build it.
 on:
   push:
     branches:
       - main
+      - nixos
       - release
   pull_request:
+permissions:
+  contents: read
+  # The dev shell cache deletes the older caches of the ref after a save.
+  actions: write
 jobs:
-  nox:
-    # Pinned: ubuntu-latest moved to Ubuntu 26.04 (2026-11), for which
-    # actions/setup-python has no Python 3.9 build, the version the device runs.
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
+  # On a cache miss, this job builds the dev shell once and saves the cache,
+  # so the parts below do not each download it from cache.pifinder.io. With
+  # a cache hit, it only looks up the key (no Nix, no download).
+  dev-shell:
+    name: nox (dev shell)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: lookup
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: aarch64-linux
+          lookup-only: "true"
+      - if: steps.lookup.outputs.hit != 'true'
+        uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
+      - if: steps.lookup.outputs.hit != 'true'
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: aarch64-linux
+
+  # The checks run in parallel jobs: each job sets up the dev shell from the
+  # cache (about 45 s) and runs one part. The job "nox" below waits for all
+  # parts and keeps the check name of upstream.
+  nox-part:
+    name: nox (${{ matrix.part }})
+    needs: dev-shell
+    # aarch64, like the PiFinder.
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [checks, unit, integration, fuzz]
     defaults:
       run:
         working-directory: ./python
     steps:
       - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
         with:
-          submodules: true
-      # python/tetra3 -> PiFinder/tetra3/tetra3 is untracked (see ADR 0035),
-      # and `import tetra3` resolves the package through it.
-      - run: ln -sfn PiFinder/tetra3/tetra3 tetra3
-      - uses: wntrblm/nox@2024.04.15
+          attic-token: ${{ github.event_name == 'push' && matrix.part == 'checks' && secrets.ATTIC_TOKEN || '' }}
+          optimise-store: "false"
+      - name: Dev shell
+        uses: ./.github/actions/dev-shell-cache
         with:
-          python-versions: "3.9"
-      - run: nox -s lint format type_hints smoke_tests unit_tests ui_tests
+          system: aarch64-linux
+      - name: Lint, types and smoke tests
+        if: matrix.part == 'checks'
+        run: scripts/check.sh lint types smoke
+      - name: Unit tests
+        if: matrix.part == 'unit'
+        run: scripts/check.sh unit
+      - name: Integration tests
+        if: matrix.part == 'integration'
+        run: scripts/check.sh integration
+      - name: UI fuzz campaign
+        if: matrix.part == 'fuzz'
+        run: scripts/check.sh fuzz
+      - name: Push dev shell to the cache
+        if: github.event_name == 'push' && matrix.part == 'checks'
+        working-directory: .
+        run: .github/scripts/push_dev_shell.sh aarch64-linux
+
+  nox:
+    needs: [dev-shell, nox-part]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: All parts passed
+        env:
+          SHELL_RESULT: ${{ needs.dev-shell.result }}
+          RESULT: ${{ needs.nox-part.result }}
+        run: |
+          echo "The dev shell: $SHELL_RESULT, the parts: $RESULT"
+          [ "$SHELL_RESULT" = success ] && [ "$RESULT" = success ]
+
+  # Developer desktops are x86. This job puts the x86 dev shells in the cache
+  # after the checks pass, so a desktop downloads libcamera and the Python
+  # environment and does not build them.
+  dev-shell-x86:
+    needs: nox
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          attic-token: ${{ secrets.ATTIC_TOKEN }}
+      - name: Push dev shells to the cache
+        run: |
+          .github/scripts/push_dev_shell.sh x86_64-linux
+          .github/scripts/push_dev_shell.sh x86_64-linux web
+
+  indi:
+    # The mount tests that need INDI (indiserver and the telescope simulator,
+    # the same INDI as the device). The nox parts have no INDI and skip these
+    # tests. The job uses the dev shell cache of the nox parts: aarch64, like
+    # the PiFinder.
+    needs: dev-shell
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ./python
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
+      - name: Dev shell
+        uses: ./.github/actions/dev-shell-cache
+        with:
+          system: aarch64-linux
+      - name: Mount tests with INDI
+        run: scripts/check.sh indi
+
+  indiserver-vm:
+    # The VM test of the indiserver service. It starts a virtual machine,
+    # which needs KVM: the x86_64 runner has it. The test does not use the
+    # dev shell.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
+      - name: indiserver VM test
+        run: nix build -L --no-link .#checks.x86_64-linux.indiserver

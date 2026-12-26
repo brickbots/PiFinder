@@ -17,7 +17,8 @@ recorded in [`docs/adr/0001-positioning-vocabulary.md`](../adr/0001-positioning-
 
 ## 1. Process layout
 
-The two positioning processes are spawned from `main.py` alongside the
+The two positioning processes are started by the main process (the process
+table in `PiFinder/app/processes.py`) alongside the
 camera, IMU, GPS, web, and UI processes. They communicate through:
 
 - `shared_state` — a `SharedStateObj` proxy backed by a multiprocessing
@@ -356,8 +357,9 @@ both selection paths push `Config.active_target_pixel()` into
 - **Device menu** — the Telescope menu's `post_callback`,
   `callbacks.apply_target_pixel`.
 - **Web page** — `set_active_instrument` (and every other equipment edit)
-  posts `reload_config`; the handler in `main.py` reloads the config and
-  pushes the point.
+  posts `reload_config`; the handler (`UiCommands.reload_config` in
+  `PiFinder/app/handlers/ui_commands.py`) reloads the config and pushes the
+  point.
 
 The switch is silent and takes effect on the next solve. Until then the
 IMU-only estimate still uses the old `q_cam2aligned`; it is re-derived from
@@ -388,7 +390,7 @@ read the record by polling `shared_state.solution()` (which returns a
 - **UI** (`PiFinder/ui/*`) — chart, telrad, catalog pages.
 - **Web server** (`PiFinder/server.py`) — `/api/current-selection`,
   status table, SkySafari proxy pages.
-- **Position server** (`PiFinder/pos_server.py`) — serves the LX200-style
+- **Position server** (`PiFinder/telescope_server/lx200.py`) — serves the LX200-style
   telescope protocol to SkySafari and other planetarium apps.
 - **Catalogs** — use `pointing.aligned.estimate` (and `Alt`/`Az` when
   available) to compute visibility and "near me" lists.
