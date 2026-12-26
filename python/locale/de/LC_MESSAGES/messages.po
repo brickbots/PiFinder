@@ -9221,6 +9221,32 @@ msgstr "Sitzung abgelaufen. Bitte neu laden und erneut anmelden."
 msgid "Could not update debug logging. Please reload."
 msgstr "Debug-Protokollierung konnte nicht geändert werden. Bitte neu laden."
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py
+msgid "5 try again"
+msgstr "5 nochmal"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Off target"
+msgstr "Nicht am Ziel"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "No plate solve"
+msgstr "Keine Lösung"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Refine stopped: no plate solve"
+msgstr "Verfeinern gestoppt: keine Lösung"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "Refine stopped: {distance} off target"
+msgstr "Verfeinern gestoppt: {distance} vom Ziel"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

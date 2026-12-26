@@ -61,6 +61,7 @@ from PiFinder.types.mount import (
     MODEL_NO_TIME,
     MODEL_READY,
     compass_letter,
+    format_distance,
     format_step,
 )
 
@@ -626,6 +627,20 @@ class RaRotation:
     still_since: float = 0.0
 
 
+@dataclasses.dataclass(frozen=True)
+class RefineStop:
+    """A refine that ended without the target in the center. The distance
+    (degrees) is from the last plate solve, None without a plate solve."""
+
+    distance_deg: Optional[float]
+
+    def reason(self) -> str:
+        """The phase text of the status line."""
+        if self.distance_deg is None:
+            return _("No plate solve")
+        return _("Off target")
+
+
 class SiteReader:
     """The location and the time of the shared state for the mount process.
 
@@ -951,6 +966,9 @@ class MountControlBase:
         # that counted.
         self._recenter_off = 0
         self._recenter_solve: Optional[float] = None
+        # The last refine that ended without the target in the center, None
+        # after a command of RECENTER_ENDING_COMMANDS.
+        self._refine_stop: Optional[RefineStop] = None
         # The time.monotonic() of the last re-centre.
         self._recenter_at: float = -math.inf
 
@@ -2188,6 +2206,28 @@ class MountControlBase:
         self._recenter_armed = False
         self._recenter_off = 0
 
+    def _stop_refine(self, warning: str, distance: Optional[float] = None) -> None:
+        """The refine ends without the target in the center. The status
+        shows the reason until the next command. ``distance`` is the
+        distance of the last plate solve from the target (degrees), or None
+        without a plate solve."""
+        self.warn(warning)
+        self._refine_stop = RefineStop(distance)
+        self.state = MountControlPhases.MOUNT_TRACKING
+        logger.debug("Phase: -> MOUNT_TRACKING")
+
+    def _shown_refine_stop(self) -> Optional[RefineStop]:
+        """The refine stop that the status shows, or None. Another state of
+        the mount is more important."""
+        if (
+            self.state != MountControlPhases.MOUNT_TRACKING
+            or self._motion_started is not None
+            or self.mount_parked()
+            or self.tracking_off()
+        ):
+            return None
+        return self._refine_stop
+
     def _recenter_due(self) -> bool:
         """True when the target needs a re-centre.
 
@@ -2257,6 +2297,7 @@ class MountControlBase:
         )
         self._recenter_at = time.monotonic()
         self._recenter_off = 0
+        self._refine_stop = None
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._reset_drift_compensation_data()
         assert self._recenter_solve is not None
@@ -2569,6 +2610,9 @@ class MountControlBase:
             return self._follow_status_text()
         if self.mount_parked():
             return _("Parked")
+        refine_stop = self._shown_refine_stop()
+        if refine_stop is not None:
+            return refine_stop.reason()
         text = texts.get(self.state, str(self.state.name))
         if (
             self.tracking_off()
@@ -2636,6 +2680,11 @@ class MountControlBase:
             and pointing is not None
         ):
             distance = angular_distance(*pointing, self.target_ra, self.target_dec)
+        refine_stop = self._shown_refine_stop()
+        if refine_stop is not None:
+            # The mount reports that it is at the target. The plate solve
+            # shows where it is.
+            distance = refine_stop.distance_deg
         ra, dec = pointing if pointing is not None else (None, None)
         return MountStatus(
             phase=self.state.name,
@@ -2666,6 +2715,7 @@ class MountControlBase:
             altaz=self.is_altaz(),
             pier_side=self.pier_side(),
             build=self._model_build(),
+            refine_stopped=refine_stop is not None,
         )
 
     def _model_build(self) -> Optional[ModelBuild]:
@@ -3886,6 +3936,7 @@ class MountControlBase:
             self._stop_motion()
         if command["type"] in RECENTER_ENDING_COMMANDS:
             self._end_recenter()
+            self._refine_stop = None
         if self._follow is not None and command["type"] in FOLLOW_NUDGE_COMMANDS:
             self._follow_nudge_command(command, self.clock())
             return
@@ -4323,6 +4374,7 @@ class MountControlBase:
             self.state = MountControlPhases.MOUNT_TRACKING
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""
+            self._refine_stop = None
             self._connected_at = time.time()
             # The first plate solve after this time syncs the mount.
             self._sync_after_init = time.time()
@@ -4411,11 +4463,9 @@ class MountControlBase:
                     if self._refine_count > 0 and not self._sync_stale:
                         # An earlier round synced the mount to a solve: the
                         # mount points near the target.
-                        self.warn(_("Refine stopped"))
+                        self._stop_refine(_("Refine stopped: no plate solve"))
                     else:
-                        self.warn(_("Solve failed!"))
-                    self.state = MountControlPhases.MOUNT_TRACKING
-                    logger.debug("Phase: -> MOUNT_TRACKING")
+                        self._stop_refine(_("Solve failed!"))
                     return
                 yield
                 solve = self.latest_solve()
@@ -4480,8 +4530,13 @@ class MountControlBase:
                     "Phase REFINE: still off target after %d refinements.",
                     self._refine_count,
                 )
-                self.warn(_("Refine stopped"))
-                self.state = MountControlPhases.MOUNT_TRACKING
+                self._stop_refine(
+                    # TRANSLATORS: {distance} is an angle, such as 12'.
+                    _("Refine stopped: {distance} off target").format(
+                        distance=format_distance(off_target)
+                    ),
+                    off_target,
+                )
                 # A target that the refine cannot reach gets no re-centre.
                 self._end_recenter()
                 return

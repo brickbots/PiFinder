@@ -8682,8 +8682,8 @@ msgstr ""
 "PiFinder: PiFinder corrige cada GoTo por la inclinación y el error de "
 "cono de la montura. Montura: la montura lo hace con su propio modelo "
 "(OnStep). Inicie Crear modelo en el menú Control montura del PiFinder "
-"para medir los errores. Con un modelo de apuntado, el ajuste "
-"Sincronizar montura no se usa."
+"para medir los errores. Con un modelo de apuntado, el ajuste Sincronizar "
+"montura no se usa."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
@@ -9290,6 +9290,32 @@ msgstr "Sesión caducada. Recargue la página e inicie sesión de nuevo."
 #: views/debug_switch_script.html:24
 msgid "Could not update debug logging. Please reload."
 msgstr "No se pudo actualizar el registro de depuración. Recargue la página."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py
+msgid "5 try again"
+msgstr "5 repetir"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Off target"
+msgstr "Descentrado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "No plate solve"
+msgstr "Sin resolver"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Refine stopped: no plate solve"
+msgstr "Refinado detenido: sin resolver"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "Refine stopped: {distance} off target"
+msgstr "Refinado detenido: a {distance} del objetivo"
 
 #~ msgid "Integrator"
 #~ msgstr ""
