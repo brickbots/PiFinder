@@ -100,7 +100,7 @@ Main Processing:
 
 External Interfaces: 
  - **webserver**: Provide webpage, that shows the display and current status and allows users to control PiFinder via this website, e.g. from a mobile. ``server.py``
- - **pos_server**: Provide SkySafari the current position of PiFinder, receive new targets from SkySafari. ``pos_server.py``
+ - **pos_server**: Provide SkySafari the current position of PiFinder, receive new targets from SkySafari. ``telescope_server/lx200.py``
 
 In each of these code units, there's a function that will be called as the entry routine 
 into that module. All of these have a signature and general structure like this:
@@ -312,9 +312,9 @@ Testing
 Unit Testing
 ...............
 
-On commit or pull request to the repository the unit tests in ``python/tests`` are run using the 
-configuration in ``pyproject.toml`` using nox (also see its configuration in 
-``noxfile.py``). **Please provide unit tests with your pull requests.** 
+On commit or pull request to the repository the unit tests in ``python/tests`` are
+run in CI with ``pytest -m unit``, configured in
+``pyproject.toml``. **Please provide unit tests with your pull requests.**
 
 Fuzz Testing
 ...............

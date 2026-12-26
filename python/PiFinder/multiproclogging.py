@@ -8,9 +8,10 @@ the approach implemented here: A single process that is fed log records using `Q
 """
 
 import multiprocessing.queues
+import os
+import signal
 from pathlib import Path
 from multiprocessing import Queue, Process
-import multiprocessing
 from queue import Empty
 from time import sleep
 from typing import TextIO, List, Optional
@@ -19,6 +20,8 @@ import logging
 import logging.config
 import logging.handlers
 
+from PiFinder import location_log, utils
+
 
 class MultiprocLogging:
     """
@@ -26,7 +29,7 @@ class MultiprocLogging:
     https://docs.python.org/dev/howto/logging-cookbook.html#logging-to-a-single-file-from-multiple-processes
 
     log_conf: the logging configuration file to read in and apply (when instantiating)
-    out_file: the log file to write to.
+    out_file: the log file to write to. The records of the Location logger go to location.log in the same directory.
     formatter: the format specification used to log records to the file.
 
     Shortcomings
@@ -75,6 +78,8 @@ class MultiprocLogging:
         self._formatter = formatter
         self._console_only = console_only
         self._proc: Optional[Process] = None
+        # The queue that this (main) process logs to after start().
+        self._main_queue: Optional[Queue] = None
 
         self.apply_config()
         if console_only:
@@ -94,6 +99,7 @@ class MultiprocLogging:
         # Create the main-process queue BEFORE starting the sink so the sink
         # receives it in its queue list and monitors it.
         queue = initial_queue if initial_queue is not None else self.get_queue()
+        self._main_queue = queue
 
         self._proc = Process(
             target=self._run_sink,
@@ -109,9 +115,25 @@ class MultiprocLogging:
 
     def join(self):
         assert self._proc is not None, "You didn't start first!"
-        # Signal to _run_sink, that it should stop.
-        self._queues[0].put(None)
+        assert self._main_queue is not None
+        # Signal to _run_sink, that it should stop. The end marker goes to the
+        # queue that this process logs to, so it comes after the last record
+        # of this process.
+        self._main_queue.put(None)
         self._proc.join()
+
+    def stop(self, timeout: float = 5.0) -> None:
+        """Stop the sink after a fault in the main process. The sink writes
+        the records that are in the queues, then ends. A sink that still
+        runs after `timeout` seconds gets SIGTERM. Before start() this does
+        nothing."""
+        if self._proc is None or self._main_queue is None:
+            return
+        self._main_queue.put(None)
+        self._proc.join(timeout)
+        if self._proc.is_alive():
+            self._proc.terminate()
+            self._proc.join()
 
     def _run_sink(self, output: Optional[Path], queues: List[Queue]):
         """
@@ -120,6 +142,12 @@ class MultiprocLogging:
         All log messages send here over queues will be passed by this method to the log handlers that write it out to the single log file.
         This is started in start().
         """
+
+        # A Ctrl+C reaches the whole process group. The sink ignores it and
+        # writes the shutdown records of the other processes until the end
+        # marker of join() or stop(). It ends too when its parent ends.
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+        parent = os.getppid()
 
         # To avoid an endless loop, remove handlers from root logger.
         # e.g. if a QueueHandler was inherited from the main process,
@@ -145,6 +173,19 @@ class MultiprocLogging:
         h.setFormatter(f)
         rLogger.addHandler(h)
 
+        # The position goes to its own file (location_log), or to the console
+        # when there is no file.
+        if output is not None:
+            h = logging.handlers.RotatingFileHandler(
+                Path(output).with_name(location_log.FILE_NAME),
+                maxBytes=5 * 1024 * 1024,
+                backupCount=1,
+                encoding="utf-8",
+                delay=True,
+            )
+            h.setFormatter(f)
+        location_log.location_logger.handlers = [h]
+
         # import logging_tree
         # logging_tree.printout()
 
@@ -156,13 +197,34 @@ class MultiprocLogging:
                 try:
                     rec = q.get(block=False)
                     if rec is None:  # Received End Marker
+                        self._drain(queues)
                         return
                     logger = logging.getLogger(rec.name)
                     logger.handle(rec)
                 except Empty:
                     empties += 1
             if empties == nqueues:
+                if os.getppid() != parent:
+                    self._drain(queues)
+                    return
                 sleep(0.1)  # No log messages in any queue, so sleep 100 ms.
+
+    @staticmethod
+    def _drain(queues: List[Queue]):
+        """
+        Write out the records that are still in the queues.
+
+        The other processes have stopped before join(), so their records are
+        already in the queues.
+        """
+        for q in queues:
+            while True:
+                try:
+                    rec = q.get(block=False)
+                except Empty:
+                    break
+                if rec is not None:
+                    logging.getLogger(rec.name).handle(rec)
 
     def get_queue(self):
         """
@@ -190,7 +252,7 @@ class MultiprocLogging:
             queue, multiprocessing.queues.Queue
         ), "That's not a Queue! You have to pass a queue"
 
-        log_conf_file = Path("pifinder_logconf.json")
+        log_conf_file = utils.active_logconf_path()
         with open(log_conf_file, "r") as logconf:
             config = json5.load(logconf)
             logging.config.dictConfig(config)
@@ -201,6 +263,9 @@ class MultiprocLogging:
 
         h = logging.handlers.QueueHandler(queue)
         root.addHandler(h)
+        # This logger does not propagate, so a console handler of the root
+        # logger does not write the position to the system journal.
+        location_log.location_logger.handlers = [h]
 
     def set_log_conf_file(self, config: Path) -> None:
         self._log_conf_file = config

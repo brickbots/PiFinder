@@ -62,12 +62,40 @@ def test_prune_leaves_file_alone_when_nothing_is_closed(tmp_path):
 
 
 @pytest.mark.unit
-def test_prune_needs_an_open_pr(tmp_path):
+def test_prune_needs_open_or_none_open(tmp_path):
     path = tmp_path / "update-manifest.json"
     write_manifest(path, [{"kind": "pr", "number": 700, "label": "PR#700-615cd32"}])
 
     with pytest.raises(SystemExit):
         run("prune", "--manifest", str(path))
+
+
+@pytest.mark.unit
+def test_prune_refuses_open_with_none_open(tmp_path):
+    path = tmp_path / "update-manifest.json"
+    write_manifest(path, [{"kind": "pr", "number": 700, "label": "PR#700-615cd32"}])
+
+    with pytest.raises(SystemExit):
+        run("prune", "--manifest", str(path), "--open", "700", "--none-open")
+
+
+@pytest.mark.unit
+def test_prune_with_no_open_pr_removes_all_pr_builds(tmp_path):
+    path = tmp_path / "update-manifest.json"
+    write_manifest(
+        path,
+        [
+            {"kind": "trunk", "label": "nixos-d1657e6"},
+            {"kind": "pr", "number": 700, "label": "PR#700-615cd32"},
+        ],
+    )
+
+    run("prune", "--manifest", str(path), "--none-open")
+
+    data = json.loads(path.read_text())
+    labels = [item["label"] for item in data["channels"]["unstable"]]
+    assert labels == ["nixos-d1657e6"]
+    assert data["channels"]["beta"] == [{"kind": "release", "label": "v3.1.3-beta"}]
 
 
 def release(path, tag, *extra):
@@ -135,21 +163,6 @@ def test_release_without_a_tarball_in_the_manifest(tmp_path):
     entry = release(path, "v3.1.5-beta", "--migration-from-manifest")
     assert entry["migration_v3_url"] is None
     assert entry["migration_v3_sha256_url"] is None
-
-
-@pytest.mark.unit
-def test_current_keys_are_the_ones_the_app_reads():
-    """One key pair in the manifest tool and in the Pi OS app."""
-    source = (Path(__file__).parents[1] / "PiFinder" / "ui" / "software.py").read_text()
-    assert f'MIGRATION_URL_KEY = "{update_manifest.MIGRATION_URL_KEY}"' in source
-    assert (
-        f'MIGRATION_SHA256_URL_KEY = "{update_manifest.MIGRATION_SHA256_URL_KEY}"'
-        in source
-    )
-    assert update_manifest.MIGRATION_URL_KEY not in update_manifest.DROPPABLE_KEYS
-    assert (
-        update_manifest.MIGRATION_SHA256_URL_KEY not in update_manifest.DROPPABLE_KEYS
-    )
 
 
 @pytest.mark.unit

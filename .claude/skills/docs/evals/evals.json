@@ -78,7 +78,7 @@
         "Verifies the captured screen is actually the main menu before keeping it",
         "Sphinx build with -n -q produces zero warnings"
       ],
-      "notes": "Heavier than the doc-only evals: it launches the real multi-process app. Constraints — (1) only one PiFinder instance can run at a time (binds port 80/8080, cedar on 50551), so with_skill and baseline must run SERIALLY, not in parallel; (2) the app needs the project venv + cedar-detect-server binary + object DB, which live in the main checkout and are NOT present in a fresh git worktree, so pf_remote must be pointed at the main checkout with `launch --repo`, and doc edits must land in the run's scratch tree. A live end-to-end smoke run is the practical way to validate it."
+      "notes": "Heavier than the doc-only evals: it launches the real multi-process app. Constraints: (1) only one PiFinder instance can run at a time (binds port 80/8080, cedar on 50551), so with_skill and baseline must run SERIALLY, not in parallel; (2) run pf_remote inside the flake dev shell (`nix develop` at the repo root). The dev shell puts cedar-detect-server on PATH and makes no .venv. The object DB and hip_main.dat are tracked files, so a fresh worktree can launch by itself. Doc edits must land in the run's scratch tree. A live end-to-end smoke run is the practical way to validate it."
     }
   ]
 }

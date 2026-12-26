@@ -6,22 +6,49 @@ related to the marking menu system
 
 """
 
+import unicodedata
 from math import pi
-from typing import Any, Union
+from typing import TYPE_CHECKING, Any, Union
 
 from PIL import Image, ImageDraw, ImageChops
 from PiFinder.ui.fonts import Font
 from dataclasses import dataclass, field
 from PiFinder.displays import DisplayBase
 
+if TYPE_CHECKING:
+
+    def _(a) -> Any:
+        return a
+
+
+# The widest label that fits a quarter of the ring on the 128 pixel
+# display, in character cells.
+MAX_LABEL_CELLS = 8
+# The part of a quarter that a label can fill, in degrees.
+LABEL_ARC = 86
+
+
+def _char_cells(char: str) -> int:
+    """A wide character, for example a Chinese one, fills two cells."""
+    return 2 if unicodedata.east_asian_width(char) in ("W", "F") else 1
+
+
+def label_cells(label: str) -> int:
+    """The width of a label on the ring, in character cells."""
+    return sum(_char_cells(char) for char in label.upper())
+
 
 @dataclass
 class MarkingMenuOption:
     enabled: bool = True  # Should this item be enabled/clickable
+    # Selecting this option shows the screen's help. The menu manager reads
+    # this flag, not the label, because the label is translated.
+    is_help: bool = False
     label: str = ""
     selected: bool = False  # shade bg?
     callback: Any = None
     menu_jump: Union[None, str] = None
+    value: Any = None
 
     def __str__(self):
         return self.label
@@ -30,14 +57,18 @@ class MarkingMenuOption:
         return self.label
 
 
+def help_option() -> MarkingMenuOption:
+    """The HELP option, the default ``up`` of every marking menu."""
+    # TRANSLATORS: Quick Menu label that shows the help of the screen, at most 8 characters (a Chinese character counts as two)
+    return MarkingMenuOption(label=_("HELP"), is_help=True)
+
+
 @dataclass
 class MarkingMenu:
     down: MarkingMenuOption
     left: MarkingMenuOption
     right: MarkingMenuOption
-    up: MarkingMenuOption = field(
-        default_factory=lambda: MarkingMenuOption(label="HELP")
-    )
+    up: MarkingMenuOption = field(default_factory=help_option)
 
     def select_none(self):
         self.up.selected = False
@@ -197,24 +228,33 @@ def render_menu_item(
     radius: inside radius of curve
     """
     base_angle = 90 * position
+    text = menu_item.label.upper()
+    cells = label_cells(text)
 
-    char_angle = 360 / ((radius * pi * 2) / font_obj.width) - 1.5
-    total_angle = char_angle * len(menu_item.label)
-    start_angle = base_angle - (total_angle / 2) + (char_angle / 2)
-    char_x_pos = int((resolution[0] / 2) - (font_obj.width / 2)) + 1
+    # The angle of one cell. A label that is too wide for its quarter gets
+    # a smaller angle, so the characters move nearer to each other.
+    cell_angle = 360 / ((radius * pi * 2) / font_obj.width) - 1.5
+    if cells:
+        cell_angle = min(cell_angle, LABEL_ARC / cells)
+    total_angle = cell_angle * cells
+    start_angle = base_angle - (total_angle / 2)
     char_y_pos = int((resolution[1] / 2) - radius) - font_obj.height
 
     if position == 2:
         # Bottom, we want text upright
-        char_angle = char_angle * -1
-        base_angle = 0
-        start_angle = base_angle + (total_angle / 2) + (char_angle / 2)
+        cell_angle = cell_angle * -1
+        start_angle = total_angle / 2
         char_y_pos = int((resolution[1] / 2) + radius - 4)
 
     return_image = Image.new("RGB", resolution)
 
-    for i, char_to_render in enumerate(menu_item.label.upper()):
-        this_angle = (start_angle + (char_angle * (i))) * -1
+    cells_done = 0
+    for char_to_render in text:
+        char_cells = _char_cells(char_to_render)
+        # The centre of the character is the centre of its cells.
+        this_angle = (start_angle + cell_angle * (cells_done + char_cells / 2)) * -1
+        cells_done += char_cells
+        char_x_pos = int((resolution[0] / 2) - (font_obj.width * char_cells / 2)) + 1
         char_image = Image.new("RGB", resolution)
         char_draw = ImageDraw.Draw(char_image)
 

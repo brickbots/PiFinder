@@ -84,14 +84,6 @@ then
     touch /home/pifinder/PiFinder_data/migrations/v2.6.1
 fi
 
-# v2.6.5
-# Install the tools of the NixOS upgrade (btrfs-progs, zstd)
-if ! [ -f "/home/pifinder/PiFinder_data/migrations/v2.6.5" ]
-then
-    source /home/pifinder/PiFinder/migration_source/v2.6.5.sh
-    touch /home/pifinder/PiFinder_data/migrations/v2.6.5
-fi
-
 # DONE
 echo "Post Update Complete"
 
