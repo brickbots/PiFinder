@@ -65,6 +65,8 @@ from PiFinder.types.mount import (
     MountStatus,
 )
 
+from tests.mount_client.skywatcher_fake import FakeSkyWatcher
+
 pytestmark = [
     pytest.mark.integration,
     pytest.mark.skipif(shutil.which("indiserver") is None, reason="needs INDI"),
@@ -90,7 +92,11 @@ def _indi_data_dir() -> Path:
 
 
 # The drivers that the tests start. The reset between tests stops them.
-TEST_DRIVERS = ("indi_simulator_telescope", "indi_lx200_OnStep")
+TEST_DRIVERS = (
+    "indi_simulator_telescope",
+    "indi_lx200_OnStep",
+    "indi_skywatcherAltAzMount",
+)
 
 
 def _child_pids(pid: int) -> list[int]:
@@ -661,6 +667,113 @@ def test_the_mount_takes_a_zero_point_sync(indi: int) -> None:
     finally:
         mount.disconnect_mount()
         indi_drivers.stop_driver()
+
+
+@pytest.fixture
+def skywatcher(indi: int) -> Iterator[tuple[MountControlIndi, FakeSkyWatcher]]:
+    """A SkyWatcher alt-az mount with the PiFinder point model, connected."""
+    fake = FakeSkyWatcher()
+    settings = MountSettings(
+        enabled=True,
+        model="AZ-GTi Alt-Az WiFi",
+        connection="wifi",
+        address=fake.address,
+        min_alt=MIN_ALT_OFF,
+        pointing_model=MODEL_PIFINDER,
+    )
+    mount = MountControlIndi(
+        Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
+    )
+    try:
+        assert mount.init_mount()
+        assert _wait(lambda: mount.current_ra is not None, 10)
+        yield mount, fake
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+        fake.close()
+
+
+def _mount_altaz(mount: MountControlIndi) -> tuple[float, float]:
+    """The azimuth and the altitude that the driver reports."""
+    frame = mount._mount_frame()
+    assert frame is not None
+    az, alt = frame.from_radec(mount.current_ra, mount.current_dec)
+    return wrap180(az), alt
+
+
+def _goto_altaz(mount: MountControlIndi, az: float, alt: float) -> None:
+    frame = mount._mount_frame()
+    assert frame is not None
+    mount.target_reached = False
+    assert mount.move_mount_to_target(*frame.to_radec(az, alt))
+    assert _wait(lambda: mount.target_reached, 60)
+
+
+def test_old_sync_points_of_the_skywatcher_driver_are_deleted(skywatcher) -> None:
+    """The driver calculates its position with the sync points. Without them it
+    reports the angles of its motors again, and the telescope does not move."""
+    mount, fake = skywatcher
+    for az, alt in ((20.0, 30.0), (60.0, 50.0), (110.0, 35.0)):
+        _goto_altaz(mount, az, alt)
+        frame = mount._mount_frame()
+        assert mount.sync_mount(*frame.to_radec(az + 12.0, alt + 6.0))
+    assert _wait(lambda: mount._alignment_points() == 3, 10)
+    time.sleep(3.0)
+    motors = fake.position()
+    assert abs(_mount_altaz(mount)[1] - motors[1]) > 2.0
+
+    assert mount.clear_sync_points() == 3
+    assert mount._alignment_points() == 0
+    assert _mount_altaz(mount) == pytest.approx(motors, abs=0.3)
+    assert _wait(lambda: mount._switch_on("TELESCOPE_TRACK_STATE", "TRACK_ON"), 10)
+    time.sleep(5.0)
+    assert fake.position() == pytest.approx(motors, abs=0.3)
+    assert mount.clear_sync_points() == 0
+
+
+def test_a_zero_point_sync_of_a_skywatcher_is_correct_in_the_full_sky(
+    skywatcher,
+) -> None:
+    """The nearest point calculation of the driver would move RA and Dec by one
+    offset. That is many degrees wrong far from the sync."""
+    mount, fake = skywatcher
+    _goto_altaz(mount, 20.0, 40.0)
+    motors = fake.position()
+    for turn in (30.0, -12.0):
+        frame = mount._mount_frame()
+        assert not mount.sync_corrects_altitude()
+        assert mount.sync_zero_points(*frame.to_radec(motors[0] + turn, motors[1]))
+        assert _wait(lambda: mount._alignment_points() == 1, 10)
+        # The point of the PiFinder model stays.
+        assert mount.clear_sync_points() == 0
+        assert mount._alignment_points() == 1
+        for az, alt in ((140.0, 40.0), (-100.0, 60.0), (60.0, 25.0)):
+            _goto_altaz(mount, az, alt)
+            motors = fake.position()
+            assert wrap180(motors[0] + turn - az) == pytest.approx(0.0, abs=0.5)
+            assert motors[1] == pytest.approx(alt, abs=0.5)
+            time.sleep(4.0)
+            assert fake.position() == pytest.approx(motors, abs=0.2)
+
+
+def test_the_skywatcher_driver_gets_its_own_calculation_back(skywatcher) -> None:
+    mount, fake = skywatcher
+    before = {
+        name
+        for name, on in mount.client.get_property(
+            mount.device, "ALIGNMENT_SUBSYSTEM_MATH_PLUGINS"
+        ).elements.items()
+        if on
+    }
+    _goto_altaz(mount, 20.0, 40.0)
+    frame = mount._mount_frame()
+    assert mount.sync_zero_points(*frame.to_radec(50.0, 40.0))
+    assert mount._switch_on("ALIGNMENT_SUBSYSTEM_MATH_PLUGINS", "INBUILT_MATH_PLUGIN")
+    mount._restore_driver_math()
+    assert mount._alignment_points() == 0
+    assert mount._switch_on("ALIGNMENT_SUBSYSTEM_MATH_PLUGINS", *before)
+    assert _mount_altaz(mount) == pytest.approx(fake.position(), abs=0.3)
 
 
 def test_sync_reply_does_not_end_the_next_goto(indi: int) -> None:

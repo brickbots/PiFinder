@@ -95,7 +95,8 @@ class MountStatus:
     mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
     ``rotation_id`` is the id of the last rotate_ra command and
     ``rotation`` is its state (ROTATION_*), empty before the first one.
-    ``altaz`` is True when the driver reports an alt-az mount.
+    ``altaz`` is True for an alt-az mount: the plate solves show it, or the
+    driver reports it.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
     not report it. ``build`` is the last build of a point model, None
     before the first one. ``refine_stopped`` is True after a goto that ended
@@ -187,7 +188,8 @@ class MountInfo:
     ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
     DRIVER_INFO, the ``firmware_*`` fields from the "Firmware Info"
     property of OnStep and LX200 drivers. ``mount_type`` is "altaz" or
-    "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
+    "equatorial", and ``mount_type_measured`` tells if the plate solves show
+    it. ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
@@ -213,6 +215,7 @@ class MountInfo:
     firmware_number: str = ""
     firmware_date: str = ""
     mount_type: str = ""
+    mount_type_measured: bool = False
     tracking: Optional[bool] = None
     track_mode: str = ""
     track_mode_label: str = ""

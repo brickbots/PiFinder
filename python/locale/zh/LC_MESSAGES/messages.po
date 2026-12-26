@@ -1335,6 +1335,16 @@ msgid "Type"
 msgstr "类型"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py
+msgid "Plate solves"
+msgstr "解析"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py
+msgid "Type from"
+msgstr "类型来源"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "地平式"

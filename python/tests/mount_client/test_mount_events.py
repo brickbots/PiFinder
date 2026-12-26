@@ -148,3 +148,10 @@ def test_the_info_has_the_sync_points_of_the_driver():
     values = {"ALIGNMENT_POINTSET_SIZE": 7.0}
     mount.client.props["ALIGNMENT_POINTSET_SIZE"] = Mock(elements=values)
     assert mount.mount_info().alignment_points == 7
+
+
+def test_the_delete_of_old_sync_points_is_an_event():
+    mount = FakeMount()
+    mount.clear_sync_points = lambda: 4
+    mount.align(*mount.true_position())
+    assert _of_kind(mount, "sync_points_deleted")[0]["points"] == 4
