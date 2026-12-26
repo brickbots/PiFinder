@@ -394,6 +394,7 @@ class SharedStateObj:
         self.__test_mode = False
         self.__mount_status = None
         self.__mount_info = None
+        self.__mount_events: Optional[list] = None
         # The status of the sky simulator while it runs, else None.
         self.__sky_sim = None
         self.__publish_all()
@@ -933,6 +934,14 @@ class SharedStateObj:
     def set_mount_info(self, v):
         self.__mount_info = v
         state_snapshot.publish("mount_info", v)
+
+    def mount_events(self):
+        """The last events of the mount process (mount_client.events), or
+        None."""
+        return self.__mount_events
+
+    def set_mount_events(self, v):
+        self.__mount_events = v
 
     def sky_sim(self):
         """The SkySimulator.status() dict while the simulator runs, or None."""

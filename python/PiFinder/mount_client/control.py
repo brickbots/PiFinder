@@ -30,6 +30,7 @@ from PiFinder.mount_client import learning_model
 from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.events import MountEvents
 from PiFinder.mount_client.target_follow import (
     SIDEREAL_DEG_PER_DAY,
     FollowStage,
@@ -746,6 +747,7 @@ class MountControlBase:
         self.console_queue = console_queue
         self.shared_state = shared_state
         self.site = SiteReader(shared_state)
+        self.events = MountEvents(shared_state)
         # The last solve that latest_solve() converted: what it depends on,
         # and the JNow position.
         self._solve_key: Optional[tuple] = None
@@ -901,6 +903,8 @@ class MountControlBase:
         # BUILD_*, or empty before the first build.
         self._build_result = ""
         self._build_solved = 0
+        # The RMS distance of the points of the last build from its model.
+        self._build_rms: Optional[float] = None
         # Why the last build failed, and the time.time() of its end (0: not
         # ended).
         self._build_reason = ""
@@ -1403,6 +1407,13 @@ class MountControlBase:
     def _align_model(self, ra_deg: float, dec_deg: float) -> None:
         """Learn from a solve. The rest of its distance from the model applies
         near this place only (_drop_far_shift)."""
+        self.events.add(
+            "point",
+            ra=ra_deg,
+            dec=dec_deg,
+            mount_ra=self.current_ra,
+            mount_dec=self.current_dec,
+        )
         if not self.pointing_model_enabled():
             return
         frame = self._mount_frame()
@@ -1450,7 +1461,9 @@ class MountControlBase:
             return
         shift = (-off[0], -off[1])
         position = frame.to_radec(point.mount_a + shift[0], point.mount_b + shift[1])
-        if not self.sync_zero_points(*position):
+        taken = self.sync_zero_points(*position)
+        self.events.add("zero_sync", taken=taken)
+        if not taken:
             # No second try with the same zero points.
             self._zeros_after_sync = off
             logger.warning("Pointing model: the mount did not take the sync")
@@ -1471,6 +1484,7 @@ class MountControlBase:
                 "alt-az" if frame.altaz else "equatorial",
             )
             self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
+            self.events.add("new_model", altaz=frame.altaz)
         # The solves show a new setup of the mount. The latitude is only for the
         # bend of the tube.
         self._learner.lat = frame.lat
@@ -1556,6 +1570,8 @@ class MountControlBase:
         self._build_reason = ""
         self._build_ended = 0.0
         self._build_solved = 0
+        self._build_rms = None
+        self.events.add("build", state=BUILD_RUNNING)
         # The first point uses a solve from after a new location or time of
         # the mount.
         self._refine_after = time.time()
@@ -1608,7 +1624,7 @@ class MountControlBase:
         )
         self._build_goto_failed = False
         self.target_reached = False
-        if not self.move_mount_to_target(*target):
+        if not self._send_goto((self.target_ra, self.target_dec), target):
             return None
         self._last_motion = time.time()
         while not self.target_reached and self.is_mount_moving():
@@ -1697,6 +1713,7 @@ class MountControlBase:
                 self.align(*solve)
                 points.append(self._model_point(now, *solve))
         model, used = pointing_model.fit_points(points, frame.altaz)
+        self._build_rms = model.rms_deg
         logger.info(
             "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°, "
             "distance of each point: %s",
@@ -1758,6 +1775,22 @@ class MountControlBase:
             bool: True if commanding a stop was successful, False otherwise.
         """
         raise NotImplementedError("This method should be overridden by subclasses.")
+
+    def _send_goto(
+        self, target: tuple[float, float], position: tuple[float, float]
+    ) -> bool:
+        """Move the mount to ``position``, its own position (to_mount) for the
+        sky position ``target``."""
+        sent = self.move_mount_to_target(*position)
+        self.events.add(
+            "goto",
+            ra=target[0],
+            dec=target[1],
+            mount_ra=position[0],
+            mount_dec=position[1],
+            sent=sent,
+        )
+        return sent
 
     def move_mount_to_target(self, target_ra_deg, target_dec_deg) -> bool:
         """Move the mount to the specified target position.
@@ -2506,6 +2539,7 @@ class MountControlBase:
         if shift_deg <= SITE_SHIFT_RESTART_DEG:
             return
         self._site_changed = time.time()
+        self.events.add("site", shift=shift_deg)
         if self.state not in (
             MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
             MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE,
@@ -2716,6 +2750,10 @@ class MountControlBase:
             pier_side=self.pier_side(),
             build=self._model_build(),
             refine_stopped=refine_stop is not None,
+            mount_ra_deg=self.current_ra,
+            mount_dec_deg=self.current_dec,
+            moving=self.slew_active(),
+            event_count=self.events.count,
         )
 
     def _model_build(self) -> Optional[ModelBuild]:
@@ -2763,6 +2801,13 @@ class MountControlBase:
             and self.state != MountControlPhases.MOUNT_MODEL_BUILD
         ):
             self._build_ended = now
+            self.events.add(
+                "build",
+                state=self._build_result,
+                reason=self._build_reason or None,
+                solved=self._build_solved,
+                rms=self._build_rms,
+            )
         status = self.mount_status(now)
         if status.error != self._fault_text:
             self._fault_text = status.error
@@ -2784,6 +2829,8 @@ class MountControlBase:
             status.altaz,
             status.pier_side,
             status.build,
+            status.moving,
+            status.event_count,
         )
         age = now - self._status_written
         # The distance changes at each position update.
@@ -2855,6 +2902,7 @@ class MountControlBase:
         """Show a fault on the screen and keep it for the status."""
         self._last_error = text
         self._error_count += 1
+        self.events.add("fault", text=text)
         self.console_queue.put(["WARNING", text])
 
     def notify(self, text: str) -> None:
@@ -2939,7 +2987,9 @@ class MountControlBase:
         # The goto uses the frame of the current location and time.
         self.update_site()
         self._drop_far_shift(target_ra, target_dec)
-        success = self.move_mount_to_target(*self.to_mount(target_ra, target_dec))
+        success = self._send_goto(
+            (target_ra, target_dec), self.to_mount(target_ra, target_dec)
+        )
         if success:
             self._set_track_rate(self._goto_track_rate)
             # Reset drift compensation when starting a new target acquisition
@@ -3166,7 +3216,9 @@ class MountControlBase:
         self.target_reached = False
         d_ra, d_dec = self._follow_offset
         self._follow_aim_offset = (d_ra, d_dec)
-        if self.move_mount_to_target((target.ra - d_ra) % 360.0, target.dec - d_dec):
+        if self._send_goto(
+            (target.ra, target.dec), ((target.ra - d_ra) % 360.0, target.dec - d_dec)
+        ):
             self.state = MountControlPhases.MOUNT_TARGET_FOLLOW
             # The place of a satellite in the sky depends on the site.
             log_position(
@@ -3930,6 +3982,7 @@ class MountControlBase:
         The only exception is when retrying failed and we need to change the state to MOUNT_INIT_TELESCOPE or MOUNT_STOPPED.
         """
 
+        self.events.add_command(command["type"])
         # Any other command ends a continuous move first. Every command
         # ends an RA rotation.
         if command["type"] not in ("motion_start", "motion_stop"):
@@ -4376,6 +4429,7 @@ class MountControlBase:
             self._last_error = ""
             self._refine_stop = None
             self._connected_at = time.time()
+            self.events.add("connect", model=self.status_model())
             # The first plate solve after this time syncs the mount.
             self._sync_after_init = time.time()
             self._end_recenter()
@@ -4566,9 +4620,10 @@ class MountControlBase:
                 logger.info("Phase REFINE: Align successful.")
                 self._sync_stale = False
 
-                target = self.to_mount(self.target_ra, self.target_dec)
+                target = (self.target_ra, self.target_dec)
+                position = self.to_mount(*target)
                 moved = yield from self._retry(
-                    lambda: self.move_mount_to_target(*target),
+                    lambda: self._send_goto(target, position),
                     retry_count,
                     delay,
                     "move mount to target",
