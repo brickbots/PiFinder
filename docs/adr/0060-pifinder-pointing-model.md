@@ -7,7 +7,8 @@ Some mounts have a model of their own, but each INDI driver controls it in anoth
 ## Decision
 
 - **PiFinder calculates the model, and the setting "Point model" selects it.** The values are `off` (default), `pifinder` and `mount`. The PiFinder model needs only a goto and the position that the mount reports, so it works with each driver.
-- **With the PiFinder model, PiFinder never syncs the mount.** A sync changes the zero points that the model measured.
+- **With the PiFinder model, PiFinder does not sync the mount to each solve.** A sync changes the zero points that the model measured.
+- **An alt-az mount gets one sync for its zero points.** Such a mount calculates its track rates from the position that it has. A tester had zero points that were 22° off, and the targets drifted by 3 to 5 arcseconds each second. When the model shows zero points that are more than 1° off, PiFinder syncs the mount one time and moves the zero points of the model and its points by the same angle. The model stays correct. A connect, a new setup, a build or a restart of the mount (more than 5° off again) permits one more sync. When the mount does not take the sync, the model stays as it is. An equatorial mount gets no sync, because its track rate does not depend on the zero points.
 - **The model has the terms of the mount geometry**: two index errors, two tilt angles, the cone error, the error between the axes, and a fixed declination shift. Some drivers keep a sync as a fixed shift, which does not change its sign at a pier flip.
 - **Each term has a usual size in the fit.** With few points, a term that the points do not show stays near zero. The fit does not become unstable.
 - **The points are at three altitudes.** At one altitude, a cone error and an azimuth index error look the same.

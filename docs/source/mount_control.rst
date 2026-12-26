@@ -318,9 +318,14 @@ it, and the band shows **MOVING**.  The speed of a held arrow follows the step. 
 small step selects a slow slew rate of the mount, a large step a fast one.  A step of
 1' or less uses the slowest rate, a step of 5° or more the fastest.  The line below
 the band shows the rate next to the step, for example **step 14.6' · 8x**.  A mount
-without slew rates moves at its own speed.  On an alt-az mount (for example the
-AZ-GTi in alt-az mode), a held arrow moves one step.  INDI moves these mounts in
-altitude and azimuth, not in sky directions.
+without slew rates moves at its own speed.
+
+An alt-az mount (for example the AZ-GTi in alt-az mode) moves up, down, left, right or
+diagonally.  The PiFinder selects the movement that is closest to the direction of the
+arrow, so the object can move a little to the side.  At the first long press, the mount
+can go the wrong way for a moment.  The PiFinder then turns the movement around and
+remembers the direction for this mount.  Without a location and a time, a held arrow
+moves an alt-az mount one step.
 
 Quick Menu
    Hold **SQUARE** on the mount page to open its Quick Menu:
@@ -493,9 +498,11 @@ Point model
 
    With **Point model** at **PiFinder**, the PiFinder calculates the model and
    applies it to each goto.  It works with every mount that reports its position.
-   It does not change a pointing model inside the mount.  The PiFinder does not
-   sync the mount in this mode, also with **Mount sync** On.  The menu then shows a
-   dash at **Mount sync**, and the setting has no effect.
+   It does not change a pointing model inside the mount.  The menu then
+   shows a dash at **Mount sync**, and the setting has no effect: the PiFinder does
+   not sync the mount to each plate solve.  An alt-az mount gets one sync when its
+   position is more than 1° off, because it calculates its tracking from that
+   position.  The model stays correct after this sync.
 
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
@@ -576,6 +583,7 @@ Point model
    - When the model is **Ready**, it also corrects the tracking after a goto.  The
      correction starts at once and continues when clouds stop the plate solves.
      Drift compensation corrects the rest.  The mount must accept custom track rates.
+     OnStep and OnStepX do not accept them.
      For the Moon and the Sun, the PiFinder adds the correction to the lunar or the
      solar rate.  There is no drift compensation at these rates.
      **Tracking** on the status page shows the correction.

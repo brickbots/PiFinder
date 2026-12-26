@@ -236,6 +236,14 @@ REFINE_ON_TARGET_DEG = 0.05
 # The part of a solve that the pointing model does not explain is local: it
 # stays for gotos nearer than this to the solve.
 MODEL_LOCAL_DEG = 15.0
+# An alt-az mount gets a sync when its zero points are off by more than this
+# (_sync_zero_points). An error of 1° gives a drift of about 0.25"/s.
+ZERO_SYNC_DEG = 1.0
+# After a sync, the zero points change by more than this only when the mount
+# restarted or got a new setup. It then gets one more sync.
+ZERO_SYNC_AGAIN_DEG = 5.0
+# Above this altitude, a small error of a sync is a large error in azimuth.
+ZERO_SYNC_MAX_ALT_DEG = 75.0
 # The track rates of the pointing model are the motion of the mount over the
 # next step, and they are new after each step.
 MODEL_RATE_STEP_S = 60.0
@@ -862,6 +870,9 @@ class MountControlBase:
         self.model_store = learning_model.ModelStore()
         # What PiFinder knows of the mount, or None before the first solve.
         self._learner: Optional[learning_model.ModelLearner] = None
+        # The zero points of the mount after its last zero point sync, or None
+        # before the first one (_sync_zero_points).
+        self._zeros_after_sync: Optional[tuple[float, float]] = None
         # The local change of the two index errors from the last solve.
         self._model_shift: tuple[float, float] = (0.0, 0.0)
         # The pier side at the last solve in the east (True) and in the west
@@ -1074,8 +1085,15 @@ class MountControlBase:
 
     def pointing_model_enabled(self) -> bool:
         """True when the setting is on the PiFinder pointing model. PiFinder
-        then never syncs the mount (sync_enabled). Override in
+        then does not sync the mount to the solves (sync_enabled), only one
+        time for the zero points (_sync_zero_points). Override in
         subclasses."""
+        return False
+
+    def sync_zero_points(self, ra_deg: float, dec_deg: float) -> bool:
+        """Sync the mount to this position (JNow degrees) and wait until the
+        mount reports it. False when the mount did not take the sync.
+        Override in subclasses."""
         return False
 
     def model_build_fault(self) -> str:
@@ -1389,6 +1407,41 @@ class MountControlBase:
         model = self._known_model()
         if model is not None:
             self._model_shift = model.shift_at(point)
+            if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
+                self._sync_zero_points(model, frame, point)
+
+    def _sync_zero_points(
+        self,
+        model: pointing_model.PointingModel,
+        frame: pointing_model.Frame,
+        point: pointing_model.Point,
+    ) -> None:
+        """Sync an alt-az mount one time when its zero points are far off, and
+        move the zero points of the model by the same angle.
+
+        An alt-az mount calculates its own track rates from the position that
+        it has. With wrong zero points these rates are wrong, and the target
+        drifts. The rate of an equatorial mount does not depend on them."""
+        if not frame.altaz or point.b > ZERO_SYNC_MAX_ALT_DEG:
+            return
+        off = (model.index_a, model.index_b + model.shift_b)
+        last, limit = self._zeros_after_sync, ZERO_SYNC_AGAIN_DEG
+        if last is None:
+            last, limit = (0.0, 0.0), ZERO_SYNC_DEG
+        if max(abs(wrap180(off[0] - last[0])), abs(off[1] - last[1])) < limit:
+            return
+        shift = (-off[0], -off[1])
+        position = frame.to_radec(point.mount_a + shift[0], point.mount_b + shift[1])
+        if not self.sync_zero_points(*position):
+            # No second try with the same zero points.
+            self._zeros_after_sync = off
+            logger.warning("Pointing model: the mount did not take the sync")
+            return
+        self._zeros_after_sync = (0.0, 0.0)
+        assert self._learner is not None
+        self._learner.shift_zero_points(*shift)
+        self.model_store.save(self.model_key(), self._learner)
+        logger.info("Pointing model: zero points synced, %.2f° %.2f° off", *off)
 
     def _usable_learner(
         self, frame: pointing_model.Frame
@@ -1419,12 +1472,14 @@ class MountControlBase:
         """Use the stored model of this mount after a connect."""
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
+        self._zeros_after_sync = None
         self._learner = self.model_store.load(self.model_key())
 
     def _forget_setup(self) -> None:
         """The mount gets another tilt: keep only the errors of the mount
         itself."""
         self._model_shift = (0.0, 0.0)
+        self._zeros_after_sync = None
         if self._learner is None:
             return
         logger.info("Pointing model: new setup")
@@ -1439,6 +1494,7 @@ class MountControlBase:
                 self.stop_mount()
             self.state = MountControlPhases.MOUNT_TRACKING
         self._model_shift = (0.0, 0.0)
+        self._zeros_after_sync = None
         logger.info(
             "Pointing model %s", "on" if self.pointing_model_enabled() else "off"
         )
@@ -1649,6 +1705,7 @@ class MountControlBase:
             used, self._usable_learner(frame), dt.timestamp()
         )
         self._model_shift = (0.0, 0.0)
+        self._zeros_after_sync = None
         self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE
         self.state = MountControlPhases.MOUNT_TRACKING
@@ -1853,9 +1910,14 @@ class MountControlBase:
         return ""
 
     def continuous_motion(self) -> bool:
-        """True if start_motion moves in sky directions. If False, a held
-        arrow makes one step. Override in subclasses."""
+        """True if start_motion can move in sky directions now. If False, a
+        held arrow makes one step. Override in subclasses."""
         return True
+
+    def check_motion_direction(self) -> None:
+        """Correct a continuous move that goes the wrong way. The main loop
+        calls this in every phase. Override in subclasses."""
+        pass
 
     def mount_connected(self) -> bool:
         """True if PiFinder can send commands to the mount. Override in
@@ -4675,6 +4737,7 @@ class MountControlBase:
                 self.periodic_mount_task()
                 self.refresh_track_rate()
                 self.check_motion_timeout()
+                self.check_motion_direction()
                 self.check_altitude_limit()
                 self.note_motion()
                 self.check_tracking()

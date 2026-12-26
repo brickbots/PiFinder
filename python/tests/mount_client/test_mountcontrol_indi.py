@@ -46,6 +46,7 @@ from PiFinder.mount_client.target_follow import (
     SatelliteTarget,
     find_pass,
     meet_point,
+    wrap_degrees,
 )
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
 from PiFinder.types.positioning import (
@@ -647,6 +648,21 @@ def test_drift_rates_start_from_sidereal_after_a_goto(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+def test_the_mount_takes_a_zero_point_sync(indi: int) -> None:
+    mount = _simulator_mount(indi)
+    try:
+        assert mount.init_mount()
+        assert mount.move_mount_to_target(30.0, 20.0)
+        assert _wait(lambda: mount.target_reached, 60)
+        assert mount.sync_zero_points(50.0, 24.0)
+        time.sleep(2.0)
+        assert mount.current_ra == pytest.approx(50.0, abs=0.1)
+        assert mount.current_dec == pytest.approx(24.0, abs=0.1)
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 def test_sync_reply_does_not_end_the_next_goto(indi: int) -> None:
     """The driver confirms a sync with state Ok. When that reply comes after
     the next goto was sent, the goto must still run to its end."""
@@ -981,6 +997,48 @@ def test_continuous_move_north_until_stop(indi: int) -> None:
         time.sleep(1.5)
         dec_later = mount.client.get_value(mount.device, POSITION, "DEC")
         assert dec_later == pytest.approx(dec_stopped, abs=0.01)
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
+@pytest.mark.parametrize("az_sign", [-1.0, 1.0])
+def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
+    indi: int, az_sign: float
+) -> None:
+    """The simulator as an alt-az mount. A held arrow to the east goes on
+    until the release. With the wrong sign for the azimuth, the mount turns
+    around in the same press."""
+    mount = _simulator_mount(indi)
+
+    def offset_east(start: float) -> float:
+        mount.note_motion()
+        mount.check_motion_direction()
+        return wrap_degrees(mount.current_ra - start)
+
+    try:
+        assert mount.init_mount()
+        # The simulator starts at the pole. There its alt-az track rate has no
+        # limit, and it sends no more positions.
+        _goto_hour_angle(mount, 30.0, 5.0)
+        assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
+        assert _wait(mount.is_altaz, 5)
+        _goto_hour_angle(mount, 10.0, 20.0)
+        mount.motion_signs.az.sign = az_sign
+        mount._last_motion = 0.0
+        start = mount.current_ra
+        for _step in mount._process_command(
+            {"type": "motion_start", "north": 0.0, "east": 1.0}
+        ):
+            pass
+        assert mount._motion_started is not None
+        assert _wait(lambda: offset_east(start) > 0.5, 20)
+        assert mount.motion_signs.az.sign == -1.0
+        assert mount.stop_motion()
+        time.sleep(1.5)
+        stopped = mount.current_ra
+        time.sleep(1.5)
+        assert mount.current_ra == pytest.approx(stopped, abs=0.02)
     finally:
         mount.disconnect_mount()
         indi_drivers.stop_driver()
@@ -1515,6 +1573,7 @@ def _goto_hour_angle(mount: MountControlIndi, hour_angle: float, dec: float):
     """Slew to an hour angle, then track. Return the reported position."""
     location = mount.shared_state.location()
     lst = local_sidereal_deg(_test_now(), location.lon)
+    mount.target_reached = False
     assert mount.move_mount_to_target((lst - hour_angle) % 360.0, dec)
     assert _wait(lambda: mount.target_reached, 90)
     assert _wait(lambda: not mount.is_slewing(), 10)
