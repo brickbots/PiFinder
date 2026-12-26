@@ -631,6 +631,152 @@ def test_the_zero_point_sync_waits_for_the_position(takes_sync):
     assert (mount.current_ra, mount.current_dec) == pytest.approx(expected)
 
 
+NEAREST = "Nearest Math Plugin"
+BUILT_IN = "INBUILT_MATH_PLUGIN"
+START_MATH = ("switch", "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE")
+
+
+class AlignmentClient(PositionClient):
+    """A driver with the INDI alignment subsystem and ``points`` sync points."""
+
+    deletes = True
+
+    def __init__(self, points: int):
+        super().__init__(
+            {
+                **DRIVER,
+                "EQUATORIAL_EOD_COORD": {"RA": 100.0 / 15.0, "DEC": 30.0},
+                "TELESCOPE_TRACK_STATE": {"TRACK_ON": True, "TRACK_OFF": False},
+                "ALIGNMENT_POINTSET_SIZE": {"ALIGNMENT_POINTSET_SIZE": float(points)},
+                "ALIGNMENT_POINTSET_ACTION": {"APPEND": True, "CLEAR": False},
+                "ALIGNMENT_POINTSET_COMMIT": {"ALIGNMENT_POINTSET_COMMIT": False},
+                "ALIGNMENT_SUBSYSTEM_MATH_PLUGINS": {BUILT_IN: False, NEAREST: True},
+                "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE": {
+                    "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE": False
+                },
+            }
+        )
+
+    @property
+    def points(self) -> float:
+        return self.get_value(
+            "Mount", "ALIGNMENT_POINTSET_SIZE", "ALIGNMENT_POINTSET_SIZE"
+        )
+
+    @points.setter
+    def points(self, points: float) -> None:
+        size = {"ALIGNMENT_POINTSET_SIZE": points}
+        self.props["ALIGNMENT_POINTSET_SIZE"].elements = size
+
+    def set_switch(self, device, name, element, on=True):
+        super().set_switch(device, name, element, on)
+        self.props[name].updates += 1
+        clear = self.get_value(device, "ALIGNMENT_POINTSET_ACTION", "CLEAR")
+        if name == "ALIGNMENT_POINTSET_COMMIT" and clear and self.deletes:
+            self.points = 0.0
+        return True
+
+    def set_number(self, device, name, values):
+        if name == "EQUATORIAL_EOD_COORD":
+            self.points += 1.0
+        return super().set_number(device, name, values)
+
+    def math(self) -> str:
+        elements = self.props["ALIGNMENT_SUBSYSTEM_MATH_PLUGINS"].elements
+        return next(name for name, on in elements.items() if on)
+
+
+def _with_points(points, pointing_model=mount_settings.MODEL_PIFINDER):
+    mount = _indi(pointing_model=pointing_model)
+    mount.client = AlignmentClient(points)
+    return mount
+
+
+def test_the_pifinder_model_deletes_the_old_sync_points():
+    mount = _with_points(3)
+    mount._learner = Mock()
+    mount.model_store = Mock()
+    mount._drop_sync_points()
+    assert mount.client.points == 0
+    # The stored model is from the positions with the old points.
+    mount._learner.new_setup.assert_called_once()
+    # The driver uses the points until this command.
+    assert START_MATH in [send[:2] for send in mount.client.sent]
+    track = [s[2] for s in mount.client.sent if s[1] == "TELESCOPE_TRACK_STATE"]
+    assert track == ["TRACK_OFF", "TRACK_ON"]
+    assert mount.client.get_value("Mount", "ALIGNMENT_POINTSET_ACTION", "APPEND")
+    # With no points, the calculation of the driver does not matter.
+    assert mount.client.math() == NEAREST
+    mount._drop_sync_points()
+    mount._learner.new_setup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "setting", [mount_settings.MODEL_OFF, mount_settings.MODEL_MOUNT]
+)
+def test_without_the_pifinder_model_the_sync_points_stay(setting):
+    mount = _with_points(3, setting)
+    mount._drop_sync_points()
+    mount.align(100.0, 30.0)
+    mount._start_model_build()
+    assert mount.client.points >= 3
+    names = {send[1] for send in mount.client.sent}
+    assert not [name for name in names if name.startswith("ALIGNMENT")]
+
+
+def test_no_delete_during_a_slew():
+    mount = _with_points(3)
+    mount.slew_active = lambda: True
+    mount._drop_sync_points()
+    assert mount.client.sent == []
+
+
+def test_a_driver_that_keeps_its_points_gets_one_command():
+    mount = _with_points(3)
+    mount.client.deletes = False
+    mount._drop_sync_points()
+    assert mount.client.points == 3
+    assert mount.client.get_value("Mount", "TELESCOPE_TRACK_STATE", "TRACK_ON")
+    sent = list(mount.client.sent)
+    mount._drop_sync_points()
+    assert mount.client.sent == sent
+
+
+def test_the_zero_point_sync_uses_the_built_in_calculation():
+    mount = _with_points(0)
+    for ra in (120.0, 125.0):
+        assert mount.sync_zero_points(ra, 30.0)
+        assert mount.client.math() == BUILT_IN
+        assert mount.client.points == 1
+    # This point is not an old one.
+    mount._drop_sync_points()
+    assert mount.client.points == 1
+
+
+@pytest.mark.parametrize(
+    "setting", [mount_settings.MODEL_OFF, mount_settings.MODEL_MOUNT]
+)
+def test_another_setting_gives_the_driver_its_calculation_back(setting):
+    mount = _with_points(0)
+    assert mount.sync_zero_points(120.0, 30.0)
+    new = MountSettings(True, "Telescope Simulator", pointing_model=setting)
+    mount._load_settings = lambda: new
+    mount.reload_settings()
+    assert mount.client.math() == NEAREST
+    assert mount.client.points == 0
+
+
+def test_the_zero_point_sync_can_correct_the_azimuth_only():
+    mount = FakeMount()
+    mount.sync_corrects_altitude = lambda: False
+    for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0), (20.0, 40.0)):
+        _goto_and_solve(mount, *place)
+    assert len(mount.zero_syncs) == 1
+    assert abs(mount.truth.index_a) < 3.0
+    assert mount.truth.index_b == pytest.approx(TRUTH.index_b)
+    assert _goto_and_solve(mount, 100.0, 50.0) < 0.2
+
+
 def test_an_open_alignment_gets_no_zero_point_sync():
     mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
     mount._alignment_open = True
