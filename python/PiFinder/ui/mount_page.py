@@ -668,7 +668,12 @@ def _status_texts(
     if status.distance_deg is not None and status.phase in DISTANCE_PHASES:
         distance = format_distance(status.distance_deg)
     detail = _("step") + " " + format_step(status.step_deg)
-    if status.slew_rate:
+    if status.refine_stopped:
+        # The next action comes first, in the place of the slew rate.
+        # TRANSLATORS: the 5 is the key that starts the goto again. Keep it
+        # short (128 px, with the step after it).
+        detail = _("5 try again") + " · " + detail
+    elif status.slew_rate:
         detail += " · " + status.slew_rate
     return status.text.upper(), distance, detail, True, True
 

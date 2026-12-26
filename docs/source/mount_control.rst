@@ -267,7 +267,8 @@ Status band
           SL -->|mount at the object| RF["REFINING n/3"]
           RF -->|object off center, sync and move| SL
           RF -->|object at the center| OT["ON TARGET"]
-          RF -->|3 rounds, Refine stopped| TR
+          RF -->|3 rounds or no solve| OF["OFF TARGET or NO PLATE SOLVE"]
+          OF -->|press 5| SL
           OT -->|Keep centred, object drifts| RF
           TR -->|hold an arrow| MV["MOVING"]
           MV -->|release the arrow| TR
@@ -416,8 +417,19 @@ After a goto, the PiFinder waits for a plate solve that was taken after the moun
 stopped.  If the object is more than 0.01° from the center, the PiFinder syncs the
 mount (or sets the offset, with **Mount sync** Off) and moves again, at most three
 times.  It then shows **On target** or
-**Refine stopped**.  On target, the PiFinder corrects the drift of the mount with
+**Refine stopped** with the reason.  On target, the PiFinder corrects the drift of the mount with
 the plate solves (drift compensation).
+
+When the refine stops, the mount keeps tracking.  The band of the mount page shows the
+reason until the next command to the mount:
+
+- **OFF TARGET** and a distance: the object is this far from the center.  The distance
+  is from the last plate solve.
+- **NO PLATE SOLVE**: the PiFinder found no plate solve after the mount stopped, for
+  example because of clouds or a tree.
+
+Press **5** to try again.  The telescope goes to the object on the screen.
+
 After a manual move the band shows **TRACKING** and the distance to the object,
 because the object is no longer in the center.
 
