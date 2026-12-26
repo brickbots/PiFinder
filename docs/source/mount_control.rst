@@ -24,6 +24,12 @@ OnStep (version 4) and OnStepX use the same INDI driver, **LX200 OnStep**.  We t
 OnStepX.  The PiFinder sends only standard INDI commands, so OnStep 4 should also
 work.  If it does not, send the logs (see :doc:`troubleshooting`).
 
+For a problem with the gotos or the point model, also send a telemetry recording.
+From the main menu, select Tools, then Experimental, then Dev Tools, then Telemetry.
+Start the recording before the gotos.  It has the positions that the mount reports, and
+each goto, sync, point of the model and fault.  Your location is in a separate file,
+``session.location``.
+
 
 Connect the mount
 -----------------
