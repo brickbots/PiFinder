@@ -129,6 +129,8 @@ MOTION_DRIFT_DEG_S = 2 * 15.04 / 3600
 MOTION_SETTLE_S = 2.0
 # The firmware property of the OnStep and LX200 drivers.
 FIRMWARE_INFO = "Firmware Info"
+# The number of sync points in the INDI alignment subsystem of a driver.
+POINTSET_SIZE = "ALIGNMENT_POINTSET_SIZE"
 # TELESCOPE_MOUNT_TYPE elements of an equatorial mount.
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
@@ -1450,6 +1452,21 @@ class MountControlIndi(MountControlBase):
         """Sync the mount to the position (JNow degrees). A sync never
         starts the tracking. With the tracking setting off, the tracking
         stops again: some drivers start it at a sync."""
+        mount_ra, mount_dec = self.current_ra, self.current_dec
+        sent = self._send_sync(current_position_ra_deg, current_position_dec_deg)
+        self.events.add(
+            "sync",
+            ra=current_position_ra_deg,
+            dec=current_position_dec_deg,
+            mount_ra=mount_ra,
+            mount_dec=mount_dec,
+            sent=sent,
+        )
+        return sent
+
+    def _send_sync(
+        self, current_position_ra_deg: float, current_position_dec_deg: float
+    ) -> bool:
         if self.device is None:
             logger.error("Telescope device not available for sync")
             return False
@@ -1526,6 +1543,7 @@ class MountControlIndi(MountControlBase):
         ):
             return
         logger.warning("Connection to the mount lost, connecting again")
+        self.events.add("disconnect")
         self.warn(_("Mount connection lost"))
         self.device = None
         self._slewing = False
@@ -1548,6 +1566,7 @@ class MountControlIndi(MountControlBase):
         if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
             # The build goes on with its next point.
             logger.warning("Pointing model: goto failed: %s", warning)
+            self.events.add("fault", text=warning)
             self._build_goto_failed = True
             return
         self.warn(warning)
@@ -2201,7 +2220,13 @@ class MountControlIndi(MountControlBase):
             track_mode=track_mode,
             track_mode_label=track_label,
             pier_side=self.pier_side(),
+            alignment_points=self._alignment_points(),
         )
+
+    def _alignment_points(self) -> Optional[int]:
+        """MountInfo.alignment_points."""
+        size = self.client.get_value(self.device or "", POINTSET_SIZE, POINTSET_SIZE)
+        return int(size) if isinstance(size, float) else None
 
     def held_rate_element(self) -> Optional[str]:
         """The TELESCOPE_SLEW_RATE element for a held arrow at the current
