@@ -1075,6 +1075,17 @@ class MountControlBase:
         Override in subclasses."""
         return False
 
+    def sync_corrects_altitude(self) -> bool:
+        """True when the zero point sync of an alt-az mount can correct both
+        axes. Override in subclasses."""
+        return True
+
+    def clear_sync_points(self) -> int:
+        """Delete the sync points in the mount that are not from
+        sync_zero_points. Return how many were deleted. Override in
+        subclasses."""
+        return 0
+
     def model_build_fault(self) -> str:
         """Why no model build is possible with this setting and this mount,
         or "" if it is possible. Override in subclasses."""
@@ -1364,6 +1375,8 @@ class MountControlBase:
     def _align_model(self, ra_deg: float, dec_deg: float) -> None:
         """Learn from a solve. The rest of its distance from the model applies
         near this place only (_drop_far_shift)."""
+        if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
+            self._drop_sync_points()
         self.events.add(
             "point",
             ra=ra_deg,
@@ -1396,6 +1409,21 @@ class MountControlBase:
             if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
                 self._sync_zero_points(model, frame, point)
 
+    def _drop_sync_points(self) -> None:
+        """Delete the old sync points of the mount before PiFinder makes its
+        own model. Such points change the reported position by another angle in
+        each part of the sky, and the model cannot describe that. Without the
+        PiFinder model, the points stay."""
+        if not self.pointing_model_enabled():
+            return
+        deleted = self.clear_sync_points()
+        if deleted == 0:
+            return
+        logger.info("Pointing model: %d old sync points deleted", deleted)
+        self.events.add("sync_points_deleted", points=deleted)
+        # The stored model is from the positions with these points.
+        self._forget_setup()
+
     def _sync_zero_points(
         self,
         model: pointing_model.PointingModel,
@@ -1410,7 +1438,10 @@ class MountControlBase:
         drifts. The rate of an equatorial mount does not depend on them."""
         if not frame.altaz or point.b > ZERO_SYNC_MAX_ALT_DEG:
             return
-        off = (model.index_a, model.index_b + model.shift_b)
+        off = (
+            model.index_a,
+            model.index_b + model.shift_b if self.sync_corrects_altitude() else 0.0,
+        )
         last, limit = self._zeros_after_sync, ZERO_SYNC_AGAIN_DEG
         if last is None:
             last, limit = (0.0, 0.0), ZERO_SYNC_DEG
@@ -1513,6 +1544,7 @@ class MountControlBase:
             self.warn(_("No solve"))
             return
         self.update_site()
+        self._drop_sync_points()
         self._reset_drift_compensation_data()
         self._sync_after_init = None
         self._set_track_rate(track_rates.SIDEREAL)

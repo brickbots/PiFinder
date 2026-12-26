@@ -130,6 +130,20 @@ MOTION_SETTLE_S = 2.0
 FIRMWARE_INFO = "Firmware Info"
 # The number of sync points in the INDI alignment subsystem of a driver.
 POINTSET_SIZE = "ALIGNMENT_POINTSET_SIZE"
+# The switches that delete these points: the action, then the commit.
+POINTSET_ACTION = "ALIGNMENT_POINTSET_ACTION"
+POINTSET_COMMIT = "ALIGNMENT_POINTSET_COMMIT"
+# The calculation that the driver makes with these points, and the switch that
+# starts it again.
+ALIGNMENT_MATH = "ALIGNMENT_SUBSYSTEM_MATH_PLUGINS"
+ALIGNMENT_MATH_START = "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE"
+# With one point, this calculation turns the sky by one angle.
+MATH_BUILT_IN = "INBUILT_MATH_PLUGIN"
+# The calculation that INDI selects at the start of a driver. It moves RA and
+# Dec by the error of the nearest point. That is correct near the point only.
+MATH_NEAREST = "Nearest Math Plugin"
+# Time for the driver to do one of these commands, and for its next position.
+POINTSET_WAIT_S = 3.0
 # TELESCOPE_MOUNT_TYPE elements of an equatorial mount.
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
@@ -446,6 +460,10 @@ class MountControlIndi(MountControlBase):
         self._model_stored: Optional[bool] = None
         # True while the mount waits for points of a model (mount_model.py).
         self._alignment_open = False
+        # The sync points that the driver did not delete.
+        self._kept_points = 0
+        # The calculation of the driver before sync_zero_points changed it.
+        self._driver_math = MATH_NEAREST
         # The driver messages before the last goto.
         self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
@@ -596,6 +614,8 @@ class MountControlIndi(MountControlBase):
             if new.tracking != old.tracking:
                 self.tracking_setting_changed()
             if new.pointing_model != old.pointing_model:
+                if old.pointing_model == MODEL_PIFINDER:
+                    self._restore_driver_math()
                 self.pointing_model_setting_changed()
             elif new.sync != old.sync:
                 self.sync_setting_changed()
@@ -1114,6 +1134,7 @@ class MountControlIndi(MountControlBase):
         # A new connection: the driver can have any location and time.
         self._last_synced_location = None
         self._last_synced_time = None
+        self._kept_points = 0
         # Some drivers stop a slew when the location changes. The periodic
         # task sends it when the mount stands still.
         if not self.slew_active():
@@ -1125,9 +1146,9 @@ class MountControlIndi(MountControlBase):
         self.slew_rate_labels = dict(slew_rates.element_labels) if slew_rates else {}
         self.write_altitude_limit()
 
-        # The INDI alignment subsystem stays as the driver has it: drivers
-        # such as the AZ-GTi driver and the newer telescope simulator do a
-        # sync through it.
+        # The INDI alignment subsystem stays on: drivers such as the AZ-GTi
+        # driver and the newer telescope simulator do a sync through it. Only
+        # the PiFinder model deletes its points (clear_sync_points).
 
         if self.mount_parked():
             logger.info("Mount is parked: it stays parked")
@@ -1180,6 +1201,10 @@ class MountControlIndi(MountControlBase):
             now = reported()
             return now is not None and angular_distance(*now, ra_deg, dec_deg) < near
 
+        if self._alignment_points() and not self._delete_points():
+            return False
+        if self._alignment_points() is not None and not self._use_built_in_math():
+            return False
         before = reported()
         if before is None:
             return False
@@ -1191,6 +1216,108 @@ class MountControlIndi(MountControlBase):
         # sync_mount sets the position of the sync before the mount reports it.
         self.current_ra, self.current_dec = reported() or before
         return False
+
+    def sync_corrects_altitude(self) -> bool:
+        # The built-in calculation makes a sync point into a matrix. A point
+        # with another azimuth turns the sky. A point with another altitude
+        # also bends it.
+        return self._alignment_points() is None
+
+    def clear_sync_points(self) -> int:
+        points = self._alignment_points() or 0
+        # One point with the built-in calculation is from sync_zero_points.
+        own = 1 if self._switch_on(ALIGNMENT_MATH, MATH_BUILT_IN) else 0
+        if points <= max(own, self._kept_points) or self.slew_active():
+            return 0
+        if self._delete_points():
+            return points
+        logger.warning("The driver did not delete its %d sync points", points)
+        self._kept_points = points
+        return 0
+
+    def _updates(self, name: str) -> int:
+        """How many times the driver sent this property."""
+        prop = self.client.get_property(self.device or "", name)
+        return prop.updates if prop is not None else 0
+
+    def _wait_update(self, name: str, before: int) -> bool:
+        return self.client.wait_for(
+            lambda: self._updates(name) != before, POINTSET_WAIT_S
+        )
+
+    def _start_math(self) -> bool:
+        """The driver calculates with its present points. It does this by
+        itself after a sync only."""
+        before = self._updates(ALIGNMENT_MATH_START)
+        return self._set_switch(
+            ALIGNMENT_MATH_START, ALIGNMENT_MATH_START
+        ) and self._wait_update(ALIGNMENT_MATH_START, before)
+
+    def _delete_points(self) -> bool:
+        """Delete all sync points in the driver, and wait for a position
+        without them. The driver tracks a sky position that it calculated with
+        the points, so the tracking stops for this time. Else the mount moves
+        to that position."""
+        tracking = self._switch_on("TELESCOPE_TRACK_STATE", "TRACK_ON")
+        if tracking:
+            self.set_tracking(False)
+        deleted = (
+            self._set_switch(POINTSET_ACTION, "CLEAR")
+            and self._set_switch(POINTSET_COMMIT, POINTSET_COMMIT)
+            and self.client.wait_for(
+                lambda: self._alignment_points() == 0, POINTSET_WAIT_S
+            )
+            and self._start_math()
+        )
+        # The state of the switch at the start of the driver.
+        self._set_switch(POINTSET_ACTION, "APPEND")
+        if deleted:
+            self._wait_update(POSITION, self._updates(POSITION))
+            position = self._position_in(
+                self.client.get_property(self.device or "", POSITION)
+            )
+            if position is not None:
+                self.current_ra, self.current_dec = position
+        if tracking:
+            self.set_tracking(True)
+        return deleted
+
+    def _use_built_in_math(self) -> bool:
+        """Select the built-in calculation in the driver, before the sync of
+        sync_zero_points. The driver has no points at this time, so its
+        position does not change."""
+        prop = self.client.get_property(self.device or "", ALIGNMENT_MATH)
+        if prop is None:
+            return False
+        if self._switch_on(ALIGNMENT_MATH, MATH_BUILT_IN):
+            return True
+        self._driver_math = next(
+            (name for name, on in prop.elements.items() if on), MATH_NEAREST
+        )
+        logger.info("Alignment calculation of the driver: %s", MATH_BUILT_IN)
+        return self._select_math(MATH_BUILT_IN)
+
+    def _select_math(self, element: str) -> bool:
+        return (
+            self._set_switch(ALIGNMENT_MATH, element)
+            and self.client.wait_for(
+                lambda: self._switch_on(ALIGNMENT_MATH, element), POINTSET_WAIT_S
+            )
+            and self._start_math()
+        )
+
+    def _restore_driver_math(self) -> None:
+        """Undo sync_zero_points: delete its point and select the calculation
+        of the driver again. The driver then calculates from the syncs of the
+        solves."""
+        if not self._switch_on(ALIGNMENT_MATH, MATH_BUILT_IN):
+            return
+        if self.slew_active():
+            self.stop_mount()
+        if self._alignment_points() == 1:
+            self._delete_points()
+        logger.info("Alignment calculation of the driver: %s", self._driver_math)
+        self._select_math(self._driver_math)
 
     def model_build_fault(self) -> str:
         if self.settings.pointing_model != MODEL_MOUNT:

@@ -515,6 +515,12 @@ Point model
    position is more than 1° off, because it calculates its tracking from that
    position.  The model stays correct after this sync.
 
+   Some INDI drivers, for example the driver of the SkyWatcher AZ-GTi, keep each
+   sync as a **sync point** and change each goto with these points.  A model
+   cannot be correct on top of old sync points.  With **Point model** at
+   **PiFinder**, the PiFinder deletes them before it learns or builds its model.
+   With **Off** or **Mount**, the PiFinder does not delete sync points.
+
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
    quick start.  It gives the model points around the whole sky before the first
