@@ -34,6 +34,7 @@ except ImportError:
     # without it there are simply no airglow constants to snapshot.
     airglow = None  # type: ignore[assignment]
 from PiFinder.imu_raw import ACCEL_UNIT, GYRO_UNIT, new_readings
+from PiFinder.mount_client.events import new_events
 from PiFinder.telemetry_remote import RemoteSession, server_address
 from PiFinder.types.positioning import (
     FailedSolve,
@@ -42,6 +43,7 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SuccessfulSolve,
 )
+from PiFinder.types.mount import MountInfo, MountStatus
 
 logger = logging.getLogger("Telemetry")
 
@@ -88,6 +90,17 @@ RAW_IMU_POLL_S = 0.1
 
 # Seconds between two recorded radiometer samples. The sky changes slowly.
 RADIO_INTERVAL_S = 1.0
+
+# Seconds between two looks at the mount, and between two recorded positions of
+# a mount that moves. A change of the phase is recorded at the next look.
+MOUNT_POLL_S = 0.5
+MOUNT_POSITION_S = 1.0
+
+# The records of the mount control: the state, one event, and the details. They
+# have no section: they are small, and only a connected mount makes them. A
+# replay does not use them.
+MOUNT_STATE, MOUNT_EVENT, MOUNT_INFO = "mnt", "mnt_ev", "mnt_info"
+MOUNT_RECORDS = (MOUNT_STATE, MOUNT_EVENT, MOUNT_INFO)
 
 
 def _rf(v):
@@ -165,6 +178,7 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._reset_mount()
         self._dropped_events = 0
         self._header_cfg = None
         self._dt_recorded = False
@@ -213,6 +227,7 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._reset_mount()
         self._dropped_events = 0
         try:
             cap_mb = float(cfg.get_option(MAX_SESSION_MB_OPTION) or 0)
@@ -240,6 +255,8 @@ class TelemetryRecorder:
             "camera_type": camera_type,
             "sqm_calibration": _sqm_calibration_snapshot(camera_type),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
+            # The solves are J2000. The mount records are not.
+            "mount_epoch": "JNow",
         }
         header = {
             "t": time.time(),
@@ -533,6 +550,72 @@ class TelemetryRecorder:
             }
         self._append(record)
 
+    def _reset_mount(self):
+        self.mount_events_seen = 0
+        self._last_mount = None
+        self._last_mount_time = 0.0
+        self._last_mount_info = {}
+
+    def record_mount_status(self, status):
+        """Record where the mount says that it is, after a change.
+
+        ``ra`` and ``dec`` are the position that the mount reports, before the
+        point model and the pointing offset of PiFinder. ``mv`` is True during a
+        slew, ``ph`` is the phase and ``side`` the pier side."""
+        if not self.enabled:
+            return
+        position = [_rfn(status.mount_ra_deg), _rfn(status.mount_dec_deg)]
+        state = [status.moving, status.phase, status.pier_side]
+        if self._last_mount == (position, state):
+            return
+        if (
+            self._last_mount is not None
+            and self._last_mount[1] == state
+            and status.updated - self._last_mount_time < MOUNT_POSITION_S
+        ):
+            return
+        self._last_mount = (position, state)
+        self._last_mount_time = status.updated
+        self._append(
+            {
+                "t": _rf(status.updated),
+                "e": MOUNT_STATE,
+                "ra": position[0],
+                "dec": position[1],
+                "mv": status.moving,
+                "ph": status.phase,
+                "side": status.pier_side,
+            }
+        )
+
+    def record_mount_events(self, events):
+        """Record the new events of the mount process: gotos, syncs, model
+        points and faults (mount_client.events). The first call also gives the
+        last events from before the start of the recording."""
+        if not self.enabled:
+            return
+        for event in new_events(events, self.mount_events_seen):
+            self.mount_events_seen = event["n"]
+            values = {k: v for k, v in event.items() if k != "n"}
+            self._append({"t": values.pop("t"), "e": MOUNT_EVENT, **values})
+
+    def record_mount_info(self, info):
+        """Record the details of the mount (MountInfo) that changed: the driver,
+        the mount type, the firmware, the point model and so on."""
+        if not self.enabled:
+            return
+        details = asdict(info)
+        # The port can be the network address of the mount.
+        del details["port"]
+        changed = {
+            name: value
+            for name, value in details.items()
+            if name not in self._last_mount_info or self._last_mount_info[name] != value
+        }
+        if changed:
+            self._last_mount_info = details
+            self._append({"t": _rf(time.time()), "e": MOUNT_INFO, **changed})
+
     def _outputs(self):
         return [output for output in (self._file, self._remote) if output]
 
@@ -689,7 +772,7 @@ class TelemetryPlayer:
                     continue
                 if event.get("e") == "hdr":
                     self.header = event
-                else:
+                elif event.get("e") not in MOUNT_RECORDS:
                     self.events.append(event)
 
         if skipped:
@@ -831,6 +914,8 @@ class TelemetryManager:
         self._datetime_overridden = False
         # The time.monotonic() of the next look at the raw IMU readings.
         self._raw_poll = 0.0
+        # The time.monotonic() of the next look at the mount.
+        self._mount_poll = 0.0
         if cfg.get_option("telemetry_record"):
             self._recorder.start(cfg, shared_state)
         self._request_raw_imu()
@@ -993,9 +1078,26 @@ class TelemetryManager:
         self._raw_poll = now + RAW_IMU_POLL_S
         self._recorder.record_imu_raw(self._shared_state.imu_raw())
 
+    def _poll_mount(self):
+        """Record what the mount process wrote to the shared state."""
+        now = time.monotonic()
+        if not self._recorder.enabled or self.replaying or now < self._mount_poll:
+            return
+        self._mount_poll = now + MOUNT_POLL_S
+        status = self._shared_state.mount_status()
+        if not isinstance(status, MountStatus):
+            return
+        self._recorder.record_mount_status(status)
+        if status.event_count > self._recorder.mount_events_seen:
+            self._recorder.record_mount_events(self._shared_state.mount_events())
+        info = self._shared_state.mount_info()
+        if isinstance(info, MountInfo):
+            self._recorder.record_mount_info(info)
+
     def flush(self):
         self._poll_target()
         self._poll_raw_imu()
+        self._poll_mount()
         self._update_session_context()
         self._recorder.flush()
         self._stop_after_failure()
