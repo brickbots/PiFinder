@@ -98,7 +98,10 @@ class MountStatus:
     ``altaz`` is True when the driver reports an alt-az mount.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
     not report it. ``build`` is the last build of a point model, None
-    before the first one.
+    before the first one. ``refine_stopped`` is True after a goto that ended
+    without the target in the center, until the next command. ``text`` is
+    then the reason, and ``distance_deg`` the distance of the last plate
+    solve, None without one.
     """
 
     phase: str
@@ -123,6 +126,7 @@ class MountStatus:
     altaz: bool = False
     pier_side: str = ""
     build: Optional[ModelBuild] = None
+    refine_stopped: bool = False
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
