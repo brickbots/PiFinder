@@ -21,7 +21,6 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PiFinder import calc_utils
 from PiFinder import utils
 from PiFinder import timez
 from PiFinder.sqm.camera_profiles import get_camera_profile
@@ -498,8 +497,10 @@ class TelemetryRecorder:
         self._append(record)
         return t
 
-    def record_target(self, target, alt=None, az=None):
-        """Record a target change event. Pass None when target is cleared."""
+    def record_target(self, target):
+        """Record a target change event. Pass None when target is cleared.
+        The record has no altitude and azimuth: with the time, they give the
+        position of the observer."""
         if not self.enabled or not self.sections["target"]:
             return
         if target is None:
@@ -518,8 +519,6 @@ class TelemetryRecorder:
                 "name": None,
                 "ra": None,
                 "dec": None,
-                "alt": None,
-                "az": None,
             }
         else:
             record = {
@@ -528,8 +527,6 @@ class TelemetryRecorder:
                 "name": getattr(target, "display_name", None),
                 "ra": _rf(target.ra) if target.ra is not None else None,
                 "dec": _rf(target.dec) if target.dec is not None else None,
-                "alt": _rf(alt) if alt is not None else None,
-                "az": _rf(az) if az is not None else None,
             }
         self._append(record)
 
@@ -1028,24 +1025,7 @@ class TelemetryManager:
             target = self._shared_state.ui_state().target()
         except Exception:
             return
-        target_id = None if target is None else getattr(target, "object_id", None)
-        if target_id == self._recorder._last_target_id:
-            return  # unchanged — skip the per-loop Alt/Az computation
-        alt, az = None, None
-        if target is not None and target.ra is not None:
-            try:
-                location = self._shared_state.location()
-                dt = self._shared_state.datetime()
-                if location and dt:
-                    calc_utils.sf_utils.set_location(
-                        location.lat, location.lon, location.altitude
-                    )
-                    alt, az = calc_utils.sf_utils.radec_to_altaz(
-                        target.ra, target.dec, dt
-                    )
-            except Exception:
-                pass
-        self._recorder.record_target(target, alt=alt, az=az)
+        self._recorder.record_target(target)
 
     def stop(self):
         self._recorder.stop()
