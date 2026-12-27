@@ -3,6 +3,7 @@
 import math
 import random
 
+import numpy as np
 import pytest
 
 from PiFinder.mount_client import pointing_model as pm
@@ -15,7 +16,7 @@ EQ_FRAME = pm.Frame(False, LAT, 120.0)
 
 
 def _sky_angle(a, b) -> float:
-    dot = float(pm._vector(*a) @ pm._vector(*b))
+    dot = float(np.dot(pm._vector(*a), pm._vector(*b)))
     return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
 
 

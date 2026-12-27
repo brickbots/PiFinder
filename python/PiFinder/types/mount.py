@@ -95,7 +95,8 @@ class MountStatus:
     mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
     ``rotation_id`` is the id of the last rotate_ra command and
     ``rotation`` is its state (ROTATION_*), empty before the first one.
-    ``altaz`` is True when the driver reports an alt-az mount.
+    ``altaz`` is True for an alt-az mount: the plate solves show it, or the
+    driver reports it.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
     not report it. ``build`` is the last build of a point model, None
     before the first one. ``refine_stopped`` is True after a goto that ended
@@ -187,7 +188,8 @@ class MountInfo:
     ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
     DRIVER_INFO, the ``firmware_*`` fields from the "Firmware Info"
     property of OnStep and LX200 drivers. ``mount_type`` is "altaz" or
-    "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
+    "equatorial", and ``mount_type_measured`` tells if the plate solves show
+    it. ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
@@ -198,9 +200,12 @@ class MountInfo:
     ``model_state`` is MODEL_*, or empty with the point model setting off.
     ``mount_model`` is None unless the setting is on the model of the mount.
     ``first_slew_deg`` is the distance from the target to the first plate
-    solve after the last goto, before a refine round. ``alignment_points`` is
+    solve after the last goto, before a refine round. ``moved_at`` is the
+    time.time() when the pointing model found that the mount moved without a
+    command, and ``moved_deg`` the angle. ``alignment_points`` is
     the number of sync points that the INDI alignment subsystem of the driver
-    has, None for a driver without it.
+    has, None for a driver without it. ``tfov_deg`` is the true field of view
+    that keep centred uses, None before the first one.
     """
 
     connected_at: Optional[float] = None
@@ -213,6 +218,7 @@ class MountInfo:
     firmware_number: str = ""
     firmware_date: str = ""
     mount_type: str = ""
+    mount_type_measured: bool = False
     tracking: Optional[bool] = None
     track_mode: str = ""
     track_mode_label: str = ""
@@ -224,7 +230,10 @@ class MountInfo:
     model_state: str = ""
     mount_model: Optional[MountModelInfo] = None
     first_slew_deg: Optional[float] = None
+    moved_at: Optional[float] = None
+    moved_deg: Optional[float] = None
     alignment_points: Optional[int] = None
+    tfov_deg: Optional[float] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING

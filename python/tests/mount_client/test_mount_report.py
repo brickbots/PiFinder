@@ -2,13 +2,16 @@
 the report, and the lines of the mount status page."""
 
 import datetime
+from dataclasses import replace
 from queue import Queue
 from unittest.mock import Mock
 
 import pytest
 
+from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client.indi_client import IndiProperty
-from PiFinder.mount_client.report import format_duration, report_sections
+from PiFinder.mount_client.learning_model import ModelLearner
+from PiFinder.mount_client.report import _clock, format_duration, report_sections
 from PiFinder.mount_client.settings import (
     MIN_ALT_OFF,
     MODEL_MOUNT,
@@ -182,6 +185,31 @@ def test_a_small_driver_leaves_the_values_empty():
     )
 
 
+@pytest.mark.parametrize(
+    "kind, reported, shown",
+    [
+        (pointing_model.ALTAZ, "EQ_GEM", ("altaz", "ALTAZ")),
+        (pointing_model.EQUATORIAL, "ALTAZ", ("equatorial", "EQ_GEM")),
+        (pointing_model.EQUATORIAL_FLIPS, "ALTAZ", ("equatorial", "EQ_GEM")),
+    ],
+)
+def test_the_measured_mount_type_wins(kind, reported, shown):
+    """The plate solves show another type than the driver."""
+    types = {name: name == reported for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
+    mount = _indi({**SMALL_DRIVER, "TELESCOPE_MOUNT_TYPE": ("switch", types)})
+    mount.settings = replace(mount.settings, pointing_model=MODEL_PIFINDER)
+    mount.shared_state.location.return_value = None
+    mount.shared_state.datetime.return_value = None
+    learner = ModelLearner(kind == pointing_model.ALTAZ, 51.0)
+    learner.kind, learner.driver_altaz = kind, reported == "ALTAZ"
+    mount._learner = learner
+    info = mount.mount_info()
+    assert (info.mount_type, mount.mount_type()) == shown
+    assert info.mount_type_measured
+    rows = _rows(report_sections(_status(), info, ON, _location(), None, None, NOW))
+    assert rows["Driver"]["Type from"] == "Plate solves"
+
+
 def test_the_onstep_status_text_gives_the_mount_type():
     driver = dict(FULL_DRIVER)
     driver["OnStep Status"] = ("text", {"Mount Type": "AltAZ Mount"})
@@ -198,6 +226,13 @@ def _base() -> MountControlBase:
     mount = MountControlBase(Queue(), Queue(), Mock(spec=SharedStateObj))
     mount.notify = Mock()  # type: ignore[method-assign]
     return mount
+
+
+def test_the_info_has_the_field_of_view():
+    mount = _base()
+    assert mount.mount_info().tfov_deg is None
+    mount.tfov_deg = 0.7
+    assert mount.mount_info().tfov_deg == 0.7
 
 
 def test_the_info_is_read_once_a_second_and_written_when_it_changes():
@@ -294,6 +329,7 @@ def test_the_report_of_a_full_driver():
         "Firmware": "OnStepX 10.24c",
         "FW date": "Mar 10 2025",
         "Type": "Equatorial",
+        "Type from": "Driver",
     }
     assert rows["Tracking"] == {"State": "On", "Mode": "Lunar", "Pier side": "West"}
     position = rows["Position"]
@@ -404,7 +440,7 @@ def _point_model(info=None, choice=MODEL_PIFINDER, build=None):
     sections = report_sections(
         _status(build=build), info or MountInfo(), settings, None, utc, None, NOW
     )
-    name = "PiFinder model" if choice == MODEL_PIFINDER else "Mount model"
+    name = "PiFinder model" if choice == MODEL_PIFINDER else "OnStep model"
     section = next(s for s in sections if s.header == name)
     return section.summary, dict(section.rows)
 
@@ -432,6 +468,14 @@ def test_the_last_point_of_the_pifinder_model():
     assert rows["Expected"] == "6'"
     assert rows["Tracking"] == '+0.30"/s'
     assert rows["First slew"] == "15'"
+    assert "Mount moved" not in rows
+
+
+def test_a_moved_mount_shows_the_angle_and_the_time():
+    info = MountInfo(model_state=MODEL_READY, moved_at=NOW, moved_deg=5.23)
+    _summary, rows = _point_model(info)
+    assert rows["Mount moved"] == "5.2°"
+    assert rows["Moved at"] == _clock(NOW, None)
 
 
 def test_the_model_in_the_mount():

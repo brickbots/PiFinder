@@ -19,10 +19,21 @@ import math
 import os
 import re
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Generator, List, Optional, Set, Tuple
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Callable,
+    Generator,
+    Iterator,
+    List,
+    Optional,
+    Set,
+    Tuple,
+)
 
 from PiFinder import config, utils
 from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
@@ -54,6 +65,7 @@ from PiFinder.mount_client.motion_signs import (
     axis_directions,
     axis_offset,
 )
+from PiFinder.mount_client.parked_sync import POSITION, ParkedSync
 from PiFinder.mount_client.port_search import PortSearch
 from PiFinder.mount_client.rate_signs import (
     FILE_NAME as RATE_SIGNS_FILE_NAME,
@@ -94,7 +106,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("MountControl.Indi")
 
-POSITION = "EQUATORIAL_EOD_COORD"
 # Time for the driver to define its device after "start" in the FIFO.
 DEVICE_TIMEOUT_S = 10.0
 # Time for the driver to open the port and talk to the mount.
@@ -130,6 +141,20 @@ MOTION_SETTLE_S = 2.0
 FIRMWARE_INFO = "Firmware Info"
 # The number of sync points in the INDI alignment subsystem of a driver.
 POINTSET_SIZE = "ALIGNMENT_POINTSET_SIZE"
+# The switches that delete these points: the action, then the commit.
+POINTSET_ACTION = "ALIGNMENT_POINTSET_ACTION"
+POINTSET_COMMIT = "ALIGNMENT_POINTSET_COMMIT"
+# The calculation that the driver makes with these points, and the switch that
+# starts it again.
+ALIGNMENT_MATH = "ALIGNMENT_SUBSYSTEM_MATH_PLUGINS"
+ALIGNMENT_MATH_START = "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE"
+# With one point, this calculation turns the sky by one angle.
+MATH_BUILT_IN = "INBUILT_MATH_PLUGIN"
+# The calculation that INDI selects at the start of a driver. It moves RA and
+# Dec by the error of the nearest point. That is correct near the point only.
+MATH_NEAREST = "Nearest Math Plugin"
+# Time for the driver to do one of these commands, and for its next position.
+POINTSET_WAIT_S = 3.0
 # TELESCOPE_MOUNT_TYPE elements of an equatorial mount.
 EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
@@ -155,6 +180,9 @@ PORT_BUSY_RETRY_S = 5.0
 # Time for the mount to report the position of a zero point sync. The drivers
 # read the position each second.
 ZERO_SYNC_WAIT_S = 3.0
+# The mount reports the position of a zero point sync at this distance, and a
+# smaller error of the altitude needs no correction.
+SYNC_NEAR_DEG = 0.1
 # Switches that are on when the driver reports an alt-az mount: the
 # standard INDI mount type, and the mount type of some LX200 drivers.
 ALTAZ_SWITCHES = (
@@ -446,6 +474,10 @@ class MountControlIndi(MountControlBase):
         self._model_stored: Optional[bool] = None
         # True while the mount waits for points of a model (mount_model.py).
         self._alignment_open = False
+        # The sync points that the driver did not delete.
+        self._kept_points = 0
+        # The calculation of the driver before sync_zero_points changed it.
+        self._driver_math = MATH_NEAREST
         # The driver messages before the last goto.
         self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
@@ -596,6 +628,8 @@ class MountControlIndi(MountControlBase):
             if new.tracking != old.tracking:
                 self.tracking_setting_changed()
             if new.pointing_model != old.pointing_model:
+                if old.pointing_model == MODEL_PIFINDER:
+                    self._restore_driver_math()
                 self.pointing_model_setting_changed()
             elif new.sync != old.sync:
                 self.sync_setting_changed()
@@ -657,12 +691,15 @@ class MountControlIndi(MountControlBase):
 
     @staticmethod
     def _position_in(prop: Optional[IndiProperty]) -> Optional[tuple[float, float]]:
-        """The RA and Dec (JNow degrees) of the position property."""
+        """The RA and Dec (JNow degrees) of the position property. None for
+        0/0: the driver did not read the mount yet."""
         if prop is None:
             return None
         ra_hours = prop.elements.get("RA")
         dec_deg = prop.elements.get("DEC")
         if not isinstance(ra_hours, float) or not isinstance(dec_deg, float):
+            return None
+        if ra_hours == 0.0 and dec_deg == 0.0:
             return None
         return ra_hours * 15.0, dec_deg
 
@@ -1085,7 +1122,8 @@ class MountControlIndi(MountControlBase):
         self.rate_signs.load(self.settings.model)
         self.motion_signs.load(self.settings.model)
 
-        if not self._switch_on("CONNECTION", "CONNECT") and not self._connect_driver():
+        connects = not self._switch_on("CONNECTION", "CONNECT")
+        if connects and not self._connect_driver():
             return False
         if self._wait_property(POSITION, 5.0) is None:
             logger.error("Mount has no %s", POSITION)
@@ -1114,10 +1152,18 @@ class MountControlIndi(MountControlBase):
         # A new connection: the driver can have any location and time.
         self._last_synced_location = None
         self._last_synced_time = None
+        self._kept_points = 0
         # Some drivers stop a slew when the location changes. The periodic
         # task sends it when the mount stands still.
         if not self.slew_active():
-            self.sync_mount_location_and_time()
+            before = self._updates("GEOGRAPHIC_COORD")
+            sent = self.sync_mount_location_and_time()
+            if connects:
+                if sent:
+                    self._wait_update("GEOGRAPHIC_COORD", before)
+                before = self._updates(POSITION)
+                if not self._wait_update(POSITION, before):
+                    logger.warning("The driver sent no position after the connection")
 
         self._model_stored = None
         slew_rates = self.client.get_property(self.device, "TELESCOPE_SLEW_RATE")
@@ -1125,9 +1171,9 @@ class MountControlIndi(MountControlBase):
         self.slew_rate_labels = dict(slew_rates.element_labels) if slew_rates else {}
         self.write_altitude_limit()
 
-        # The INDI alignment subsystem stays as the driver has it: drivers
-        # such as the AZ-GTi driver and the newer telescope simulator do a
-        # sync through it.
+        # The INDI alignment subsystem stays on: drivers such as the AZ-GTi
+        # driver and the newer telescope simulator do a sync through it. Only
+        # the PiFinder model deletes its points (clear_sync_points).
 
         if self.mount_parked():
             logger.info("Mount is parked: it stays parked")
@@ -1169,12 +1215,31 @@ class MountControlIndi(MountControlBase):
         return self.settings.pointing_model == MODEL_PIFINDER
 
     def sync_zero_points(self, ra_deg: float, dec_deg: float) -> bool:
-        device = self.device
-        if self._alignment_open or device is None:
+        if self._alignment_open or self.device is None:
             return False
+        if self._alignment_points() is None:
+            return self._sync_and_wait(ra_deg, dec_deg)
+        with self._tracking_paused():
+            frame = self._mount_frame()
+            place = frame.from_radec(ra_deg, dec_deg) if frame is not None else None
+            if self._alignment_points() and not self._delete_points():
+                return False
+            if place is not None and not self._correct_altitude(place[1]):
+                return False
+            if not self._use_built_in_math():
+                return False
+            if place is not None:
+                # The mount stood still, and the sky moved.
+                ra_deg, dec_deg = self._to_radec(*place)
+            return self._sync_and_wait(ra_deg, dec_deg)
+
+    def _sync_and_wait(self, ra_deg: float, dec_deg: float) -> bool:
+        """Sync the mount and wait until it reports the position."""
 
         def reported() -> Optional[tuple[float, float]]:
-            return self._position_in(self.client.get_property(device, POSITION))
+            return self._position_in(
+                self.client.get_property(self.device or "", POSITION)
+            )
 
         def taken() -> bool:
             now = reported()
@@ -1183,7 +1248,7 @@ class MountControlIndi(MountControlBase):
         before = reported()
         if before is None:
             return False
-        near = angular_distance(*before, ra_deg, dec_deg) / 2.0
+        near = max(angular_distance(*before, ra_deg, dec_deg) / 2.0, SYNC_NEAR_DEG)
         if not self.sync_mount(ra_deg, dec_deg):
             return False
         if self.client.wait_for(taken, ZERO_SYNC_WAIT_S):
@@ -1191,6 +1256,147 @@ class MountControlIndi(MountControlBase):
         # sync_mount sets the position of the sync before the mount reports it.
         self.current_ra, self.current_dec = reported() or before
         return False
+
+    @contextmanager
+    def _tracking_paused(self) -> Iterator[None]:
+        """Stop the tracking while the calculation of the driver changes. The
+        driver tracks the sky position that it reported at the start of the
+        tracking. With another calculation, the mount moves to that position."""
+
+        def tracks() -> bool:
+            return self._switch_on("TELESCOPE_TRACK_STATE", "TRACK_ON")
+
+        if not tracks():
+            yield
+            return
+        self.set_tracking(False)
+        self.client.wait_for(lambda: not tracks(), POINTSET_WAIT_S)
+        try:
+            yield
+        finally:
+            self._wait_update(POSITION, self._updates(POSITION))
+            self.set_tracking(True)
+            self.client.wait_for(tracks, POINTSET_WAIT_S)
+
+    def _correct_altitude(self, alt_deg: float) -> bool:
+        """Set the altitude in a driver that makes alignment points. The driver
+        has no points at this time, and the mount stands still. False when the
+        driver did not take the altitude."""
+        frame = self._mount_frame()
+        if self.device is None or frame is None or self.current_ra is None:
+            return True
+        assert self.current_dec is not None
+        by_deg = alt_deg - frame.from_radec(self.current_ra, self.current_dec)[1]
+        parked_sync = ParkedSync(self.client, self.device)
+        if abs(by_deg) < SYNC_NEAR_DEG or not parked_sync.available():
+            return True
+        done = parked_sync.raise_altitude(by_deg, self._to_radec)
+        self._wait_update(POSITION, self._updates(POSITION))
+        return done
+
+    def _to_radec(self, az: float, alt: float) -> tuple[float, float]:
+        """The RA and Dec of a place in the frame of the mount axes now."""
+        frame = self._mount_frame()
+        assert frame is not None
+        return frame.to_radec(az, alt)
+
+    def sync_corrects_altitude(self) -> bool:
+        # The built-in calculation makes a sync point into a matrix. A point
+        # with another azimuth turns the sky. A point with another altitude
+        # also bends it. ParkedSync corrects the altitude without a point.
+        return self._alignment_points() is None or (
+            self.device is not None and ParkedSync(self.client, self.device).available()
+        )
+
+    def clear_sync_points(self) -> int:
+        points = self._alignment_points() or 0
+        # One point with the built-in calculation is from sync_zero_points.
+        own = 1 if self._switch_on(ALIGNMENT_MATH, MATH_BUILT_IN) else 0
+        if points <= max(own, self._kept_points) or self.slew_active():
+            return 0
+        if self._delete_points():
+            return points
+        logger.warning("The driver did not delete its %d sync points", points)
+        self._kept_points = points
+        return 0
+
+    def _updates(self, name: str) -> int:
+        """How many times the driver sent this property."""
+        prop = self.client.get_property(self.device or "", name)
+        return prop.updates if prop is not None else 0
+
+    def _wait_update(self, name: str, before: int) -> bool:
+        return self.client.wait_for(
+            lambda: self._updates(name) != before, POINTSET_WAIT_S
+        )
+
+    def _start_math(self) -> bool:
+        """The driver calculates with its present points. It does this by
+        itself after a sync only."""
+        before = self._updates(ALIGNMENT_MATH_START)
+        return self._set_switch(
+            ALIGNMENT_MATH_START, ALIGNMENT_MATH_START
+        ) and self._wait_update(ALIGNMENT_MATH_START, before)
+
+    def _delete_points(self) -> bool:
+        """Delete all sync points in the driver, and wait for a position
+        without them."""
+        with self._tracking_paused():
+            deleted = (
+                self._set_switch(POINTSET_ACTION, "CLEAR")
+                and self._set_switch(POINTSET_COMMIT, POINTSET_COMMIT)
+                and self.client.wait_for(
+                    lambda: self._alignment_points() == 0, POINTSET_WAIT_S
+                )
+                and self._start_math()
+            )
+            # The state of the switch at the start of the driver.
+            self._set_switch(POINTSET_ACTION, "APPEND")
+            if deleted:
+                self._wait_update(POSITION, self._updates(POSITION))
+                position = self._position_in(
+                    self.client.get_property(self.device or "", POSITION)
+                )
+                if position is not None:
+                    self.current_ra, self.current_dec = position
+        return deleted
+
+    def _use_built_in_math(self) -> bool:
+        """Select the built-in calculation in the driver, before the sync of
+        sync_zero_points. The driver has no points at this time, so its
+        position does not change."""
+        prop = self.client.get_property(self.device or "", ALIGNMENT_MATH)
+        if prop is None:
+            return False
+        if self._switch_on(ALIGNMENT_MATH, MATH_BUILT_IN):
+            return True
+        self._driver_math = next(
+            (name for name, on in prop.elements.items() if on), MATH_NEAREST
+        )
+        logger.info("Alignment calculation of the driver: %s", MATH_BUILT_IN)
+        return self._select_math(MATH_BUILT_IN)
+
+    def _select_math(self, element: str) -> bool:
+        return (
+            self._set_switch(ALIGNMENT_MATH, element)
+            and self.client.wait_for(
+                lambda: self._switch_on(ALIGNMENT_MATH, element), POINTSET_WAIT_S
+            )
+            and self._start_math()
+        )
+
+    def _restore_driver_math(self) -> None:
+        """Undo sync_zero_points: delete its point and select the calculation
+        of the driver again. The driver then calculates from the syncs of the
+        solves."""
+        if not self._switch_on(ALIGNMENT_MATH, MATH_BUILT_IN):
+            return
+        if self.slew_active():
+            self.stop_mount()
+        if self._alignment_points() == 1:
+            self._delete_points()
+        logger.info("Alignment calculation of the driver: %s", self._driver_math)
+        self._select_math(self._driver_math)
 
     def model_build_fault(self) -> str:
         if self.settings.pointing_model != MODEL_MOUNT:
@@ -1265,7 +1471,7 @@ class MountControlIndi(MountControlBase):
             most=total,
         )
         if total < MOUNT_MODEL_MIN_POINTS or not adapter.start(total):
-            logger.warning("Mount model: %d points", total)
+            logger.warning("OnStep model: %d points", total)
             return self._build_fault(_("Mount did not start"))
         if not (
             yield from self._wait_step(
@@ -1283,7 +1489,7 @@ class MountControlIndi(MountControlBase):
                 return self._build_fault(_("Mount refused point"))
             measured += 1
             last_place = solve
-        logger.info("Mount model: %d points measured of %d", measured, total)
+        logger.info("OnStep model: %d points measured of %d", measured, total)
         if measured < MOUNT_MODEL_MIN_POINTS or last_place is None:
             # The alignment stays open: with its last points, the mount would
             # calculate a wrong model. See _check_alignment.
@@ -1307,7 +1513,7 @@ class MountControlIndi(MountControlBase):
 
     def _build_fault(self, reason: str) -> bool:
         """Keep the reason of a failed build for the status. Return False."""
-        logger.warning("Mount model: %s", reason)
+        logger.warning("OnStep model: %s", reason)
         self._build_reason = reason
         return False
 
@@ -1334,7 +1540,7 @@ class MountControlIndi(MountControlBase):
             lambda: adapter.accepted(total) == points + 1, MODEL_REPLY_TIMEOUT_S
         )
         if not accepted:
-            logger.warning("Mount model: the mount refused point %d", points + 1)
+            logger.warning("OnStep model: the mount refused point %d", points + 1)
         return accepted
 
     def _store_mount_model(self) -> None:
@@ -1346,7 +1552,7 @@ class MountControlIndi(MountControlBase):
         adapter = mount_model.find_adapter(self.client, self.device)
         if adapter is not None and adapter.store():
             self._model_stored = True
-            logger.info("Mount model: written to the memory of the mount")
+            logger.info("OnStep model: written to the memory of the mount")
 
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
@@ -1608,7 +1814,7 @@ class MountControlIndi(MountControlBase):
     def is_slewing(self) -> bool:
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
-    def is_altaz(self) -> bool:
+    def driver_altaz(self) -> bool:
         """True for an alt-az mount: the driver reports it (ONSTEP_TYPES,
         ALTAZ_SWITCHES), or the model label says so, for a driver without a
         mount type property."""
@@ -2174,9 +2380,12 @@ class MountControlIndi(MountControlBase):
 
     def _mount_type(self) -> str:
         """The mount type for the status page: "altaz" (is_altaz),
-        "equatorial" when the driver reports it, else ""."""
+        "equatorial" when the solves show it or the driver reports it,
+        else ""."""
         if self.is_altaz():
             return "altaz"
+        if self.measured_kind():
+            return "equatorial"
         element, _label = self._switch_label("TELESCOPE_MOUNT_TYPE")
         return "equatorial" if element in EQUATORIAL_TYPES else ""
 

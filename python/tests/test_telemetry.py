@@ -16,6 +16,7 @@ import pytest
 import quaternion as quaternion_module
 
 from PiFinder import telemetry as telemetry_module
+from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.mount_client.events import MountEvents
 from PiFinder.telemetry import (
     TelemetryManager,
@@ -31,6 +32,7 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SuccessfulSolve,
 )
+from PiFinder.ui_log import UiLog
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -94,6 +96,7 @@ def _make_shared_state(location=None, dt=None):
     ss = MagicMock()
     ss.location.return_value = location or _make_location()
     ss.datetime.return_value = dt
+    ss.current_ui_state.return_value = None
     return ss
 
 
@@ -234,6 +237,8 @@ class TestTelemetryRecorder:
                         "background_per_pixel": 515.0,
                         "background_mad": 28.0,
                         "background_gradient": 12.0,
+                        "analogue_gain": 4.0,
+                        "exposure_mode": "native",
                     }
 
                 rec.record_radio(sample(1, 100.0))
@@ -248,6 +253,8 @@ class TestTelemetryRecorder:
                 assert event["exp"] == 1.0
                 assert event["bg"] == 515.0
                 assert event["grad"] == 12.0
+                assert event["gain"] == 4.0
+                assert event["mode"] == "native"
             finally:
                 rec.stop()
 
@@ -473,7 +480,7 @@ class TestTelemetryRecorder:
                 target.display_name = "M31"
                 target.ra = 10.68
                 target.dec = 41.27
-                rec.record_target(target, alt=45.0, az=90.0)
+                rec.record_target(target)
                 assert len(rec._buffer) == base
             finally:
                 rec.stop()
@@ -560,6 +567,25 @@ class TestTelemetryRecorder:
                 assert line["t"] == 1234.5
             finally:
                 rec.stop()
+
+    def test_a_later_header_has_the_real_camera(self, tmp_path):
+        """A recording can start before the camera process gives its camera."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path):
+            rec = TelemetryRecorder()
+            ss = _make_shared_state()
+            ss.camera_type.return_value = "imx296"
+            rec.start(_make_cfg(), ss)
+            try:
+                ss.camera_type.return_value = "imx462"
+                rec.update_session_context(
+                    datetime.fromisoformat("2026-01-01T22:30:00"), None
+                )
+                header = json.loads(rec._buffer[-1])
+            finally:
+                rec.stop()
+        assert header["e"] == "hdr"
+        assert header["cfg"]["camera_type"] == "imx462"
+        assert header["cfg"]["sqm_calibration"]["profile"]["bias_offset"] > 200
 
     def test_update_session_context_late_binds_dt_and_location(self, tmp_path):
         """A session started before GPS lock gains dt/location later."""
@@ -718,8 +744,8 @@ class TestTelemetryRecorder:
                 assert line["name"] == "NGC 7331"
                 assert line["ra"] == 339.267
                 assert line["dec"] == 34.416
-                assert "alt" in line
-                assert "az" in line
+                assert "alt" not in line
+                assert "az" not in line
             finally:
                 rec.stop()
 
@@ -777,8 +803,6 @@ class TestTelemetryRecorder:
                 assert line["e"] == "tgt"
                 assert line["name"] is None
                 assert line["ra"] is None
-                assert line["alt"] is None
-                assert line["az"] is None
             finally:
                 rec.stop()
 
@@ -1114,6 +1138,36 @@ class TestMountRecords:
 
 
 class TestTelemetryManager:
+    def test_pages_and_keys_are_recorded_one_time(self, tmp_path):
+        ss = _make_shared_state()
+        ss.set_ui_events.side_effect = lambda events: setattr(
+            ss.ui_events, "return_value", events
+        )
+        ui_log = UiLog(ss)
+        ui_log.page("UITextMenu/power")
+        with (
+            patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"),
+            patch("PiFinder.telemetry.UI_POLL_S", 0),
+        ):
+            mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
+            try:
+                ui_log.key(KeyboardInterface.RIGHT, False, False)
+                ui_log.page("UIAlignDaytime")
+                mgr._poll_ui_events()
+                mgr._poll_ui_events()
+                ui_log.key(KeyboardInterface.LNG_SQUARE, False, True)
+                mgr._poll_ui_events()
+                events = [json.loads(line) for line in mgr._recorder._buffer]
+            finally:
+                mgr.stop()
+        for event in events:
+            del event["t"]
+        assert events[1:] == [
+            {"e": "key", "key": "RIGHT", "name": "UITextMenu/power"},
+            {"e": "ui", "name": "UIAlignDaytime"},
+            {"e": "key", "key": "LNG_SQUARE", "name": "UIAlignDaytime", "woke": True},
+        ]
+
     def test_init_no_auto_record(self):
         cfg = _make_cfg(telemetry_record=False)
         ss = _make_shared_state()
@@ -1721,6 +1775,7 @@ class TestWriteFailure:
         shared_state.datetime.return_value = None
         shared_state.location.return_value = None
         shared_state.ui_state.return_value.target.return_value = None
+        shared_state.current_ui_state.return_value = None
         console = queue.Queue()
         with patch.object(telemetry_module, "TELEMETRY_DIR", directory):
             manager = TelemetryManager(cfg, shared_state, console, queue.Queue())

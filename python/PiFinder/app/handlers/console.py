@@ -46,7 +46,8 @@ def show_status_message(menu_manager: Any, console: Any, message: Any) -> None:
     and keep it in the console log. Kinds: "WARNING" (a fault) and
     "MOUNT" (mount control progress)."""
     kind, text = str(message[0]), str(message[1])
-    console.write(f"{kind}: {text}")
+    # A line of the console log has no line break.
+    console.write(f"{kind}: {text}".replace("\n", " "))
     # The mount page shows mount progress in its status band.
     if kind == "MOUNT" and getattr(menu_manager.stack[-1], "shows_mount_status", False):
         return

@@ -424,9 +424,9 @@ Experimental
          Values: Off, On (default).  Off: the PiFinder never syncs the mount.
          It adds the offset from the plate solves to each goto.
       Point model
-         Values: Off (default), PiFinder, Mount.  PiFinder: each goto gets a
-         correction for the tilt and the cone error of the mount.  Mount: the
-         mount does this with its own model (OnStep).
+         Values: Off (default), PiFinder, OnStep.  PiFinder: each goto gets a
+         correction for the tilt and the cone error of the mount.  OnStep: an
+         OnStep mount does this with its own model.
       Build model
          Measures the errors of the mount for the point model.  The page asks
          first, because the telescope goes one time around the sky.

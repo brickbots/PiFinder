@@ -87,7 +87,7 @@ On the PiFinder
    - **Tracking**: On (default) or Off (see **Tracking** below).
    - **Mount sync**: On (default) or Off.  Off: the PiFinder never syncs the
      mount (see **Mount sync** below).
-   - **Point model**: Off (default), PiFinder or Mount.  A correction of each goto
+   - **Point model**: Off (default), PiFinder or OnStep.  A correction of each goto
      for the tilt and the cone error of the mount (see **Point model** below).
    - **Build model**: measure the errors of the mount for the point model.
    - **Track Rate**: Auto (default), Sidereal, Lunar or Solar (see **Track rate**
@@ -357,7 +357,9 @@ Mount status
      **Parked**), the time since the connect, the mount, the USB port or the network
      address, and the baud rate of a USB mount.
    - **Driver**: the INDI driver and its version, the firmware name, number and date
-     (OnStep), and the mount type (alt-az or equatorial).
+     (OnStep), and the mount type (alt-az or equatorial).  **Type from** tells where
+     the type comes from: the **Driver** or the **Plate solves** (see **Point
+     model**).
    - **Tracking**: tracking on or off as the mount reports it, the track mode
      (sidereal, lunar, solar or a custom rate) and the pier side.
    - **Position**: the RA and Dec of the mount (of date), the altitude and the
@@ -367,12 +369,12 @@ Mount status
      Dec**.
    - **Settings**: the minimum altitude, the mount limit, keep centred, mount
      sync, the point model and the slew rate of a held arrow.
-   - **PiFinder model** or **Mount model** (**Point model** when it is off): the state,
+   - **PiFinder model** or **OnStep model** (**Point model** when it is off): the state,
      for example **Ready**, **Not built**,
      **Learning** (not yet good for the whole sky) or **Not complete** (the mount
      waits for more points).  With the PiFinder model: the number of points, the mean
      error, the expected error, the tilt, the cone error and the time since the last
-     point.  With the model of the mount: the tilt that the mount
+     point.  With the OnStep model: the tilt that the mount
      reports, and if the mount has stored the new model.  After a build: the result,
      the time, the number of places with a plate solve, and the reason of a failure.
      **First slew** is how far the last goto ended from its target, before a refine
@@ -507,6 +509,25 @@ Point model
    knows these errors.  With it, the first slew ends near the object, and the
    refine rounds have less to do.
 
+   A model can be in three places:
+
+   - The **PiFinder model** is in the PiFinder.  It works with every mount.
+   - The **OnStep model** is in the controller of an OnStep or OnStepX mount.
+   - The **INDI alignment** is in some INDI drivers.  The driver runs on the PiFinder,
+     so this model is not in the mount.
+
+   Use one model only.  Which ones you have depends on the mount:
+
+   - **A mount that calculates its own position**, for example OnStep, OnStepX, iOptron
+     or Celestron.  Its controller knows the sky and can have its own model.  With
+     OnStep, select **PiFinder** or **OnStep**.  With another mount, select
+     **PiFinder**.  Do a star alignment on the mount only when the mount needs one for
+     a goto, and do it before the first goto with the PiFinder.
+   - **A mount with a motor controller only**, for example the SkyWatcher AZ-GTi.  The
+     mount knows only the angle of its motors.  The INDI driver calculates the
+     position.  Select **PiFinder**.  The PiFinder then deletes the points of the
+     INDI alignment.
+
    With **Point model** at **PiFinder**, the PiFinder calculates the model and
    applies it to each goto.  It works with every mount that reports its position.
    It does not change a pointing model inside the mount.  The menu then
@@ -515,20 +536,56 @@ Point model
    position is more than 1° off, because it calculates its tracking from that
    position.  The model stays correct after this sync.
 
+   The INDI alignment, for example in the driver of the SkyWatcher AZ-GTi, keeps each
+   sync as a **sync point** and changes each goto with these points.  A model
+   cannot be correct on top of old sync points.  With **Point model** at
+   **PiFinder**, the PiFinder deletes them before it learns or builds its model.
+   With **Off** or **OnStep**, the PiFinder does not delete sync points.
+
+   The model needs the type of the mount, alt-az or equatorial.  The driver tells it,
+   but some drivers tell a wrong type.  With **Point model** at **PiFinder**, the
+   PiFinder also measures the type: it compares the plate solves with a model of each
+   type.  The result is usually clear after 5 to 9 gotos to different parts of the
+   sky, or after a build and some gotos.  When it is not the type of the driver, the
+   PiFinder uses the measured type and makes the model again from the same plate
+   solves.  A mount with very small errors can stay without a result.  The PiFinder
+   then uses the type of the driver.
+
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
    quick start.  It gives the model points around the whole sky before the first
    goto.
 
+   After four points, the model also learns when you move the mount with the arrow
+   keys.  Stop at a place and wait for two plate solves.  The PiFinder uses the place
+   only when the mount and the telescope stand still.  A place that does not fit the
+   model changes nothing, until a second place shows the same difference.  This
+   happens when a clutch slipped.  The model does not learn when you push the
+   telescope by hand.
+
+   When the model finds that the mount moved without a command, the screen shows
+   **Mount moved** with the angle on the sky, and **Check the clutches**.  A
+   clutch that slipped, a tripod that moved, a restart of the mount and a sync from
+   another app all give this message.  The PiFinder cannot tell which one it was.
+   After a goto the message comes at once.  After moves with the arrow keys, it comes
+   at the second place.  The model corrects itself, but tighten the clutches when
+   the message comes again.  There is no message below 0.5°, before the model has
+   four points, or at the first plate solve after a connect or after 12 hours.
+   The **Mount** status page shows the angle and the time of the last one.
+
    To build the model:
 
    #. Put the mount in its place for the night.  Do the polar alignment first.
-   #. Set **Point model** to **PiFinder** or **Mount**.
+   #. Set **Point model** to **PiFinder** or **OnStep**.
    #. Point the telescope at the open sky and wait for a plate solve.
    #. Select **Build model**.  It builds the model that you selected in **Point
       model**.  The page tells how many places the telescope goes to and how long it
       takes.
    #. Press **SQUARE** to start.  The telescope does not move before that.
+
+   When the build cannot start, the page shows **Not started** and the reason, for
+   example **No location** or **No plate solve**.  Wait for the GPS or the plate solve
+   and press **SQUARE** again.
 
    .. warning::
       The telescope goes one time around the sky.  Make sure that it can move
@@ -554,7 +611,7 @@ Point model
    the sky that the model knows least.  The state is **Learning** until the model is
    good enough for the whole sky, then **Ready**.
 
-   With **Point model** at **Mount**, the mount calculates and keeps the model.  This
+   With **Point model** at **OnStep**, the mount calculates and keeps the model.  This
    works with OnStep and OnStepX.  With another mount, the PiFinder shows **Mount
    has no model**.  The build differs in these points:
 
@@ -585,8 +642,19 @@ Point model
      errors that the model keeps, such as the cone error.  The PiFinder then needs
      some gotos to learn them again.  Also align the PiFinder with the eyepiece again
      when it moved on its bracket.
-   - When the mount moves, the first two gotos can be far off.  The model then
-     corrects itself.  A new build does this faster.
+   - After these events, the model does not fit the mount any more:
+
+     - the tripod or the mount moves;
+     - you push the telescope while a clutch is loose, or a clutch slips;
+     - the mount restarts or loses its power;
+     - another app or the hand controller syncs the mount or does a star alignment.
+
+     The screen then shows **Mount moved** (see above).  The first two gotos can be
+     far off.  The model then corrects itself.  A new build does this faster.
+   - You can move the mount with the arrow keys, with another app or with the hand
+     controller.  This does not disturb the model.
+   - **Align** in SkySafari does not sync the mount, when SkySafari is connected to
+     the PiFinder.  See :doc:`skysafari`.
    - An RA turn of the :ref:`polar alignment <user_guide:polar alignment>` removes
      the tilt from the model, because the polar alignment changes it.
    - The model needs a location and a time.  Without them, the PiFinder uses the
@@ -782,6 +850,7 @@ A USB GPS and a USB mount at the same time
    data.  Then press **1** on the mount page to connect again.
 
 The mount does not go exactly to the object
-   Mount controllers such as OnStepX can have their own pointing model.  It can
-   disagree with the plate solve.  The refine step corrects small errors.  For large
-   errors, clear the pointing model in the mount controller.
+   Mount controllers such as OnStepX can have their own model.  It can disagree with
+   the plate solve.  The refine step corrects small errors.  For large errors, clear
+   the model in the mount controller.  See **Point model** above for the models and
+   for what disturbs them.

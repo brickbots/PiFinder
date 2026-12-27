@@ -3,6 +3,7 @@
 # does no reboot, shutdown or WiFi change, and its login accepts any password.
 # - The app starts with an empty data folder, solves and writes its log.
 # - Each main menu item, a catalog list and an object page open.
+# - A second press at the end of a menu goes to the other end.
 # - The brightness, screenshot and debug dump keys work.
 # - A GoTo from SkySafari (LX200) opens the target.
 # - The web page sets the location and loads the config again.

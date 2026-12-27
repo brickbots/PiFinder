@@ -123,6 +123,7 @@ def manager(tmp_path):
     cfg.get_option.side_effect = options.get
     state.datetime.return_value = None
     state.location.return_value = None
+    state.current_ui_state.return_value = None
     with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path):
         manager = TelemetryManager(cfg, state, queue.Queue())
         yield manager, options, state

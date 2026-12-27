@@ -141,7 +141,7 @@ _mount_control_menu = {
         },
         {
             # PiFinder: each goto gets a correction for the tilt and the
-            # cone error of the mount. Mount: the mount has its own model.
+            # cone error of the mount. OnStep: the mount has its own model.
             # "Build model" measures the points of both.
             "name": _("Point model"),
             "class": UITextMenu,
@@ -151,7 +151,7 @@ _mount_control_menu = {
             "items": [
                 {"name": _("Off"), "value": MODEL_OFF},
                 {"name": "PiFinder", "value": MODEL_PIFINDER},
-                {"name": _("Mount"), "value": MODEL_MOUNT},
+                {"name": "OnStep", "value": MODEL_MOUNT},
             ],
         },
         {
@@ -1396,6 +1396,8 @@ pifinder_menu = {
                                                 {"name": _("500 MB"), "value": 500},
                                                 {"name": _("1 GB"), "value": 1024},
                                                 {"name": _("2 GB"), "value": 2048},
+                                                {"name": _("4 GB"), "value": 4096},
+                                                {"name": _("8 GB"), "value": 8192},
                                                 {"name": _("Unlimited"), "value": 0},
                                             ],
                                         },
