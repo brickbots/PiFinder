@@ -588,6 +588,10 @@ Point model
       takes.
    #. Press **SQUARE** to start.  The telescope does not move before that.
 
+   When the build cannot start, the page shows **Not started** and the reason, for
+   example **No location** or **No plate solve**.  Wait for the GPS or the plate solve
+   and press **SQUARE** again.
+
    .. warning::
       The telescope goes one time around the sky.  Make sure that it can move
       freely and that the cables are long enough.  Press **0** to stop the mount.

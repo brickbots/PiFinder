@@ -1677,9 +1677,17 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     )
     module._hint = lambda text: texts.append(text) or draw_hint(text)
 
-    def show(build, distance=0.0, faults=0, phase="MOUNT_TRACKING"):
+    def show(build, distance=0.0, faults=0, error=""):
         status = MountStatus(
-            phase, "", distance, 0.25, "", time.time(), error_count=faults, build=build
+            "MOUNT_TRACKING",
+            "",
+            distance,
+            0.25,
+            "",
+            time.time(),
+            error=error,
+            error_count=faults,
+            build=build,
         )
         info = MountInfo(pointing_model=PointingModelInfo(7, 0.05, 1.0, 0.5))
         UIModule.snapshot = StateSnapshot({"mount_status": status, "mount_info": info})
@@ -1702,9 +1710,10 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     # A second press before the answer does not start it again.
     module.key_square()
     assert commands() == []
-    # The mount process refused.
-    show(None, faults=1)
-    assert texts[0] == "SCOPE WILL MOVE"
+    # The mount process refused: the page keeps the reason.
+    for _i in range(2):
+        show(None, faults=1, error="No location")
+        assert texts[:2] == ["Not started", "No location"]
 
     module.key_square()
     assert commands() == ["build_model"]
