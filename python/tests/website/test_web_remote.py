@@ -348,10 +348,10 @@ def test_remote_nav_wakeup(driver):
 
     # ZL = LNG_LEFT (back to top). Two ZL presses: first wakes device from sleep
     # (keypress is discarded when waking), second resets stack to root.
-    # UUUUUU ensures we're at the top of the menu (Start), DD navigates to Objects.
+    # ^ ensures we're at the top of the menu (Start), DD navigates to Objects.
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -446,10 +446,10 @@ def test_remote_sqm_top_level(driver):
     login_to_remote(driver)
 
     # Land on Objects in the root menu (double ZL: first wakes from sleep, second
-    # resets the stack to root; UUUUUU → Start, DD → Objects).
+    # resets the stack to root; ^ → Start, DD → Objects).
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -487,7 +487,7 @@ def test_remote_entry(driver):
 
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -514,7 +514,7 @@ def test_remote_entry_digits(driver):
 
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -637,7 +637,7 @@ def test_remote_recent(driver):
     # Re-navigate to root (sequence provides enough time for the 2s "Filters Reset" message to clear)
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         {"ui_type": "UITextMenu", "title": "PiFinder", "current_item": "Objects"},
     )
 

@@ -794,8 +794,10 @@ class UIObjectList(UITextMenu):
                 else _next_target_index(self._menu_items_sorted, old_order, old_index)
             )
 
-        # Draw sorting mode in the empty rows above the focus line
-        if self._current_item_index < half:
+        # Draw sorting mode in the empty rows above the focus line, or the
+        # hint of the start of the list
+        at_start = self.end_hint_direction(self._current_item_index) < 0
+        if self._current_item_index < half and not at_start:
             intensity: int = int(64 + (((half - 1) - self._current_item_index) * 32.0))
             draw_text_cached(
                 self.screen,
@@ -915,6 +917,7 @@ class UIObjectList(UITextMenu):
 
             line_number += 1
 
+        self.draw_end_hint(self._current_item_index, layout)
         if self.jump_input_display:
             self.message(
                 str(self.jump_to_number),

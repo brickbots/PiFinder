@@ -8,8 +8,8 @@ This module contains all the UI Module classes
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional, Union
 from PiFinder.ui import menu_marks
-from PiFinder.ui.base import UIModule
 from PiFinder.ui.layout import carousel_layout
+from PiFinder.ui.list_wrap import ListWrap
 from PiFinder.ui.ui_utils import draw_text_cached
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
         return a
 
 
-class UITextMenu(UIModule):
+class UITextMenu(ListWrap):
     """
     General module for displaying a scrolling
     text list
@@ -250,6 +250,7 @@ class UITextMenu(UIModule):
                     self.colors.get(row.brightness),
                 )
 
+        self.draw_end_hint(self._current_item_index, layout)
         return self.screen_update()
 
     def _draw_item_text(self, pos, text: str, row, is_focus: bool) -> None:
@@ -397,11 +398,16 @@ class UITextMenu(UIModule):
             # as an argument, so call it with self here
             return self.item_definition["post_callback"](self)
 
+    def _step(self, direction: int) -> None:
+        self._current_item_index = self.step_index(
+            self._current_item_index, direction, self.get_nr_of_menu_items()
+        )
+
     def key_up(self):
-        self.menu_scroll(-1)
+        self._step(-1)
 
     def key_down(self):
-        self.menu_scroll(1)
+        self._step(1)
 
     def key_power(self):
         """

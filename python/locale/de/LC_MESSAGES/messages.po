@@ -7915,6 +7915,16 @@ msgstr "Spitzname"
 msgid "No nickname"
 msgstr "Kein Spitzname"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to top"
+msgstr "Nochmal: Anfang"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to end"
+msgstr "Nochmal: Ende"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 
@@ -8162,4 +8172,3 @@ msgstr "Kein Spitzname"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Network Setup"
 #~ msgstr "Netzwerk-Setup"
-

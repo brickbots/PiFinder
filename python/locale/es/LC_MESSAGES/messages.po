@@ -7994,6 +7994,16 @@ msgstr "Apodo"
 msgid "No nickname"
 msgstr "Sin apodo"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to top"
+msgstr "Repite: inicio"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to end"
+msgstr "Repite: final"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -8261,4 +8271,3 @@ msgstr "Sin apodo"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Network Setup"
 #~ msgstr "Configurar red"
-
