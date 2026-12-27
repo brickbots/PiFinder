@@ -1481,7 +1481,12 @@ class MountControlBase:
         old = equatorial.from_radec(self.current_ra, self.current_dec)
         new = equatorial.from_radec(*position)
         taken = self.sync_zero_points(*position)
-        self.events.add("zero_sync", taken=taken)
+        self.events.add(
+            "zero_sync",
+            taken=taken,
+            shift_a=round(wrap180(shift[0]), 3),
+            shift_b=round(shift[1], 3),
+        )
         if not taken:
             # No second try with the same zero points.
             self._zeros_after_sync = off
@@ -2960,6 +2965,7 @@ class MountControlBase:
             model_state=self.model_state(),
             first_slew_deg=self._first_slew_deg,
             mount_type_measured=bool(self.measured_kind()),
+            tfov_deg=self.tfov_deg,
         )
 
     def publish_info(self, now: Optional[float] = None) -> None:
