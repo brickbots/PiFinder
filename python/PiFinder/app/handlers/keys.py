@@ -9,6 +9,7 @@ import PiFinder.sound as sound
 from PiFinder.app.backlight import Backlight
 from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.types.sound import Earcon
+from PiFinder.ui.base import UIModule
 
 logger = logging.getLogger("main")
 
@@ -150,7 +151,10 @@ class KeyDispatcher:
             while True:
                 keycode = self.keyboard_queue.get(block=False)
                 self.display_device.show_key(keycode)
-                if keycode == KeyboardInterface.HOLD_END:
+                if keycode in HOLD_DIRECTIONS:
+                    UIModule.arrow_held = True
+                elif keycode == KeyboardInterface.HOLD_END:
+                    UIModule.arrow_held = False
                     hold_ended = True
         except queue.Empty:
             pass

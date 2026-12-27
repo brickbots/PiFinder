@@ -62,7 +62,9 @@ options.  Scroll through a menu and select items with these keys:
 .. This is the manual's full key list.  The Quick Start no longer repeats it.  Its joystick
    step gives only a short summary, so check that summary if you change the keys here.
 
-- The **UP** and **DOWN** arrows scroll the current menu
+- The **UP** and **DOWN** arrows scroll the current menu.  At the end of a menu or an object
+  list, the first press shows *End of list*.  Press the arrow again while this text shows to go
+  to the other end.  When you hold an arrow, the scroll stops at the end
 - The **RIGHT** arrow selects the current menu item, which either sets an option or opens another menu
 - The **LEFT** arrow takes you back to the previous menu or screen
 - Press and hold **LEFT** for more than a second to jump back to the TOP of the menus

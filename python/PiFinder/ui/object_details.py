@@ -22,8 +22,9 @@ from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu, help_optio
 from PiFinder.catalog_names import designation_prefix
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.ui.align import align_on_radec
-from PiFinder.ui.base import CurrentSnapshot, UIModule
+from PiFinder.ui.base import CurrentSnapshot
 from PiFinder.ui.data_packs import catalog_images_status, no_image_lines
+from PiFinder.ui.list_wrap import END_HINT_S, ListWrap
 from PiFinder.ui.log import UILog
 from PiFinder.ui.ui_utils import (
     TextLayouterScroll,
@@ -208,7 +209,7 @@ class EyepieceInput:
             return f"{self.digits[0]}{self.digits[1]}"
 
 
-class UIObjectDetails(UIModule):
+class UIObjectDetails(ListWrap):
     """
     Shows details about an object
     """
@@ -1646,14 +1647,17 @@ class UIObjectDetails(UIModule):
         if current_index is None:
             # Not in the list it was opened with: nothing to step from.
             return
-        current_index += direction
-        if current_index < 0:
-            current_index = 0
-        if current_index >= len(self.object_list):
-            current_index = len(self.object_list) - 1
+        hint_shows = self.end_hint_direction(current_index) != 0
+        new_index = self.step_index(current_index, direction, len(self.object_list))
+        if at_end := self.end_hint_direction(new_index):
+            self.message("\n".join(self.end_hint_lines(at_end)), END_HINT_S)
+            return
+        if hint_shows:
+            # The hint must not cover the new object.
+            self.clear_message()
 
-        self.object_index = current_index
-        self.object = self.object_list[current_index]
+        self.object_index = new_index
+        self.object = self.object_list[new_index]
         self.update_object_info()
         self.update()
 
