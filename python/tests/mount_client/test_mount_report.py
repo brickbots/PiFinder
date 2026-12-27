@@ -228,6 +228,13 @@ def _base() -> MountControlBase:
     return mount
 
 
+def test_the_info_has_the_field_of_view():
+    mount = _base()
+    assert mount.mount_info().tfov_deg is None
+    mount.tfov_deg = 0.7
+    assert mount.mount_info().tfov_deg == 0.7
+
+
 def test_the_info_is_read_once_a_second_and_written_when_it_changes():
     mount = _base()
     write = mount.shared_state.set_mount_info

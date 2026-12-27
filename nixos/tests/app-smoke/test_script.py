@@ -54,13 +54,23 @@ def name(s):
     return item.get("name") if isinstance(item, dict) else item
 
 
+def to_end(button):
+    """Press UP or DOWN until the item stays the same: the end of the list.
+    One more press goes to the other end."""
+    last = name(state())
+    for _ in range(40):
+        key(button, 0.3)
+        now = name(state())
+        if now == last:
+            return now
+        last = now
+    raise Exception(f"no end of the list after 40 times {button}, at {last}")
+
+
 def select(wanted):
     """Open the menu item with this name."""
     seen = []
-    for _ in range(12):
-        if name(state()) == wanted:
-            break
-        key("UP", 0.2)
+    to_end("UP")
     for _ in range(40):
         s = state()
         if name(s) == wanted:
@@ -90,8 +100,7 @@ with subtest("the main process writes to pifinder.log"):
 
 with subtest("open each item of the main menu"):
     key("LNG_LEFT", 1)
-    for _ in range(12):
-        key("UP", 0.2)
+    to_end("UP")
     items = []
     for _ in range(20):
         n = name(state())
@@ -104,6 +113,23 @@ with subtest("open each item of the main menu"):
         key("DOWN", 0.4)
     print("menu:", items)
     assert len(items) >= 4, items
+    healthy(first)
+
+with subtest("a second press at the end of a menu goes to the other end"):
+    key("LNG_LEFT", 1)
+    top = to_end("UP")
+    key("UP", 0.3)
+    bottom = name(state())
+    assert [top, bottom] == [items[0], items[-1]], (top, bottom, items)
+    time.sleep(3)
+    assert to_end("DOWN") == bottom
+    key("DOWN", 0.3)
+    assert name(state()) == top, state()
+    # After the hint is gone, a press shows it again and does not move.
+    assert to_end("UP") == top
+    time.sleep(3)
+    key("UP", 0.3)
+    assert name(state()) == top, state()
     healthy(first)
 
 with subtest("catalog list, object details"):
