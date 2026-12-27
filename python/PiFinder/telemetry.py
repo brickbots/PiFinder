@@ -237,6 +237,8 @@ class TelemetryRecorder:
         self._header_cfg = {
             "screen_direction": cfg.get_option("screen_direction"),
             "mount_type": cfg.get_option("mount_type"),
+            # The setting only. Each solve record says which frame it used.
+            "solver_full_frame": cfg.get_option("solver_full_frame"),
             "camera_type": camera_type,
             "sqm_calibration": _sqm_calibration_snapshot(camera_type),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
@@ -475,6 +477,7 @@ class TelemetryRecorder:
             return None
         t = time.time()
         success = isinstance(solve_result, SuccessfulSolve)
+        diagnostics = solve_result.diagnostics
         record = {
             "t": _rf(t),
             "e": "solve",
@@ -487,10 +490,15 @@ class TelemetryRecorder:
             "cam_dec": _rf(solve_result.camera.Dec) if success else None,
             "cam_roll": _rf(solve_result.camera.Roll) if success else None,
             "iq": _serialize_quat(solve_result.imu_anchor) if success else None,
-            "matches": solve_result.diagnostics.Matches,
-            "rmse": _rf(solve_result.diagnostics.RMSE)
-            if solve_result.diagnostics.RMSE is not None
-            else None,
+            "matches": diagnostics.Matches,
+            "rmse": _rfn(diagnostics.RMSE),
+            # A full frame has more stars than the display frame, so the star
+            # counts and times of the two frames cannot be compared.
+            "full": diagnostics.FullFrame,
+            "stars": diagnostics.Centroids,
+            "fov": _rfn(diagnostics.FOV),
+            "ms_extract": _rfn(diagnostics.T_extract),
+            "ms_solve": _rfn(diagnostics.T_solve),
             "lsa": solve_result.last_solve_attempt,
             "lss": solve_result.last_solve_success,
             "src": "CAM" if success else "CAM_FAILED",
