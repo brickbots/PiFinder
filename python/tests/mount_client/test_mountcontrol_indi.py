@@ -1047,7 +1047,7 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
     """The full loop: the mount process, the INDI simulator and the sky
     simulator with a 1.5° pointing error. A goto must end "On target" (within
     0.01°) after at most three refine rounds. The mount has the location
-    before the goto, so the first sync is the pointing error."""
+    before the goto, so the syncs hold only the pointing error."""
     shared_state = _shared_state()
     mounts: list = []
     try:
@@ -1055,8 +1055,10 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
         _assert_on_target_in_the_true_frame(mount, sim)
         # The sky turns 0.004°/s between the solve and the sync. With the
         # fast clock of the INDI tests on a busy runner, that is up to 0.07°.
-        # A location error (1.35° in the tests below) is much larger.
-        assert sim.source.sync_jumps[0] == pytest.approx(POINTING_ERROR, abs=0.1)
+        # A location error (1.35° in the tests below) is much larger. The
+        # simulator starts at the pole, where a sync can change only the Dec.
+        for ra_jump, _dec_jump in sim.source.sync_jumps:
+            assert min(abs(ra_jump), abs(ra_jump - POINTING_ERROR[0])) < 0.1
     finally:
         _stop_closed_loop(mounts)
 
@@ -1203,9 +1205,19 @@ def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
         # The simulator starts at the pole. There its alt-az track rate has no
         # limit, and it sends no more positions.
         _goto_hour_angle(mount, 30.0, 5.0)
+        # The first track rate of the simulator as an alt-az mount turns the
+        # axes to the old target in one poll. A goto keeps that rate, and with
+        # it the slew never ends. So the tracking is off until the goto.
+        assert mount.set_tracking(False)
+        assert _wait(lambda: mount._switch_on("TELESCOPE_TRACK_STATE", "TRACK_OFF"), 5)
         assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
         assert _wait(mount.is_altaz, 5)
         _goto_hour_angle(mount, 10.0, 20.0)
+        # In alt-az tracking, the simulator of INDI pulls the axes back to
+        # the tracked target during a held move. The move then stops after 0.7°.
+        assert mount.client.set_switch(
+            mount.device, "TELESCOPE_TRACK_STATE", "TRACK_OFF"
+        )
         mount.motion_signs.az.sign = az_sign
         mount._last_motion = 0.0
         start = mount.current_ra

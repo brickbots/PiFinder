@@ -262,10 +262,10 @@ in {
   boot.tmp.useTmpfs = true;
   boot.tmp.tmpfsSize = "200M";
 
-  services.journald.extraConfig = ''
-    Storage=volatile
-    RuntimeMaxUse=50M
-  '';
+  services.journald.settings.Journal = {
+    Storage = "volatile";
+    RuntimeMaxUse = "50M";
+  };
 
   zramSwap = {
     enable = true;
@@ -1027,6 +1027,9 @@ in {
       Type = "oneshot";
       RemainAfterExit = true;
       ExecStart = "${pkgs.gpsd}/sbin/gpsdctl add /dev/gpsuart";
+      # gpsdctl exits with 1 when gpsd already has the port from DEVICES. An
+      # error that gpsdctl finds is in the journal.
+      SuccessExitStatus = 1;
       ExecStop = "${pkgs.gpsd}/sbin/gpsdctl remove /dev/gpsuart";
     };
   };
