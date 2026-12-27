@@ -106,7 +106,7 @@ SHORT_VALUES = {
     "Eyepiece view": N_("Eye"),
     "Compass": N_("Cmp"),
     "PiFinder": "PiF",
-    "Mount": N_("Mnt"),
+    "OnStep": "OnS",
     "Sidereal": N_("Sid"),
     "Lunar": N_("Lun"),
     "Solar": N_("Sol"),

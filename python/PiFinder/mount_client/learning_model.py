@@ -7,6 +7,8 @@ many gotos to one part of the sky do not change the other parts. The terms
 become less sure with the time, so a new point counts more than an old one.
 This is an extended Kalman filter.
 
+A manual move that ends with a plate solve gives a point too (accept_manual).
+
 The tilt and the zero points belong to the setup of the mount: they are new
 after the mount moved (new_setup). The other terms belong to the mount and
 stay. The cone error is between them: it changes when the camera or the tube
@@ -114,6 +116,13 @@ _FIT_ROUNDS = 12
 _CHECK_POINTS = 5
 _WRONG_COST = 100.0
 _WRONG_RATIO = 4.0
+# With this many points, the model knows the mount: a point that does not fit is
+# wrong, or the mount moved.
+_KNOWN_POINTS = _CHECK_POINTS - 1
+# Two points after manual moves show the same change when their errors differ by
+# less than this part of the error, or by less than this angle.
+_SAME_PART = 0.25
+_SAME_DEG = 0.12
 # The places for the expected error: a and b in degrees.
 _GRID_ALTAZ = [(a, b) for a in (-180, -90, 0, 90) for b in (30.0, 50.0, 68.0)]
 # For a site north of the equator. The declinations change their sign south.
@@ -145,6 +154,11 @@ class ModelLearner:
         self._early: list[Point] = []
         self._start_early()
         self._expected: Optional[float] = None
+        # A point after a manual move that does not fit the model, or None.
+        self._waiting: Optional[Point] = None
+        # How far the mount moved (degrees), from the last point that showed it.
+        # The caller sets it to None again.
+        self.moved_deg: Optional[float] = None
 
     def copy(self) -> "ModelLearner":
         return copy.deepcopy(self)
@@ -190,6 +204,69 @@ class ModelLearner:
         """The last point is from an earlier night, or the clock changed."""
         return self.points > 0 and not 0.0 <= now - self.learned <= MAX_AGE_S
 
+    def accept_manual(self, point: Point, now: float) -> bool:
+        """True when the model can learn from this point after a manual move.
+
+        The model needs enough points to find a wrong one. A point that does
+        not fit waits for the next point at another place. With the same error
+        there, the mount moved, and the model learns from both. With another
+        error, the first one goes."""
+        if self.points < _KNOWN_POINTS or self.stale(now) or not self._can_learn(point):
+            return False
+        waiting = self._waiting
+        off, distance = self._off(point, self._cov_at(now))
+        if distance <= _DOUBT or (distance <= _SURPRISE and not self._is_unusual(off)):
+            self._waiting = None
+            return True
+        if waiting is not None and self._distance(point, waiting) < _NEAR_DEG:
+            return False
+        self._waiting = point
+        if waiting is None or not self._same_error(waiting, point):
+            return False
+        self.learn(waiting, now)
+        return True
+
+    def _same_error(self, first: Point, second: Point) -> bool:
+        """The two axes are off by about the same angles at both points."""
+        model = self.model
+        shifts = [model.shift_at(point) for point in (first, second)]
+        scales = [math.cos(math.radians(point.b)) for point in (first, second)]
+        size = min(math.hypot(a * c, b) for (a, b), c in zip(shifts, scales))
+        d_a = wrap180(shifts[0][0] - shifts[1][0]) * min(scales)
+        difference = math.hypot(d_a, shifts[0][1] - shifts[1][1])
+        return difference < max(_SAME_DEG, _SAME_PART * size)
+
+    @staticmethod
+    def _can_learn(point: Point) -> bool:
+        values = (point.a, point.b, point.mount_a, point.mount_b)
+        return (
+            all(math.isfinite(v) for v in values) and abs(point.b) <= 90.0 - _POLE_DEG
+        )
+
+    def _cov_at(self, now: float) -> np.ndarray:
+        """The covariance at the time ``now``: the terms change slowly."""
+        hours = max(0.0, now - self.learned) / 3600.0 if self.points else 0.0
+        return self._cov + np.diag((_DRIFT * hours) ** 2)
+
+    def _off(self, point: Point, cov: np.ndarray) -> tuple[np.ndarray, float]:
+        """The distance of a point from the model (degrees on the sky), and
+        its square relative to the expected one."""
+        off, slope = self._compare(self._x, point)
+        spread = slope @ cov @ slope.T + self._noise()
+        return off, float(off @ np.linalg.solve(spread, off))
+
+    def _noise(self) -> np.ndarray:
+        return np.eye(2) * self._noise_deg**2
+
+    @staticmethod
+    def _distance(point: Point, other: Point) -> float:
+        """The angle between two points. Points on two sides of the pier are
+        far apart."""
+        if point.side != other.side:
+            return 180.0
+        d_a = wrap180(point.a - other.a) * math.cos(math.radians(point.b))
+        return math.hypot(d_a, point.b - other.b)
+
     def new_setup(self) -> None:
         """The mount moved: forget the tilt and the zero points."""
         self._cov[_CONE, _CONE] += _NIGHT_CONE_DEG**2
@@ -199,6 +276,7 @@ class ModelLearner:
         self._last = []
         self._start_early()
         self._expected = None
+        self._waiting = None
 
     def shift_zero_points(self, d_a: float, d_b: float) -> None:
         """A sync moved the zero points of the mount by this angle. The
@@ -217,6 +295,7 @@ class ModelLearner:
             values[_ZEROS[0]] = wrap180(values[_ZEROS[0]])
         self._early = [move(point) for point in self._early]
         self._last = [move(point) for point in self._last]
+        self._waiting = None
 
     def forget_early(self) -> None:
         """Go back to the terms before the early points."""
@@ -255,36 +334,32 @@ class ModelLearner:
         """Learn from a point at the unix time ``now``. False when it is at
         the place of the last point and tells nothing new, or near a pole of
         the axes."""
-        values = (point.a, point.b, point.mount_a, point.mount_b)
-        if not all(math.isfinite(v) for v in values):
-            return False
-        if abs(point.b) > 90.0 - _POLE_DEG:
+        if not self._can_learn(point):
             return False
         if self.stale(now):
             self._new_night(point)
             self.learned = now
-        hours = max(0.0, now - self.learned) / 3600.0 if self.points else 0.0
-        cov = self._cov + np.diag((_DRIFT * hours) ** 2)
-        noise = np.eye(2) * self._noise_deg**2
+        cov = self._cov_at(now)
         if self.points == 0:
             self._x[_ZEROS] = 0.0
             self._x[_ZEROS] = self.model.shift_at(point)
-        off, slope = self._compare(self._x, point)
-        spread = slope @ cov @ slope.T + noise
-        distance = float(off @ np.linalg.solve(spread, off))
+        off, distance = self._off(point, cov)
         if distance <= _SURPRISE and self._is_near(point, now):
             return False
         self._cov = cov
         if distance > _SURPRISE:
+            if self.points >= _KNOWN_POINTS:
+                self.moved_deg = self.model.residual_deg(point)
             self._moved(point)
         elif distance > _DOUBT and self._is_unusual(off):
             self._cov[_SETUP, _SETUP] += _DOUBT_SETUP_DEG**2
             self._cov[_CONE, _CONE] += _DOUBT_CONE_DEG**2
             self._start_early()
-        self._update(point, noise)
+        self._update(point)
         self._fit_early(point)
         self.points += 1
         self.learned = now
+        self._waiting = None
         self._last = [*self._last, point][-_KEPT_POINTS:]
         self._expected = None
         return True
@@ -294,7 +369,7 @@ class ModelLearner:
         log of the density. It is for a comparison with another model of the
         same mount."""
         off, slope = self._compare(self._x, point)
-        spread = slope @ self._cov @ slope.T + np.eye(2) * self._noise_deg**2
+        spread = slope @ self._cov @ slope.T + self._noise()
         _sign, size = np.linalg.slogdet(spread)
         return -0.5 * (float(off @ np.linalg.solve(spread, off)) + float(size))
 
@@ -306,9 +381,7 @@ class ModelLearner:
     def _is_near(self, point: Point, now: float) -> bool:
         if not self._last or not 0.0 <= now - self.learned < _NEAR_S:
             return False
-        last = self._last[-1]
-        d_a = wrap180(point.a - last.a) * math.cos(math.radians(point.b))
-        return point.side == last.side and math.hypot(d_a, point.b - last.b) < _NEAR_DEG
+        return self._distance(point, self._last[-1]) < _NEAR_DEG
 
     def _new_night(self, point: Point) -> None:
         """The model is stale. A mount that did not move is still near the
@@ -351,7 +424,8 @@ class ModelLearner:
         self._last = []
         self._start_early()
 
-    def _update(self, point: Point, noise: np.ndarray) -> None:
+    def _update(self, point: Point) -> None:
+        noise = self._noise()
         start = self._x.copy()
         x = start.copy()
         for _round in range(5):

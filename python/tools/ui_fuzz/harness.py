@@ -543,6 +543,8 @@ class _MountQueue(queue.Queue):
                 pointing_model=PointingModelInfo(3, 0.1, 0.5, 0.2),
                 mount_model=MountModelInfo(MODEL_NONE),
                 first_slew_deg=0.4,
+                moved_at=time.time(),
+                moved_deg=5.2,
             )
         )
         self._publish(

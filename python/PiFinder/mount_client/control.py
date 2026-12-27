@@ -426,6 +426,11 @@ FOLLOW_KEEPING_COMMANDS = (
 )
 # During a follow these commands correct the path, they do not move the mount.
 FOLLOW_NUDGE_COMMANDS = ("manual_movement", "motion_start", "motion_stop")
+# Two solves in a row, or two mount positions, that are nearer than this
+# (degrees) show that the telescope stands still after a manual move.
+REST_DEG = 0.05
+# No warning when the mount moved by less than this angle.
+MOVED_WARN_DEG = 0.5
 # The follow reads the trusted time again after this many seconds.
 CLOCK_REFRESH_S = 30.0
 # A mount position report older than this has no known time.
@@ -905,6 +910,10 @@ class MountControlBase:
         self._side_in_east: dict[bool, str] = {}
         # The last exact sidereal time: (time, longitude, degrees).
         self._sidereal: Optional[tuple[datetime.datetime, float, float]] = None
+        # True after a manual move until the model used its place, and the last
+        # solve and mount position at rest there (_learn_from_manual_move).
+        self._moved_manually = False
+        self._rest: Optional[tuple[float, float, float, float, float]] = None
         # The point of a running build (from 1), and how many there are.
         self._build_started = 0.0
         self._build_ends_at = 0.0
@@ -919,6 +928,11 @@ class MountControlBase:
         self._build_ended = 0.0
         # MountInfo.first_slew_deg.
         self._first_slew_deg: Optional[float] = None
+        # MountInfo.moved_at and moved_deg, and True until the model has a point
+        # after the connect.
+        self._moved_at: Optional[float] = None
+        self._moved_deg: Optional[float] = None
+        self._first_point = True
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -1431,9 +1445,42 @@ class MountControlBase:
             self._model_side(),
         )
 
-    def _align_model(self, ra_deg: float, dec_deg: float) -> None:
+    def _learn_from_manual_move(self) -> None:
+        """Learn from the place where a manual move ended. Two solves in a
+        row, and the mount positions with them, must be the same: the
+        telescope and the mount then stand still."""
+        if (
+            not self._moved_manually
+            or not self.pointing_model_enabled()
+            or self.slew_active()
+            or self._motion_started is not None
+            or self.mount_parked()
+            or self.current_ra is None
+            or self.current_dec is None
+        ):
+            self._rest = None
+            return
+        latest = self.latest_solve()
+        if latest is None or latest[2] <= self._settled_at():
+            return
+        ra, dec, solve_time = latest
+        last = self._rest
+        if last is not None and last[4] == solve_time:
+            return
+        self._rest = (ra, dec, self.current_ra, self.current_dec, solve_time)
+        if (
+            last is None
+            or angular_distance(ra, dec, *last[:2]) > REST_DEG
+            or angular_distance(*self._rest[2:4], *last[2:4]) > REST_DEG
+        ):
+            return
+        self._align_model(ra, dec, manual=True)
+
+    def _align_model(self, ra_deg: float, dec_deg: float, manual: bool = False) -> None:
         """Learn from a solve. The rest of its distance from the model applies
-        near this place only (_drop_far_shift)."""
+        near this place only (_drop_far_shift). ``manual`` is for a solve
+        after a manual move: the model can refuse it."""
+        self._moved_manually = False
         if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
             self._drop_sync_points()
         self.events.add(
@@ -1442,6 +1489,7 @@ class MountControlBase:
             dec=dec_deg,
             mount_ra=self.current_ra,
             mount_dec=self.current_dec,
+            manual=manual or None,
         )
         if not self.pointing_model_enabled():
             return
@@ -1455,11 +1503,17 @@ class MountControlBase:
             self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
         else:
             learner = self._usable_learner(frame)
+            learner.moved_deg = None
+            if manual and not learner.accept_manual(point, dt.timestamp()):
+                logger.info("Pointing model: no point from this manual move")
+                self.events.add("point_refused")
+                return
             before = learner.model.residual_deg(point) if learner.points else None
             if learner.stale(dt.timestamp()):
                 self._kinds.clear()
             if learner.learn(point, dt.timestamp()):
                 self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
+                self._warn_mount_moved(learner.moved_deg)
                 measured = self._measured_learner(learner)
                 if measured is not learner:
                     self._learner = learner = measured
@@ -1478,6 +1532,22 @@ class MountControlBase:
             self._model_shift = model.shift_at(point)
             if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
                 self._sync_zero_points(model, frame, point)
+
+    def _warn_mount_moved(self, moved_deg: Optional[float]) -> None:
+        """Tell the user when a point shows that the mount moved by this
+        angle. The first point after a connect gives no warning, because the
+        zero points of a mount change with a restart."""
+        first, self._first_point = self._first_point, False
+        if moved_deg is None or first or moved_deg < MOVED_WARN_DEG:
+            return
+        self._moved_at, self._moved_deg = time.time(), moved_deg
+        self.events.add("mount_moved", deg=moved_deg)
+        # TRANSLATORS: two lines, at most 18 characters each (128 px).
+        # {angle} is for example 5.2°.
+        text = _("Mount moved {angle}\nCheck the clutches").format(
+            angle=format_distance(moved_deg)
+        )
+        self.console_queue.put(["WARNING", text])
 
     def _drop_sync_points(self) -> None:
         """Delete the old sync points of the mount before PiFinder makes its
@@ -1620,6 +1690,8 @@ class MountControlBase:
 
     def _load_model(self) -> None:
         """Use the stored model of this mount after a connect."""
+        self._first_point = True
+        self._moved_at = self._moved_deg = None
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
         self._zeros_after_sync = None
@@ -1713,7 +1785,7 @@ class MountControlBase:
                 and solve[2]
                 >= max(
                     self._refine_after,
-                    max(self._last_motion, self._site_changed) + self.refine_settle_s,
+                    self._settled_at(),
                 )
                 and not self.is_mount_moving()
             ):
@@ -2342,6 +2414,11 @@ class MountControlBase:
         if self.slew_active() or self._motion_started is not None:
             self._last_motion = time.time() if now is None else now
 
+    def _settled_at(self) -> float:
+        """A solve with an exposure that ended after this time belongs to the
+        position that the mount reports now."""
+        return max(self._last_motion, self._site_changed) + self.refine_settle_s
+
     def refine_rounds(self) -> int:
         """The sync-and-move rounds of the current REFINE."""
         if self._refine_rounds is not None:
@@ -2570,6 +2647,7 @@ class MountControlBase:
             logger.debug("Phase: -> MOUNT_TRACKING due to manual movement")
         self.state = MountControlPhases.MOUNT_TRACKING
         self._last_motion = time.time()
+        self._moved_manually = True
 
     def move_mount_manual(
         self, direction: MountDirections, step_size_deg: float
@@ -3014,6 +3092,8 @@ class MountControlBase:
             pointing_model=model,
             model_state=self.model_state(),
             first_slew_deg=self._first_slew_deg,
+            moved_at=self._moved_at,
+            moved_deg=self._moved_deg,
             mount_type_measured=bool(self.measured_kind()),
             tfov_deg=self.tfov_deg,
         )
@@ -4030,8 +4110,7 @@ class MountControlBase:
             logger.debug("No sync before the goto: no solve")
             return
         ra, dec, solve_time = latest
-        changed = max(self._last_motion, self._site_changed)
-        if solve_time <= changed + self.refine_settle_s:
+        if solve_time <= self._settled_at():
             logger.debug("No sync before the goto: the solve is before the last move")
             return
         age = time.time() - solve_time
@@ -4493,6 +4572,8 @@ class MountControlBase:
         This is a generator function that yields control back to the main loop to allow for processing of UI commands
         """
 
+        if self.state != MountControlPhases.MOUNT_TRACKING:
+            self._moved_manually = False
         if self.state == MountControlPhases.MOUNT_UNKNOWN:
             # Do nothing, until we receive a command to initialize the mount.
             return
@@ -4577,8 +4658,10 @@ class MountControlBase:
             # a user command, for example a goto. A tracking mount can still
             # keep a goto target centred.
             self._sync_first_solve()
-            if self.state == MountControlPhases.MOUNT_TRACKING and self._recenter_due():
-                self._start_recenter()
+            if self.state == MountControlPhases.MOUNT_TRACKING:
+                self._learn_from_manual_move()
+                if self._recenter_due():
+                    self._start_recenter()
             return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_FOLLOW:

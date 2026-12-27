@@ -1,4 +1,4 @@
-"""Build the pointing model that is inside a mount (point model "Mount").
+"""Build the pointing model that is inside a mount (point model "OnStep").
 
 Each INDI driver controls the model of its mount in another way. An adapter
 hides that: it finds out if the driver has the control, starts the model,

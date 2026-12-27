@@ -8480,8 +8480,8 @@ msgstr "Modelo PiFinder"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:206
-msgid "Mount model"
-msgstr "Modelo montura"
+msgid "OnStep model"
+msgstr "Modelo OnStep"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:81
@@ -8502,11 +8502,6 @@ msgstr "Ocu"
 #: PiFinder/ui/menu_marks.py:85
 msgid "Cmp"
 msgstr "Brú"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_marks.py:87
-msgid "Mnt"
-msgstr "Mon"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_marks.py:88
@@ -8612,6 +8607,28 @@ msgstr "Esperado"
 #: PiFinder/mount_client/report.py:269
 msgid "Last point"
 msgstr "Último punto"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:287
+msgid "Mount moved"
+msgstr "Montura movida"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:288
+msgid "Moved at"
+msgstr "Movida a las"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. {angle} is for example 5.2°.
+#: PiFinder/mount_client/control.py:1504
+#, python-brace-format
+msgid ""
+"Mount moved {angle}\n"
+"Check the clutches"
+msgstr ""
+"Montura movida {angle}\n"
+"Revise los frenos"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:295

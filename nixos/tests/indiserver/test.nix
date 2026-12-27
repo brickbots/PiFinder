@@ -149,7 +149,8 @@ in
     machine.succeed("su pifinder -c 'echo start ${siteDriver} > /run/indi/fifo'")
     machine.wait_until_succeeds("journalctl -u indiserver | grep 'slew to 12.5'")
     machine.succeed("su pifinder -c 'echo stop ${siteDriver} > /run/indi/fifo'")
-    machine.fail("journalctl -u indiserver | grep 51:25")
+    # The seconds are part of the pattern, so a time stamp does not match.
+    machine.fail("journalctl -u indiserver | grep 51:25:00")
 
     # The public server shows the PiFinder device and not the mount.
     def start_device():
