@@ -527,7 +527,9 @@ Experimental
          Record the IMU and plate solve data from a session, optionally
          including camera Images.  The section Raw IMU adds the readings of the
          gyroscope and the accelerometer, 100 each second (about 15 MB for each
-         hour).  Save to has the values SD card, Server and Both.
+         hour).  The section Full Frame saves the image of the whole camera
+         sensor for each plate solve, in place of the square of Images (about
+         1 MB for each image).  Save to has the values SD card, Server and Both.
          With Server the recording goes to your own computer
          and not to the SD card.  Enter its address on the Tools page of the
          web interface.  Your GPS location is not sent.  Load a saved recording to replay it.  This

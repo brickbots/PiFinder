@@ -100,7 +100,7 @@ def _make_shared_state(location=None, dt=None):
     return ss
 
 
-_ALL_SECTIONS = ["imu", "imu_raw", "sqm", "solve", "target", "images"]
+_ALL_SECTIONS = ["imu", "imu_raw", "sqm", "solve", "target", "images", "images_full"]
 
 
 def _make_cfg(
@@ -403,6 +403,7 @@ class TestTelemetryRecorder:
                     "solve": True,
                     "target": True,
                     "images": True,
+                    "images_full": True,
                 }
             finally:
                 rec.stop()
@@ -1538,17 +1539,27 @@ class TestTelemetryManager:
         mgr.record_solve(_make_successful_solve())
         mgr._recorder.record_solve.assert_called_once()
 
-    def test_record_solve_sends_image_command(self, tmp_path):
+    @pytest.mark.parametrize(
+        "images, command",
+        [
+            (["images"], "save_image"),
+            (["images_full"], "save_full_image"),
+            (["images", "images_full"], "save_full_image"),
+        ],
+    )
+    def test_record_solve_sends_one_image_command(self, tmp_path, images, command):
         with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
             cam_q = queue.Queue()
             mgr = TelemetryManager(
                 _make_cfg(), _make_shared_state(), queue.Queue(), cam_q
             )
-            mgr._recorder.start(_make_cfg(), _make_shared_state())  # images section on
+            mgr._recorder.start(
+                _make_cfg(telemetry_sections=["solve", *images]), _make_shared_state()
+            )
             try:
                 mgr.record_solve(_make_successful_solve())
-                msg = cam_q.get_nowait()
-                assert msg.startswith("save_image:")
+                assert cam_q.get_nowait().startswith(f"{command}:")
+                assert cam_q.empty()
             finally:
                 mgr.stop()
 
@@ -1580,7 +1591,7 @@ class TestTelemetryManager:
             mgr = TelemetryManager(
                 _make_cfg(), _make_shared_state(), queue.Queue(), cam_q
             )
-            # Solves on, Images off: solve recorded but no frame saved.
+            # Solves on, Images and Full Frame off: solve recorded but no frame saved.
             mgr._recorder.start(
                 _make_cfg(telemetry_sections=["imu", "sqm", "solve", "target"]),
                 _make_shared_state(),

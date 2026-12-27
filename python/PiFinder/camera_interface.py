@@ -856,12 +856,27 @@ class CameraInterface:
                                 f"Exposure saved and auto-exposure disabled: {self.exposure_time}µs"
                             )
 
-                        if command.startswith("save_image:"):
+                        if command.startswith(("save_image:", "save_full_image:")):
                             # Save current camera frame to specified path
-                            save_path = command.split(":", 1)[1]
+                            kind, save_path = command.split(":", 1)
+                            metadata = shared_state.last_image_metadata() or {}
                             try:
-                                img = camera_image.copy()
-                                img.save(save_path, "PNG", compress_level=6)
+                                if kind == "save_full_image" and metadata.get(
+                                    "solve_full_frame"
+                                ):
+                                    # The buffer is as large as the largest
+                                    # sensor. The frame is in its corner.
+                                    height, width = geometry.solve_size
+                                    img = solve_image.crop((0, 0, width, height))
+                                    # Level 6 takes up to 7 times longer, for
+                                    # a file that is about 15% smaller.
+                                    compress_level = 1
+                                else:
+                                    img = camera_image.copy()
+                                    compress_level = 6
+                                img.save(
+                                    save_path, "PNG", compress_level=compress_level
+                                )
                                 logger.debug("Telemetry image saved: %s", save_path)
                             except Exception as e:
                                 logger.error("Failed to save telemetry image: %s", e)
