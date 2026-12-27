@@ -9,6 +9,7 @@ Run from python/ (catalog paths are relative to it):
     pytest -m integration tests/test_ui_fuzz.py
 """
 
+import gettext
 import logging
 import os
 import queue
@@ -591,6 +592,45 @@ def test_harness_reports_a_list_that_jumps(harness, monkeypatch, keys, jumps):
     )
     failure = harness.run(keys, warm=False).failure
     assert (failure is not None and failure.kind == "list-jump") is jumps
+
+
+def _find_config_menu(node, option):
+    """The menu definition of a config option, from the menu tree."""
+    if isinstance(node, dict):
+        if node.get("config_option") == option:
+            return node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            found = _find_config_menu(child, option)
+            if found is not None:
+                return found
+    return None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("language", ["en", "de", "es", "fr", "zh"])
+def test_select_none_and_select_all_work_in_each_language(harness, language):
+    harness.reset(warm=False)
+    menu_manager = harness.menu_manager
+    if language != "en":
+        gettext.translation("messages", "locale", languages=[language]).install()
+    try:
+        menu_manager.add_to_stack(
+            _find_config_menu(menu_structure.pifinder_menu, "filter.object_types")
+        )
+        menu = menu_manager.stack[-1]
+        values = {item["value"] for item in menu.item_definition["items"]}
+        for expected, label in [
+            (set(), _("Select All")),
+            (values, _("Select None")),
+            (set(), _("Select All")),
+        ]:
+            harness.press("RIGHT")
+            assert set(menu._selected_values) == expected
+            assert menu._menu_items[0] == label
+    finally:
+        harness.reset(warm=False)
 
 
 @pytest.mark.integration
