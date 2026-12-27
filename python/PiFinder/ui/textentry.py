@@ -85,6 +85,7 @@ class KeyPad:
 class UITextEntry(UIModule):
     # Help is reached from the marking menu, which only search mode has.
     __help_name__ = "search"
+    typed_input = True
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

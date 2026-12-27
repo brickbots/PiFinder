@@ -84,7 +84,8 @@ SERVER, BOTH = "server", "both"
 
 # Seconds between two looks at the raw IMU readings. A batch has 0.6 s of them.
 RAW_IMU_POLL_S = 0.1
-SCREEN_POLL_S = 1.0
+# Seconds between two looks at the pages and the keys of the user.
+UI_POLL_S = 1.0
 
 # Seconds between two recorded radiometer samples. The sky changes slowly.
 RADIO_INTERVAL_S = 1.0
@@ -165,8 +166,9 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
-        self._last_screen = None
+        self._last_ui_sequence = 0
         self._dropped_events = 0
+        self._shared_state = None
         self._header_cfg = None
         self._dt_recorded = False
         self._loc_recorded = False
@@ -214,7 +216,8 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
-        self._last_screen = None
+        ui_events = shared_state.ui_events()
+        self._last_ui_sequence = ui_events[-1][0] if ui_events else 0
         self._dropped_events = 0
         try:
             cap_mb = float(cfg.get_option(MAX_SESSION_MB_OPTION) or 0)
@@ -224,33 +227,13 @@ class TelemetryRecorder:
         self._session_bytes = 0
         self._cap_logged = False
 
-        # Write header (no location — written to separate .location file).
-        # camera_type + sqm_calibration snapshot the SQM/airglow constants
-        # (zero point, FOV, pedestal, red response, …) so the logged radio
-        # ingredients can be recomputed under a future calculation.
-        dt = shared_state.datetime()
-        camera_type = None
-        try:
-            candidate = shared_state.camera_type()
-            if isinstance(candidate, str):
-                camera_type = candidate
-        except Exception:
-            pass
+        self._shared_state = shared_state
         self._header_cfg = {
             "screen_direction": cfg.get_option("screen_direction"),
             "mount_type": cfg.get_option("mount_type"),
-            "camera_type": camera_type,
-            "sqm_calibration": _sqm_calibration_snapshot(camera_type),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
         }
-        header = {
-            "t": time.time(),
-            "e": "hdr",
-            "dt": dt.isoformat() if dt else None,
-            "cfg": self._header_cfg,
-        }
-        self._append(header)
-        self._dt_recorded = dt is not None
+        self._append_header(shared_state.datetime())
 
         # Write location to a separate file to avoid leaking it in shared recordings
         location = shared_state.location()
@@ -299,6 +282,35 @@ class TelemetryRecorder:
             return False
         return True
 
+    def _append_header(self, dt):
+        """Write a header. It has no location, which goes to its own file.
+
+        camera_type + sqm_calibration snapshot the SQM/airglow constants
+        (zero point, FOV, pedestal, red response, …) so the logged radio
+        ingredients can be recomputed under a future calculation. Each header
+        reads the camera again: at the start of the PiFinder, the shared state
+        has a default until the camera process gives the real camera."""
+        camera_type = None
+        try:
+            candidate = self._shared_state.camera_type()
+            if isinstance(candidate, str):
+                camera_type = candidate
+        except Exception:
+            pass
+        self._append(
+            {
+                "t": time.time(),
+                "e": "hdr",
+                "dt": dt.isoformat() if dt else None,
+                "cfg": {
+                    **self._header_cfg,
+                    "camera_type": camera_type,
+                    "sqm_calibration": _sqm_calibration_snapshot(camera_type),
+                },
+            }
+        )
+        self._dt_recorded = dt is not None
+
     def update_session_context(self, dt, location):
         """Late-bind datetime/location that weren't available at start().
 
@@ -310,15 +322,7 @@ class TelemetryRecorder:
         if not self.enabled:
             return
         if dt is not None and not self._dt_recorded:
-            self._append(
-                {
-                    "t": time.time(),
-                    "e": "hdr",
-                    "dt": dt.isoformat(),
-                    "cfg": self._header_cfg,
-                }
-            )
-            self._dt_recorded = True
+            self._append_header(dt)
         if location is not None and not self._loc_recorded:
             self._loc_recorded = self._write_location_sidecar(location)
 
@@ -504,13 +508,17 @@ class TelemetryRecorder:
         self._append(record)
         return t
 
-    def record_screen(self, name):
-        """Record a change of the screen that the user sees. The name is the
-        class of the screen: a title can contain the name of a location."""
-        if not self.enabled or name is None or name == self._last_screen:
-            return
-        self._last_screen = name
-        self._append({"t": _rf(time.time()), "e": "ui", "name": name})
+    def record_ui_events(self, batch):
+        """Record the new pages ("ui") and keys ("key") of the user.
+
+        ``name`` is the class of the page, with the setting or the label of a
+        menu. ``key`` is the name of the key, or "typed" on a page with text
+        entry. ``woke`` is true for a key that only turned the screen on. See
+        PiFinder.ui_log."""
+        for sequence, event in batch:
+            if sequence > self._last_ui_sequence:
+                self._last_ui_sequence = sequence
+                self._append(event)
 
     def record_target(self, target):
         """Record a target change event. Pass None when target is cleared.
@@ -843,7 +851,7 @@ class TelemetryManager:
         self._datetime_overridden = False
         # The time.monotonic() of the next look at the raw IMU readings.
         self._raw_poll = 0.0
-        self._screen_poll = 0.0
+        self._ui_poll = 0.0
         if cfg.get_option("telemetry_record"):
             self._recorder.start(cfg, shared_state)
         self._request_raw_imu()
@@ -998,14 +1006,13 @@ class TelemetryManager:
             self._recorder.wants_raw_imu and not self.replaying
         )
 
-    def _poll_screen(self):
-        """The name of the screen, at most one time per second."""
+    def _poll_ui_events(self):
+        """The batches overlap, so a check now and then is sufficient."""
         now = time.monotonic()
-        if not self._recorder.enabled or self.replaying or now < self._screen_poll:
+        if not self._recorder.enabled or self.replaying or now < self._ui_poll:
             return
-        self._screen_poll = now + SCREEN_POLL_S
-        screen = self._shared_state.current_ui_state() or {}
-        self._recorder.record_screen(screen.get("ui_type"))
+        self._ui_poll = now + UI_POLL_S
+        self._recorder.record_ui_events(self._shared_state.ui_events())
 
     def _poll_raw_imu(self):
         """The batches overlap, so a check now and then is sufficient."""
@@ -1017,7 +1024,7 @@ class TelemetryManager:
 
     def flush(self):
         self._poll_target()
-        self._poll_screen()
+        self._poll_ui_events()
         self._poll_raw_imu()
         self._update_session_context()
         self._recorder.flush()

@@ -14,6 +14,7 @@ import pytest
 import quaternion as quaternion_module
 
 from PiFinder import telemetry as telemetry_module
+from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.telemetry import (
     TelemetryManager,
     TelemetryPlayer,
@@ -27,6 +28,7 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SuccessfulSolve,
 )
+from PiFinder.ui_log import UiLog
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -562,6 +564,25 @@ class TestTelemetryRecorder:
             finally:
                 rec.stop()
 
+    def test_a_later_header_has_the_real_camera(self, tmp_path):
+        """A recording can start before the camera process gives its camera."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path):
+            rec = TelemetryRecorder()
+            ss = _make_shared_state()
+            ss.camera_type.return_value = "imx296"
+            rec.start(_make_cfg(), ss)
+            try:
+                ss.camera_type.return_value = "imx462"
+                rec.update_session_context(
+                    datetime.fromisoformat("2026-01-01T22:30:00"), None
+                )
+                header = json.loads(rec._buffer[-1])
+            finally:
+                rec.stop()
+        assert header["e"] == "hdr"
+        assert header["cfg"]["camera_type"] == "imx462"
+        assert header["cfg"]["sqm_calibration"]["profile"]["bias_offset"] > 200
+
     def test_update_session_context_late_binds_dt_and_location(self, tmp_path):
         """A session started before GPS lock gains dt/location later."""
         with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
@@ -981,26 +1002,35 @@ class TestTelemetryPlayer:
 
 @pytest.mark.unit
 class TestTelemetryManager:
-    def test_the_screen_is_recorded_when_it_changes(self, tmp_path):
+    def test_pages_and_keys_are_recorded_one_time(self, tmp_path):
         ss = _make_shared_state()
+        ss.set_ui_events.side_effect = lambda events: setattr(
+            ss.ui_events, "return_value", events
+        )
+        ui_log = UiLog(ss)
+        ui_log.page("UITextMenu/power")
         with (
             patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"),
-            patch("PiFinder.telemetry.SCREEN_POLL_S", 0),
+            patch("PiFinder.telemetry.UI_POLL_S", 0),
         ):
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
             try:
-                for name in ("UIPreview", "UIPreview", "UIAlignDaytime"):
-                    ss.current_ui_state.return_value = {
-                        "ui_type": name,
-                        "title": "HOME",
-                    }
-                    mgr._poll_screen()
+                ui_log.key(KeyboardInterface.RIGHT, False, False)
+                ui_log.page("UIAlignDaytime")
+                mgr._poll_ui_events()
+                mgr._poll_ui_events()
+                ui_log.key(KeyboardInterface.LNG_SQUARE, False, True)
+                mgr._poll_ui_events()
                 events = [json.loads(line) for line in mgr._recorder._buffer]
             finally:
                 mgr.stop()
-        screens = [event for event in events if event["e"] == "ui"]
-        assert [event["name"] for event in screens] == ["UIPreview", "UIAlignDaytime"]
-        assert "HOME" not in json.dumps(screens)
+        for event in events:
+            del event["t"]
+        assert events[1:] == [
+            {"e": "key", "key": "RIGHT", "name": "UITextMenu/power"},
+            {"e": "ui", "name": "UIAlignDaytime"},
+            {"e": "key", "key": "LNG_SQUARE", "name": "UIAlignDaytime", "woke": True},
+        ]
 
     def test_init_no_auto_record(self):
         cfg = _make_cfg(telemetry_record=False)
