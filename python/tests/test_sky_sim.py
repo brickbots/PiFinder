@@ -159,7 +159,7 @@ def test_a_new_location_of_the_mount_is_not_a_sync():
 
 
 def test_the_true_position_of_the_driver_replaces_the_jump_detection():
-    """The INDI 2.2.5 simulator sends where it points, and jumps from 0,0 to
+    """The INDI simulator sends where it points, and jumps from 0,0 to
     its start position with state Ok."""
     sim, client, clock = _sim()
     client.move(0.0, 0.0)

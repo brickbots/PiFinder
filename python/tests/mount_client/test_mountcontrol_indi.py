@@ -1205,10 +1205,15 @@ def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
         # The simulator starts at the pole. There its alt-az track rate has no
         # limit, and it sends no more positions.
         _goto_hour_angle(mount, 30.0, 5.0)
+        # The first track rate of the simulator as an alt-az mount turns the
+        # axes to the old target in one poll. A goto keeps that rate, and with
+        # it the slew never ends. So the tracking is off until the goto.
+        assert mount.set_tracking(False)
+        assert _wait(lambda: mount._switch_on("TELESCOPE_TRACK_STATE", "TRACK_OFF"), 5)
         assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
         assert _wait(mount.is_altaz, 5)
         _goto_hour_angle(mount, 10.0, 20.0)
-        # In alt-az tracking, the simulator of INDI 2.2.5 pulls the axes back to
+        # In alt-az tracking, the simulator of INDI pulls the axes back to
         # the tracked target during a held move. The move then stops after 0.7°.
         assert mount.client.set_switch(
             mount.device, "TELESCOPE_TRACK_STATE", "TRACK_OFF"
