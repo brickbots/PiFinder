@@ -84,6 +84,7 @@ SERVER, BOTH = "server", "both"
 
 # Seconds between two looks at the raw IMU readings. A batch has 0.6 s of them.
 RAW_IMU_POLL_S = 0.1
+SCREEN_POLL_S = 1.0
 
 # Seconds between two recorded radiometer samples. The sky changes slowly.
 RADIO_INTERVAL_S = 1.0
@@ -164,6 +165,7 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._last_screen = None
         self._dropped_events = 0
         self._header_cfg = None
         self._dt_recorded = False
@@ -212,6 +214,7 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._last_screen = None
         self._dropped_events = 0
         try:
             cap_mb = float(cfg.get_option(MAX_SESSION_MB_OPTION) or 0)
@@ -426,7 +429,9 @@ class TelemetryRecorder:
         blue = green/red/blue Bayer background medians [ADU] (red/blue None on
         mono sensors), ped = per-frame optical-black pedestal [ADU] (None if
         the sensor exposes no shielded pixels), px = photometry image side
-        [px], mad = background MAD [ADU], grad = quadrant gradient [ADU].
+        [px], mad = background MAD [ADU], grad = quadrant gradient [ADU],
+        gain = analogue gain of the frame, mode = what sets the exposure
+        ("pid", "snr", "manual", "native").
 
         Derived (audit only — what the device published at capture time, so the
         floor and its warm-up are visible without a rerun; do NOT treat as
@@ -449,6 +454,8 @@ class TelemetryRecorder:
                 "e": "radio",
                 "seq": int(seq),
                 "exp": sample.get("exposure_sec"),
+                "gain": _rfn(sample.get("analogue_gain")),
+                "mode": sample.get("exposure_mode"),
                 "bg": _rf(sample.get("background_per_pixel")),
                 "mad": _rf(sample.get("background_mad")),
                 "grad": _rf(sample.get("background_gradient")),
@@ -496,6 +503,14 @@ class TelemetryRecorder:
         }
         self._append(record)
         return t
+
+    def record_screen(self, name):
+        """Record a change of the screen that the user sees. The name is the
+        class of the screen: a title can contain the name of a location."""
+        if not self.enabled or name is None or name == self._last_screen:
+            return
+        self._last_screen = name
+        self._append({"t": _rf(time.time()), "e": "ui", "name": name})
 
     def record_target(self, target):
         """Record a target change event. Pass None when target is cleared.
@@ -828,6 +843,7 @@ class TelemetryManager:
         self._datetime_overridden = False
         # The time.monotonic() of the next look at the raw IMU readings.
         self._raw_poll = 0.0
+        self._screen_poll = 0.0
         if cfg.get_option("telemetry_record"):
             self._recorder.start(cfg, shared_state)
         self._request_raw_imu()
@@ -982,6 +998,15 @@ class TelemetryManager:
             self._recorder.wants_raw_imu and not self.replaying
         )
 
+    def _poll_screen(self):
+        """The name of the screen, at most one time per second."""
+        now = time.monotonic()
+        if not self._recorder.enabled or self.replaying or now < self._screen_poll:
+            return
+        self._screen_poll = now + SCREEN_POLL_S
+        screen = self._shared_state.current_ui_state() or {}
+        self._recorder.record_screen(screen.get("ui_type"))
+
     def _poll_raw_imu(self):
         """The batches overlap, so a check now and then is sufficient."""
         now = time.monotonic()
@@ -992,6 +1017,7 @@ class TelemetryManager:
 
     def flush(self):
         self._poll_target()
+        self._poll_screen()
         self._poll_raw_imu()
         self._update_session_context()
         self._recorder.flush()

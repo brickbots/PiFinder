@@ -74,6 +74,24 @@ def test_a_full_stack_drops_the_oldest_screen_above_the_main_menu():
     new.inactive.assert_not_called()
 
 
+def test_a_new_screen_calls_inactive_on_the_screen_that_it_covers():
+    menu_manager = _menu_manager(2)
+    root, covered = menu_manager.stack
+    order = []
+    covered.inactive.side_effect = lambda: order.append("covered")
+    new = MagicMock(name="new")
+    new.active.side_effect = lambda: order.append("new")
+    for name in ("display_class", "camera_image", "shared_state", "command_queues"):
+        setattr(menu_manager, name, MagicMock())
+    menu_manager.catalogs = MagicMock()
+
+    menu_manager.add_to_stack({"class": MagicMock(return_value=new)})
+
+    assert order == ["covered", "new"]
+    assert menu_manager.stack == [root, covered, new]
+    root.inactive.assert_not_called()
+
+
 def test_a_dropped_screen_that_is_also_on_top_stays_active():
     menu_manager = _menu_manager(MAX_SCREENS)
     chart = menu_manager.stack[1]

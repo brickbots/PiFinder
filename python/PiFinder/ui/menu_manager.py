@@ -207,8 +207,11 @@ class MenuManager:
         in all the required UI Module arguments + the
         item dict
         """
-        if item.get("state") is not None:
+        if self.stack:
+            # Each covered screen gets the call: it can hold the camera
+            # exposure, and the new screen needs the usual one.
             self.stack[-1].inactive()
+        if item.get("state") is not None:
             self.stack.append(item["state"])
         else:
             self.stack.append(

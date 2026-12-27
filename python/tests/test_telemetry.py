@@ -90,6 +90,7 @@ def _make_shared_state(location=None, dt=None):
     ss = MagicMock()
     ss.location.return_value = location or _make_location()
     ss.datetime.return_value = dt
+    ss.current_ui_state.return_value = None
     return ss
 
 
@@ -230,6 +231,8 @@ class TestTelemetryRecorder:
                         "background_per_pixel": 515.0,
                         "background_mad": 28.0,
                         "background_gradient": 12.0,
+                        "analogue_gain": 4.0,
+                        "exposure_mode": "native",
                     }
 
                 rec.record_radio(sample(1, 100.0))
@@ -244,6 +247,8 @@ class TestTelemetryRecorder:
                 assert event["exp"] == 1.0
                 assert event["bg"] == 515.0
                 assert event["grad"] == 12.0
+                assert event["gain"] == 4.0
+                assert event["mode"] == "native"
             finally:
                 rec.stop()
 
@@ -976,6 +981,27 @@ class TestTelemetryPlayer:
 
 @pytest.mark.unit
 class TestTelemetryManager:
+    def test_the_screen_is_recorded_when_it_changes(self, tmp_path):
+        ss = _make_shared_state()
+        with (
+            patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"),
+            patch("PiFinder.telemetry.SCREEN_POLL_S", 0),
+        ):
+            mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
+            try:
+                for name in ("UIPreview", "UIPreview", "UIAlignDaytime"):
+                    ss.current_ui_state.return_value = {
+                        "ui_type": name,
+                        "title": "HOME",
+                    }
+                    mgr._poll_screen()
+                events = [json.loads(line) for line in mgr._recorder._buffer]
+            finally:
+                mgr.stop()
+        screens = [event for event in events if event["e"] == "ui"]
+        assert [event["name"] for event in screens] == ["UIPreview", "UIAlignDaytime"]
+        assert "HOME" not in json.dumps(screens)
+
     def test_init_no_auto_record(self):
         cfg = _make_cfg(telemetry_record=False)
         ss = _make_shared_state()
@@ -1583,6 +1609,7 @@ class TestWriteFailure:
         shared_state.datetime.return_value = None
         shared_state.location.return_value = None
         shared_state.ui_state.return_value.target.return_value = None
+        shared_state.current_ui_state.return_value = None
         console = queue.Queue()
         with patch.object(telemetry_module, "TELEMETRY_DIR", directory):
             manager = TelemetryManager(cfg, shared_state, console, queue.Queue())

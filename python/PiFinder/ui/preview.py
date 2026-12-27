@@ -143,10 +143,8 @@ class UIPreview(UIModule):
         """The Quick Menu for this screen: help only, no Exposure jump.
 
         UP/DOWN adjust the exposure directly here, so the jump was a second,
-        slower route to the same thing -- and taking it buried this screen
-        without ``inactive()``, stranding the exposure hold and with it
-        auto-exposure for the rest of the session. The status bar advertises
-        the keys that replaced it.
+        slower route to the same thing. The status bar advertises the keys
+        that replaced it.
 
         The menu itself stays rather than becoming None: ``MarkingMenu.up``
         defaults to HELP and this screen has help pages
