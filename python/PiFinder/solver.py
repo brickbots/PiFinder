@@ -996,6 +996,8 @@ def _build_successful_solve(
     last_image_metadata: dict,
     last_solve_attempt: float,
     last_solve_success: float,
+    centroid_count: int = 0,
+    full_frame: Optional[bool] = None,
 ) -> SuccessfulSolve:
     """Fold a successful tetra3 ``solution`` dict into a
     :class:`SuccessfulSolve` message.
@@ -1033,6 +1035,8 @@ def _build_successful_solve(
             FOV=solution.get("FOV"),
             T_solve=solution.get("T_solve"),
             T_extract=solution.get("T_extract"),
+            Centroids=centroid_count,
+            FullFrame=full_frame,
         ),
         alignment=AlignmentResult(
             x_target=solution.get("x_target"),
@@ -1048,6 +1052,8 @@ def _build_failed_solve(
     last_solve_attempt: float,
     last_solve_success,
     t_extract_ms: float,
+    centroid_count: int = 0,
+    full_frame: Optional[bool] = None,
 ) -> FailedSolve:
     """Build a :class:`FailedSolve` message for an attempt that produced
     no pointing. The integrator's long-lived estimate preserves the
@@ -1058,6 +1064,8 @@ def _build_failed_solve(
         diagnostics=SolveDiagnostics(
             Matches=0,
             T_extract=t_extract_ms,
+            Centroids=centroid_count,
+            FullFrame=full_frame,
         ),
     )
 
@@ -1364,6 +1372,7 @@ def solver(
                         # scales these centroids onto the raw photometry image
                         # and derotates them, which only works from there.
                         solution = project_solution_to_display(solution, geometry)
+                        solution["T_extract"] = t_extract
 
                     if "matched_centroids" in solution:
                         if sqm_calculator is None:
@@ -1422,6 +1431,8 @@ def solver(
                             last_image_metadata=last_image_metadata,
                             last_solve_attempt=last_solve_attempt,
                             last_solve_success=last_solve_success,
+                            centroid_count=len(centroids),
+                            full_frame=geometry.full_frame,
                         )
                         solution.pop("matched_catID", None)
 
@@ -1482,6 +1493,8 @@ def solver(
                                 last_solve_attempt=last_solve_attempt,
                                 last_solve_success=last_solve_success,
                                 t_extract_ms=t_extract,
+                                centroid_count=len(centroids),
+                                full_frame=geometry.full_frame,
                             )
                         )
                 except Exception as e:

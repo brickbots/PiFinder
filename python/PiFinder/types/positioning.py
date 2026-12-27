@@ -249,6 +249,11 @@ class SolveDiagnostics:
 
     ``Matches`` defaults to 0 (not ``None``) because auto-exposure reads
     it on every solve, including failures, and expects an int.
+
+    ``Matches`` and ``Centroids`` count stars on the frame the solver read.
+    ``FullFrame`` says which frame that was: the full sensor frame, or the
+    square display frame. It is ``None`` when no frame was read. ``FOV`` is
+    always the field of the display frame.
     """
 
     Matches: int = 0
@@ -257,6 +262,8 @@ class SolveDiagnostics:
     FOV: Optional[float] = None
     T_solve: Optional[float] = None
     T_extract: Optional[float] = None
+    Centroids: int = 0
+    FullFrame: Optional[bool] = None
 
 
 @dataclass
