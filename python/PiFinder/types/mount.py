@@ -202,7 +202,8 @@ class MountInfo:
     ``first_slew_deg`` is the distance from the target to the first plate
     solve after the last goto, before a refine round. ``alignment_points`` is
     the number of sync points that the INDI alignment subsystem of the driver
-    has, None for a driver without it.
+    has, None for a driver without it. ``tfov_deg`` is the true field of view
+    that keep centred uses, None before the first one.
     """
 
     connected_at: Optional[float] = None
@@ -228,6 +229,7 @@ class MountInfo:
     mount_model: Optional[MountModelInfo] = None
     first_slew_deg: Optional[float] = None
     alignment_points: Optional[int] = None
+    tfov_deg: Optional[float] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING
