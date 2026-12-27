@@ -27,11 +27,13 @@ from PiFinder.types.mount import (
 from PiFinder.types.positioning import AlignOnRaDec
 from PiFinder.ui import menu_structure
 from PiFinder.ui.base import UIModule
+from PiFinder.ui.list_wrap import ListWrap
 from PiFinder.ui.point_model import UIPointModel
 from PiFinder.ui.polar_align import PAState, UIPolarAlign
 from tools.ui_fuzz.coverage import BranchCoverage, Coverage, LineCoverage
 from tools.ui_fuzz.fuzzer import (
     ENTRY_PHRASES,
+    LIST_PHRASES,
     SCREEN_PHRASES,
     Fuzzer,
     TestCase,
@@ -111,8 +113,8 @@ REGRESSION_CASES = [
 
 CAMPAIGN_SEED = 1
 # A run count, not a time: the same cases run on a slow and on a fast
-# computer. The menu walk uses about 2,050 of the runs.
-CAMPAIGN_RUNS = 3000
+# computer. The menu walk uses about 3,100 of the runs.
+CAMPAIGN_RUNS = 4000
 # The campaign is split in this many parts, which pytest-xdist runs in
 # parallel. Each part walks the top menu and its share of the menus below
 # it, then fuzzes with its share of the runs.
@@ -514,6 +516,55 @@ def test_the_escape_check_leaves_the_goto_question(harness):
     result = harness.run(keys, warm=True, force_checks=True)
     assert result.end_state[-1].startswith("UIObjectDetails")
     assert result.failure is None
+
+
+@pytest.mark.integration
+def test_list_phrases_go_around_both_ways(harness):
+    """The top menu has fewer items than a list phrase has presses."""
+    for phrase in LIST_PHRASES:
+        harness.reset(warm=False)
+        top = harness.menu_manager.stack[0]
+        ends = (0, top.get_nr_of_menu_items() - 1)
+        start, end = ends if phrase[0] == "UP" else ends[::-1]
+        places = []
+        for key in phrase[:-1]:
+            harness.press(key)
+            places.append(top._current_item_index)
+        # The held arrow stops, and the press after the release goes around.
+        # Then the hint, the wait, the hint again, and around again.
+        assert places[-7:] == [start, start, end, end, end, end, start], phrase
+        assert harness.run(phrase, warm=False).failure is None
+
+
+@pytest.mark.integration
+def test_the_hint_of_a_list_ends_with_the_wait_event(harness):
+    harness.reset(warm=False)
+    top = harness.menu_manager.stack[0]
+    top._current_item_index = 0
+    for key in ("UP", "@WAIT", "UP"):
+        harness.press(key)
+        assert top._current_item_index == 0
+    harness.press("UP")
+    assert top._current_item_index == top.get_nr_of_menu_items() - 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "keys, jumps",
+    [
+        (["UP"] * 8, True),  # one press goes around without the hint
+        (["HOLD_UP"] + ["UP"] * 8, True),
+        (["DOWN"], False),
+    ],
+)
+def test_harness_reports_a_list_that_jumps(harness, monkeypatch, keys, jumps):
+    monkeypatch.setattr(
+        ListWrap,
+        "step_index",
+        lambda self, index, direction, count: (index + direction) % count,
+    )
+    failure = harness.run(keys, warm=False).failure
+    assert (failure is not None and failure.kind == "list-jump") is jumps
 
 
 @pytest.mark.integration
