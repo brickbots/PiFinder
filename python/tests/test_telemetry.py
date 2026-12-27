@@ -473,7 +473,7 @@ class TestTelemetryRecorder:
                 target.display_name = "M31"
                 target.ra = 10.68
                 target.dec = 41.27
-                rec.record_target(target, alt=45.0, az=90.0)
+                rec.record_target(target)
                 assert len(rec._buffer) == base
             finally:
                 rec.stop()
@@ -718,8 +718,8 @@ class TestTelemetryRecorder:
                 assert line["name"] == "NGC 7331"
                 assert line["ra"] == 339.267
                 assert line["dec"] == 34.416
-                assert "alt" in line
-                assert "az" in line
+                assert "alt" not in line
+                assert "az" not in line
             finally:
                 rec.stop()
 
@@ -777,8 +777,6 @@ class TestTelemetryRecorder:
                 assert line["e"] == "tgt"
                 assert line["name"] is None
                 assert line["ra"] is None
-                assert line["alt"] is None
-                assert line["az"] is None
             finally:
                 rec.stop()
 
