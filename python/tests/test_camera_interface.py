@@ -514,3 +514,31 @@ class TestSolveFramePublishing:
         )
 
         assert seen == [False]
+
+    @pytest.mark.parametrize(
+        "command, full_frame, full_saved",
+        [
+            ("save_full_image", True, True),
+            ("save_full_image", False, False),
+            ("save_image", True, False),
+        ],
+    )
+    def test_the_saved_image_is_the_frame_that_was_asked_for(
+        self, tmp_path, command, full_frame, full_saved
+    ):
+        """A full save without a full solve frame gives the display frame."""
+        path = tmp_path / "img_1.000.png"
+        camera = _PairCamera()
+
+        _, camera_image, _ = self._run(
+            SharedStateObj(),
+            [lambda: f"{command}:{path}"],
+            cam=camera,
+            solver_full_frame=full_frame,
+        )
+
+        saved = np.asarray(Image.open(path))
+        want = (
+            rotate_solve_frame(camera.solve_frame, 90) if full_saved else camera_image
+        )
+        assert np.array_equal(saved, np.asarray(want))
