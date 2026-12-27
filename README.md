@@ -18,6 +18,14 @@ distinct from the PiFinder project's own GPL-3.0 [`LICENSE`](./LICENSE).
 
 Thank you to [smroid](https://github.com/smroid) for all your support of the PiFinder project!
 
+The constellation lines on the PiFinder™ star chart come from the Western sky culture of
+[Stellarium](https://stellarium.org/), by the Stellarium team. That data file,
+[`astro_data/constellationship.fab`](./astro_data/constellationship.fab), is an unmodified copy
+and keeps its own license, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) +
+[Free Art License](https://artlibre.org/licence/lal/en/), which is separate from the project's
+GPL-3.0. See [`astro_data/constellationship_origin.txt`](./astro_data/constellationship_origin.txt)
+for the source.
+
 ![Banner](./docs/source/images/PiFinder_v3_banner.png)
 The PiFinder™ is my attempt to improve my time at my telescope.  I don't get nearly enough of it and I want to enjoy it as much as possible.  So after years of observing with paper charts and, later, a Nexus DSC here is what I felt I was missing:
 * **Reliable telescope positioning:**  The Nexus DSC is great, but my scope just isn't built for solid encoder integration.  The slop in the way I have to couple the encoders means poor pointing accuracy.

@@ -1,0 +1,28 @@
+constellationship.fab: constellation lines
+
+Source
+  Stellarium, the "Western" sky culture (named "Modern" from Stellarium 1.2).
+  https://stellarium.org/
+  https://github.com/Stellarium/stellarium/blob/v1.1/skycultures/western/constellationship.fab
+
+Author
+  Stellarium's team, as given in the info.ini file of the sky culture.
+  https://github.com/Stellarium/stellarium/blob/v1.1/skycultures/western/info.ini
+
+License
+  CC BY-SA 4.0 International Public License + Free Art License, as given in
+  the same info.ini file.
+  https://creativecommons.org/licenses/by-sa/4.0/
+  https://artlibre.org/licence/lal/en/
+  This license applies to constellationship.fab only. It is separate from the
+  GPL-3.0 license of the PiFinder project.
+
+Changes
+  None. The file is a byte-for-byte copy of the Stellarium file. It is the
+  same in Stellarium 0.22.2, 1.0, 1.1 and 1.2 (as skycultures/modern), so the
+  release it was copied from in November 2022 is not known.
+
+Format
+  Each line holds a constellation abbreviation, the number of line segments,
+  and a pair of Hipparcos star numbers for each segment. PiFinder reads the
+  file with skyfield.data.stellarium.parse_constellations (python/PiFinder/plot.py).

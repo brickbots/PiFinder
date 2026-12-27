@@ -778,6 +778,10 @@ pole).  The same orientation applies to the Align screen.
    north-celestial-pole-up.  It marks the label with a leading "!", for example "!NCP up",
    to show that the orientation is temporary and settles once your location is known.
 
+The constellation lines on the chart and on the Align screen come from the Western sky
+culture of `Stellarium <https://stellarium.org/>`_, by the Stellarium team.  They are used
+under the `CC BY-SA 4.0 <https://creativecommons.org/licenses/by-sa/4.0/>`_ license.
+
 Filters
 ----------
 
