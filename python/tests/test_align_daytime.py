@@ -7,6 +7,9 @@ the shared camera-render crop/zoom helper -- without constructing the full UI
 module (no display/camera needed).
 """
 
+import queue
+from unittest.mock import MagicMock
+
 import pytest
 from PIL import Image
 
@@ -14,6 +17,7 @@ from PiFinder.ui.align_daytime import (
     QUADRANT_KEYS,
     MAX_QUADRANT_ROUNDS,
     CAMERA_NATIVE_RES,
+    UIAlignDaytime,
     quadrant_subrect,
     rect_center,
     display_to_native,
@@ -138,3 +142,36 @@ def test_resize_for_display_preserves_mode():
     """The helper leaves the colour pipeline to the caller (keeps input mode)."""
     assert resize_for_display(Image.new("L", (512, 512)), (128, 128)).mode == "L"
     assert resize_for_display(Image.new("RGB", (512, 512)), (128, 128)).mode == "RGB"
+
+
+# --------------------------------------------------------------------------- #
+# Exposure of the screen
+# --------------------------------------------------------------------------- #
+
+
+def _screen(camera_exp):
+    """An active screen without a display, and its camera queue."""
+    screen = UIAlignDaytime.__new__(UIAlignDaytime)
+    screen.config_object = MagicMock()
+    screen.config_object.get_option.return_value = camera_exp
+    screen.command_queues = {"camera": queue.Queue()}
+    screen.display_class = MagicMock()
+    screen.update = MagicMock()
+    screen._holds_exposure = False
+    screen.active()
+    return screen, screen.command_queues["camera"]
+
+
+@pytest.mark.parametrize(
+    "camera_exp, restored",
+    [("auto", "set_exp:auto"), (None, "set_exp:auto"), (200000, "set_exp:200000")],
+)
+def test_only_the_first_inactive_restores_the_exposure(camera_exp, restored):
+    screen, commands = _screen(camera_exp)
+    assert commands.get_nowait() == "set_exp:native"
+
+    screen.inactive()
+    screen.inactive()
+
+    assert commands.get_nowait() == restored
+    assert commands.empty()

@@ -35,7 +35,9 @@ def rig(monkeypatch):
     display = Mock()
     power_manager = Mock()
     power_manager.register_activity.return_value = False
+    logged: list = []
     menu = Mock()
+    menu.log_key = lambda keycode, woke_up: logged.append((keycode, woke_up))
     brightness, screenshot, debug_dump = Mock(), Mock(), Mock()
     dispatcher = KeyDispatcher(
         keys,
@@ -57,6 +59,7 @@ def rig(monkeypatch):
         screenshot=screenshot,
         debug_dump=debug_dump,
         beeps=beeps,
+        logged=logged,
     )
 
 
@@ -90,6 +93,25 @@ def test_a_key_that_wakes_the_pifinder_does_nothing_else(rig):
     press(rig, K.SQUARE)
     assert rig.menu.mock_calls == []
     assert rig.beeps == []
+
+
+def test_the_recording_gets_the_key(rig):
+    press(rig, K.UP)
+    rig.power_manager.register_activity.return_value = True
+    press(rig, K.SQUARE)
+    assert rig.logged == [(K.UP, False), (K.SQUARE, True)]
+
+
+def test_the_recording_gets_a_release_that_a_later_key_replaced(rig):
+    press(rig, K.HOLD_UP)
+    press(rig, K.HOLD_END, K.LEFT)
+    press(rig, K.HOLD_END)
+    assert rig.logged == [
+        (K.HOLD_UP, False),
+        (K.HOLD_END, False),
+        (K.LEFT, False),
+        (K.HOLD_END, False),
+    ]
 
 
 def test_an_accepted_key_beeps(rig):

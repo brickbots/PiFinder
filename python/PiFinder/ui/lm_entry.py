@@ -23,6 +23,8 @@ class UILMEntry(UIModule):
     - Left: Cancel (discard and return)
     """
 
+    typed_input = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
