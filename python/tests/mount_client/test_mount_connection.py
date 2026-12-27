@@ -722,8 +722,8 @@ def test_mount_uses_the_rate_signs_of_its_pier_side():
 def test_a_held_arrow_makes_one_step_on_an_alt_az_mount_without_a_location():
     """INDI moves an alt-az mount with the motion switches in altitude and
     azimuth. These directions need a location and a time."""
-    mount = _mount(MotionClient(MOTION_DRIVER), "wifi")
-    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "wifi")
+    mount_type = {"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
+    mount = _mount(MotionClient({**MOTION_DRIVER, **mount_type}), "wifi")
     mount.start_motion = Mock(return_value=True)
     mount.move_mount_offset = Mock(return_value=True)
     _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
@@ -749,25 +749,6 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
     assert not mount.is_altaz()
 
 
-@pytest.mark.parametrize(
-    "props, label",
-    [
-        ({"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}, "SAL-33"),
-        ({"MOUNT_TYPE": {"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}}, "SAL-33"),
-        ({}, "AZ-GTi Alt-Az WiFi"),
-    ],
-)
-def test_each_alt_az_sign_counts_for_the_rotation_and_the_held_arrow(props, label):
-    """The RA rotation (is_altaz) and the held arrow (continuous_motion)
-    use one alt-az check: the INDI mount type, the OnStep mount type, or
-    the model label. The mount has no location here, so a held arrow of an
-    alt-az mount makes one step."""
-    mount = _mount(MotionClient({**MOTION_DRIVER, **props}), "usb")
-    mount.settings = MountSettings(True, label, "usb")
-    assert mount.is_altaz()
-    assert not mount.continuous_motion()
-
-
 def test_an_equatorial_mount_is_not_alt_az():
     client = MotionClient(
         {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True}}
@@ -777,54 +758,22 @@ def test_an_equatorial_mount_is_not_alt_az():
     assert mount.continuous_motion()
 
 
-@pytest.mark.parametrize(
-    "elements, label, kind",
-    [
-        ({"ALTAZ": True, "EQ_FORK": False, "EQ_GEM": False}, "SAL-33", "ALTAZ"),
-        ({"ALTAZ": False, "EQ_FORK": True, "EQ_GEM": False}, "SAL-33", "EQ_FORK"),
-        ({"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True}, "SAL-33", "EQ_GEM"),
-        (None, "SAL-33", "EQ_GEM"),
-        (None, "AZ-GTi Alt-Az WiFi", "ALTAZ"),
-        ({"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}, "SAL-33", "ALTAZ"),
-    ],
-)
-def test_mount_type_for_the_status(elements, label, kind):
-    """The driver TELESCOPE_MOUNT_TYPE or the OnStep MOUNT_TYPE, else alt-az
-    from the model label, else EQ_GEM, the INDI default."""
-    props = dict(MOTION_DRIVER)
-    if elements is not None and "MOUNT_TYPE_ALTAZ" in elements:
-        props["MOUNT_TYPE"] = elements
-    elif elements is not None:
-        props["TELESCOPE_MOUNT_TYPE"] = elements
-    mount = _mount(MotionClient(props), "usb")
-    mount.settings = MountSettings(True, label, "usb")
+@pytest.mark.parametrize("kind", ["ALTAZ", "EQ_FORK", "EQ_GEM"])
+def test_mount_type_for_the_status(kind):
+    types = {name: name == kind for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
+    mount = _mount(
+        MotionClient({**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": types}), "usb"
+    )
     assert mount.mount_type() == kind
     mount.device = None
     assert mount.mount_type() == ""
 
 
-@pytest.mark.parametrize(
-    "text, kind, altaz",
-    [
-        ("AltAZ Mount", "ALTAZ", True),
-        ("Fork Alt Mount", "ALTAZ", True),
-        ("Fork Mount", "EQ_FORK", False),
-        ("German Equatorial Mount", "EQ_GEM", False),
-        # Before the first status of the driver.
-        ("", "EQ_GEM", False),
-    ],
-)
-def test_the_onstep_status_text_gives_the_mount_type(text, kind, altaz):
-    """The OnStep driver leaves TELESCOPE_MOUNT_TYPE at EQ_GEM."""
-    props = {
-        **MOTION_DRIVER,
-        "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True},
-        "OnStep Status": {"Mount Type": text},
-    }
-    mount = _mount(MotionClient(props), "usb")
-    assert mount.mount_type() == kind
-    assert mount.is_altaz() is altaz
-    assert mount.continuous_motion() is not altaz
+def test_a_driver_without_a_mount_type_is_equatorial():
+    """EQ_GEM is the default of INDI. The model label does not count."""
+    mount = _mount(MotionClient(dict(MOTION_DRIVER)), "usb")
+    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "usb")
+    assert mount.mount_type() == "EQ_GEM"
 
 
 TRACK_DRIVER = {
@@ -1322,17 +1271,16 @@ def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
     assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") in client.sent
 
 
-def test_the_connect_waits_for_the_onstep_mount_type(monkeypatch):
-    """The text is empty until the first status of the driver."""
+def test_the_connect_waits_for_the_first_position(monkeypatch):
+    """The driver has read the mount type then."""
     client = MotionClient(
         {
-            "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
+            "CONNECTION": {"CONNECT": False, "DISCONNECT": True},
             "EQUATORIAL_EOD_COORD": {"RA": 0.0, "DEC": 0.0},
             "GEOGRAPHIC_COORD": {"LAT": 0.0, "LONG": 0.0, "ELEV": 0.0},
             "TIME_UTC": {"UTC": "", "OFFSET": "0"},
             "TELESCOPE_PARK": {"PARK": True, "UNPARK": False},
             "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True},
-            "OnStep Status": {"Mount Type": ""},
         }
     )
     client.is_connected = Mock(return_value=True)
@@ -1340,16 +1288,16 @@ def test_the_connect_waits_for_the_onstep_mount_type(monkeypatch):
     client.device_interface = Mock(return_value=1)
     mount = _mount(client, "usb")
     mount.settings = MountSettings(True, "LX200 OnStep", "usb")
-    model = indi_drivers.MountModel(
-        "OnStep", "LX200 OnStep", mountcontrol_indi.ONSTEP_DRIVER, "Mount"
-    )
+    mount._connect_driver = lambda: True
+    model = indi_drivers.MountModel("OnStep", "LX200 OnStep", "driver", "Mount")
     monkeypatch.setattr(indi_drivers, "find_model", lambda _label: model)
     monkeypatch.setattr(indi_drivers, "start_driver", lambda _m: True)
 
     def wait_for(predicate, _timeout):
         if predicate():
             return True
-        client.props["OnStep Status"].elements["Mount Type"] = "AltAZ Mount"
+        client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": True, "EQ_GEM": False}
+        client.props["EQUATORIAL_EOD_COORD"].updates += 1
         return predicate()
 
     client.wait_for = wait_for

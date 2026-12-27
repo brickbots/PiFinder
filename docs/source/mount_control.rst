@@ -662,7 +662,7 @@ Point model
    - When the model is **Ready**, it also corrects the tracking after a goto.  The
      correction starts at once and continues when clouds stop the plate solves.
      Drift compensation corrects the rest.  The mount must accept custom track rates.
-     OnStep and OnStepX do not accept them.
+     OnStepX accepts them.  OnStep (version 4) does not.
      For the Moon and the Sun, the PiFinder adds the correction to the lunar or the
      solar rate.  There is no drift compensation at these rates.
      **Tracking** on the status page shows the correction.

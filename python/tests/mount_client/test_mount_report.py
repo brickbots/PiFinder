@@ -179,10 +179,6 @@ def test_a_small_driver_leaves_the_values_empty():
     assert info.driver == "Telescope Simulator"
     assert info.port == "" and info.firmware_name == "" and info.mount_type == ""
     assert info.tracking is None and info.track_mode == "" and info.pier_side == ""
-    # An alt-az model label without TELESCOPE_MOUNT_TYPE.
-    assert _indi(SMALL_DRIVER, "AZ-GTi Alt-Az WiFi").mount_info().mount_type == (
-        "altaz"
-    )
 
 
 @pytest.mark.parametrize(
@@ -208,12 +204,6 @@ def test_the_measured_mount_type_wins(kind, reported, shown):
     assert info.mount_type_measured
     rows = _rows(report_sections(_status(), info, ON, _location(), None, None, NOW))
     assert rows["Driver"]["Type from"] == "Plate solves"
-
-
-def test_the_onstep_status_text_gives_the_mount_type():
-    driver = dict(FULL_DRIVER)
-    driver["OnStep Status"] = ("text", {"Mount Type": "AltAZ Mount"})
-    assert _indi(driver).mount_info().mount_type == "altaz"
 
 
 def test_no_driver_values_without_a_connected_mount():

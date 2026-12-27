@@ -17,7 +17,6 @@ import datetime
 import logging
 import math
 import os
-import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -118,8 +117,6 @@ PORT_WAIT_S = 15.0
 WAIT_SLICE_S = 0.25
 # The main loop period while mount control is off.
 IDLE_LOOP_S = 0.5
-# Model labels of alt-az mounts, for drivers without TELESCOPE_MOUNT_TYPE.
-ALTAZ_LABEL = re.compile(r"alt-?az", re.IGNORECASE)
 # After a goto, a position update with state Ok ends the slew only after the
 # driver reported Busy, or after this time: the driver's reply to an earlier
 # sync can come after the goto was sent.
@@ -183,25 +180,9 @@ ZERO_SYNC_WAIT_S = 3.0
 # The mount reports the position of a zero point sync at this distance, and a
 # smaller error of the altitude needs no correction.
 SYNC_NEAR_DEG = 0.1
-# Switches that are on when the driver reports an alt-az mount: the
-# standard INDI mount type, and the mount type of some LX200 drivers.
-ALTAZ_SWITCHES = (
-    ("TELESCOPE_MOUNT_TYPE", "ALTAZ"),
-    ("MOUNT_TYPE", "MOUNT_TYPE_ALTAZ"),
-)
-# The OnStep driver of INDI 2.2.0 never sets TELESCOPE_MOUNT_TYPE, so that
-# is EQ_GEM for each mount. The type is in this status text.
-ONSTEP_DRIVER = "indi_lx200_OnStep"
-ONSTEP_TYPE_TEXT = ("OnStep Status", "Mount Type")
-ONSTEP_TYPES = {
-    "AltAZ Mount": "ALTAZ",
-    "Fork Alt Mount": "ALTAZ",
-    "Fork Mount": "EQ_FORK",
-    "German Equatorial Mount": "EQ_GEM",
-    "German Mount": "EQ_GEM",
-}
-# Time for the OnStep driver to read its first status after the connection.
-ONSTEP_TYPE_WAIT_S = 5.0
+# Time for the first position of the mount after the connection. The driver has
+# read the mount type then.
+FIRST_POSITION_WAIT_S = 10.0
 # Time for the driver to define GEOGRAPHIC_COORD after the connection. The
 # telescope simulator defines it a moment after EQUATORIAL_EOD_COORD.
 LOCATION_PROPERTY_WAIT_S = 5.0
@@ -482,6 +463,8 @@ class MountControlIndi(MountControlBase):
         self._slew_messages_before: list[str] = []
         # The track mode is Custom after a drift compensation.
         self._custom_tracking = False
+        # The driver refused the track mode Custom on this connection.
+        self._custom_refused = False
         # True when the driver got custom rates from PiFinder in this custom
         # tracking (see adjust_mount_drift_rates).
         self._custom_rates_set = False
@@ -1143,16 +1126,19 @@ class MountControlIndi(MountControlBase):
             logger.warning("Mount has no GEOGRAPHIC_COORD")
         self._wait_property("TIME_UTC", TIME_PROPERTY_WAIT_S)
         # The first solve after the connection goes into the point model. With
-        # the wrong mount type it would replace the stored model.
-        if model.driver == ONSTEP_DRIVER and not self._wait(
-            lambda: self._onstep_type() != "", ONSTEP_TYPE_WAIT_S
+        # the wrong mount type it would replace the stored model. The driver
+        # defines the default type, and reads the type of the mount before the
+        # first position.
+        if connects and not self._wait(
+            lambda: self._updates(POSITION) > 0, FIRST_POSITION_WAIT_S
         ):
-            logger.warning("Mount has no OnStep mount type")
+            logger.warning("The driver sent no position after the connection")
         self._stop_active_motion_switches()
         # A new connection: the driver can have any location and time.
         self._last_synced_location = None
         self._last_synced_time = None
         self._kept_points = 0
+        self._custom_refused = False
         # Some drivers stop a slew when the location changes. The periodic
         # task sends it when the mount stands still.
         if not self.slew_active():
@@ -1815,17 +1801,7 @@ class MountControlIndi(MountControlBase):
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
     def driver_altaz(self) -> bool:
-        """True for an alt-az mount: the driver reports it (ONSTEP_TYPES,
-        ALTAZ_SWITCHES), or the model label says so, for a driver without a
-        mount type property."""
-        onstep_type = self._onstep_type()
-        if onstep_type:
-            return onstep_type == "ALTAZ"
-        if self.device is not None and any(
-            self._switch_on(name, element) for name, element in ALTAZ_SWITCHES
-        ):
-            return True
-        return bool(ALTAZ_LABEL.search(self.model_label))
+        return self._switch_on("TELESCOPE_MOUNT_TYPE", "ALTAZ")
 
     def pier_side(self) -> str:
         """The element that is on in TELESCOPE_PIER_SIDE, or empty for a
@@ -1978,12 +1954,10 @@ class MountControlIndi(MountControlBase):
         self._last_drift = (last_ra, last_ra_se, last_dec, last_dec_se)
 
     def _has_custom_tracking(self) -> bool:
-        """The driver has the TRACK_CUSTOM track mode, and it works. The OnStep
-        driver has the mode, but the commands that it sends set the guide rate
-        and do not change the tracking."""
+        """The driver has the TRACK_CUSTOM track mode, and did not refuse it."""
         return (
             self.device is not None
-            and self.client.get_property(self.device, ONSTEP_TYPE_TEXT[0]) is None
+            and not self._custom_refused
             and self.client.get_value(
                 self.device, "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"
             )
@@ -1993,10 +1967,19 @@ class MountControlIndi(MountControlBase):
     def _enter_custom_tracking(self) -> bool:
         """Switch to the TRACK_CUSTOM track mode, if it is not on. A new
         custom tracking has no sign check sample yet, and the custom rates
-        of the driver are not from PiFinder yet."""
+        of the driver are not from PiFinder yet. A driver can have the mode for
+        some of its mounts only: it then answers with the Alert state."""
         if self._custom_tracking:
             return True
-        if not self._set_switch("TELESCOPE_TRACK_MODE", "TRACK_CUSTOM"):
+        name = "TELESCOPE_TRACK_MODE"
+        before = self._updates(name)
+        if not self._set_switch(name, "TRACK_CUSTOM"):
+            return False
+        answered = self._wait_update(name, before)
+        mode = self.client.get_property(self.device or "", name)
+        if answered and mode is not None and mode.state == "Alert":
+            logger.info("The driver refused the track mode Custom")
+            self._custom_refused = True
             return False
         self._custom_tracking = True
         self._custom_rates_set = False
@@ -2373,11 +2356,6 @@ class MountControlIndi(MountControlBase):
         baud, _label = self._switch_label("DEVICE_BAUD_RATE")
         return "serial", port, baud
 
-    def _onstep_type(self) -> str:
-        """The mount type from the status text of the OnStep driver, or ""
-        before the first status and for another driver."""
-        return ONSTEP_TYPES.get(self._text(*ONSTEP_TYPE_TEXT), "")
-
     def _mount_type(self) -> str:
         """The mount type for the status page: "altaz" (is_altaz),
         "equatorial" when the solves show it or the driver reports it,
@@ -2585,9 +2563,7 @@ class MountControlIndi(MountControlBase):
             return ""
         if self.is_altaz():
             return "ALTAZ"
-        if self._onstep_type() == "EQ_FORK" or self._switch_on(
-            "TELESCOPE_MOUNT_TYPE", "EQ_FORK"
-        ):
+        if self._switch_on("TELESCOPE_MOUNT_TYPE", "EQ_FORK"):
             return "EQ_FORK"
         return "EQ_GEM"
 

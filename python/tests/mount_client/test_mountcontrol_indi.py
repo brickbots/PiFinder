@@ -62,6 +62,7 @@ from PiFinder.types.mount import (
     MountStatus,
 )
 
+from tests.mount_client import onstep_fake
 from tests.mount_client.skywatcher_fake import FakeSkyWatcher
 
 pytestmark = [
@@ -316,60 +317,42 @@ def test_unknown_model_fails_without_driver(indi: int) -> None:
     assert console.get_nowait()[0] == "WARNING"
 
 
-def test_wifi_mount_driver_connects_to_the_address(indi: int) -> None:
-    """The OnStep driver in TCP mode opens a connection to the address that
-    PiFinder sets. A dummy server accepts it; it does not answer the LX200
-    handshake, so the init itself fails."""
-    model = indi_drivers.find_model("LX200 OnStep")
-    assert model is not None
-    server = socket.socket()
-    server.bind(("127.0.0.1", 0))
-    server.listen(1)
-    server.settimeout(30)
-    address = f"127.0.0.1:{server.getsockname()[1]}"
-    console: Queue = Queue()
-    mount = MountControlIndi(
-        Queue(),
-        console,
-        _shared_state(),
-        None,
-        MountSettings(
-            enabled=True, model="LX200 OnStep", connection="wifi", address=address
+@pytest.mark.parametrize(
+    "fake, kind, custom",
+    [
+        ({"mount_type": onstep_fake.ALTAZ}, "ALTAZ", True),
+        ({"mount_type": onstep_fake.FORK}, "EQ_FORK", True),
+        ({"mount_type": onstep_fake.GEM, "version": "4.24s"}, "EQ_GEM", False),
+        # An old firmware has the type in its status only.
+        (
+            {"mount_type": onstep_fake.ALTAZ, "version": "4.24s", "gw": False},
+            "ALTAZ",
+            False,
         ),
-        indi_port=indi,
+    ],
+)
+def test_onstep_over_wifi(indi: int, fake: dict, kind: str, custom: bool) -> None:
+    """The driver connects to the address that PiFinder sets. It reports the
+    mount type before the end of the init, and refuses custom track rates for
+    an OnStep that is not OnStepX."""
+    onstep = onstep_fake.FakeOnStep(**fake)
+    settings = MountSettings(
+        enabled=True, model="LX200 OnStep", connection="wifi", address=onstep.address
     )
-    accepted: list[bytes] = []
-
-    def accept() -> None:
-        try:
-            conn, _addr = server.accept()
-        except OSError:
-            return
-        conn.settimeout(5)
-        try:
-            accepted.append(conn.recv(64))
-        except OSError:
-            accepted.append(b"")
-        conn.close()
-
-    thread = threading.Thread(target=accept, daemon=True)
-    thread.start()
+    mount = MountControlIndi(
+        Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
+    )
     try:
-        mount.init_mount()
-        thread.join(timeout=30)
-        assert accepted, "the driver did not connect to the WiFi address"
-        assert mount.device is None
-        assert mount.client.get_value(
-            model.device_name, "CONNECTION_MODE", "CONNECTION_TCP"
-        )
-        assert (
-            mount.client.get_value(model.device_name, "DEVICE_ADDRESS", "PORT")
-            == (address.split(":")[1])
-        )
+        assert mount.init_mount()
+        assert mount.mount_type() == kind
+        assert mount.set_track_rates(0.001, 0.0) is custom
+        assert mount._has_custom_tracking() is custom
+        rates = [c for c in onstep.commands if c.startswith("SXT")]
+        assert bool(rates) is custom
     finally:
-        server.close()
         mount.disconnect_mount()
         indi_drivers.stop_driver()
+        onstep.close()
 
 
 def test_reload_switches_model_and_turns_off(indi: int) -> None:
