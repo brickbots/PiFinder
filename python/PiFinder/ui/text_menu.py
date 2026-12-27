@@ -51,6 +51,9 @@ class UITextMenu(UIModule):
             right=MarkingMenuOption(),
         )
 
+        # What the first line of a multi menu does: "Select All" or "Select
+        # None". The text of the line depends on the language.
+        self._first_line_selects_all = False
         self._selected_values = []
         if self.item_definition.get("value_callback"):
             self._selected_values = self.item_definition.get("value_callback")(self)
@@ -325,7 +328,8 @@ class UITextMenu(UIModule):
                         return
 
             else:
-                if selected_item == "Select All":
+                on_first_line = self._current_item_index == 0
+                if on_first_line and self._first_line_selects_all:
                     # Only select items with a value key which represent
                     # configuration values
                     for item in self._menu_items[1:]:
@@ -335,9 +339,10 @@ class UITextMenu(UIModule):
 
                     # Uniqify selected values
                     self._selected_values = list(set(self._selected_values))
-                    self._menu_items[0] = "Select None"
+                    self._menu_items[0] = _("Select None")
+                    self._first_line_selects_all = False
 
-                elif selected_item == "Select None":
+                elif on_first_line:
                     # We need to be selective here and ONLY remove
                     # items that are in THIS list/menu as this maybe
                     # a mulit-level selector like Catalogs
@@ -351,6 +356,7 @@ class UITextMenu(UIModule):
                     self._menu_items[0] = _(
                         "Select All"
                     )  # TRANSLATORS: catalog filter select all catalogs
+                    self._first_line_selects_all = True
 
                 elif (
                     self.get_item(selected_item).get("value", "--")
