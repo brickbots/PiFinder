@@ -8765,6 +8765,16 @@ msgstr "校正已停止：无解析"
 msgid "Refine stopped: {distance} off target"
 msgstr "校正已停止：偏离目标 {distance}"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to top"
+msgstr "再按：到开头"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/list_wrap.py
+msgid "Again: to end"
+msgstr "再按：到末尾"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

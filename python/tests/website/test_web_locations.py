@@ -442,7 +442,7 @@ def test_locations_add_remote(driver):
     # before the API validation call (needed especially in Firefox).
     press_keys_and_validate(
         driver,
-        "ZLZLWUUUUUUURDDDW",
+        "ZLZLW^RDDDW",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "Start",
