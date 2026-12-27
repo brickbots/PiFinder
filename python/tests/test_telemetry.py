@@ -109,6 +109,7 @@ def _make_cfg(
     mount_type="Alt/Az",
     telemetry_sections=None,
     telemetry_max_session_mb=0,
+    solver_full_frame=None,
 ):
     cfg = MagicMock()
     sections = list(_ALL_SECTIONS if telemetry_sections is None else telemetry_sections)
@@ -120,6 +121,7 @@ def _make_cfg(
             "mount_type": mount_type,
             "telemetry_sections": sections,
             "telemetry_max_session_mb": telemetry_max_session_mb,
+            "solver_full_frame": solver_full_frame,
         }.get(key)
 
     cfg.get_option = get_option
@@ -664,6 +666,34 @@ class TestTelemetryRecorder:
                 assert line["lsa"] == 1000.4
                 assert line["lss"] == 1000.5
                 assert line["src"] == "CAM"
+            finally:
+                rec.stop()
+
+    @pytest.mark.parametrize("full_frame", [True, False])
+    def test_solve_records_the_frame_it_used(self, tmp_path, full_frame):
+        solve = _make_successful_solve()
+        solve.diagnostics = SolveDiagnostics(
+            Matches=40,
+            RMSE=0.5,
+            FOV=10.2,
+            T_solve=12.5,
+            T_extract=30.0,
+            Centroids=55,
+            FullFrame=full_frame,
+        )
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
+            rec = TelemetryRecorder()
+            rec.start(_make_cfg(solver_full_frame=True), _make_shared_state())
+            try:
+                rec.record_solve(solve)
+                header, line = (json.loads(entry) for entry in rec._buffer)
+                assert header["cfg"]["solver_full_frame"] is True
+                assert line["full"] is full_frame
+                assert line["matches"] == 40
+                assert line["stars"] == 55
+                assert line["fov"] == 10.2
+                assert line["ms_extract"] == 30.0
+                assert line["ms_solve"] == 12.5
             finally:
                 rec.stop()
 
