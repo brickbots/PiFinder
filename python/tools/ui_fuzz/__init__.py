@@ -11,9 +11,7 @@ Run it from ``python/``:
     python -m tools.ui_fuzz --minutes 10
 
 ``tests/test_ui_fuzz.py`` runs a short, seeded campaign in CI.
+
+This file imports nothing: the command line must set an empty home folder
+(empty_home.py) before the first import of PiFinder.
 """
-
-from tools.ui_fuzz.fuzzer import Finding, Fuzzer, FuzzStats, TestCase
-from tools.ui_fuzz.harness import KEYS, UIHarness
-
-__all__ = ["Finding", "FuzzStats", "Fuzzer", "KEYS", "TestCase", "UIHarness"]
