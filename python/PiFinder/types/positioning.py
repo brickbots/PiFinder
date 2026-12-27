@@ -264,6 +264,9 @@ class SolveDiagnostics:
     T_extract: Optional[float] = None
     Centroids: int = 0
     FullFrame: Optional[bool] = None
+    # The ``solver_choice`` that ran, and the last detection threshold it tried.
+    Solver: Optional[str] = None
+    Sigma: Optional[int] = None
 
 
 @dataclass
@@ -613,7 +616,15 @@ class ReloadSqmCalibration:
     pass
 
 
-SolverCommand = Union[AlignOnRaDec, AlignCancel, ReloadSqmCalibration]
+@dataclass
+class SelectSolver:
+    """Use another plate solver from the next frame. ``name`` is a value of
+    the ``solver_choice`` option."""
+
+    name: str
+
+
+SolverCommand = Union[AlignOnRaDec, AlignCancel, ReloadSqmCalibration, SelectSolver]
 """Anything that can travel on ``align_command_queue`` (note the queue
 also carries non-alignment commands today, hence the broader name)."""
 
@@ -658,6 +669,7 @@ __all__ = [
     "PointingEstimate",
     "PointingMatrix",
     "ReloadSqmCalibration",
+    "SelectSolver",
     "SolveDiagnostics",
     "SolveResult",
     "SolveSource",

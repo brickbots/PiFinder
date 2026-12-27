@@ -24,6 +24,7 @@ from multiprocessing import shared_memory
 from typing import Dict, Optional, Tuple
 import grpc
 
+from PiFinder import config
 from PiFinder import state_utils
 from PiFinder.solve_geometry import (
     DISPLAY_FRAME_SIZE,
@@ -33,6 +34,7 @@ from PiFinder.solve_geometry import (
 )
 from PiFinder import utils
 from PiFinder import timez
+from PiFinder.solver_choice import SolverSelector
 from PiFinder.optics import OpticalTrainResolver
 from PiFinder.sqm import SQM as SQMCalculator
 
@@ -54,6 +56,7 @@ from PiFinder.types.positioning import (
     FailedSolve,
     Pointing,
     ReloadSqmCalibration,
+    SelectSolver,
     SolveDiagnostics,
     SuccessfulSolve,
 )
@@ -220,6 +223,10 @@ class SolveFrames:
         # Keyed by (full_frame, train_known).
         self._calibrations: Dict[Tuple[bool, bool], OpticalCalibration] = {}
         self._train = None
+
+    def discard_calibrations(self) -> None:
+        """Measure again: two solvers do not fit the same FOV and distortion."""
+        self._calibrations.clear()
 
     def select(
         self, shared_state, metadata: dict, train, train_known: bool
@@ -998,6 +1005,8 @@ def _build_successful_solve(
     last_solve_success: float,
     centroid_count: int = 0,
     full_frame: Optional[bool] = None,
+    solver_name: Optional[str] = None,
+    sigma: Optional[int] = None,
 ) -> SuccessfulSolve:
     """Fold a successful tetra3 ``solution`` dict into a
     :class:`SuccessfulSolve` message.
@@ -1037,6 +1046,8 @@ def _build_successful_solve(
             T_extract=solution.get("T_extract"),
             Centroids=centroid_count,
             FullFrame=full_frame,
+            Solver=solver_name,
+            Sigma=sigma,
         ),
         alignment=AlignmentResult(
             x_target=solution.get("x_target"),
@@ -1052,8 +1063,11 @@ def _build_failed_solve(
     last_solve_attempt: float,
     last_solve_success,
     t_extract_ms: float,
+    t_solve_ms: Optional[float] = None,
     centroid_count: int = 0,
     full_frame: Optional[bool] = None,
+    solver_name: Optional[str] = None,
+    sigma: Optional[int] = None,
 ) -> FailedSolve:
     """Build a :class:`FailedSolve` message for an attempt that produced
     no pointing. The integrator's long-lived estimate preserves the
@@ -1064,10 +1078,52 @@ def _build_failed_solve(
         diagnostics=SolveDiagnostics(
             Matches=0,
             T_extract=t_extract_ms,
+            T_solve=t_solve_ms,
             Centroids=centroid_count,
             FullFrame=full_frame,
+            Solver=solver_name,
+            Sigma=sigma,
         ),
     )
+
+
+def _detect_stars(cedar_detect, image, sigma: int):
+    """The stars in ``image`` as ``(y, x)``, brightest first."""
+    if cedar_detect is not None:
+        try:
+            return cedar_detect.extract_centroids(
+                image, sigma=sigma, max_size=10, use_binned=True
+            )
+        except CedarConnectionError as e:
+            logger.warning(f"Cedar connection failed: {e}, falling back to tetra3")
+    return tetra3.get_centroids_from_image(image)
+
+
+def _detect_and_solve(detect, solvers: SolverSelector, size, **solver_args):
+    """Detect and solve at each threshold of the choice, until one solves.
+
+    Returns the solution (empty when no stars were found), the stars and the
+    threshold of the last attempt, and the total detection time in ms. The
+    solution's ``T_solve`` is the total of all attempts.
+    """
+    solution: dict = {}
+    centroids: list = []
+    t_extract = 0.0
+    t_solve = 0.0
+    for sigma in solvers.choice.sigmas:
+        t0 = precision_timestamp()
+        found = detect(sigma)
+        t_extract += (precision_timestamp() - t0) * 1000
+        if len(found) == len(centroids):
+            # No new stars, so a new solve gives the same result.
+            continue
+        centroids = found
+        solution = solvers.solve(centroids, size, **solver_args)
+        t_solve += solution.get("T_solve") or 0
+        solution["T_solve"] = t_solve
+        if solution.get("RA") is not None:
+            break
+    return solution, centroids, t_extract, sigma
 
 
 def solver(
@@ -1086,6 +1142,7 @@ def solver(
     MultiprocLogging.configurer(log_queue)
     logger.debug("Starting Solver")
     t3 = tetra3.Tetra3("default_database")
+    solvers = SolverSelector(t3, config.Config().get_option("solver_choice"))
     align_ra = 0
     align_dec = 0
     last_solve_attempt: float = 0.0
@@ -1170,6 +1227,9 @@ def solver(
                         sqm_airglow = None
                         sqm_radiometer.reset()
                         last_stellar_diagnostic = 0.0
+                    elif isinstance(command, SelectSolver):
+                        solvers.select(command.name)
+                        solve_frames.discard_calibrations()
                     else:
                         logger.warning(
                             "Unknown solver command (type=%s): %r",
@@ -1299,29 +1359,44 @@ def solver(
                     # actual image so the integrator can dedupe.
                     last_solve_attempt = last_image_metadata["exposure_end"]
 
-                    t0 = precision_timestamp()
-                    if cedar_detect is not None:
-                        # Try Cedar first
-                        try:
-                            centroids = cedar_detect.extract_centroids(
-                                np_image, sigma=8, max_size=10, use_binned=True
-                            )
-                        except CedarConnectionError as e:
-                            logger.warning(
-                                f"Cedar connection failed: {e}, falling back to tetra3"
-                            )
-                            centroids = tetra3.get_centroids_from_image(np_image)
-                    else:
-                        # Cedar not available, use tetra3
-                        centroids = tetra3.get_centroids_from_image(np_image)
-                    t_extract = (precision_timestamp() - t0) * 1000
+                    _solver_args = {}
+                    if align_ra != 0 and align_dec != 0:
+                        _solver_args["target_sky_coord"] = [[align_ra, align_dec]]
+
+                    # The FOV gate is derived from the optical train, not
+                    # tuned: tetra3 prunes candidates by implied field of
+                    # view before verification and rejects survivors after
+                    # fitting, so this window has to describe the actual
+                    # hardware or nothing solves. See docs/adr/0027.
+                    #
+                    # The train states the *display* frame's field; the
+                    # solve frame is wider, so `calibration` holds the
+                    # gate already projected onto it, and tightens it once
+                    # a solve has measured the field for real.
+                    #
+                    # Under an **unknown optical train** there is nothing
+                    # to derive it from -- the frames came through some
+                    # other optics -- so `calibration` gates nothing at
+                    # all rather than gating wrongly. Omitting costs the
+                    # upper bound that rejects confident mis-solves, which
+                    # is a trade only defensible because nothing is being
+                    # pointed at the sky. See the third-rung amendment to
+                    # 0029.
+                    solution, centroids, t_extract, sigma = _detect_and_solve(
+                        lambda sigma: _detect_stars(cedar_detect, np_image, sigma),
+                        solvers,
+                        geometry.solve_size,
+                        target_pixel=geometry.display_to_solve(
+                            shared_state.target_pixel()
+                        ),
+                        **calibration.solver_args(),
+                        **_solver_args,
+                    )
 
                     logger.debug(
                         "File %s, extracted %d centroids in %.2fms"
                         % ("camera", len(centroids), t_extract)
                     )
-
-                    solution: dict = {}
 
                     if len(centroids) == 0:
                         if log_no_stars_found:
@@ -1329,41 +1404,6 @@ def solver(
                             log_no_stars_found = False
                     else:
                         log_no_stars_found = True
-                        _solver_args = {}
-                        if align_ra != 0 and align_dec != 0:
-                            _solver_args["target_sky_coord"] = [[align_ra, align_dec]]
-
-                        # The FOV gate is derived from the optical train, not
-                        # tuned: tetra3 prunes candidates by implied field of
-                        # view before verification and rejects survivors after
-                        # fitting, so this window has to describe the actual
-                        # hardware or nothing solves. See docs/adr/0027.
-                        #
-                        # The train states the *display* frame's field; the
-                        # solve frame is wider, so `calibration` holds the
-                        # gate already projected onto it, and tightens it once
-                        # a solve has measured the field for real.
-                        #
-                        # Under an **unknown optical train** there is nothing
-                        # to derive it from -- the frames came through some
-                        # other optics -- so `calibration` gates nothing at
-                        # all rather than gating wrongly. Omitting costs the
-                        # upper bound that rejects confident mis-solves, which
-                        # is a trade only defensible because nothing is being
-                        # pointed at the sky. See the third-rung amendment to
-                        # 0029.
-                        solution = t3.solve_from_centroids(
-                            centroids,
-                            geometry.solve_size,
-                            match_max_error=0.005,
-                            return_matches=True,  # Required for SQM calculation
-                            target_pixel=geometry.display_to_solve(
-                                shared_state.target_pixel()
-                            ),
-                            solve_timeout=1000,
-                            **calibration.solver_args(),
-                            **_solver_args,
-                        )
                         if solution.get("RA") is not None:
                             calibration.record_success(solution)
                         else:
@@ -1433,6 +1473,8 @@ def solver(
                             last_solve_success=last_solve_success,
                             centroid_count=len(centroids),
                             full_frame=geometry.full_frame,
+                            solver_name=solvers.name,
+                            sigma=sigma,
                         )
                         solution.pop("matched_catID", None)
 
@@ -1493,8 +1535,11 @@ def solver(
                                 last_solve_attempt=last_solve_attempt,
                                 last_solve_success=last_solve_success,
                                 t_extract_ms=t_extract,
+                                t_solve_ms=solution.get("T_solve"),
                                 centroid_count=len(centroids),
                                 full_frame=geometry.full_frame,
+                                solver_name=solvers.name,
+                                sigma=sigma,
                             )
                         )
                 except Exception as e:
