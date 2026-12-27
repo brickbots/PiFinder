@@ -485,13 +485,20 @@ def learner_of(
 ) -> ModelLearner:
     """The learner after a build: a new setup of a mount whose other terms
     are known, with these points. The points of a build are better than the
-    first points of the setup before it, so those do not count."""
+    first points of the setup before it, so those do not count.
+
+    With wrong known terms, a point can look like a moved mount, and the
+    learner drops the points before it. A learner without the known terms then
+    keeps more points, and it is the result."""
     learner = known.copy()
     learner.forget_early()
     learner.new_setup()
+    fresh = ModelLearner(known.altaz, known.lat, known._noise_deg)
+    fresh.kind, fresh.driver_altaz = known.kind, known.driver_altaz
     for point in points:
         learner.learn(point, now)
-    return learner
+        fresh.learn(point, now)
+    return fresh if fresh.points > learner.points else learner
 
 
 class ModelStore:
