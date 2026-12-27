@@ -171,6 +171,9 @@ class UIModule:
     # process shows messages, so a class attribute replaces a shared-state
     # read on every frame.
     message_until = 0.0
+    # True while an arrow key is held down. The key dispatcher sets it, for
+    # all screens.
+    arrow_held = False
     # The shared state for the current frame. The main loop reads it once
     # per frame (StateReader.read); screens read state from here and write
     # it through self.shared_state setters.
@@ -383,6 +386,12 @@ class UIModule:
 
         UIModule.message_until = timeout + time.monotonic()
         self.ui_state.set_message_timeout(UIModule.message_until)
+
+    def clear_message(self) -> None:
+        """End the message popup, so that the next frame shows."""
+        if time.time() < UIModule.message_until:
+            UIModule.message_until = 0.0
+            self.ui_state.set_message_timeout(0)
 
     def _battery_icon(self, battery) -> str:
         """Pick the title-bar battery glyph for a ``BatteryState``.

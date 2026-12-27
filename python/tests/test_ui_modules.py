@@ -164,6 +164,7 @@ _COVERAGE_SKIP: dict[str, str] = {
         "Base class without an update(). Its subclasses UIWiFiConnect and "
         "UIWebLogin are in the menu tree."
     ),
+    "ListWrap": "The base class of the menus and the object page, not a screen.",
 }
 
 # Bound on the auto-sweep so a handler that keeps pushing modules

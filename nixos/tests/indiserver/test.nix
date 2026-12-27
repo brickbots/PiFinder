@@ -26,7 +26,8 @@
 #   nix build -L .#checks.x86_64-linux.indiserver
 { pkgs, ... }:
 let
-  # The fake PiFinder device: it defines DRIVER_INFO on every connection.
+  # The fake PiFinder device: it defines DRIVER_INFO for each getProperties, as
+  # PiFinder does. indiserver keeps no properties for a client that comes later.
   deviceXml = pkgs.writeText "pifinder-device.xml" ''
     <defTextVector device="PiFinder" name="DRIVER_INFO" label="Driver Info" group="General Info" state="Idle" perm="ro" timeout="60">
       <defText name="DRIVER_NAME" label="Name">PiFinder</defText>
@@ -43,9 +44,16 @@ let
     print(*PortSearch().find())
     '
   '';
+  answerDevice = pkgs.writeShellScript "answer-pifinder-device" ''
+    while read -r line; do
+      case "$line" in
+        *getProperties*) ${pkgs.coreutils}/bin/cat ${deviceXml} ;;
+      esac
+    done
+  '';
   fakeDevice = pkgs.writeShellScript "fake-pifinder-device" ''
     exec ${pkgs.socat}/bin/socat UNIX-LISTEN:/run/pifinder/indi.sock,fork,unlink-early \
-      SYSTEM:"${pkgs.coreutils}/bin/cat ${deviceXml}; ${pkgs.coreutils}/bin/sleep 600"
+      EXEC:${answerDevice}
   '';
   # A driver that writes the site and a slew to the journal.
   siteDriver = pkgs.writeShellScript "indi_site_driver" ''
@@ -152,6 +160,8 @@ in
         "indi_getprop -t 2 -p 7624 'PiFinder.DRIVER_INFO.DRIVER_INTERFACE' | grep =1",
         timeout=30,
     )
+    # A client that comes later sees it too.
+    machine.succeed("indi_getprop -t 2 -p 7624 'PiFinder.DRIVER_INFO.*' | grep =1")
     machine.fail("indi_getprop -t 2 -p 7624 'Telescope Simulator.CONNECTION.*'")
 
     # A PiFinder restart: the relay connects to the new device.

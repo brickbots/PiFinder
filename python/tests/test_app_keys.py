@@ -19,12 +19,14 @@ from PiFinder.app.handlers.keys import (
     Screenshot,
 )
 from PiFinder.keyboard_interface import KeyboardInterface as K
+from PiFinder.ui.base import UIModule
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
 def rig(monkeypatch):
+    monkeypatch.setattr(UIModule, "arrow_held", False)
     beeps: list = []
     monkeypatch.setattr(
         keys_module.sound, "request", lambda q, earcon: beeps.append((q, earcon))
@@ -224,3 +226,24 @@ def test_the_screenshot_key(caplog):
     menu.screengrab.assert_called_once_with()
     console.write.assert_called_once_with("Screenshot saved")
     assert "Screenshot saved" in caplog.text
+
+
+def test_a_held_arrow_is_known_to_the_screens(rig):
+    press(rig, K.HOLD_DOWN)
+    assert UIModule.arrow_held
+    press(rig, K.DOWN)  # a repeat
+    assert UIModule.arrow_held
+    press(rig, K.DOWN, K.HOLD_END)  # the release
+    assert not UIModule.arrow_held
+
+
+def test_a_held_arrow_that_wakes_the_screen_is_known(rig):
+    rig.power_manager.register_activity.return_value = True
+    press(rig, K.HOLD_DOWN)
+    rig.menu.arrow_hold.assert_not_called()
+    assert UIModule.arrow_held
+
+
+def test_a_hold_replaced_by_a_later_key_is_known(rig):
+    press(rig, K.HOLD_DOWN, K.DOWN)
+    assert UIModule.arrow_held
