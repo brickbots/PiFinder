@@ -12,7 +12,7 @@ A telemetry recording is on the SD card of the PiFinder. A developer must copy e
 - **There is no encryption and no certificate.** The computer is on the same network, or on a VPN. A certificate is work for each user.
 - **rsyslog runs only during a recording that goes to a server.** PiFinder starts and stops the systemd service. At a shutdown, systemd stops PiFinder first and rsyslog after it, with a limit of 5 seconds.
 - **Images go in parts of 30 kB, as text lines, to `images.jsonl` of the session.** rsyslog has a separate queue for them, so they do not delay the other lines. `python -m PiFinder.telemetry_remote <session directory>` makes PNG files of them. The camera process writes an image to `/tmp`, which is in memory, when nothing goes to the card.
-- **The location file is not sent.** The sky position and the time in a recording still show roughly where the PiFinder is.
+- **The location file is not sent.** The sky position and the time in a recording still show roughly where the PiFinder is. The altitude and azimuth of a target are not in the recording, because they show it exactly.
 
 ## Considered options
 
