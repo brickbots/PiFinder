@@ -440,7 +440,7 @@ def _point_model(info=None, choice=MODEL_PIFINDER, build=None):
     sections = report_sections(
         _status(build=build), info or MountInfo(), settings, None, utc, None, NOW
     )
-    name = "PiFinder model" if choice == MODEL_PIFINDER else "Mount model"
+    name = "PiFinder model" if choice == MODEL_PIFINDER else "OnStep model"
     section = next(s for s in sections if s.header == name)
     return section.summary, dict(section.rows)
 

@@ -206,7 +206,7 @@ def model_name(choice: str) -> str:
     if choice == MODEL_PIFINDER:
         return _("PiFinder model")
     if choice == MODEL_MOUNT:
-        return _("Mount model")
+        return _("OnStep model")
     return _("Point model")
 
 
@@ -304,7 +304,7 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
             _("Point model"),
             {
                 MODEL_PIFINDER: "PiFinder",
-                MODEL_MOUNT: _("Mount"),
+                MODEL_MOUNT: "OnStep",
             }.get(settings.pointing_model, _("Off")),
         ),
     ]

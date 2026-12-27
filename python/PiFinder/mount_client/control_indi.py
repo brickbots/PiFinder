@@ -1471,7 +1471,7 @@ class MountControlIndi(MountControlBase):
             most=total,
         )
         if total < MOUNT_MODEL_MIN_POINTS or not adapter.start(total):
-            logger.warning("Mount model: %d points", total)
+            logger.warning("OnStep model: %d points", total)
             return self._build_fault(_("Mount did not start"))
         if not (
             yield from self._wait_step(
@@ -1489,7 +1489,7 @@ class MountControlIndi(MountControlBase):
                 return self._build_fault(_("Mount refused point"))
             measured += 1
             last_place = solve
-        logger.info("Mount model: %d points measured of %d", measured, total)
+        logger.info("OnStep model: %d points measured of %d", measured, total)
         if measured < MOUNT_MODEL_MIN_POINTS or last_place is None:
             # The alignment stays open: with its last points, the mount would
             # calculate a wrong model. See _check_alignment.
@@ -1513,7 +1513,7 @@ class MountControlIndi(MountControlBase):
 
     def _build_fault(self, reason: str) -> bool:
         """Keep the reason of a failed build for the status. Return False."""
-        logger.warning("Mount model: %s", reason)
+        logger.warning("OnStep model: %s", reason)
         self._build_reason = reason
         return False
 
@@ -1540,7 +1540,7 @@ class MountControlIndi(MountControlBase):
             lambda: adapter.accepted(total) == points + 1, MODEL_REPLY_TIMEOUT_S
         )
         if not accepted:
-            logger.warning("Mount model: the mount refused point %d", points + 1)
+            logger.warning("OnStep model: the mount refused point %d", points + 1)
         return accepted
 
     def _store_mount_model(self) -> None:
@@ -1552,7 +1552,7 @@ class MountControlIndi(MountControlBase):
         adapter = mount_model.find_adapter(self.client, self.device)
         if adapter is not None and adapter.store():
             self._model_stored = True
-            logger.info("Mount model: written to the memory of the mount")
+            logger.info("OnStep model: written to the memory of the mount")
 
     def can_set_tracking(self) -> bool:
         return self._has("TELESCOPE_TRACK_STATE")
