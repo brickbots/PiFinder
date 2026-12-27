@@ -7947,6 +7947,16 @@ msgstr "Nochmal: Anfang"
 msgid "Again: to end"
 msgstr "Nochmal: Ende"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "4 GB"
+msgstr "4 GB"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "8 GB"
+msgstr "8 GB"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 
@@ -8194,3 +8204,4 @@ msgstr "Nochmal: Ende"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Network Setup"
 #~ msgstr "Netzwerk-Setup"
+
