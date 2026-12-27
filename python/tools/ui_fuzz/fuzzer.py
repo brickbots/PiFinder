@@ -19,7 +19,14 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Callable, Optional, Protocol, Sequence
 
-from tools.ui_fuzz.harness import DIGITS, EVENTS, INPUTS, Failure, RunResult
+from tools.ui_fuzz.harness import (
+    DIGITS,
+    EVENTS,
+    HOLD_DIRECTIONS,
+    INPUTS,
+    Failure,
+    RunResult,
+)
 
 # How often each key is drawn. Navigation keys come most often; the digits
 # share a small weight, as in the old random key scripts.
@@ -38,8 +45,11 @@ KEY_WEIGHTS = {
     "LNG_RIGHT": 3,
     "LNG_SQUARE": 4,
     "POWER_BTN": 1,
+    **{hold: 1 for hold in HOLD_DIRECTIONS},
+    "HOLD_END": 3,
     # An event is rare next to a key press.
     **{event: 0.5 for event in EVENTS},
+    "@WAIT": 2,
 }
 assert set(KEY_WEIGHTS) == set(INPUTS)
 # A key that found nothing on a screen in many tries keeps this part of
@@ -92,7 +102,19 @@ SCREEN_PHRASES = {
         ["SQUARE", "SQUARE", *["UP"] * 22, "0", "UP", "UP", "SQUARE"],
     ],
 }
-PHRASES = ENTRY_PHRASES + [p for group in SCREEN_PHRASES.values() for p in group]
+# The ends of a list. A held arrow goes to an end and stops there. After the
+# release, the next press goes to the other end. The presses after that show
+# the hint, wait until it is gone, show it again, and go back around.
+LIST_PHRASES = [
+    [key, f"HOLD_{key}", *[key] * 12, "HOLD_END", key]
+    + [back, "@WAIT", back, back, "RIGHT"]
+    for key, back in (("UP", "DOWN"), ("DOWN", "UP"))
+]
+PHRASES = (
+    ENTRY_PHRASES
+    + LIST_PHRASES
+    + [p for group in SCREEN_PHRASES.values() for p in group]
+)
 # Pressed on each screen the walk finds, as tests/test_ui_modules.py does:
 # every digit, then the other keys, SQUARE once per display mode, LEFT last.
 SCREEN_SWEEP = [
@@ -143,6 +165,7 @@ EVENT_SWEEP = [
     "@MOUNT_DONE",
     "@MOUNT_LOST",
     "UP",
+    "@WAIT",
     "@PUSH_OBJECT",
 ]
 assert set(EVENTS) <= set(EVENT_SWEEP)
@@ -351,7 +374,8 @@ class Fuzzer:
         on from it. A screen is new by its own name, not by the screens
         below it (the shutdown menu opens from every screen), and an open
         marking menu or help page is not a screen. Then each seed screen
-        gets the keys of SCREEN_SWEEP, SQUARE_FIRST_SWEEP and EVENT_SWEEP.
+        gets the keys of SCREEN_SWEEP, SQUARE_FIRST_SWEEP, EVENT_SWEEP and
+        LIST_PHRASES.
         The walk stops at ``deadline`` (time.monotonic()).
 
         With ``shard`` (index, count), the items of the menus one level
@@ -405,6 +429,8 @@ class Fuzzer:
             self.execute(TestCase(case.keys + SCREEN_SWEEP, case.warm))
             self.execute(TestCase(case.keys + SQUARE_FIRST_SWEEP, case.warm))
             self.execute(TestCase(case.keys + EVENT_SWEEP, case.warm))
+            for phrase in LIST_PHRASES:
+                self.execute(TestCase(case.keys + phrase, case.warm))
         self.log(f"menu seeds: {len(screens)} screens, corpus {len(self.corpus)}")
 
     # ------------------------------------------------------------- mutation
