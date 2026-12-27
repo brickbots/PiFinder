@@ -116,6 +116,9 @@ _FIT_ROUNDS = 12
 _CHECK_POINTS = 5
 _WRONG_COST = 100.0
 _WRONG_RATIO = 4.0
+# With this many points, the model knows the mount: a point that does not fit is
+# wrong, or the mount moved.
+_KNOWN_POINTS = _CHECK_POINTS - 1
 # Two points after manual moves show the same change when their errors differ by
 # less than this part of the error, or by less than this angle.
 _SAME_PART = 0.25
@@ -153,6 +156,9 @@ class ModelLearner:
         self._expected: Optional[float] = None
         # A point after a manual move that does not fit the model, or None.
         self._waiting: Optional[Point] = None
+        # How far the mount moved (degrees), from the last point that showed it.
+        # The caller sets it to None again.
+        self.moved_deg: Optional[float] = None
 
     def copy(self) -> "ModelLearner":
         return copy.deepcopy(self)
@@ -205,11 +211,7 @@ class ModelLearner:
         not fit waits for the next point at another place. With the same error
         there, the mount moved, and the model learns from both. With another
         error, the first one goes."""
-        if (
-            self.points < _CHECK_POINTS - 1
-            or self.stale(now)
-            or not self._can_learn(point)
-        ):
+        if self.points < _KNOWN_POINTS or self.stale(now) or not self._can_learn(point):
             return False
         waiting = self._waiting
         off, distance = self._off(point, self._cov_at(now))
@@ -346,6 +348,8 @@ class ModelLearner:
             return False
         self._cov = cov
         if distance > _SURPRISE:
+            if self.points >= _KNOWN_POINTS:
+                self.moved_deg = self.model.residual_deg(point)
             self._moved(point)
         elif distance > _DOUBT and self._is_unusual(off):
             self._cov[_SETUP, _SETUP] += _DOUBT_SETUP_DEG**2

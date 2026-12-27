@@ -563,6 +563,16 @@ Point model
    happens when a clutch slipped.  The model does not learn when you push the
    telescope by hand.
 
+   When the model finds that the mount moved without a command, the screen shows
+   **Mount moved** with the angle on the sky, and **Check the clutches**.  A
+   clutch that slipped, a tripod that moved, a restart of the mount and a sync from
+   another app all give this message.  The PiFinder cannot tell which one it was.
+   After a goto the message comes at once.  After moves with the arrow keys, it comes
+   at the second place.  The model corrects itself, but tighten the clutches when
+   the message comes again.  There is no message below 0.5°, before the model has
+   four points, or at the first plate solve after a connect or after 12 hours.
+   The **Mount** status page shows the angle and the time of the last one.
+
    To build the model:
 
    #. Put the mount in its place for the night.  Do the polar alignment first.
@@ -635,8 +645,8 @@ Point model
      - the mount restarts or loses its power;
      - another app or the hand controller syncs the mount or does a star alignment.
 
-     You do not have to do anything.  The first two gotos can be far off.  The model
-     then corrects itself.  A new build does this faster.
+     The screen then shows **Mount moved** (see above).  The first two gotos can be
+     far off.  The model then corrects itself.  A new build does this faster.
    - You can move the mount with the arrow keys, with another app or with the hand
      controller.  This does not disturb the model.
    - **Align** in SkySafari does not sync the mount, when SkySafari is connected to

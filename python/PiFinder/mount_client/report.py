@@ -283,6 +283,9 @@ def _pointing_model(
             rows.append((_("Stored"), _("Yes") if mount.stored else _("Not yet")))
     if info.first_slew_deg is not None:
         rows.append((_("First slew"), format_distance(info.first_slew_deg)))
+    if info.moved_at is not None and info.moved_deg is not None:
+        rows.append((_("Mount moved"), format_distance(info.moved_deg)))
+        rows.append((_("Moved at"), _clock(info.moved_at, tz)))
     rows += _build_rows(build, tz)
     return Section(model_name(settings.pointing_model), summary, rows)
 

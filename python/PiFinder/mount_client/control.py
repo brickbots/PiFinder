@@ -394,6 +394,8 @@ FOLLOW_NUDGE_COMMANDS = ("manual_movement", "motion_start", "motion_stop")
 # Two solves in a row, or two mount positions, that are nearer than this
 # (degrees) show that the telescope stands still after a manual move.
 REST_DEG = 0.05
+# No warning when the mount moved by less than this angle.
+MOVED_WARN_DEG = 0.5
 # The follow reads the trusted time again after this many seconds.
 CLOCK_REFRESH_S = 30.0
 # A mount position report older than this has no known time.
@@ -888,6 +890,11 @@ class MountControlBase:
         self._build_ended = 0.0
         # MountInfo.first_slew_deg.
         self._first_slew_deg: Optional[float] = None
+        # MountInfo.moved_at and moved_deg, and True until the model has a point
+        # after the connect.
+        self._moved_at: Optional[float] = None
+        self._moved_deg: Optional[float] = None
+        self._first_point = True
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -1453,6 +1460,7 @@ class MountControlBase:
             self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
         else:
             learner = self._usable_learner(frame)
+            learner.moved_deg = None
             if manual and not learner.accept_manual(point, dt.timestamp()):
                 logger.info("Pointing model: no point from this manual move")
                 self.events.add("point_refused")
@@ -1462,6 +1470,7 @@ class MountControlBase:
                 self._kinds.clear()
             if learner.learn(point, dt.timestamp()):
                 self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
+                self._warn_mount_moved(learner.moved_deg)
                 measured = self._measured_learner(learner)
                 if measured is not learner:
                     self._learner = learner = measured
@@ -1480,6 +1489,22 @@ class MountControlBase:
             self._model_shift = model.shift_at(point)
             if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
                 self._sync_zero_points(model, frame, point)
+
+    def _warn_mount_moved(self, moved_deg: Optional[float]) -> None:
+        """Tell the user when a point shows that the mount moved by this
+        angle. The first point after a connect gives no warning, because the
+        zero points of a mount change with a restart."""
+        first, self._first_point = self._first_point, False
+        if moved_deg is None or first or moved_deg < MOVED_WARN_DEG:
+            return
+        self._moved_at, self._moved_deg = time.time(), moved_deg
+        self.events.add("mount_moved", deg=moved_deg)
+        # TRANSLATORS: two lines, at most 18 characters each (128 px).
+        # {angle} is for example 5.2°.
+        text = _("Mount moved {angle}\nCheck the clutches").format(
+            angle=format_distance(moved_deg)
+        )
+        self.console_queue.put(["WARNING", text])
 
     def _drop_sync_points(self) -> None:
         """Delete the old sync points of the mount before PiFinder makes its
@@ -1622,6 +1647,8 @@ class MountControlBase:
 
     def _load_model(self) -> None:
         """Use the stored model of this mount after a connect."""
+        self._first_point = True
+        self._moved_at = self._moved_deg = None
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
         self._zeros_after_sync = None
@@ -3015,6 +3042,8 @@ class MountControlBase:
             pointing_model=model,
             model_state=self.model_state(),
             first_slew_deg=self._first_slew_deg,
+            moved_at=self._moved_at,
+            moved_deg=self._moved_deg,
             mount_type_measured=bool(self.measured_kind()),
             tfov_deg=self.tfov_deg,
         )

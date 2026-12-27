@@ -3,6 +3,7 @@ model, and the setting. The mount here has a tilt and a cone error."""
 
 import datetime
 import json
+import math
 import time
 from dataclasses import replace
 from pathlib import Path
@@ -19,6 +20,7 @@ from PiFinder.types.mount import (
     BUILD_RUNNING,
     BUILD_STOPPED,
     ModelBuild,
+    format_distance,
 )
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import learning_model as lm
@@ -1350,6 +1352,90 @@ def test_a_push_after_a_manual_move_does_not_change_the_model():
     assert mount._learner.model == model
     events = mount.shared_state.set_mount_events.call_args.args[0]
     assert [event["k"] for event in events[-2:]] == ["point", "point_refused"]
+
+
+def _known_mount():
+    """A build, and the first point after the connect."""
+    mount = _built()
+    _goto_and_solve(mount, 20.0, 40.0)
+    return mount
+
+
+def _slip(mount, angle=5.2) -> None:
+    """A clutch slips: the azimuth motor position does not change."""
+    mount.truth = mount.truth.shifted((angle, 0.0))
+
+
+def test_a_goto_after_a_slip_gives_one_warning():
+    """The angle is on the sky: 5.2° of azimuth at an altitude of 40°. The
+    goto takes a solve before it starts, and this one shows the slip."""
+    mount = _known_mount()
+    on_sky = pytest.approx(5.2 * math.cos(math.radians(40.0)), abs=0.1)
+    assert mount.mount_info().moved_at is None
+    _slip(mount)
+    _goto_and_solve(mount, 100.0, 50.0)
+    angle = format_distance(mount.mount_info().moved_deg)
+    assert _warnings(mount) == [f"Mount moved {angle}\nCheck the clutches"]
+    assert mount.mount_info().moved_deg == on_sky
+    assert mount.mount_info().moved_at is not None
+    events = mount.shared_state.set_mount_events.call_args.args[0]
+    assert [e["deg"] for e in events if e["k"] == "mount_moved"] == [on_sky]
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert len(_warnings(mount)) == 1
+
+
+def test_arrow_moves_after_a_slip_give_a_warning_at_the_second_place():
+    mount = _known_mount()
+    _slip(mount)
+    _arrow_to(mount, 100.0, 40.0)
+    _ticks(mount)
+    assert _warnings(mount) == []
+    _arrow_to(mount, 160.0, 50.0)
+    _ticks(mount)
+    assert len(_warnings(mount)) == 1
+    _arrow_to(mount, 220.0, 45.0)
+    _ticks(mount)
+    assert len(_warnings(mount)) == 1
+
+
+@pytest.mark.parametrize("angle", (0.0, 0.4))
+def test_a_small_change_gives_no_warning(angle):
+    mount = _known_mount()
+    _slip(mount, angle)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_the_first_point_after_a_connect_gives_no_warning():
+    mount = _known_mount()
+    mount._load_model()
+    _slip(mount, 40.0)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_the_first_goto_of_a_new_night_gives_no_warning():
+    mount = _known_mount()
+    now = mount.shared_state.datetime()
+    mount.shared_state.datetime.return_value = now + datetime.timedelta(hours=20)
+    _slip(mount, 40.0)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_a_new_mount_and_a_build_give_no_warning():
+    mount = FakeMount()
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    _slip(mount)
+    _build(mount)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
 
 
 def test_a_moving_sky_teaches_nothing():

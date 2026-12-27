@@ -11,7 +11,7 @@ import pytest
 from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client.indi_client import IndiProperty
 from PiFinder.mount_client.learning_model import ModelLearner
-from PiFinder.mount_client.report import format_duration, report_sections
+from PiFinder.mount_client.report import _clock, format_duration, report_sections
 from PiFinder.mount_client.settings import (
     MIN_ALT_OFF,
     MODEL_MOUNT,
@@ -468,6 +468,14 @@ def test_the_last_point_of_the_pifinder_model():
     assert rows["Expected"] == "6'"
     assert rows["Tracking"] == '+0.30"/s'
     assert rows["First slew"] == "15'"
+    assert "Mount moved" not in rows
+
+
+def test_a_moved_mount_shows_the_angle_and_the_time():
+    info = MountInfo(model_state=MODEL_READY, moved_at=NOW, moved_deg=5.23)
+    _summary, rows = _point_model(info)
+    assert rows["Mount moved"] == "5.2°"
+    assert rows["Moved at"] == _clock(NOW, None)
 
 
 def test_the_model_in_the_mount():

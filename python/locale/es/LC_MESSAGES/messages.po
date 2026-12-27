@@ -7528,6 +7528,28 @@ msgid "Last point"
 msgstr "Último punto"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:287
+msgid "Mount moved"
+msgstr "Montura movida"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/report.py:288
+msgid "Moved at"
+msgstr "Movida a las"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. {angle} is for example 5.2°.
+#: PiFinder/mount_client/control.py:1504
+#, python-brace-format
+msgid ""
+"Mount moved {angle}\n"
+"Check the clutches"
+msgstr ""
+"Montura movida {angle}\n"
+"Revise los frenos"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:295
 msgid "Not used"
 msgstr "Sin uso"
