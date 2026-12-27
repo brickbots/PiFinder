@@ -1178,7 +1178,8 @@ class UIHarness:
         result.states.add(self.ui_state())
         for step, key in enumerate(keys):
             screen = self.screen_kind()
-            place = _ListPlace.of(mm.stack[-1])
+            # In a marking menu an arrow picks an option, for example a sort.
+            place = None if mm.marking_menu_stack else _ListPlace.of(mm.stack[-1])
             failure = self._step(key, step)
             result.steps = step + 1
             if probe is not None:

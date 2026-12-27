@@ -10,7 +10,10 @@ Run from python/ (catalog paths are relative to it):
 """
 
 import logging
+import os
 import queue
+import subprocess
+import sys
 import time
 
 import pytest
@@ -537,6 +540,29 @@ def test_list_phrases_go_around_both_ways(harness):
 
 
 @pytest.mark.integration
+def test_a_sort_from_the_marking_menu_is_not_a_list_jump(harness):
+    keys = ["RIGHT", "RIGHT", "DOWN", "DOWN", "LNG_SQUARE", "LEFT", "UP"]
+    assert harness.run(keys, warm=False).failure is None
+
+
+@pytest.mark.unit
+def test_the_command_line_does_not_use_the_home_folder(tmp_path):
+    """The fuzzer presses the keys that save files."""
+    code = (
+        "import tools.ui_fuzz.__main__, PiFinder.utils as u, PiFinder.obslist as o;"
+        "print(u.data_dir); print(o.OBSLIST_DIR)"
+    )
+    env = {**os.environ, "HOME": str(tmp_path)}
+    done = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    assert "pifinder_fuzz_home_" in done.stdout
+    assert str(tmp_path) not in done.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.integration
 def test_the_hint_of_a_list_ends_with_the_wait_event(harness):
     harness.reset(warm=False)
     top = harness.menu_manager.stack[0]
@@ -569,7 +595,7 @@ def test_harness_reports_a_list_that_jumps(harness, monkeypatch, keys, jumps):
 
 @pytest.mark.integration
 def test_harness_walks_into_a_menu_and_back(harness):
-    result = harness.run(["RIGHT"], warm=False)
+    result = harness.run(["RIGHT"], warm=False, force_checks=True)
     assert result.failure is None
     assert len(result.states) == 2
     # The escape check brought the UI back to the top menu.

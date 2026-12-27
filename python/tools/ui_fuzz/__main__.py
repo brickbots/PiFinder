@@ -17,6 +17,8 @@ import logging
 import sys
 from pathlib import Path
 
+# MUST come before any PiFinder import.
+import tools.ui_fuzz.empty_home  # noqa: F401
 from tools.ui_fuzz.coverage import Coverage
 from tools.ui_fuzz.fuzzer import Fuzzer, read_script, write_findings
 from tools.ui_fuzz.harness import UIHarness
