@@ -7335,6 +7335,11 @@ msgid "Solved: {n}"
 msgstr "Resueltos: {n}"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py:115
+msgid "Not started"
+msgstr "No iniciado"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:155
 msgid "Try an open place"
 msgstr "Busque más cielo"
