@@ -390,6 +390,7 @@ information or perform actions.  See :ref:`user_guide:tools`.
        Exp --> DT["Dev Tools"]
        DT --> DM["Dev Mode"]
        DT --> FF["Full Frame"]
+       DT --> Sol["Solver"]
        DT --> Tel["Telemetry"]
        Diag --> Report
        Diag --> DL["Debug Log"]
@@ -522,6 +523,23 @@ Experimental
          Off solves on the square in the middle of the sensor, which is the
          area the camera preview shows.  The whole sensor finds about twice as
          much sky, so it solves more often.  Use Off only to compare the two.
+
+      Solver
+         The plate solver, to compare them on the same sky.  A change applies
+         from the next image.  Telemetry records which solver ran.
+
+         Cedar
+            The normal solver.
+         Cedar .005
+            The normal solver with a smaller match radius, so it can accept a
+            solve with 6 stars.
+         Cedar .005 S5
+            As Cedar .005.  When an image does not solve, it looks for fainter
+            stars and tries again.  A failed image can take up to 2 seconds.
+         Tetra3rs
+            A different, much faster solver, still in early development.  It
+            also tries again with fainter stars.  If Tetra3rs has an error,
+            Cedar takes over.
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally

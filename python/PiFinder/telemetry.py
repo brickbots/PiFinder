@@ -252,6 +252,7 @@ class TelemetryRecorder:
             "mount_type": cfg.get_option("mount_type"),
             # The setting only. Each solve record says which frame it used.
             "solver_full_frame": cfg.get_option("solver_full_frame"),
+            "solver_choice": cfg.get_option("solver_choice"),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
             # The solves are J2000. The mount records are not.
             "mount_epoch": "JNow",
@@ -527,6 +528,8 @@ class TelemetryRecorder:
             # counts and times of the two frames cannot be compared.
             "full": diagnostics.FullFrame,
             "stars": diagnostics.Centroids,
+            "solver": diagnostics.Solver,
+            "sigma": diagnostics.Sigma,
             "fov": _rfn(diagnostics.FOV),
             "ms_extract": _rfn(diagnostics.T_extract),
             "ms_solve": _rfn(diagnostics.T_solve),

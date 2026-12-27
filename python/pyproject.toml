@@ -21,6 +21,9 @@ dependencies = [
     # [tool.uv.sources]; its stale numpy<2/Pillow<9 caps are relaxed in
     # [tool.uv.dependency-metadata] so it resolves against the env's numpy 2.x.
     "cedar-solve",
+    # Experimental second plate solver (Dev Tools > Solver). Alpha software whose
+    # API changes between minor versions, so it is pinned exactly.
+    "tetra3rs==0.14.1",
     # Web / RPC
     "grpcio",
     "protobuf",
@@ -318,7 +321,7 @@ ignore_errors = true
 # (protobuf, grpc stubs, …). Without this, `mypy --install-types` tries to
 # pip-install those stubs, which fails in the pip-less Nix dev env.
 [[tool.mypy.overrides]]
-module = ['tetra3', 'tetra3.*']
+module = ['tetra3', 'tetra3.*', 'tetra3rs']
 follow_imports = "skip"
 ignore_missing_imports = true
 

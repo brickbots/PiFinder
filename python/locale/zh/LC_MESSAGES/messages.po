@@ -9313,6 +9313,11 @@ msgstr "4 GB"
 msgid "8 GB"
 msgstr "8 GB"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1081
+msgid "Solver"
+msgstr "解析器"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

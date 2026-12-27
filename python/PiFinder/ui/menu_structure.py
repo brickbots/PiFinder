@@ -1589,6 +1589,23 @@ pifinder_menu = {
                                     ],
                                 },
                                 {
+                                    # The values are in solver_choice.py.
+                                    "name": _("Solver"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "solver_choice",
+                                    "post_callback": callbacks.apply_solver_choice,
+                                    "items": [
+                                        {"name": "Cedar", "value": "cedar"},
+                                        {"name": "Cedar .005", "value": "cedar_005"},
+                                        {
+                                            "name": "Cedar .005 S5",
+                                            "value": "cedar_005_s5",
+                                        },
+                                        {"name": "Tetra3rs", "value": "tetra3rs"},
+                                    ],
+                                },
+                                {
                                     "name": _("Screen Off"),
                                     "class": UITextMenu,
                                     "select": "single",
