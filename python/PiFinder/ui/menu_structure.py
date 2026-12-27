@@ -1121,6 +1121,10 @@ pifinder_menu = {
                                                     "name": _("Images"),
                                                     "value": "images",
                                                 },
+                                                {
+                                                    "name": _("Full Frame"),
+                                                    "value": "images_full",
+                                                },
                                             ],
                                         },
                                         {
