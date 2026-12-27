@@ -1294,3 +1294,87 @@ def test_at_a_new_place_the_solves_tell_if_the_mount_moved():
     assert max(errors[4:]) < 0.05
     assert mount._learner.lat == 46.0
     assert mount._learner.model.cone == pytest.approx(cone, abs=0.05)
+
+
+# A manual move
+
+
+def _arrow_to(mount, az, alt):
+    """A manual move ends with the telescope at this place."""
+    frame = mount._true_frame()
+    mount.current_ra, mount.current_dec = frame.to_radec(
+        *mount.truth.to_mount(*frame.from_radec(*_sky(mount, az, alt)))
+    )
+    mount._manual_move_done()
+
+
+def _ticks(mount, count=3):
+    for _i in range(count):
+        _run(mount._process_phase(retry_count=1, delay=0.0))
+
+
+def _built():
+    mount = FakeMount()
+    _build(mount)
+    return mount
+
+
+def _points(mount):
+    return mount._learner.points
+
+
+def test_the_model_learns_once_from_a_manual_move():
+    mount = _built()
+    before = _points(mount)
+    _arrow_to(mount, 100.0, 50.0)
+    _ticks(mount, 1)
+    assert _points(mount) == before
+    _ticks(mount, 5)
+    assert _points(mount) == before + 1
+
+
+def test_a_push_without_a_manual_move_teaches_nothing():
+    mount = _built()
+    before = _points(mount)
+    mount.truth = mount.truth.shifted((5.0, 0.0))
+    _ticks(mount, 5)
+    assert _points(mount) == before
+
+
+def test_a_push_after_a_manual_move_does_not_change_the_model():
+    mount = _built()
+    model = mount._learner.model
+    _arrow_to(mount, 100.0, 50.0)
+    mount.truth = mount.truth.shifted((5.0, 0.0))
+    _ticks(mount, 5)
+    assert mount._learner.model == model
+    events = mount.shared_state.set_mount_events.call_args.args[0]
+    assert [event["k"] for event in events[-2:]] == ["point", "point_refused"]
+
+
+def test_a_moving_sky_teaches_nothing():
+    mount = _built()
+    before = _points(mount)
+    _arrow_to(mount, 100.0, 50.0)
+    for _i in range(5):
+        mount.truth = mount.truth.shifted((0.2, 0.0))
+        _ticks(mount, 1)
+    assert _points(mount) == before
+
+
+@pytest.mark.parametrize("state", (PHASES.MOUNT_STOPPED, PHASES.MOUNT_TARGET_FOLLOW))
+def test_another_state_ends_the_manual_move(state):
+    mount = _built()
+    _arrow_to(mount, 100.0, 50.0)
+    mount.state = state
+    next(mount._process_phase(retry_count=1, delay=0.0), None)
+    assert not mount._moved_manually
+
+
+def test_without_the_model_a_manual_move_teaches_nothing():
+    mount = _built()
+    before = _points(mount)
+    mount.model_on = False
+    _arrow_to(mount, 100.0, 50.0)
+    _ticks(mount, 5)
+    assert _points(mount) == before

@@ -537,6 +537,13 @@ Point model
    quick start.  It gives the model points around the whole sky before the first
    goto.
 
+   After four points, the model also learns when you move the mount with the arrow
+   keys.  Stop at a place and wait for two plate solves.  The PiFinder uses the place
+   only when the mount and the telescope stand still.  A place that does not fit the
+   model changes nothing, until a second place shows the same difference.  This
+   happens when a clutch slipped.  The model does not learn when you push the
+   telescope by hand.
+
    To build the model:
 
    #. Put the mount in its place for the night.  Do the polar alignment first.
