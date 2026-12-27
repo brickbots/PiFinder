@@ -1389,6 +1389,7 @@ def main(
                 woke_up = False
                 if keycode is not None:
                     woke_up = power_manager.register_activity()
+                    menu_manager.log_key(keycode, woke_up)
 
                 if keycode is not None and not woke_up:
                     # Beep on accepted keys, except the wake-up press (handled

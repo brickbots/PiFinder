@@ -8,6 +8,7 @@ from PiFinder.ui import callbacks, menu_structure
 from PiFinder.ui.object_details import UIObjectDetails
 from PiFinder.displays import DisplayBase
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui_log import UiLog
 from PiFinder.ui.marking_menus import (
     MarkingMenu,
     MarkingMenuOption,
@@ -147,6 +148,7 @@ class MenuManager:
         self.help_images: Union[None, list[Image.Image]] = None
         # Last UI state written to shared state (see update_screen)
         self._published_ui_state: Union[None, dict] = None
+        self.ui_log = UiLog(shared_state)
         self.help_image_index = 0
 
         # screenshot stuff
@@ -207,8 +209,11 @@ class MenuManager:
         in all the required UI Module arguments + the
         item dict
         """
-        if item.get("state") is not None:
+        if self.stack:
+            # Each covered screen gets the call: it can hold the camera
+            # exposure, and the new screen needs the usual one.
             self.stack[-1].inactive()
+        if item.get("state") is not None:
             self.stack.append(item["state"])
         else:
             self.stack.append(
@@ -360,6 +365,7 @@ class MenuManager:
             if ui_state != self._published_ui_state:
                 self.shared_state.set_current_ui_state(ui_state)
                 self._published_ui_state = ui_state
+            self.ui_log.page(self.page_name())
 
         if time.time() < UIModule.message_until:
             return None
@@ -369,6 +375,23 @@ class MenuManager:
 
         if self.shared_state:
             UIModule.publish_screen(self.shared_state, screen_to_display)
+
+    def page_name(self) -> str:
+        """The page on the screen, for the recording: its class, and the
+        setting or the label of a menu. Not the title, which can be the name
+        of a location."""
+        if self.marking_menu_stack:
+            return "UIMarkingMenu"
+        page = self.stack[-1]
+        name = type(page).__name__
+        menu = page.item_definition.get("config_option") or page.item_definition.get(
+            "label"
+        )
+        return f"{name}/{menu}" if menu else name
+
+    def log_key(self, keycode: int, woke_up: bool) -> None:
+        """Note a key for the recording, before the page gets it."""
+        self.ui_log.key(keycode, self.stack[-1].typed_input, woke_up)
 
     def key_number(self, number):
         if self.help_images is not None:
