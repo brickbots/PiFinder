@@ -537,6 +537,23 @@ Point model
    quick start.  It gives the model points around the whole sky before the first
    goto.
 
+   After four points, the model also learns when you move the mount with the arrow
+   keys.  Stop at a place and wait for two plate solves.  The PiFinder uses the place
+   only when the mount and the telescope stand still.  A place that does not fit the
+   model changes nothing, until a second place shows the same difference.  This
+   happens when a clutch slipped.  The model does not learn when you push the
+   telescope by hand.
+
+   When the model finds that the mount moved without a command, the screen shows
+   **Mount moved** with the angle on the sky, and **Check the clutches**.  A
+   clutch that slipped, a tripod that moved, a restart of the mount and a sync from
+   another app all give this message.  The PiFinder cannot tell which one it was.
+   After a goto the message comes at once.  After moves with the arrow keys, it comes
+   at the second place.  The model corrects itself, but tighten the clutches when
+   the message comes again.  There is no message below 0.5°, before the model has
+   four points, or at the first plate solve after a connect or after 12 hours.
+   The **Mount** status page shows the angle and the time of the last one.
+
    To build the model:
 
    #. Put the mount in its place for the night.  Do the polar alignment first.

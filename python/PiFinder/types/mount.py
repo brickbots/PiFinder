@@ -200,7 +200,9 @@ class MountInfo:
     ``model_state`` is MODEL_*, or empty with the point model setting off.
     ``mount_model`` is None unless the setting is on the model of the mount.
     ``first_slew_deg`` is the distance from the target to the first plate
-    solve after the last goto, before a refine round. ``alignment_points`` is
+    solve after the last goto, before a refine round. ``moved_at`` is the
+    time.time() when the pointing model found that the mount moved without a
+    command, and ``moved_deg`` the angle. ``alignment_points`` is
     the number of sync points that the INDI alignment subsystem of the driver
     has, None for a driver without it. ``tfov_deg`` is the true field of view
     that keep centred uses, None before the first one.
@@ -228,6 +230,8 @@ class MountInfo:
     model_state: str = ""
     mount_model: Optional[MountModelInfo] = None
     first_slew_deg: Optional[float] = None
+    moved_at: Optional[float] = None
+    moved_deg: Optional[float] = None
     alignment_points: Optional[int] = None
     tfov_deg: Optional[float] = None
 
