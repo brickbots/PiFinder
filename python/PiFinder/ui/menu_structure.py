@@ -1396,6 +1396,8 @@ pifinder_menu = {
                                                 {"name": _("500 MB"), "value": 500},
                                                 {"name": _("1 GB"), "value": 1024},
                                                 {"name": _("2 GB"), "value": 2048},
+                                                {"name": _("4 GB"), "value": 4096},
+                                                {"name": _("8 GB"), "value": 8192},
                                                 {"name": _("Unlimited"), "value": 0},
                                             ],
                                         },

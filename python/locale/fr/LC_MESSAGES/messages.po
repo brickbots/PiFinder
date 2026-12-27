@@ -7395,8 +7395,8 @@ msgstr ""
 "PiFinder : PiFinder corrige chaque GoTo pour l'inclinaison et l'erreur de"
 " cône de la monture. Monture : la monture le fait avec son propre modèle "
 "(OnStep). Lancez Créer modèle dans le menu Contrôle monture du PiFinder "
-"pour mesurer les erreurs. Avec un modèle de pointage, le réglage "
-"Synchro monture n'est pas utilisé."
+"pour mesurer les erreurs. Avec un modèle de pointage, le réglage Synchro "
+"monture n'est pas utilisé."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
@@ -7771,6 +7771,16 @@ msgstr "Encore : début"
 msgid "Again: to end"
 msgstr "Encore : fin"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "4 GB"
+msgstr "4 GB"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1079
+msgid "8 GB"
+msgstr "8 GB"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
@@ -8090,3 +8100,4 @@ msgstr "Encore : fin"
 # AI-TRANSLATED (claude): needs human review
 #~ msgid "Network Setup"
 #~ msgstr "Config. réseau"
+
