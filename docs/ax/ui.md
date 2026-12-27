@@ -405,7 +405,8 @@ the other data files `Starfield` and the catalogs need **do** ship and
 are git-tracked:
 
 - `astro_data/constellationship.fab` (`plot.py:115`) — constellation
-  lines. Tracked.
+  lines. Tracked. An unmodified copy of Stellarium's Western sky culture
+  file, CC BY-SA 4.0; see `astro_data/constellationship_origin.txt`.
 - `astro_data/de421.bsp` — JPL ephemeris used via `sf_utils`. Tracked.
 - `astro_data/pifinder_objects.db` — the catalog/objects SQLite DB.
   Tracked.
