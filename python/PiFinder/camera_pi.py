@@ -193,6 +193,7 @@ class CameraPI(CameraInterface):
                 analogue_gain=metadata.get("AnalogueGain"),
             )
             if sample is not None:
+                sample["exposure_mode"] = self.exposure_mode()
                 self.shared_state.set_sqm_radiometer_sample(sample)
 
         # Store raw in shared state (before processing) for calibration and analysis

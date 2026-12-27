@@ -177,9 +177,10 @@ def test_a_pass_takes_the_messages_of_each_queue(rig):
     assert rig.queues.keyboard.empty()
     assert rig.queues.gps.empty()
     rig.shared_state.set_sats.assert_called_once_with((3, 4))
-    assert rig.menu_manager.method_calls[:3] == [
+    assert rig.menu_manager.method_calls[:4] == [
         call.jump_to_label("recent"),
         call.jump_to_label("recent"),
+        call.log_key(K.DOWN, False),
         call.key_down(),
     ]
     rig.power_manager.update.assert_called_once_with(keep_awake=False)

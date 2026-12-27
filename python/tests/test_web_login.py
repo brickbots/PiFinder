@@ -35,6 +35,7 @@ def make_module(cls, display, level=0):
     module.screen = Image.new("RGB", display.resolution, (level, 0, 0))
     module.draw = ImageDraw.Draw(module.screen, mode="RGBA")
     module.screen_update = lambda: None
+    module.item_definition = {}
     return module
 
 
@@ -139,6 +140,7 @@ def manager(monkeypatch):
     manager = MenuManager.__new__(MenuManager)
     manager.display_class = display
     manager.shared_state = MagicMock()
+    manager.ui_log = MagicMock()
     manager.marking_menu_stack = []
     manager._published_ui_state = None
     manager._stack_anim_end = 0

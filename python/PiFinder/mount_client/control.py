@@ -1745,7 +1745,7 @@ class MountControlBase:
         ):
             # The first goto needs a solve: the zero points of the mount can
             # be wrong by any angle.
-            self.warn(_("No solve"))
+            self.warn(_("No plate solve"))
             return
         self.update_site()
         self._drop_sync_points()

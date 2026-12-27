@@ -514,3 +514,72 @@ class TestSolveFramePublishing:
         )
 
         assert seen == [False]
+
+
+class _Commands:
+    """A command queue with fixed commands. It stops the loop at the end."""
+
+    def __init__(self, commands: List[str]):
+        self._commands = list(commands)
+
+    def get(self, block=True, timeout=None):
+        if not self._commands:
+            raise _StopLoop
+        return self._commands.pop(0)
+
+
+class _NativeCamera(_ScriptedCamera):
+    """A camera with a driver auto-exposure that records its settings."""
+
+    def __init__(self):
+        super().__init__()
+        self._camera_started = True
+        self.exposure_time = 400000
+        self.gain = 20
+        self.settings: List[tuple] = []
+
+    def set_native_ae(self, enabled: bool) -> bool:
+        self.settings.append(("native", enabled))
+        return True
+
+    def set_camera_config(self, exposure_time, gain):
+        self.settings.append((exposure_time, gain))
+        return exposure_time, gain
+
+
+@pytest.mark.unit
+class TestLeaveNativeExposure:
+    """Start > Align (Day) uses the exposure of the camera driver."""
+
+    def _after(self, commands):
+        cam = _NativeCamera()
+        with pytest.raises(_StopLoop):
+            cam.get_image_loop(
+                SharedStateObj(),
+                Image.new("L", (512, 512)),
+                Image.new("L", max_solve_frame_size()),
+                _Commands(commands),
+                queue.Queue(),
+                _NoOptionsConfig(),
+            )
+        return cam
+
+    def test_auto_takes_the_exposure_back_from_the_driver_at_once(self):
+        cam = self._after(["set_exp:native", "set_exp:auto"])
+
+        assert cam.settings == [("native", True), (400000, 20)]
+        assert cam.exposure_mode() == "pid"
+
+    def test_auto_without_native_keeps_the_exposure(self):
+        assert self._after(["set_exp:auto"]).settings == []
+
+    @pytest.mark.parametrize(
+        "commands, mode",
+        [
+            (["set_exp:native"], "native"),
+            (["set_exp:native", "set_exp:300000"], "manual"),
+            (["set_exp:auto", "set_ae_mode:snr"], "snr"),
+        ],
+    )
+    def test_exposure_mode(self, commands, mode):
+        assert self._after(commands).exposure_mode() == mode
