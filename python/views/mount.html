@@ -164,7 +164,7 @@
         <div class="input-field col s6">
           <select name="pointing_model" id="pointing_model" class="browser-default">
             {% for choice in pointing_models %}
-            <option value="{{ choice }}" {% if choice == values.pointing_model %}selected{% endif %}>{% if choice == 'off' %}{{ _('Off') }}{% elif choice == 'mount' %}{{ _('Mount') }}{% else %}PiFinder{% endif %}</option>
+            <option value="{{ choice }}" {% if choice == values.pointing_model %}selected{% endif %}>{% if choice == 'off' %}{{ _('Off') }}{% elif choice == 'mount' %}OnStep{% else %}PiFinder{% endif %}</option>
             {% endfor %}
           </select>
           <label for="pointing_model" class="active">{{ _('Point model') }}</label>
