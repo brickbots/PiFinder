@@ -103,6 +103,8 @@ class UIAlignDaytime(UIModule):
 
         # Exposure config in effect before we entered, restored on inactive().
         self._saved_camera_exp = None
+        # True while the camera has the daylight exposure of this screen.
+        self._holds_exposure = False
         # "auto" = native (driver) auto-exposure; "manual" = user +/- override.
         self.exposure_mode = "auto"
 
@@ -145,6 +147,7 @@ class UIAlignDaytime(UIModule):
         mode is restored in inactive().
         """
         self._saved_camera_exp = self.config_object.get_option("camera_exp")
+        self._holds_exposure = True
         self.command_queues["camera"].put("set_exp:native")
         self.exposure_mode = "auto"
         self._reset_alignment_state()
@@ -152,7 +155,14 @@ class UIAlignDaytime(UIModule):
         self.update(force=True)
 
     def inactive(self):
-        """Restore the exposure mode that was in effect before we entered."""
+        """Restore the exposure mode that was in effect before we entered.
+
+        A screen can get this call more than once: when another screen covers
+        it, and again when it leaves the stack. Only the first call restores,
+        because the screen on top can hold its own exposure by then."""
+        if not self._holds_exposure:
+            return
+        self._holds_exposure = False
         saved = self._saved_camera_exp
         if saved == "auto":
             self.command_queues["camera"].put("set_exp:auto")

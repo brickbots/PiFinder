@@ -13,6 +13,8 @@ if TYPE_CHECKING:
 
 
 class UIDateEntry(UIModule):
+    typed_input = True
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 

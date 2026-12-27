@@ -343,7 +343,7 @@ def test_no_solve_at_the_start_moves_nothing():
     mount = FakeMount()
     mount.clouds = lambda az, alt: True
     _build(mount)
-    assert _warnings(mount) == ["No solve"]
+    assert _warnings(mount) == ["No plate solve"]
     assert mount.gotos == []
 
 
@@ -446,7 +446,9 @@ def test_the_build_needs_the_setting_a_place_a_time_and_a_solve():
     assert refused(
         lambda m: setattr(m.shared_state.datetime, "return_value", None)
     ) == ["No time"]
-    assert refused(lambda m: setattr(m, "clouds", lambda az, alt: True)) == ["No solve"]
+    assert refused(lambda m: setattr(m, "clouds", lambda az, alt: True)) == [
+        "No plate solve"
+    ]
 
 
 def test_the_build_respects_the_altitude_limits():

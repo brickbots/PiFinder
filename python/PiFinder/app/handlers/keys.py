@@ -164,6 +164,10 @@ class KeyDispatcher:
         woke_up = False
         if keycode is not None:
             woke_up = self.power_manager.register_activity()
+            if hold_ended and keycode != KeyboardInterface.HOLD_END:
+                # The release that a later key replaced in the queue.
+                self.menu_manager.log_key(KeyboardInterface.HOLD_END, woke_up)
+            self.menu_manager.log_key(keycode, woke_up)
 
         # A release always ends a hold (a held arrow moves the
         # mount), also when it woke the screen or a later key
