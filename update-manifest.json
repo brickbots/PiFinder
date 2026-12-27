@@ -185,17 +185,17 @@
     "unstable": [
       {
         "available": true,
-        "built_at": "2026-12-27T17:56:54+00:00",
+        "built_at": "2026-12-27T19:36:11+00:00",
         "kind": "pr",
-        "label": "PR#756-7834f22",
+        "label": "PR#756-5b59a24",
         "notes": "## Test build, not for merge\n\nThis draft PR exists so that a PiFinder can install a build of `mrosseel:test/edge-build` from the unstable channel. **It has more risk than https://github.com/brickbots/PiFinder/pull/700.** Use #700 if you want the more stable test build.\n\nThe build is #700 plus three changes that can stop a PiFinder from working well:\n\n| Change | Review | What can go wrong |\n| --- | --- | --- |\n| GPS clock with chrony | https://github.com/mrosseel/PiFinder/pull/124 | The system clock jumps at the first GPS fix. |\n| Full-frame plate solve | https://github.com/mrosseel/PiFinder/pull/162 | A plate solve can take longer on a Pi 4. |\n| WiFi security and diagnostics | https://github.com/mrosseel/PiFinder/pull/219 | The WiFi connection can be lost. |\n\nIt has all changes of #700. In build `7834f22e`, the telemetry also says for each plate solve if it used the full frame (https://github.com/mrosseel/PiFinder/pull/332). **Telemetry > Sections > Full Frame** also saves the image of the whole camera sensor for each plate solve (https://github.com/mrosseel/PiFinder/pull/334). It is off by default, and one image is about 1 MB. The build has the same changes as build `e9f645b7` of #700: a telemetry recording can have 4 GB or 8 GB (https://github.com/mrosseel/PiFinder/pull/333), the camera exposure is correct again after **Align (Day)**, and the telemetry has the pages and the keys (https://github.com/mrosseel/PiFinder/pull/330), the **Build model** page shows why it does not start (https://github.com/mrosseel/PiFinder/pull/331), the **PiFinder** point model learns from arrow moves and warns when the mount moved (https://github.com/mrosseel/PiFinder/pull/328), the value **Mount** of **Point model** is now **OnStep** (https://github.com/mrosseel/PiFinder/pull/329), **Select None** works in each language (https://github.com/mrosseel/PiFinder/pull/326), the correct altitude of a SkyWatcher alt-az mount (https://github.com/mrosseel/PiFinder/pull/322), no altitude and azimuth of the target in the telemetry (https://github.com/mrosseel/PiFinder/pull/323), menus and object lists go around at the end with a second press (https://github.com/mrosseel/PiFinder/pull/321), old sync points are deleted before the **PiFinder** point model (https://github.com/mrosseel/PiFinder/pull/318), the mount type is measured from the plate solves (https://github.com/mrosseel/PiFinder/pull/319), the mount data in the telemetry (https://github.com/mrosseel/PiFinder/pull/317), the mount page shows why a goto stopped before the object is in the center (https://github.com/mrosseel/PiFinder/pull/315), one sync for an alt-az mount when its position is more than 1\u00b0 off (https://github.com/mrosseel/PiFinder/pull/314), and held arrows that move an alt-az mount until you release them (https://github.com/mrosseel/PiFinder/pull/312). The notes of #700 say how to test them.\n\nEach change is reviewed and merged on its own. Nothing goes from this build into another branch.\n\n## Before you install\n\n- Keep a way to reach the PiFinder without WiFi: its own screen and keys. You can go back on the PiFinder in the software update screen.\n- To go back, select the newest build of #700 in the unstable channel.\n- Make a backup of your settings first.\n\n## What to test on a device\n\n**GPS clock**\n\n- Start with no internet (AP mode) and wait for a GPS fix. The time must be correct after about a minute.\n- Do a goto and a satellite follow while the first GPS fix arrives. The mount must stay on its target.\n- With **Mount on/off** on, look if the mount stays connected when the clock jumps.\n\n**Full-frame plate solve**\n\n- Compare the time of a plate solve with **Dev Tools > Full Frame** on and off.\n- An object must stay at the same place in the eyepiece with the setting on and off.\n- Do a goto with refine rounds and look at **First slew** on the **Mount status** page.\n\n**WiFi**\n\n- After the update, the AP name, the AP passphrase, the hostname, the login password and the saved networks must be the same as before.\n- Start > Connect WiFi and Start > Web Login: scan the QR codes with a phone.\n- The Network page: select a network, enter its password and connect.\n- SkySafari must connect over WiFi as before.\n\nIf something goes wrong, use **Tools > Diagnostics > Report** on the PiFinder, or the zip download on the web page, and add it to your report. The zip also has the log of the mount server.\n\n## Tested so far\n\nOn a computer and in virtual machines only: the unit and integration tests, 16 VM tests, and the INDI tests with the telescope simulator. Not yet tested on a real PiFinder.\n\n\ud83e\udd16 Generated with [Claude Code](https://claude.com/claude-code)",
         "number": 756,
         "source_ref": "test/edge-build",
         "source_repo": "mrosseel/PiFinder",
-        "source_sha": "7834f22e9953fba887af2d135df2cb756b10c2c0",
-        "store_path": "/nix/store/82bcvlklwlvnqcz8v4fp6chw0qxlxg27-nixos-system-pifinder-26.05.20261221.d2459b1",
+        "source_sha": "5b59a242c82eb01a11f55bb4f760095bfc90f029",
+        "store_path": "/nix/store/2kf9jyx1s1ndyzr2qi1r2l7wmy5y87lw-nixos-system-pifinder-26.05.20261221.d2459b1",
         "title": "INDI with GPS clock, full-frame solve and WiFi",
-        "version": "PR#756-7834f22"
+        "version": "PR#756-5b59a24"
       },
       {
         "available": true,
@@ -297,6 +297,6 @@
       }
     ]
   },
-  "generated_at": "2026-12-27T17:56:55+00:00",
+  "generated_at": "2026-12-27T19:36:11+00:00",
   "schema": 1
 }
