@@ -298,3 +298,95 @@ def test_a_damaged_file_gives_no_model(tmp_path, text):
     path = tmp_path / lm.FILE_NAME
     path.write_text(text)
     assert lm.ModelStore(path).load("m") is None
+
+
+# A point after a manual move
+
+
+def _manual(learner, point, now):
+    """True when the model learned from the point."""
+    return learner.accept_manual(point, now) and learner.learn(point, now)
+
+
+def _taught(count=6):
+    learner = lm.ModelLearner(True, 51.0)
+    _teach(learner, TRUTH, _places(count))
+    return learner
+
+
+def _wrong(point, d_a=6.0, d_b=-4.0):
+    return replace(point, mount_a=point.mount_a + d_a, mount_b=point.mount_b + d_b)
+
+
+def test_a_manual_move_teaches_a_model_that_knows_the_mount():
+    learner = _taught()
+    points = learner.points
+    good = _measure(TRUTH, [(-80.0, 45.0)], 0.01)[0]
+    assert _manual(learner, good, learner.learned + 60.0)
+    assert learner.points == points + 1
+
+
+@pytest.mark.parametrize("count", (0, 1, 3))
+def test_a_manual_move_does_not_teach_a_model_with_few_points(count):
+    learner = _taught(count)
+    point = _measure(TRUTH, [(-80.0, 45.0)])[0]
+    assert not _manual(learner, point, learner.learned + 60.0)
+    assert learner.points == count
+
+
+def test_a_manual_move_does_not_teach_a_model_of_an_earlier_night():
+    learner = _taught()
+    point = _measure(TRUTH, [(-80.0, 45.0)])[0]
+    assert not learner.accept_manual(point, learner.learned + lm.MAX_AGE_S + 60.0)
+
+
+def test_one_wrong_point_after_a_manual_move_changes_nothing():
+    learner = _taught()
+    good = _worst(TRUTH, learner.model)
+    first, second = _measure(TRUTH, [(-80.0, 45.0), (-40.0, 60.0)], 0.01)
+    now = learner.learned
+    assert not _manual(learner, _wrong(first), now + 60.0)
+    assert _worst(TRUTH, learner.model) == good
+    assert _manual(learner, second, now + 200.0)
+    assert _worst(TRUTH, learner.model) < good + 0.05
+
+
+def test_two_manual_moves_with_the_same_error_show_that_the_mount_moved():
+    learner = _taught()
+    points = learner.points
+    moved = TRUTH.shifted((6.0, 0.0))
+    first, second = _measure(moved, [(-80.0, 45.0), (-40.0, 60.0)], 0.01)
+    now = learner.learned
+    assert not _manual(learner, first, now + 60.0)
+    assert _manual(learner, second, now + 200.0)
+    assert learner.points == points + 2
+    assert _worst(moved, learner.model) < 0.8
+
+
+def test_the_same_place_does_not_confirm_a_wrong_point():
+    learner = _taught()
+    first, near = _measure(TRUTH, [(-80.0, 45.0), (-79.5, 45.2)], 0.01)
+    now = learner.learned
+    assert not _manual(learner, _wrong(first), now + 60.0)
+    assert not _manual(learner, _wrong(near), now + 120.0)
+
+
+def test_two_wrong_points_with_other_errors_change_nothing():
+    learner = _taught()
+    good = _worst(TRUTH, learner.model)
+    first, second = _measure(TRUTH, [(-80.0, 45.0), (-40.0, 60.0)], 0.01)
+    now = learner.learned
+    assert not _manual(learner, _wrong(first), now + 60.0)
+    assert not _manual(learner, _wrong(second, -5.0, 3.0), now + 200.0)
+    assert _worst(TRUTH, learner.model) == good
+
+
+def test_a_goto_removes_the_point_that_waits():
+    learner = _taught()
+    first, goto, second = _measure(
+        TRUTH, [(-80.0, 45.0), (10.0, 40.0), (-40.0, 60.0)], 0.01
+    )
+    now = learner.learned
+    assert not _manual(learner, _wrong(first), now + 60.0)
+    assert learner.learn(goto, now + 120.0)
+    assert not _manual(learner, _wrong(second), now + 200.0)
