@@ -267,6 +267,9 @@ class SolveDiagnostics:
     # The ``solver_choice`` that ran, and the last detection threshold it tried.
     Solver: Optional[str] = None
     Sigma: Optional[int] = None
+    # True when the solve came from the hint (the last solve). Only tetra3rs
+    # tells this.
+    Hinted: Optional[bool] = None
 
 
 @dataclass

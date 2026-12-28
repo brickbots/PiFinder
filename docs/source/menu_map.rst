@@ -540,6 +540,10 @@ Experimental
             A different, much faster solver, still in early development.  It
             also tries again with fainter stars.  If Tetra3rs has an error,
             Cedar takes over.
+         Tetra3rs Hint
+            As Tetra3rs, but it first looks for the stars near the last solve.
+            This can solve an image with only 3 to 6 stars, while the telescope
+            stands still or tracks.
 
       Telemetry
          Record the IMU and plate solve data from a session, optionally

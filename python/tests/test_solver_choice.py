@@ -103,6 +103,18 @@ def test_a_failed_tetra3rs_solve_has_no_position(rust):
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize("name", ["tetra3rs", "tetra3rs_hint"])
+@pytest.mark.parametrize("count", range(6))
+def test_few_stars_are_not_an_error(cedar, name, count):
+    selector = SolverSelector(cedar, name)
+    assert selector.solve(_stars("pifinder_debug.png"), SIZE, **GATE)["RA"]
+    stars = np.random.default_rng(1).uniform(5, 507, (count, 2)).tolist()
+    assert selector.solve(stars, SIZE, **GATE)["RA"] is None
+    # An error selects Cedar.
+    assert selector.name == name
+
+
+@pytest.mark.unit
 def test_a_sky_target_outside_the_image_has_no_pixel(rust):
     solution = rust.solve_from_centroids(
         _stars("pifinder_debug.png"), SIZE, target_sky_coord=[[24.9, 60.0]], **GATE
@@ -113,8 +125,74 @@ def test_a_sky_target_outside_the_image_has_no_pixel(rust):
 
 @pytest.mark.unit
 def test_the_packaged_database_covers_the_fields_of_cedar(rust):
-    assert rust._db.min_fov_deg == pytest.approx(DB_MIN_FOV)
+    # The usual camera has 10.4 degrees: it must not be close to the limit.
+    assert rust._db.min_fov_deg == pytest.approx(8.8)
+    assert rust._db.min_fov_deg < DB_MIN_FOV
     assert rust._db.max_fov_deg == pytest.approx(DB_MAX_FOV)
+
+
+@pytest.fixture
+def few_stars(rust):
+    """A frame that solves, and 4 of its stars: too few without a hint."""
+    rust.forget_last_solve()
+    stars = _stars("pifinder_debug.png")
+    solution = rust.solve_from_centroids(stars, SIZE, **GATE)
+    yield stars, solution["matched_centroids"][:4], solution
+    rust.forget_last_solve()
+
+
+@pytest.mark.unit
+def test_the_last_solve_solves_a_frame_with_few_stars(rust, few_stars):
+    _, few, first = few_stars
+    assert first["Hinted"] is False
+    assert rust.solve_from_centroids(few, SIZE, **GATE)["RA"] is None
+    solution = rust.solve_from_centroids(few, SIZE, use_hint=True, **GATE)
+    assert solution["Hinted"] is True
+    assert (
+        _separation((solution["RA"], solution["Dec"]), (first["RA"], first["Dec"]))
+        < 0.05
+    )
+    assert solution["Roll"] == pytest.approx(first["Roll"], abs=0.5)
+
+
+@pytest.mark.unit
+def test_a_hint_from_another_place_does_no_harm(rust, few_stars):
+    _, _, first = few_stars
+    # The last solve is now another part of the sky.
+    other = rust.solve_from_centroids(_stars("orion_bad.png"), SIZE, **GATE)
+    assert other["RA"] is not None
+    stars = _stars("pifinder_debug.png")
+    solution = rust.solve_from_centroids(stars, SIZE, use_hint=True, **GATE)
+    assert solution["Hinted"] is False
+    assert (solution["RA"], solution["Dec"]) == pytest.approx(
+        (first["RA"], first["Dec"])
+    )
+
+
+@pytest.mark.unit
+def test_no_hint_from_a_frame_of_another_size(rust, few_stars):
+    _, few, _ = few_stars
+    solution = rust.solve_from_centroids(few, (512, 600), use_hint=True, **GATE)
+    assert solution["RA"] is None
+
+
+@pytest.mark.unit
+def test_a_new_selection_forgets_the_last_solve(cedar, few_stars):
+    stars, few, _ = few_stars
+    selector = SolverSelector(cedar, "tetra3rs_hint")
+    assert selector.solve(few, SIZE, **GATE)["RA"] is None
+    assert selector.solve(stars, SIZE, **GATE)["Hinted"] is False
+    assert selector.solve(few, SIZE, **GATE)["Hinted"] is True
+    selector.select("tetra3rs_hint")
+    assert selector.solve(few, SIZE, **GATE)["RA"] is None
+
+
+@pytest.mark.unit
+def test_plain_tetra3rs_uses_no_hint(cedar, few_stars):
+    stars, few, _ = few_stars
+    selector = SolverSelector(cedar, "tetra3rs")
+    assert selector.solve(stars, SIZE, **GATE)["RA"] is not None
+    assert selector.solve(few, SIZE, **GATE)["RA"] is None
 
 
 @pytest.mark.unit
@@ -179,6 +257,10 @@ class TestSecondThreshold:
     def test_no_new_stars_means_no_new_solve(self):
         (solution, *_), solved = _attempt("tetra3rs", {8: 5, 5: 5}, 6)
         assert (solution["RA"], solved) == (None, [5])
+
+    def test_a_second_try_without_stars_keeps_the_first(self):
+        (solution, stars, *_), solved = _attempt("tetra3rs", {8: 1, 5: 0}, 6)
+        assert (solution["RA"], len(stars), solved) == (None, 1, [1])
 
     def test_no_stars_gives_no_solution(self):
         (solution, stars, _, _), solved = _attempt("cedar_005_s5", {8: 0, 5: 0}, 6)

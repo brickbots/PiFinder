@@ -1603,6 +1603,10 @@ pifinder_menu = {
                                             "value": "cedar_005_s5",
                                         },
                                         {"name": "Tetra3rs", "value": "tetra3rs"},
+                                        {
+                                            "name": "Tetra3rs Hint",
+                                            "value": "tetra3rs_hint",
+                                        },
                                     ],
                                 },
                                 {

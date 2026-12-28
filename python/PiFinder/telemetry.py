@@ -530,6 +530,7 @@ class TelemetryRecorder:
             "stars": diagnostics.Centroids,
             "solver": diagnostics.Solver,
             "sigma": diagnostics.Sigma,
+            "hinted": diagnostics.Hinted,
             "fov": _rfn(diagnostics.FOV),
             "ms_extract": _rfn(diagnostics.T_extract),
             "ms_solve": _rfn(diagnostics.T_solve),
