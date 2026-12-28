@@ -20,6 +20,8 @@ final: prev: {
     # GPU software ISP (the Pi uses its hardware ISP), and libdw backtraces.
     # The nixpkgs master recipe for 0.7.2 turns off the same cam outputs
     # and libdw.
+    # picamera2 uses the Python bindings. The GStreamer plugin has no user
+    # and brings audio and video libraries to the device.
     mesonFlags = (old.mesonFlags or []) ++ [
       "-Dpycamera=enabled"
       "-Dcam-jpeg=disabled"
@@ -27,11 +29,14 @@ final: prev: {
       "-Dapps-output-dng=disabled"
       "-Dsoftisp-gpu=disabled"
       "-Dlibdw=disabled"
+      "-Dgstreamer=disabled"
     ];
-    buildInputs = (old.buildInputs or []) ++ [
-      final.python313
-      final.python313.pkgs.pybind11
-      final.libyuv
-    ];
+    buildInputs = builtins.filter
+      (input: !(builtins.elem input (with final.gst_all_1; [ gstreamer gst-plugins-base ])))
+      (old.buildInputs or []) ++ [
+        final.python313
+        final.python313.pkgs.pybind11
+        final.libyuv
+      ];
   });
 }
