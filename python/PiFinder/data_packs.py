@@ -291,6 +291,8 @@ class Shard:
     store_path: str
     nar_hash: str
     nar_size: int
+    # The same shard in earlier versions of the pack.
+    earlier: Tuple["Shard", ...] = ()
 
 
 @dataclass(frozen=True)
@@ -304,18 +306,20 @@ class Pack:
     shards: Tuple[Shard, ...]
 
 
+def parse_shard(name: str, raw: Any) -> Shard:
+    return Shard(
+        name=name,
+        store_path=str(raw["storePath"]),
+        nar_hash=str(raw["narHash"]),
+        nar_size=int(raw["narSize"]),
+        earlier=tuple(parse_shard(name, e) for e in raw.get("earlier", ())),
+    )
+
+
 def parse_pack_list(raw: Any) -> Dict[str, Pack]:
     packs = {}
     for entry in raw["packs"]:
-        shards = tuple(
-            Shard(
-                name=str(s["name"]),
-                store_path=str(s["storePath"]),
-                nar_hash=str(s["narHash"]),
-                nar_size=int(s["narSize"]),
-            )
-            for s in entry["shards"]
-        )
+        shards = tuple(parse_shard(str(s["name"]), s) for s in entry["shards"])
         pack = Pack(
             name=str(entry["name"]),
             format_version=int(entry["formatVersion"]),

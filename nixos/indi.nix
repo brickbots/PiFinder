@@ -176,6 +176,9 @@ in
         # its process id, and each client connect, but no INDI traffic.
         # The log download of the web Logs page includes this journal.
         ExecStart = "${indi}/bin/indiserver -v -p 7625 -u /run/indi/mount -f /run/indi/fifo";
+        # The journal does not get the lines that give the site (PCRE2, the
+        # words of without_site() in PiFinder/location_log.py).
+        LogFilterPatterns = ''~(?i)\b(lat|latitude|long?|longitude|elevation|location|site|lst)\b\D*\d'';
         Restart = "always";
         RestartSec = 5;
       };

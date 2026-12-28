@@ -88,6 +88,9 @@ Devices also use `cache.nixos.org` for paths that nixpkgs builds.
 7. The `release` branch of brickbots holds Pi OS code. Its `version.txt` stays
    a 2.6.x version, because Pi OS units `git pull` that branch.
 
+To change catalog images or another data pack, read
+[DATA-PACKS.md](DATA-PACKS.md) first.
+
 ## Start a release
 
 A stable release:

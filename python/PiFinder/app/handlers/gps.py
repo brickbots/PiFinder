@@ -9,6 +9,7 @@ from typing import Any, Dict, List
 
 from PiFinder import timez
 from PiFinder.calc_utils import sf_utils
+from PiFinder.location_log import log_position
 
 logger = logging.getLogger("main")
 
@@ -98,7 +99,7 @@ def apply_test_mode_gps(shared_state: Any, location: Any, console: Any) -> None:
     location.lock = True
     location.lock_type = 3
     location.last_gps_lock = timez.local_now().time().isoformat()[:8]
-    console.write(f"GPS: Location {location.lat} {location.lon} {location.altitude}")
+    console.write("GPS: Location set for test mode")
     shared_state.set_location(location)
     sf_utils.set_location(
         location.lat,
@@ -185,9 +186,7 @@ class GpsHandler:
         # it's untouchable (PROTECTED_SOURCES).
         if not fix_may_replace(location, gps_content):
             return
-        logger.debug(
-            f"Updating GPS location: new content: {gps_content}, old content: {location}"
-        )
+        log_position(logger, logging.DEBUG, "Updating GPS location", gps_content)
         location.lat = gps_content["lat"]
         location.lon = gps_content["lon"]
         location.altitude = gps_content["altitude"]
@@ -206,9 +205,8 @@ class GpsHandler:
                 location.last_gps_lock = "--"
             else:
                 location.last_gps_lock = dt.time().isoformat()[:8]
-            self.console.write(
-                f"GPS: Location {location.lat} {location.lon} {location.altitude} {location.error_in_m}"
-            )
+            # The console also prints to the system journal: no position here.
+            self.console.write(f"GPS: Location set, error {location.error_in_m} m")
             self.shared_state.set_location(location)
             sf_utils.set_location(
                 location.lat,

@@ -9,6 +9,7 @@ import PiFinder.sound as sound
 from PiFinder.app.backlight import Backlight
 from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.types.sound import Earcon
+from PiFinder.ui.base import UIModule
 
 logger = logging.getLogger("main")
 
@@ -150,7 +151,10 @@ class KeyDispatcher:
             while True:
                 keycode = self.keyboard_queue.get(block=False)
                 self.display_device.show_key(keycode)
-                if keycode == KeyboardInterface.HOLD_END:
+                if keycode in HOLD_DIRECTIONS:
+                    UIModule.arrow_held = True
+                elif keycode == KeyboardInterface.HOLD_END:
+                    UIModule.arrow_held = False
                     hold_ended = True
         except queue.Empty:
             pass
@@ -160,6 +164,10 @@ class KeyDispatcher:
         woke_up = False
         if keycode is not None:
             woke_up = self.power_manager.register_activity()
+            if hold_ended and keycode != KeyboardInterface.HOLD_END:
+                # The release that a later key replaced in the queue.
+                self.menu_manager.log_key(KeyboardInterface.HOLD_END, woke_up)
+            self.menu_manager.log_key(keycode, woke_up)
 
         # A release always ends a hold (a held arrow moves the
         # mount), also when it woke the screen or a later key

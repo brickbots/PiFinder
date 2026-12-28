@@ -8,6 +8,7 @@ and the wiring with a real manager as main.py does it.
 import datetime
 import logging
 import multiprocessing
+import pickle
 import time
 import uuid
 from multiprocessing.managers import BaseManager
@@ -17,6 +18,10 @@ import pytest
 import PiFinder.i18n  # noqa: F401
 from PiFinder import state_snapshot
 from PiFinder.state import Location, SharedStateObj
+from PiFinder.sqm.airglow import AirglowTracker, sample_diagnostics
+from PiFinder.sqm.black_level import BlackLevelTracker
+from PiFinder.sqm.clouds import CloudEstimator
+from PiFinder.sqm.radiometer import RadiometerAccumulator
 from PiFinder.state_snapshot import (
     SLOT_SIZES,
     SnapshotBlock,
@@ -86,6 +91,51 @@ def test_a_value_too_large_for_its_slot_leaves_the_slot_unchanged(
         writer.publish("sats", list(range(SLOT_SIZES["sats"])))
     assert "do not fit" in caplog.text
     assert reader.read().sats() == (1, 2)
+
+
+def test_the_sqm_slot_has_room_for_full_tracker_windows():
+    """After some hours each SQM tracker has its largest number of samples.
+
+    The windows are the largest part of the SQM details, not all of it: the
+    values of the last frame come on top. So the slot has two times their size.
+    """
+    radiometer = RadiometerAccumulator()
+    airglow = AirglowTracker("imx462")
+    black_level = BlackLevelTracker(bias_offset=240.0)
+    clouds = CloudEstimator()
+    for i in range(1000):
+        sample = {
+            "sequence": i,
+            "captured_at": 1.8e9 + i / 7,
+            "exposure_sec": 0.2 + (i % 9) / 7,
+            "background_per_pixel": 300.0 + (i % 9) / 7,
+            "background_mad": 10.1,
+            "background_quadrants": [300.1, 300.2, 300.3, 300.4],
+            "background_gradient": 0.3,
+            "background_red": 340.0 + (i % 9) / 7,
+            "background_blue": 310.0 + (i % 9) / 7,
+            "optical_black_pedestal": 240.0 + i / 7000,
+            "analogue_gain": 30.1,
+        }
+        diagnostic = sample_diagnostics(sample, "imx462", 240.0)
+        assert diagnostic["valid"]
+        sample["airglow_diagnostic"] = diagnostic
+        radiometer.add(sample)
+        airglow.add_sample(sample, 240.0)
+        black_level.add_sample(
+            sample["exposure_sec"], sample["background_per_pixel"], gain_ratio=1.1
+        )
+        clouds.add_sample(15.0 + i / 7000, 1.0, sky_brightness=21.0 + i / 7000)
+    assert len(clouds.dump()["clear_sky_window"]) == clouds.max_samples
+
+    windows = {
+        "window_radiometer": radiometer.dump(),
+        "window_airglow": airglow.dump(),
+        "window_black_level": black_level.dump(),
+        "window_clouds": clouds.dump(),
+    }
+    size = len(pickle.dumps(windows, protocol=pickle.HIGHEST_PROTOCOL))
+    assert SLOT_SIZES["sqm_details"] > 2 * size
 
 
 def test_solve_state_comes_with_its_solution(writer, reader):

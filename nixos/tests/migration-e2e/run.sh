@@ -35,12 +35,12 @@
 # and makes it the first-boot target. With card-init.img, a new build needs
 # no new two-hour conversion.
 #
-# The PiFinder app cannot become healthy under QEMU (no display, camera or
-# GPIO), so the boot watchdog would roll the full system back. The full stage
-# records the full system as confirmed before it boots, as a passed trial
-# would; the app's health is for a real device. Snapshots of the card after
-# init and firstboot (card-init.img, card-firstboot.img) let a later stage
-# rerun without the two-hour conversion.
+# QEMU has no display, camera or GPIO. The full stage puts a systemd drop-in
+# on the card that starts the PiFinder app with fake hardware (see
+# fake_hardware), so the app runs and the boot watchdog confirms the full
+# system as on a real device. Snapshots of the card after init and firstboot
+# (card-init.img, card-firstboot.img) let a later stage rerun without the
+# two-hour conversion.
 #
 # QEMU raspi4b has no network, so the full system's closure is copied into
 # the card's store before first boot, and first boot falls back to the baked
@@ -186,6 +186,21 @@ boot_default_entry() { # <log> <timeout-s> [stop-text] [kernel-args]
   patch_dtb "$DIR/entry-orig.dtb" "$DIR/entry.dtb"
   qemu_run "$1" "$2" "${3:-}" -kernel "$DIR/entry-Image" -initrd "$DIR/entry-initrd" \
     -dtb "$DIR/entry.dtb" -append "$append console=ttyAMA1,115200${4:+ $4}"
+}
+
+# Make pifinder.service of the full system on the mounted card start the app
+# with fake hardware. The system in the Nix store does not change: systemd
+# also reads drop-ins from /etc/systemd/system.control, which NixOS leaves
+# alone. The Python environment is the one of the system's own start script.
+fake_hardware() { # <root> <system>
+  local start python dropin=$1/etc/systemd/system.control/pifinder.service.d
+  start=$(sudo sed -n 's/^ExecStart=//p' "$1$2/etc/systemd/system/pifinder.service")
+  python=$(sudo sed -n 's/^exec \(.*\) -m PiFinder\.main$/\1/p' "$1$start")
+  [ -n "$python" ] || die "no start command of the app in $start"
+  sudo mkdir -p "$dropin"
+  printf '[Service]\nExecStart=\nExecStart=%s\n' \
+    "$python -m PiFinder.main -fh --camera debug --keyboard none --display headless" \
+    | sudo tee "$dropin/fake-hardware.conf" >/dev/null
 }
 
 # An init that keeps its state on the card continues after a power loss
@@ -370,22 +385,31 @@ fi
 # --------------------------------------------------------------------------
 if run_stage full; then
   [ "$START" = full ] && [ -f "$DIR/card-firstboot.img" ] && cp --reflink=auto "$DIR/card-firstboot.img" "$CARD"
-  log "full: record the full system as confirmed (QEMU only, see header)"
+  log "full: start the app with fake hardware (QEMU only, see header)"
   mount_part 2 "$MNT/root" btrfs
   FULL_SYSTEM=$(sudo readlink -f "$MNT/root/nix/var/nix/profiles/$(sudo readlink "$MNT/root/nix/var/nix/profiles/system")")
   FULL_SYSTEM=${FULL_SYSTEM#"$MNT/root"}
-  echo "$FULL_SYSTEM" | sudo tee -a "$MNT/root/var/lib/pifinder/confirmed-generations" >/dev/null
+  fake_hardware "$MNT/root" "$FULL_SYSTEM"
   cleanup
   log "full: boot the full system $FULL_SYSTEM"
-  # The cleanup runs after the watchdog. The app cannot start under QEMU,
-  # so the watchdog of a confirmed system shows the recovery advice for
-  # about 30 minutes before it ends: about 40 minutes after the start.
+  # The cleanup runs after the watchdog, and only on a confirmed system. A
+  # system that the watchdog does not confirm rolls back and reboots, which
+  # ends QEMU.
   boot_default_entry "$DIR/full.log" 3600 "Finished.*Remove the ext4 rollback image"
   sed 's/\x1b\[[0-9;]*[a-zA-Z]//g; s/\r/\n/g' "$DIR/full.log" > "$DIR/full-serial.txt"
   grep -q "Reached target Login Prompts" "$DIR/full-serial.txt" || die "the full system did not reach the login prompts"
-  grep -q "Starting PiFinder" "$DIR/full-serial.txt" || die "the full system did not start pifinder.service"
+  # systemd prints "Started" when the app has reported that its screen is live.
+  grep -q "Started PiFinder\.$" "$DIR/full-serial.txt" || die "the PiFinder app did not start"
+  ! grep -q "Failed to start PiFinder\.$" "$DIR/full-serial.txt" || die "a start of the PiFinder app failed"
   grep -q "Finished Apply PiFinder custom access point name" "$DIR/full-serial.txt" || die "the access point name was not applied"
+  ! grep -q "Failed to start Apply PiFinder custom hostname" "$DIR/full-serial.txt" || die "the host name was not applied"
   mount_part 2 "$MNT/root" btrfs
+  sudo grep -qxF "$FULL_SYSTEM" "$MNT/root/var/lib/pifinder/confirmed-generations" \
+    || die "the watchdog did not confirm the full system"
+  # The log also holds lines of Pi OS. Only the NixOS app has source paths in
+  # the Nix store.
+  sudo cat "$MNT/root/home/pifinder/PiFinder_data/pifinder.log" > "$DIR/pifinder.log"
+  ! grep -q 'File "/nix/store/.*/PiFinder/' "$DIR/pifinder.log" || die "the PiFinder app logged a traceback (pifinder.log)"
   sudo grep -q "^ssid=PiFinderE2E$" "$MNT/root/etc/NetworkManager/system-connections/PiFinder-AP.nmconnection" || die "the access point profile has no PiFinderE2E"
   # The WiFi network of prepare, as the repair writes it: the name E2E#Home
   # as a list of its bytes, and a '\' of the password as '\\'.

@@ -31,6 +31,15 @@ def test_status_message_shows_and_logs(message, seconds):
     console.write.assert_called_once_with(f"{message[0]}: {message[1]}")
 
 
+def test_a_message_of_two_lines_is_one_line_in_the_log():
+    menu_manager = Mock()
+    menu_manager.stack = [Mock(shows_mount_status=False)]
+    console = Mock()
+    show_status_message(menu_manager, console, ["WARNING", "Moved\nCheck it"])
+    menu_manager.message.assert_called_once_with("Moved\nCheck it", 3.0)
+    console.write.assert_called_once_with("WARNING: Moved Check it")
+
+
 def test_mount_page_hides_mount_progress_but_not_warnings():
     menu_manager = Mock()
     menu_manager.stack = [Mock(shows_mount_status=True)]

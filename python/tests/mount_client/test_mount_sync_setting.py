@@ -254,7 +254,7 @@ def test_a_follow_starts_with_the_offset(monkeypatch):
     mount._pointing_offset = ERROR
     mount.shared_state.location.return_value = Mock(lock=True)
     mount.clock = Mock(return_value=time.time())
-    follow = Mock()
+    follow = Mock(aim_count=1, lead_s=20.0)
     follow.name = "ISS"
     follow.point.return_value = Mock(alt=45.0)
     follow.aim.return_value = Mock(ra=TARGET[0], dec=TARGET[1], alt=45.0)

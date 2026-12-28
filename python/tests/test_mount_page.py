@@ -1,6 +1,7 @@
 """The mount page of Object Details (ui/mount_page.py)."""
 
 import builtins
+import dataclasses
 import datetime
 import gettext
 import time
@@ -549,6 +550,35 @@ def _translated(lang, word):
     return gettext.translation("messages", str(locale), [lang]).gettext(word)
 
 
+@pytest.mark.parametrize("lang", LANGUAGES)
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize(
+    "text,distance", [("Off target", 0.2), ("No plate solve", None)]
+)
+def test_a_refine_stop_shows_the_reason_and_the_retry_key(
+    display, text, distance, lang, monkeypatch
+):
+    """The line shows the retry key complete in each language, before the
+    step."""
+    d = get_display(display)
+    fonts = _fonts(d, lang)
+    draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
+    retry = _translated(lang, "5 try again")
+    monkeypatch.setattr(builtins, "_", lambda word: _translated(lang, word))
+    status = dataclasses.replace(
+        _status("MOUNT_TRACKING", _translated(lang, text), distance),
+        refine_stopped=True,
+        slew_rate="Half-Max",
+    )
+    band, shown, rest, detail, _live, _connected = band_texts(
+        draw, fonts, d.resX, status, NOW
+    )
+    assert shown == ("12'" if distance else "")
+    assert f"{band} {rest}".strip().upper() == status.text.upper()
+    assert detail.strip().startswith(retry)
+    assert draw.textlength(rest + retry, font=fonts.small.font) <= d.resX
+
+
 @pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
 @pytest.mark.parametrize("lang", LANGUAGES + ["long"])
 def test_the_next_cell_stays_inside_its_cell(display, lang, monkeypatch):
@@ -580,10 +610,9 @@ def test_the_default_screen_layouts():
         ("headless_320", "base"),
     ):
         d = get_display(display)
-        draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
         box = keypad_boxes(d, d.fonts)[1]
         rows = two_word_rows(
-            draw, "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
+            "Next", "Prev", d.fonts, box[2] - box[0] - 3, box[3] - box[1] - 1
         )
         words = [[text for text, _font in row] for row in rows]
         assert words in ([["Next"], ["Prev"]], [["Next", "Prev"]]), display
@@ -711,13 +740,21 @@ def test_one_word_uses_the_base_font_then_the_small_font_then_cuts():
     d = get_display("headless")
     draw = ImageDraw.Draw(Image.new("RGB", (d.resX, d.resY)))
     fonts = d.fonts
-    assert one_word(draw, "Unpark", fonts, 100) == ("Unpark", fonts.base)
+    assert one_word("Unpark", fonts, 100) == ("Unpark", fonts.base)
     base_w = draw.textlength("Unpark", font=fonts.base.font)
     small_w = draw.textlength("Unpark", font=fonts.small.font)
     assert small_w < base_w
-    assert one_word(draw, "Unpark", fonts, int(small_w)) == ("Unpark", fonts.small)
-    text, font = one_word(draw, "Unpark", fonts, int(small_w) - 1)
+    assert one_word("Unpark", fonts, int(small_w)) == ("Unpark", fonts.small)
+    text, font = one_word("Unpark", fonts, int(small_w) - 1)
     assert font is fonts.small and text.endswith("…")
+
+
+def test_the_next_frame_measures_no_key_again(monkeypatch):
+    d = get_display("headless")
+    _texts, _popups, first = _drawn(d, _parked(), MountPageState())
+    monkeypatch.setattr(mount_page, "_MEASURE", None)
+    _texts, _popups, second = _drawn(d, _parked(), MountPageState())
+    assert second.tobytes() == first.tobytes()
 
 
 def test_the_long_press_words():

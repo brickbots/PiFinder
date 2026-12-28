@@ -8,8 +8,8 @@ This module contains all the UI Module classes
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional, Union
 from PiFinder.ui import menu_marks
-from PiFinder.ui.base import UIModule
 from PiFinder.ui.layout import carousel_layout
+from PiFinder.ui.list_wrap import ListWrap
 from PiFinder.ui.ui_utils import draw_text_cached
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
         return a
 
 
-class UITextMenu(UIModule):
+class UITextMenu(ListWrap):
     """
     General module for displaying a scrolling
     text list
@@ -51,6 +51,9 @@ class UITextMenu(UIModule):
             right=MarkingMenuOption(),
         )
 
+        # What the first line of a multi menu does: "Select All" or "Select
+        # None". The text of the line depends on the language.
+        self._first_line_selects_all = False
         self._selected_values = []
         if self.item_definition.get("value_callback"):
             self._selected_values = self.item_definition.get("value_callback")(self)
@@ -88,7 +91,7 @@ class UITextMenu(UIModule):
 
                 # Set current item index based on selection
                 for i, _item in enumerate(self.item_definition["items"]):
-                    if _item["value"] == self._selected_values[0]:
+                    if _item.get("value") == self._selected_values[0]:
                         self._current_item_index = i
 
     def active(self):
@@ -245,6 +248,7 @@ class UITextMenu(UIModule):
                     self.colors.get(row.brightness),
                 )
 
+        self.draw_end_hint(self._current_item_index, layout)
         return self.screen_update()
 
     def _draw_item_text(self, pos, text: str, row, is_focus: bool) -> None:
@@ -335,7 +339,8 @@ class UITextMenu(UIModule):
                         return
 
             else:
-                if selected_item == "Select All":
+                on_first_line = self._current_item_index == 0
+                if on_first_line and self._first_line_selects_all:
                     # Only select items with a value key which represent
                     # configuration values
                     for item in self._menu_items[1:]:
@@ -345,9 +350,10 @@ class UITextMenu(UIModule):
 
                     # Uniqify selected values
                     self._selected_values = list(set(self._selected_values))
-                    self._menu_items[0] = "Select None"
+                    self._menu_items[0] = _("Select None")
+                    self._first_line_selects_all = False
 
-                elif selected_item == "Select None":
+                elif on_first_line:
                     # We need to be selective here and ONLY remove
                     # items that are in THIS list/menu as this maybe
                     # a mulit-level selector like Catalogs
@@ -361,6 +367,7 @@ class UITextMenu(UIModule):
                     self._menu_items[0] = _(
                         "Select All"
                     )  # TRANSLATORS: catalog filter select all catalogs
+                    self._first_line_selects_all = True
 
                 elif (
                     self.get_item(selected_item).get("value", "--")
@@ -392,11 +399,16 @@ class UITextMenu(UIModule):
             # as an argument, so call it with self here
             return self.item_definition["post_callback"](self)
 
+    def _step(self, direction: int) -> None:
+        self._current_item_index = self.step_index(
+            self._current_item_index, direction, self.get_nr_of_menu_items()
+        )
+
     def key_up(self):
-        self.menu_scroll(-1)
+        self._step(-1)
 
     def key_down(self):
-        self.menu_scroll(1)
+        self._step(1)
 
     def key_power(self):
         """

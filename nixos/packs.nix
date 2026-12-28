@@ -24,11 +24,14 @@ let
     inherit (pack) inFullImage;
     inherit (pack.package) formatVersion bytes narSize;
     storePath = storePath pack.package;
-    shards = lib.mapAttrsToList (shardName: shard: {
-      name = shardName;
-      storePath = storePath shard;
-      inherit (pack.package.shardInfo.${shardName}) narHash narSize;
-    }) pack.package.shards;
+    shards = lib.mapAttrsToList (shardName: shard:
+      let info = pack.package.shardInfo.${shardName}; in {
+        name = shardName;
+        storePath = storePath shard;
+        inherit (info) narHash narSize;
+        earlier = map (old: old // { storePath = storePath old.storePath; })
+          (info.earlier or [ ]);
+      }) pack.package.shards;
   };
   packList = { packs = lib.mapAttrsToList packEntry cfg.packs; };
   packCacheOn = cfg.packCache.publicKey != "";

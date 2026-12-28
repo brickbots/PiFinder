@@ -8,6 +8,7 @@ from PiFinder.ui import callbacks, menu_structure
 from PiFinder.ui.object_details import UIObjectDetails
 from PiFinder.displays import DisplayBase
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui_log import UiLog
 from PiFinder.ui.marking_menus import (
     MarkingMenu,
     MarkingMenuOption,
@@ -106,6 +107,10 @@ def dyn_menu_equipment(cfg):
     equipment_menu_item["items"] = [telescope_menu, eyepiece_menu]
 
 
+# The most screens in the stack. LEFT goes back one screen at a time.
+MAX_SCREENS = 25
+
+
 class MenuManager:
     def __init__(
         self,
@@ -125,7 +130,8 @@ class MenuManager:
         self.catalogs = catalogs
 
         # stack switch anim stuff
-        self._stack_anim_counter: float = 0
+        self._stack_anim_end: float = 0
+        self._stack_anim_seconds: float = 0
         self._stack_anim_direction: int = 0
 
         self.stack: list[UIModule] = []
@@ -142,6 +148,7 @@ class MenuManager:
         self.help_images: Union[None, list[Image.Image]] = None
         # Last UI state written to shared state (see update_screen)
         self._published_ui_state: Union[None, dict] = None
+        self.ui_log = UiLog(shared_state)
         self.help_image_index = 0
 
         # screenshot stuff
@@ -160,16 +167,20 @@ class MenuManager:
         ss.save(ss_imagepath)
         print(ss_imagepath)
 
+    def _start_animation(self, direction: int) -> None:
+        """Slides the top screen in (-1) or the removed screen out (1). The
+        length stays the same until the end, also when the setting changes."""
+        self._stack_anim_seconds = self.config_object.get_option("menu_anim_speed", 0)
+        self._stack_anim_end = time.monotonic() + self._stack_anim_seconds
+        self._stack_anim_direction = direction
+
     def remove_from_stack(self) -> None:
         if len(self.stack) > 1:
             self._stack_top_image = self.stack[-1].screen.copy()
             self.stack[-1].inactive()
             self.stack.pop()
             self.stack[-1].active()
-            self._stack_anim_counter = time.time() + self.config_object.get_option(
-                "menu_anim_speed", 0
-            )
-            self._stack_anim_direction = 1
+            self._start_animation(1)
 
     def preload_modules(self) -> None:
         """
@@ -203,8 +214,10 @@ class MenuManager:
             # the new one after this call. The screen that got the hold
             # ends it now: a mount that it moves stops.
             self.stack[-1].arrow_hold_end()
-        if item.get("state") is not None:
+            # Each covered screen gets the call: it can hold the camera
+            # exposure, and the new screen needs the usual one.
             self.stack[-1].inactive()
+        if item.get("state") is not None:
             self.stack.append(item["state"])
         else:
             self.stack.append(
@@ -224,12 +237,20 @@ class MenuManager:
             if item.get("stateful", False):
                 item["state"] = self.stack[-1]
 
+        self._limit_stack()
         self.stack[-1].active()
         if len(self.stack) > 1:
-            self._stack_anim_counter = time.time() + self.config_object.get_option(
-                "menu_anim_speed", 0
-            )
-            self._stack_anim_direction = -1
+            self._start_animation(-1)
+
+    def _limit_stack(self) -> None:
+        """Removes the oldest screens above the main menu when there are
+        more than MAX_SCREENS. Some keys open a screen from each screen (long
+        RIGHT opens the last object), so the stack has no other limit."""
+        while len(self.stack) > MAX_SCREENS:
+            oldest = self.stack.pop(1)
+            # A stateful screen can be in the stack more than one time.
+            if oldest not in self.stack:
+                oldest.inactive()
 
     def message(self, message: str, timeout: float) -> None:
         self.stack[-1].message(message, timeout)
@@ -243,7 +264,7 @@ class MenuManager:
             ui_module.inactive()
         self.stack = self.stack[:depth]
         self.stack[-1].active()
-        self._stack_anim_counter = 0
+        self._stack_anim_end = 0
 
     def jump_to_label(self, label: str) -> None:
         # to prevent many recent/object UI modules
@@ -316,31 +337,18 @@ class MenuManager:
         self.stack[-1].update()
 
         # are we animating?
-        if self._stack_anim_counter > time.time():
+        remaining = self._stack_anim_end - time.monotonic()
+        if remaining > 0:
+            width = self.display_class.resolution[0]
+            top_pos = int(width * remaining / self._stack_anim_seconds)
             if self._stack_anim_direction == 1:
                 # backing out....
                 top_image = self._stack_top_image
                 bottom_image = self.stack[-1].screen
-                top_pos = int(
-                    (
-                        self.display_class.resolution[0]
-                        / self.config_object.get_option("menu_anim_speed", 0)
-                    )
-                    * (
-                        self.config_object.get_option("menu_anim_speed", 0)
-                        - (self._stack_anim_counter - time.time())
-                    )
-                )
+                top_pos = width - top_pos
             else:
                 top_image = self.stack[-1].screen
                 bottom_image = self.stack[-2].screen
-                top_pos = int(
-                    (
-                        self.display_class.resolution[0]
-                        / self.config_object.get_option("menu_anim_speed", 0)
-                    )
-                    * (self._stack_anim_counter - time.time())
-                )
             bottom_image.paste(top_image, (top_pos, 0))
 
             self.update_screen(bottom_image)
@@ -361,6 +369,7 @@ class MenuManager:
             if ui_state != self._published_ui_state:
                 self.shared_state.set_current_ui_state(ui_state)
                 self._published_ui_state = ui_state
+            self.ui_log.page(self.page_name())
 
         if time.time() < UIModule.message_until:
             return None
@@ -370,6 +379,23 @@ class MenuManager:
 
         if self.shared_state:
             UIModule.publish_screen(self.shared_state, screen_to_display)
+
+    def page_name(self) -> str:
+        """The page on the screen, for the recording: its class, and the
+        setting or the label of a menu. Not the title, which can be the name
+        of a location."""
+        if self.marking_menu_stack:
+            return "UIMarkingMenu"
+        page = self.stack[-1]
+        name = type(page).__name__
+        menu = page.item_definition.get("config_option") or page.item_definition.get(
+            "label"
+        )
+        return f"{name}/{menu}" if menu else name
+
+    def log_key(self, keycode: int, woke_up: bool) -> None:
+        """Note a key for the recording, before the page gets it."""
+        self.ui_log.key(keycode, self.stack[-1].typed_input, woke_up)
 
     def key_number(self, number):
         if self.help_images is not None:

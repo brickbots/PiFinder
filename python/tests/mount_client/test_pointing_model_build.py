@@ -3,7 +3,9 @@ model, and the setting. The mount here has a tilt and a cone error."""
 
 import datetime
 import json
+import math
 import time
+from dataclasses import replace
 from pathlib import Path
 from queue import Queue
 from unittest.mock import Mock
@@ -18,6 +20,7 @@ from PiFinder.types.mount import (
     BUILD_RUNNING,
     BUILD_STOPPED,
     ModelBuild,
+    format_distance,
 )
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import learning_model as lm
@@ -52,6 +55,8 @@ class FakeMount(MountControlBase):
         self.truth, self.type, self.model_on = truth, mount_type, True
         self.notify = Mock()
         self.sync_mount = Mock(return_value=True)
+        self.zero_syncs: list = []
+        self.takes_sync = True
         self.init_mount = Mock(return_value=True)
         self.refine_solve_timeout_s = 0.0
         self.clouds = lambda az, alt: False
@@ -60,8 +65,12 @@ class FakeMount(MountControlBase):
         self._clock = time.time() + 3600.0
         self.side = 1
         self.state = PHASES.MOUNT_TRACKING
-        frame = self._mount_frame()
+        frame = self._true_frame()
         self.current_ra, self.current_dec = frame.to_radec(*truth.to_mount(*start))
+
+    def _true_frame(self):
+        """The frame of the real axes. The driver can report another type."""
+        return replace(self._mount_frame(), altaz=self.truth.altaz)
 
     def pointing_model_enabled(self):
         return self.model_on
@@ -69,7 +78,18 @@ class FakeMount(MountControlBase):
     def sync_enabled(self):
         return not self.model_on
 
-    def is_altaz(self):
+    def sync_zero_points(self, ra, dec):
+        self.zero_syncs.append((ra, dec))
+        if not self.takes_sync:
+            return False
+        frame = self._true_frame()
+        old = frame.from_radec(self.current_ra, self.current_dec)
+        new = frame.from_radec(ra, dec)
+        self.truth = self.truth.shifted((new[0] - old[0], new[1] - old[1]))
+        self.current_ra, self.current_dec = ra, dec
+        return True
+
+    def driver_altaz(self):
         return self.type == "ALTAZ"
 
     def mount_type(self):
@@ -90,7 +110,7 @@ class FakeMount(MountControlBase):
         return False
 
     def true_position(self):
-        frame = self._mount_frame()
+        frame = self._true_frame()
         return frame.to_radec(
             *self.truth.to_sky(
                 *frame.from_radec(self.current_ra, self.current_dec), self.side
@@ -100,7 +120,7 @@ class FakeMount(MountControlBase):
     def latest_solve(self):
         self._clock += 10.0
         ra, dec = self.true_position()
-        frame = self._mount_frame()
+        frame = self._true_frame()
         az, alt = pm.Frame(True, frame.lat, frame.lst).from_radec(ra, dec)
         if self.clouds(az % 360.0, alt):
             return None
@@ -109,10 +129,10 @@ class FakeMount(MountControlBase):
     def move_mount_to_target(self, ra, dec):
         self.gotos.append((ra, dec))
         self.current_ra, self.current_dec = ra, dec
-        if self.type == "EQ_GEM":
-            hour_angle = self._mount_frame().from_radec(ra, dec)[0]
+        if self.type == "EQ_GEM" and not self.truth.altaz:
+            hour_angle = self._true_frame().from_radec(ra, dec)[0]
             self.side = 1 if hour_angle >= 0 else -1
-        frame = self._mount_frame()
+        frame = self._true_frame()
         self.sky_places.append(
             pm.Frame(True, frame.lat, frame.lst).from_radec(*self.true_position())
         )
@@ -168,6 +188,86 @@ def test_the_first_goto_after_a_build_is_close():
     for place in places:
         assert _first_goto_error(mount, *place) < 0.05
     mount.sync_mount.assert_not_called()
+
+
+def _zeros(model) -> float:
+    return max(abs(model.index_a), abs(model.index_b))
+
+
+def _goto_and_solve(mount, az, alt) -> float:
+    error = _first_goto_error(mount, az, alt)
+    mount.align(*mount.true_position())
+    return error
+
+
+def test_one_sync_removes_the_zero_points():
+    """The zero points are off by 35°. After one sync the mount knows where it
+    points, and the model still fits."""
+    mount = FakeMount()
+    _build(mount)
+    assert mount.zero_syncs == []
+    for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0), (20.0, 40.0)):
+        assert _goto_and_solve(mount, *place) < 0.05
+        assert mount._learner.rms_deg() < 0.05
+    assert len(mount.zero_syncs) == 1
+    assert _zeros(mount.truth) < 0.2
+    assert _zeros(mount._known_model()) < 0.2
+    stored = mount.model_store.load(mount.model_key())
+    assert stored is None or _zeros(stored.model) < 0.2
+
+
+def test_the_first_solve_without_a_build_gives_the_sync():
+    mount = FakeMount()
+    for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0), (20.0, 40.0)):
+        _goto_and_solve(mount, *place)
+    assert len(mount.zero_syncs) == 1
+    assert _zeros(mount.truth) < 3.0
+    assert _goto_and_solve(mount, 100.0, 50.0) < 0.2
+
+
+def test_a_mount_that_refuses_the_sync_keeps_its_model():
+    mount = FakeMount()
+    mount.takes_sync = False
+    _build(mount)
+    for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0)):
+        assert _goto_and_solve(mount, *place) < 0.05
+    assert len(mount.zero_syncs) == 1
+    assert _zeros(mount._known_model()) == pytest.approx(35.0, abs=0.2)
+
+
+def test_a_restart_of_the_mount_gives_one_more_sync():
+    mount = FakeMount()
+    _build(mount)
+    _goto_and_solve(mount, 60.0, 30.0)
+    assert len(mount.zero_syncs) == 1
+    frame = mount._mount_frame()
+    a, b = frame.from_radec(mount.current_ra, mount.current_dec)
+    mount.truth = mount.truth.shifted((20.0, 0.0))
+    mount.current_ra, mount.current_dec = frame.to_radec(a + 20.0, b)
+    for place in ((150.0, 60.0), (300.0, 45.0), (20.0, 40.0)):
+        _goto_and_solve(mount, *place)
+    assert len(mount.zero_syncs) == 2
+    assert _zeros(mount.truth) < 2.0
+
+
+@pytest.mark.parametrize(
+    "truth, mount_type, place",
+    [
+        # The track rate of an equatorial mount does not depend on the sync.
+        (pm.PointingModel(False, 9.0, 0.0, 0.3, 0.2), "EQ_FORK", (150.0, 40.0)),
+        (pm.PointingModel(True, 0.5, -0.5, 0.3, 0.2), "ALTAZ", (150.0, 40.0)),
+        # Near the zenith, the azimuth of a sync is not exact.
+        (TRUTH, "ALTAZ", (150.0, 80.0)),
+    ],
+)
+def test_no_zero_point_sync(truth, mount_type, place):
+    mount = FakeMount(truth, mount_type)
+    mount.current_ra, mount.current_dec = mount._mount_frame().to_radec(
+        *truth.to_mount(*mount._mount_frame().from_radec(*_sky(mount, *place)))
+    )
+    mount.align(*mount.true_position())
+    assert mount._learner.points == 1
+    assert mount.zero_syncs == []
 
 
 def test_the_build_stays_near_its_plan():
@@ -243,7 +343,7 @@ def test_no_solve_at_the_start_moves_nothing():
     mount = FakeMount()
     mount.clouds = lambda az, alt: True
     _build(mount)
-    assert _warnings(mount) == ["No solve"]
+    assert _warnings(mount) == ["No plate solve"]
     assert mount.gotos == []
 
 
@@ -346,7 +446,9 @@ def test_the_build_needs_the_setting_a_place_a_time_and_a_solve():
     assert refused(
         lambda m: setattr(m.shared_state.datetime, "return_value", None)
     ) == ["No time"]
-    assert refused(lambda m: setattr(m, "clouds", lambda az, alt: True)) == ["No solve"]
+    assert refused(lambda m: setattr(m, "clouds", lambda az, alt: True)) == [
+        "No plate solve"
+    ]
 
 
 def test_the_build_respects_the_altitude_limits():
@@ -373,6 +475,8 @@ def test_a_mount_restart_gives_new_zero_points_and_keeps_tilt_and_cone():
 def test_a_small_local_error_does_not_move_a_distant_goto():
     mount = FakeMount()
     _build(mount)
+    mount.align(*mount.true_position())
+    assert len(mount.zero_syncs) == 1
     model = mount._known_model()
     ra, dec = mount.true_position()
     mount.align(ra, dec - 0.1)
@@ -383,6 +487,20 @@ def test_a_small_local_error_does_not_move_a_distant_goto():
     assert mount._model_shift != (0.0, 0.0)
     mount._drop_far_shift(ra + 90.0, dec)
     assert mount._model_shift == (0.0, 0.0)
+
+
+def test_a_status_with_the_model_reads_the_site_one_time_in_a_loop_pass():
+    mount = FakeMount()
+    _build(mount)
+    state = mount.shared_state
+    state.location.reset_mock()
+    state.datetime.reset_mock()
+    mount.site.start_pass()
+    mount.publish_status()
+    mount.publish_info()
+    assert mount._active_model() is not None
+    assert state.location.call_count == 1
+    assert state.datetime.call_count == 1
 
 
 def test_the_model_stays_after_a_new_connect_for_some_hours(tmp_path):
@@ -436,6 +554,66 @@ def test_the_model_learns_from_the_gotos(lat, mount_type):
     assert errors[0] > 0.2
     assert max(errors[4:]) < 0.05
     assert mount.model_state() == "ready"
+
+
+# Azimuth and altitude of the gotos of a longer night.
+MORE_PLACES = [*PLACES, (180, 30), (330, 60), (40, 35), (270, 50), (100, 40)]
+
+
+@pytest.mark.parametrize("reported", ["EQ_FORK", "EQ_GEM", ""])
+def test_the_solves_show_an_altaz_mount(reported):
+    """The driver reports another type, or none."""
+    mount = FakeMount(mount_type=reported)
+    assert not mount.is_altaz()
+    errors = _night(mount, MORE_PLACES)
+    assert mount.measured_kind() == pm.ALTAZ
+    assert mount.is_altaz() and mount._learner.altaz
+    assert max(errors[-3:]) < 0.05
+    # An alt-az mount gets one sync for its zero points.
+    assert len(mount.zero_syncs) == 1
+    # A restart of PiFinder keeps the measured type.
+    stored = lm.ModelLearner.from_dict(mount._learner.to_dict())
+    assert stored.kind == pm.ALTAZ and stored.driver_altaz is False
+    # Without the PiFinder model, the driver tells the type.
+    mount.model_on = False
+    assert not mount.is_altaz()
+
+
+def test_the_solves_show_an_equatorial_mount():
+    truth = pm.PointingModel(False, 4.0, 1.0, 0.8, -0.5, 0.5)
+    mount = FakeMount(truth, "ALTAZ")
+    mount.move_mount_to_target(*_sky(mount, 200.0, 40.0))
+    errors = _night(mount, MORE_PLACES)
+    assert mount.measured_kind() == pm.EQUATORIAL
+    assert not mount.is_altaz()
+    assert max(errors[-3:]) < 0.05
+
+
+def test_a_build_shows_the_mount_type():
+    mount = FakeMount(mount_type="EQ_FORK")
+    _build(mount)
+    assert _messages(mount)[-1] == "Model ready"
+    assert mount.measured_kind() == pm.ALTAZ
+    for place in PLACES:
+        assert _first_goto_error(mount, *place) < 0.05
+
+
+def test_a_new_type_from_the_driver_ends_the_measured_type():
+    """The user puts the mount in another mode."""
+    mount = FakeMount(mount_type="EQ_FORK")
+    _build(mount)
+    mount.type = "ALTAZ"
+    assert mount.measured_kind() == ""
+    mount.truth, mount.type = replace(TRUTH, altaz=False), "EQ_GEM"
+    mount._learner.driver_altaz = True
+    assert mount.measured_kind() == "" and not mount.is_altaz()
+
+
+def test_small_errors_leave_the_type_of_the_driver():
+    truth = pm.PointingModel(True, 0.3, 0.2, 0.02, 0.01, 0.02)
+    mount = FakeMount(truth, "ALTAZ")
+    assert max(_night(mount, PLACES)[4:]) < 0.05
+    assert mount.is_altaz()
 
 
 def test_the_model_learns_again_after_the_tripod_moved():
@@ -497,6 +675,202 @@ def _indi(**changes) -> MountControlIndi:
     mount.state = PHASES.MOUNT_TRACKING
     mount._mount_current_position(100.0, 30.0)
     return mount
+
+
+class PositionClient(Client):
+    """A driver that shows the position of a sync, when it takes the sync."""
+
+    takes_sync = True
+
+    def set_number(self, device, name, values):
+        if name == "EQUATORIAL_EOD_COORD" and self.takes_sync:
+            self.props[name].elements = dict(values)
+        return super().set_number(device, name, values)
+
+
+@pytest.mark.parametrize("takes_sync", [True, False])
+def test_the_zero_point_sync_waits_for_the_position(takes_sync):
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
+    position = {"EQUATORIAL_EOD_COORD": {"RA": 100.0 / 15.0, "DEC": 30.0}}
+    mount.client = PositionClient({**DRIVER, **position})
+    mount.client.takes_sync = takes_sync
+    assert mount.sync_zero_points(120.0, 35.0) is takes_sync
+    assert ("switch", "ON_COORD_SET", "SYNC") in mount.client.sent
+    expected = (120.0, 35.0) if takes_sync else (100.0, 30.0)
+    assert (mount.current_ra, mount.current_dec) == pytest.approx(expected)
+
+
+NEAREST = "Nearest Math Plugin"
+BUILT_IN = "INBUILT_MATH_PLUGIN"
+START_MATH = ("switch", "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE")
+
+
+class AlignmentClient(PositionClient):
+    """A driver with the INDI alignment subsystem and ``points`` sync points."""
+
+    deletes = True
+
+    def __init__(self, points: int):
+        super().__init__(
+            {
+                **DRIVER,
+                "EQUATORIAL_EOD_COORD": {"RA": 100.0 / 15.0, "DEC": 30.0},
+                "TELESCOPE_TRACK_STATE": {"TRACK_ON": True, "TRACK_OFF": False},
+                "ALIGNMENT_POINTSET_SIZE": {"ALIGNMENT_POINTSET_SIZE": float(points)},
+                "ALIGNMENT_POINTSET_ACTION": {"APPEND": True, "CLEAR": False},
+                "ALIGNMENT_POINTSET_COMMIT": {"ALIGNMENT_POINTSET_COMMIT": False},
+                "ALIGNMENT_SUBSYSTEM_MATH_PLUGINS": {BUILT_IN: False, NEAREST: True},
+                "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE": {
+                    "ALIGNMENT_SUBSYSTEM_MATH_PLUGIN_INITIALISE": False
+                },
+            }
+        )
+
+    @property
+    def points(self) -> float:
+        return self.get_value(
+            "Mount", "ALIGNMENT_POINTSET_SIZE", "ALIGNMENT_POINTSET_SIZE"
+        )
+
+    @points.setter
+    def points(self, points: float) -> None:
+        size = {"ALIGNMENT_POINTSET_SIZE": points}
+        self.props["ALIGNMENT_POINTSET_SIZE"].elements = size
+
+    def set_switch(self, device, name, element, on=True):
+        super().set_switch(device, name, element, on)
+        self.props[name].updates += 1
+        clear = self.get_value(device, "ALIGNMENT_POINTSET_ACTION", "CLEAR")
+        if name == "ALIGNMENT_POINTSET_COMMIT" and clear and self.deletes:
+            self.points = 0.0
+        return True
+
+    def set_number(self, device, name, values):
+        if name == "EQUATORIAL_EOD_COORD":
+            self.points += 1.0
+        return super().set_number(device, name, values)
+
+    def math(self) -> str:
+        elements = self.props["ALIGNMENT_SUBSYSTEM_MATH_PLUGINS"].elements
+        return next(name for name, on in elements.items() if on)
+
+
+def _with_points(points, pointing_model=mount_settings.MODEL_PIFINDER):
+    mount = _indi(pointing_model=pointing_model)
+    mount.client = AlignmentClient(points)
+    return mount
+
+
+def test_the_pifinder_model_deletes_the_old_sync_points():
+    mount = _with_points(3)
+    mount._learner = Mock()
+    mount.model_store = Mock()
+    mount._drop_sync_points()
+    assert mount.client.points == 0
+    # The stored model is from the positions with the old points.
+    mount._learner.new_setup.assert_called_once()
+    # The driver uses the points until this command.
+    assert START_MATH in [send[:2] for send in mount.client.sent]
+    track = [s[2] for s in mount.client.sent if s[1] == "TELESCOPE_TRACK_STATE"]
+    assert track == ["TRACK_OFF", "TRACK_ON"]
+    assert mount.client.get_value("Mount", "ALIGNMENT_POINTSET_ACTION", "APPEND")
+    # With no points, the calculation of the driver does not matter.
+    assert mount.client.math() == NEAREST
+    mount._drop_sync_points()
+    mount._learner.new_setup.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    "setting", [mount_settings.MODEL_OFF, mount_settings.MODEL_MOUNT]
+)
+def test_without_the_pifinder_model_the_sync_points_stay(setting):
+    mount = _with_points(3, setting)
+    mount._drop_sync_points()
+    mount.align(100.0, 30.0)
+    mount._start_model_build()
+    assert mount.client.points >= 3
+    names = {send[1] for send in mount.client.sent}
+    assert not [name for name in names if name.startswith("ALIGNMENT")]
+
+
+def test_no_delete_during_a_slew():
+    mount = _with_points(3)
+    mount.slew_active = lambda: True
+    mount._drop_sync_points()
+    assert mount.client.sent == []
+
+
+def test_a_driver_that_keeps_its_points_gets_one_command():
+    mount = _with_points(3)
+    mount.client.deletes = False
+    mount._drop_sync_points()
+    assert mount.client.points == 3
+    assert mount.client.get_value("Mount", "TELESCOPE_TRACK_STATE", "TRACK_ON")
+    sent = list(mount.client.sent)
+    mount._drop_sync_points()
+    assert mount.client.sent == sent
+
+
+def test_the_zero_point_sync_uses_the_built_in_calculation():
+    mount = _with_points(0)
+    for ra in (120.0, 125.0):
+        assert mount.sync_zero_points(ra, 30.0)
+        assert mount.client.math() == BUILT_IN
+        assert mount.client.points == 1
+    # This point is not an old one.
+    mount._drop_sync_points()
+    assert mount.client.points == 1
+
+
+@pytest.mark.parametrize(
+    "setting", [mount_settings.MODEL_OFF, mount_settings.MODEL_MOUNT]
+)
+def test_another_setting_gives_the_driver_its_calculation_back(setting):
+    mount = _with_points(0)
+    assert mount.sync_zero_points(120.0, 30.0)
+    new = MountSettings(True, "Telescope Simulator", pointing_model=setting)
+    mount._load_settings = lambda: new
+    mount.reload_settings()
+    assert mount.client.math() == NEAREST
+    assert mount.client.points == 0
+
+
+def test_the_zero_point_sync_can_correct_the_azimuth_only():
+    mount = FakeMount()
+    mount.sync_corrects_altitude = lambda: False
+    for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0), (20.0, 40.0)):
+        _goto_and_solve(mount, *place)
+    assert len(mount.zero_syncs) == 1
+    assert abs(mount.truth.index_a) < 3.0
+    assert mount.truth.index_b == pytest.approx(TRUTH.index_b)
+    assert _goto_and_solve(mount, 100.0, 50.0) < 0.2
+
+
+def test_an_open_alignment_gets_no_zero_point_sync():
+    mount = _indi(pointing_model=mount_settings.MODEL_PIFINDER)
+    mount._alignment_open = True
+    assert not mount.sync_zero_points(120.0, 35.0)
+    assert mount.client.sent == []
+
+
+class RefusingClient(Client):
+    """The driver has the track mode Custom, and refuses it for this mount."""
+
+    def set_switch(self, device, name, element, on=True):
+        self.sent.append(("switch", name, element))
+        self.props[name].updates += 1
+        self.props[name].state = "Alert"
+        return True
+
+
+def test_a_refused_custom_track_mode_is_not_sent_again():
+    mount = _indi()
+    mount.client = RefusingClient(DRIVER)
+    assert mount._has_custom_tracking()
+    assert not mount.set_track_rates(0.001, 0.0)
+    assert not mount.set_track_rates(0.001, 0.0)
+    assert not mount._has_custom_tracking()
+    assert mount.client.sent == [("switch", "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM")]
 
 
 def test_the_setting_is_off_by_default():
@@ -936,3 +1310,171 @@ def test_at_a_new_place_the_solves_tell_if_the_mount_moved():
     assert max(errors[4:]) < 0.05
     assert mount._learner.lat == 46.0
     assert mount._learner.model.cone == pytest.approx(cone, abs=0.05)
+
+
+# A manual move
+
+
+def _arrow_to(mount, az, alt):
+    """A manual move ends with the telescope at this place."""
+    frame = mount._true_frame()
+    mount.current_ra, mount.current_dec = frame.to_radec(
+        *mount.truth.to_mount(*frame.from_radec(*_sky(mount, az, alt)))
+    )
+    mount._manual_move_done()
+
+
+def _ticks(mount, count=3):
+    for _i in range(count):
+        _run(mount._process_phase(retry_count=1, delay=0.0))
+
+
+def _built():
+    mount = FakeMount()
+    _build(mount)
+    return mount
+
+
+def _points(mount):
+    return mount._learner.points
+
+
+def test_the_model_learns_once_from_a_manual_move():
+    mount = _built()
+    before = _points(mount)
+    _arrow_to(mount, 100.0, 50.0)
+    _ticks(mount, 1)
+    assert _points(mount) == before
+    _ticks(mount, 5)
+    assert _points(mount) == before + 1
+
+
+def test_a_push_without_a_manual_move_teaches_nothing():
+    mount = _built()
+    before = _points(mount)
+    mount.truth = mount.truth.shifted((5.0, 0.0))
+    _ticks(mount, 5)
+    assert _points(mount) == before
+
+
+def test_a_push_after_a_manual_move_does_not_change_the_model():
+    mount = _built()
+    model = mount._learner.model
+    _arrow_to(mount, 100.0, 50.0)
+    mount.truth = mount.truth.shifted((5.0, 0.0))
+    _ticks(mount, 5)
+    assert mount._learner.model == model
+    events = mount.shared_state.set_mount_events.call_args.args[0]
+    assert [event["k"] for event in events[-2:]] == ["point", "point_refused"]
+
+
+def _known_mount():
+    """A build, and the first point after the connect."""
+    mount = _built()
+    _goto_and_solve(mount, 20.0, 40.0)
+    return mount
+
+
+def _slip(mount, angle=5.2) -> None:
+    """A clutch slips: the azimuth motor position does not change."""
+    mount.truth = mount.truth.shifted((angle, 0.0))
+
+
+def test_a_goto_after_a_slip_gives_one_warning():
+    """The angle is on the sky: 5.2° of azimuth at an altitude of 40°. The
+    goto takes a solve before it starts, and this one shows the slip."""
+    mount = _known_mount()
+    on_sky = pytest.approx(5.2 * math.cos(math.radians(40.0)), abs=0.1)
+    assert mount.mount_info().moved_at is None
+    _slip(mount)
+    _goto_and_solve(mount, 100.0, 50.0)
+    angle = format_distance(mount.mount_info().moved_deg)
+    assert _warnings(mount) == [f"Mount moved {angle}\nCheck the clutches"]
+    assert mount.mount_info().moved_deg == on_sky
+    assert mount.mount_info().moved_at is not None
+    events = mount.shared_state.set_mount_events.call_args.args[0]
+    assert [e["deg"] for e in events if e["k"] == "mount_moved"] == [on_sky]
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert len(_warnings(mount)) == 1
+
+
+def test_arrow_moves_after_a_slip_give_a_warning_at_the_second_place():
+    mount = _known_mount()
+    _slip(mount)
+    _arrow_to(mount, 100.0, 40.0)
+    _ticks(mount)
+    assert _warnings(mount) == []
+    _arrow_to(mount, 160.0, 50.0)
+    _ticks(mount)
+    assert len(_warnings(mount)) == 1
+    _arrow_to(mount, 220.0, 45.0)
+    _ticks(mount)
+    assert len(_warnings(mount)) == 1
+
+
+@pytest.mark.parametrize("angle", (0.0, 0.4))
+def test_a_small_change_gives_no_warning(angle):
+    mount = _known_mount()
+    _slip(mount, angle)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_the_first_point_after_a_connect_gives_no_warning():
+    mount = _known_mount()
+    mount._load_model()
+    _slip(mount, 40.0)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_the_first_goto_of_a_new_night_gives_no_warning():
+    mount = _known_mount()
+    now = mount.shared_state.datetime()
+    mount.shared_state.datetime.return_value = now + datetime.timedelta(hours=20)
+    _slip(mount, 40.0)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_a_new_mount_and_a_build_give_no_warning():
+    mount = FakeMount()
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    _slip(mount)
+    _build(mount)
+    for place in PLACES:
+        _goto_and_solve(mount, *place)
+    assert _warnings(mount) == []
+
+
+def test_a_moving_sky_teaches_nothing():
+    mount = _built()
+    before = _points(mount)
+    _arrow_to(mount, 100.0, 50.0)
+    for _i in range(5):
+        mount.truth = mount.truth.shifted((0.2, 0.0))
+        _ticks(mount, 1)
+    assert _points(mount) == before
+
+
+@pytest.mark.parametrize("state", (PHASES.MOUNT_STOPPED, PHASES.MOUNT_TARGET_FOLLOW))
+def test_another_state_ends_the_manual_move(state):
+    mount = _built()
+    _arrow_to(mount, 100.0, 50.0)
+    mount.state = state
+    next(mount._process_phase(retry_count=1, delay=0.0), None)
+    assert not mount._moved_manually
+
+
+def test_without_the_model_a_manual_move_teaches_nothing():
+    mount = _built()
+    before = _points(mount)
+    mount.model_on = False
+    _arrow_to(mount, 100.0, 50.0)
+    _ticks(mount, 5)
+    assert _points(mount) == before

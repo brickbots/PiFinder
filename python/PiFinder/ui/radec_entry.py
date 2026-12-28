@@ -600,6 +600,7 @@ class LayoutConfig:
 
 class UIRADecEntry(UIModule):
     __title__ = _("RA/DEC Entry")
+    typed_input = True
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)

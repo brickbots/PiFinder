@@ -71,20 +71,29 @@ _POLE_GAP_DEG = 10.0
 _MERIDIAN_GAP_DEG = 5.0
 
 
+# The kinds of mounts. The side of the last one changes at the meridian, and the
+# driver does not report it.
+ALTAZ = "altaz"
+EQUATORIAL = "equatorial"
+EQUATORIAL_FLIPS = "equatorial_flips"
+
+
 def wrap180(angle: float) -> float:
     return (angle + 180.0) % 360.0 - 180.0
 
 
-def _vector(a: float, b: float) -> np.ndarray:
+# Plain numbers: small numpy arrays make a fit about three times slower.
+_Vector = tuple[float, float, float]
+
+
+def _vector(a: float, b: float) -> _Vector:
     ra, rb = math.radians(a), math.radians(b)
-    return np.array(
-        [math.cos(rb) * math.cos(ra), math.cos(rb) * math.sin(ra), math.sin(rb)]
-    )
+    return (math.cos(rb) * math.cos(ra), math.cos(rb) * math.sin(ra), math.sin(rb))
 
 
-def _angles(v: np.ndarray) -> tuple[float, float]:
-    b = math.degrees(math.asin(max(-1.0, min(1.0, float(v[2])))))
-    return math.degrees(math.atan2(float(v[1]), float(v[0]))), b
+def _angles(v: _Vector) -> tuple[float, float]:
+    b = math.degrees(math.asin(max(-1.0, min(1.0, v[2]))))
+    return math.degrees(math.atan2(v[1], v[0])), b
 
 
 def _swap(a: float, b: float, lat: float) -> tuple[float, float]:
@@ -178,17 +187,19 @@ class PointingModel:
     def tilt_deg(self) -> float:
         return math.hypot(self.tilt_x, self.tilt_y)
 
-    def _tilt(self, v: np.ndarray, sign: float) -> np.ndarray:
+    def _tilt(self, v: _Vector, sign: float) -> _Vector:
         """Turn v by the tilt (sign 1) or back (sign -1)."""
-        angle = math.radians(self.tilt_deg)
-        if angle == 0.0:
+        size = self.tilt_deg
+        if size == 0.0:
             return v
-        axis = np.array([self.tilt_x, self.tilt_y, 0.0]) / self.tilt_deg
-        angle *= sign
+        x, y, z = v
+        axis_x, axis_y = self.tilt_x / size, self.tilt_y / size
+        cos, sin = math.cos(math.radians(size)), sign * math.sin(math.radians(size))
+        along = (axis_x * x + axis_y * y) * (1.0 - cos)
         return (
-            v * math.cos(angle)
-            + np.cross(axis, v) * math.sin(angle)
-            + axis * float(axis @ v) * (1.0 - math.cos(angle))
+            x * cos + axis_y * z * sin + axis_x * along,
+            y * cos - axis_x * z * sin + axis_y * along,
+            z * cos + (axis_x * y - axis_y * x) * sin,
         )
 
     def _side_shift(self, b: float, side: int) -> float:
@@ -349,7 +360,7 @@ def _reachable(az: float, alt: float, frame: Frame, german: bool) -> bool:
 
 def _sky_deg(one: tuple[float, float], two: tuple[float, float]) -> float:
     """The angle between two places in the sky."""
-    dot = float(_vector(*one) @ _vector(*two))
+    dot = sum(u * v for u, v in zip(_vector(*one), _vector(*two)))
     return math.degrees(math.acos(max(-1.0, min(1.0, dot))))
 
 

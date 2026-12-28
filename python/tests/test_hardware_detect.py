@@ -231,6 +231,7 @@ def test_is_compute_module(tmp_path, model, expected):
 
 @pytest.mark.unit
 def test_is_compute_module_without_model_file(tmp_path):
+    assert hardware_detect.board_model(tmp_path / "missing") == ""
     assert hardware_detect.is_compute_module(tmp_path / "missing") is False
 
 

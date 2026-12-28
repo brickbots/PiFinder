@@ -10,8 +10,8 @@ For an overview of what the PiFinder is and how it came to be visit the official
 .. note::
    This documentation covers rev4, v3 and v2.5 PiFinders running software |min_software| or
    above.  Not sure which you have?  See
-   :ref:`Which PiFinder do I have? <quick_start:which pifinder do i have?>` in the Quick
-   Start.
+   :ref:`Which PiFinder do I have? <troubleshooting:which pifinder do i have?>` in
+   Troubleshooting.
 
    Pages describe rev4 and note the v3 and v2.5 differences underneath.  |v3_docs|
 
@@ -74,6 +74,7 @@ Join the `PiFinder Discord server <https://discord.gg/Nk5fHcAtWD>`_ for support 
    :caption: Using your PiFinder
 
    quick_start
+   mounting
    user_guide
    menu_map
    equipment

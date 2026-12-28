@@ -234,6 +234,34 @@ def test_adopt_shard_releases_gc_lock_before_discard_on_failure(monkeypatch, tmp
     assert saw_unlocked == [True]
 
 
+def test_kept_files_of_an_earlier_version_are_adopted(monkeypatch, tmp_path):
+    # The pack has a new image, and the card has the old one. The old shard
+    # goes into the store, as the base of a patch.
+    monkeypatch.setenv(pack_adoption.COPY_ENV, "1")
+    _write(tmp_path / "kept", {"0/M20_POSS.jpg": b"a1"})
+    files = {PurePosixPath("0/M20_POSS.jpg"): tmp_path / "kept/0/M20_POSS.jpg"}
+    old = _shard_for(tmp_path, files)
+    new = Shard(old.name, str(tmp_path / "store/y-catalog-images-0-0"), "h", 1, (old,))
+    monkeypatch.setattr(pack_adoption, "path_valid", lambda path: Path(path).is_dir())
+    monkeypatch.setattr(
+        nixos_upgrade,
+        "command",
+        lambda args, **_kw: subprocess.CompletedProcess(args, 0, "", ""),
+    )
+
+    assert pack_adoption.adopt_shard(new, files)
+
+    root = data_packs.ADOPTED_ROOT_DIR / old.name
+    assert os.readlink(root) == old.store_path
+    assert (root / "0/M20_POSS.jpg").read_bytes() == b"a1"
+    assert not Path(new.store_path).exists()
+    assert not (tmp_path / "kept/0/M20_POSS.jpg").exists()
+    # A run that stopped here counts the shard at the next start.
+    assert pack_adoption.adopted_before(new)
+    for folder, _dirs, _files in os.walk(old.store_path):
+        os.chmod(folder, 0o755)
+
+
 def test_a_shard_from_a_stopped_run_counts_as_adopted(monkeypatch, tmp_path):
     # The run before stopped after it deleted the kept files of the shard,
     # and before it wrote the done file.

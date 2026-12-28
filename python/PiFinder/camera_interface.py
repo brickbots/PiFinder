@@ -168,6 +168,15 @@ class CameraInterface:
     # frame; see _set_test_mode.
     _test_mode_on = False
 
+    def exposure_mode(self) -> str:
+        """What sets the exposure now: "native" (the driver), "manual", or
+        the solver-driven controller ("pid" or "snr")."""
+        if self._native_ae_enabled:
+            return "native"
+        if self._auto_exposure_enabled:
+            return self._auto_exposure_mode
+        return "manual"
+
     def set_native_ae(self, enabled: bool) -> bool:
         """Enable/disable the camera's native (driver) auto-exposure.
 
@@ -605,7 +614,14 @@ class CameraInterface:
                             if exp_value == "auto":
                                 # Enable auto-exposure mode
                                 self._auto_exposure_enabled = True
-                                self._native_ae_enabled = False
+                                if self._native_ae_enabled:
+                                    # The controller sets the camera only for a
+                                    # new exposure. Until then the driver would
+                                    # keep its own exposure and gain.
+                                    self._native_ae_enabled = False
+                                    self.set_camera_config(
+                                        self.exposure_time, self.gain
+                                    )
                                 self._last_solve_time = None  # Reset solve tracking
                                 if self._auto_exposure_pid is None:
                                     self._auto_exposure_pid = ExposurePIDController()
@@ -980,9 +996,6 @@ class CameraInterface:
 
                                 # Get observer location
                                 location = shared_state.location()
-                                logger.debug(
-                                    f"Location: lat={location.lat}, lon={location.lon}, alt={location.altitude}"
-                                )
 
                                 # Get current solve with RA/Dec/Alt/Az
                                 solve_state = shared_state.solution()
@@ -1000,9 +1013,7 @@ class CameraInterface:
                                     dec_deg = aligned.Dec
                                     altitude_deg = solve_state.Alt
                                     azimuth_deg = solve_state.Az
-                                    logger.debug(
-                                        f"Solve: RA={ra_deg}, Dec={dec_deg}, Alt={altitude_deg}, Az={azimuth_deg}"
-                                    )
+                                    logger.debug(f"Solve: RA={ra_deg}, Dec={dec_deg}")
 
                                 # Save metadata
                                 logger.info(

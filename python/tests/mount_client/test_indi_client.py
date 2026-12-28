@@ -7,6 +7,7 @@ import socket
 import subprocess
 import threading
 import time
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -234,6 +235,20 @@ def test_def_parsing_with_split_chunks(
     assert interface & TELESCOPE_INTERFACE
     assert client.device_interface("Other") is None
     assert client.messages("Mount") == ["2026-11-11T20:00:00: Hello & welcome"]
+
+
+@pytest.mark.unit
+def test_a_driver_message_does_not_keep_the_site() -> None:
+    client = IndiClient()
+    client._record_message(
+        ET.fromstring(
+            '<message device="Mount" timestamp="2026-11-11T20:00:00" '
+            'message="Site location updated to Lat 51:25:00 - Long 4:52:00"/>'
+        )
+    )
+    assert client.messages("Mount") == [
+        "2026-11-11T20:00:00: Site location updated to Lat ..."
+    ]
 
 
 @pytest.mark.unit
@@ -556,14 +571,14 @@ def test_bytes_that_are_not_xml_text_do_not_stop_the_stream(
 ) -> None:
     """An OnStep text with the LX200 degree sign (0xDF) or a control byte
     arrives with U+FFFD, and so do the elements after it."""
-    server.send(b'<message device="Mount" message="Lat +50\xdf52 \x06 ok"/>')
+    server.send(b'<message device="Mount" message="Dec +50\xdf52 \x06 ok"/>')
     # A degree sign in UTF-8, split over two recv calls.
     server.send(b'<message device="Mount" message="Alt 10\xc2')
     time.sleep(0.1)
     server.send(b'\xb0"/><message device="Mount" message="after"/>')
     assert client.wait_for(lambda: len(client.messages("Mount")) >= 3, 2.0)
     msgs = client.messages("Mount")
-    assert msgs[0].endswith("Lat +50�52 � ok")
+    assert msgs[0].endswith("Dec +50�52 � ok")
     assert msgs[1].endswith("Alt 10°")
     assert msgs[2].endswith("after")
 

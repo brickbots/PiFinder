@@ -9,17 +9,35 @@ Run from python/ (catalog paths are relative to it):
     pytest -m integration tests/test_ui_fuzz.py
 """
 
+import gettext
 import logging
+import os
 import queue
+import subprocess
+import sys
 import time
 
 import pytest
 
+from PiFinder.state import SharedStateObj
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    ROTATION_DONE,
+    ROTATION_TURNING,
+    is_connected,
+)
 from PiFinder.types.positioning import AlignOnRaDec
 from PiFinder.ui import menu_structure
+from PiFinder.ui.base import UIModule
+from PiFinder.ui.list_wrap import ListWrap
+from PiFinder.ui.point_model import UIPointModel
+from PiFinder.ui.polar_align import PAState, UIPolarAlign
 from tools.ui_fuzz.coverage import BranchCoverage, Coverage, LineCoverage
 from tools.ui_fuzz.fuzzer import (
     ENTRY_PHRASES,
+    LIST_PHRASES,
     SCREEN_PHRASES,
     Fuzzer,
     TestCase,
@@ -35,6 +53,7 @@ from tools.ui_fuzz.harness import (
     UIHarness,
     _AlignQueue,
     _CameraQueue,
+    _MountQueue,
 )
 
 # Findings that the campaign may report until their bug is fixed. Each one
@@ -98,8 +117,8 @@ REGRESSION_CASES = [
 
 CAMPAIGN_SEED = 1
 # A run count, not a time: the same cases run on a slow and on a fast
-# computer. The menu walk uses about 2,050 of the runs.
-CAMPAIGN_RUNS = 3000
+# computer. The menu walk uses about 3,100 of the runs.
+CAMPAIGN_RUNS = 4000
 # The campaign is split in this many parts, which pytest-xdist runs in
 # parallel. Each part walks the top menu and its share of the menus below
 # it, then fuzzes with its share of the runs.
@@ -369,6 +388,47 @@ def test_camera_stub_gives_a_new_frame_for_each_capture():
 
 
 @pytest.mark.unit
+def test_mount_stub_does_a_turn_and_stops():
+    state = SharedStateObj()
+    mount = _MountQueue(state)
+    turn = {"type": "rotate_ra", "angle_deg": 30.0, "id": 7}
+    mount.put(turn)  # no mount yet
+    assert state.mount_status() is None
+
+    mount.connect()
+    assert is_connected(state.mount_status())
+    ra = state.mount_status().ra_deg
+    mount.put(turn)
+    assert state.mount_status().rotation == ROTATION_TURNING
+    mount.finish()
+    assert state.mount_status().rotation == ROTATION_DONE
+    assert state.mount_status().rotation_id == 7
+    assert state.mount_status().ra_deg == pytest.approx(ra + 30.0)
+    # The camera sees the new place.
+    assert state.solution().pointing.aligned.solve.RA == pytest.approx(ra + 30.0)
+
+    mount.put({"type": "build_model"})
+    assert state.mount_status().build.state == BUILD_RUNNING
+    mount.put({"type": "stop_movement"})
+    assert state.mount_status().build.state == BUILD_STOPPED
+
+
+@pytest.mark.unit
+def test_mount_stub_ends_a_goto_with_a_fault():
+    state = SharedStateObj()
+    mount = _MountQueue(state)
+    mount.fault()  # no mount yet
+    assert state.mount_status() is None
+    mount.connect()
+    mount.put({"type": "goto_target", "ra": 10.0, "dec": 20.0})
+    assert state.mount_status().phase == "MOUNT_TARGET_ACQUISITION_MOVE"
+    mount.fault()
+    assert state.mount_status().error_count == 1
+    mount.lose()
+    assert not is_connected(state.mount_status())
+
+
+@pytest.mark.unit
 def test_camera_stub_applies_an_exposure_one_frame_late():
     state = FakeCameraState()
     camera = _CameraQueue(state, raw_frames=True)
@@ -417,9 +477,165 @@ def test_sqm_calibration_phrase_completes_the_wizard(harness, warm, last_step):
     assert result.end_state[-1] == f"UISQMCalibration:sqm_calibration/{last_step}"
 
 
+def _find_page(node, page_class):
+    """The menu definition of a page, in the whole menu tree."""
+    if isinstance(node, dict):
+        if node.get("class") is page_class:
+            return node
+        node = list(node.values())
+    if isinstance(node, list):
+        for value in node:
+            found = _find_page(value, page_class)
+            if found is not None:
+                return found
+    return None
+
+
+@pytest.mark.integration
+def test_polar_align_phrase_completes_the_wizard(harness):
+    harness.reset(warm=True)
+    menu_manager = harness.menu_manager
+    page = _find_page(menu_structure.pifinder_menu, UIPolarAlign)
+    menu_manager.add_to_stack(page)
+    for key in SCREEN_PHRASES["UIPolarAlign"][0]:
+        harness.press(key)
+    assert menu_manager.stack[-1].state == PAState.ADJUST
+
+
+@pytest.mark.integration
+def test_point_model_phrase_builds_a_model(harness):
+    harness.reset(warm=True)
+    menu_manager = harness.menu_manager
+    page = _find_page(menu_structure.pifinder_menu, UIPointModel)
+    menu_manager.add_to_stack(page)
+    for key in SCREEN_PHRASES["UIPointModel"][0][:-1]:
+        harness.press(key)
+    assert harness.shared_state.mount_status().build.state == BUILD_DONE
+
+
+@pytest.mark.integration
+def test_the_escape_check_leaves_the_goto_question(harness):
+    """Key 1 on an object page asks for a goto to the next object."""
+    keys = ["RIGHT", "RIGHT", "RIGHT", "@MOUNT_ON", "1"]
+    result = harness.run(keys, warm=True, force_checks=True)
+    assert result.end_state[-1].startswith("UIObjectDetails")
+    assert result.failure is None
+
+
+@pytest.mark.integration
+def test_list_phrases_go_around_both_ways(harness):
+    """The top menu has fewer items than a list phrase has presses."""
+    for phrase in LIST_PHRASES:
+        harness.reset(warm=False)
+        top = harness.menu_manager.stack[0]
+        ends = (0, top.get_nr_of_menu_items() - 1)
+        start, end = ends if phrase[0] == "UP" else ends[::-1]
+        places = []
+        for key in phrase[:-1]:
+            harness.press(key)
+            places.append(top._current_item_index)
+        # The held arrow stops, and the press after the release goes around.
+        # Then the hint, the wait, the hint again, and around again.
+        assert places[-7:] == [start, start, end, end, end, end, start], phrase
+        assert harness.run(phrase, warm=False).failure is None
+
+
+@pytest.mark.integration
+def test_a_sort_from_the_marking_menu_is_not_a_list_jump(harness):
+    keys = ["RIGHT", "RIGHT", "DOWN", "DOWN", "LNG_SQUARE", "LEFT", "UP"]
+    assert harness.run(keys, warm=False).failure is None
+
+
+@pytest.mark.unit
+def test_the_command_line_does_not_use_the_home_folder(tmp_path):
+    """The fuzzer presses the keys that save files."""
+    code = (
+        "import tools.ui_fuzz.__main__, PiFinder.utils as u, PiFinder.obslist as o;"
+        "print(u.data_dir); print(o.OBSLIST_DIR)"
+    )
+    env = {**os.environ, "HOME": str(tmp_path)}
+    done = subprocess.run(
+        [sys.executable, "-c", code], env=env, capture_output=True, text=True
+    )
+    assert done.returncode == 0, done.stderr
+    assert "pifinder_fuzz_home_" in done.stdout
+    assert str(tmp_path) not in done.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.integration
+def test_the_hint_of_a_list_ends_with_the_wait_event(harness):
+    harness.reset(warm=False)
+    top = harness.menu_manager.stack[0]
+    top._current_item_index = 0
+    for key in ("UP", "@WAIT", "UP"):
+        harness.press(key)
+        assert top._current_item_index == 0
+    harness.press("UP")
+    assert top._current_item_index == top.get_nr_of_menu_items() - 1
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(
+    "keys, jumps",
+    [
+        (["UP"] * 8, True),  # one press goes around without the hint
+        (["HOLD_UP"] + ["UP"] * 8, True),
+        (["DOWN"], False),
+    ],
+)
+def test_harness_reports_a_list_that_jumps(harness, monkeypatch, keys, jumps):
+    monkeypatch.setattr(
+        ListWrap,
+        "step_index",
+        lambda self, index, direction, count: (index + direction) % count,
+    )
+    failure = harness.run(keys, warm=False).failure
+    assert (failure is not None and failure.kind == "list-jump") is jumps
+
+
+def _find_config_menu(node, option):
+    """The menu definition of a config option, from the menu tree."""
+    if isinstance(node, dict):
+        if node.get("config_option") == option:
+            return node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            found = _find_config_menu(child, option)
+            if found is not None:
+                return found
+    return None
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("language", ["en", "de", "es", "fr", "zh"])
+def test_select_none_and_select_all_work_in_each_language(harness, language):
+    harness.reset(warm=False)
+    menu_manager = harness.menu_manager
+    if language != "en":
+        gettext.translation("messages", "locale", languages=[language]).install()
+    try:
+        menu_manager.add_to_stack(
+            _find_config_menu(menu_structure.pifinder_menu, "filter.object_types")
+        )
+        menu = menu_manager.stack[-1]
+        values = {item["value"] for item in menu.item_definition["items"]}
+        for expected, label in [
+            (set(), _("Select All")),
+            (values, _("Select None")),
+            (set(), _("Select All")),
+        ]:
+            harness.press("RIGHT")
+            assert set(menu._selected_values) == expected
+            assert menu._menu_items[0] == label
+    finally:
+        harness.reset(warm=False)
+
+
 @pytest.mark.integration
 def test_harness_walks_into_a_menu_and_back(harness):
-    result = harness.run(["RIGHT"], warm=False)
+    result = harness.run(["RIGHT"], warm=False, force_checks=True)
     assert result.failure is None
     assert len(result.states) == 2
     # The escape check brought the UI back to the top menu.
@@ -528,9 +744,11 @@ def test_a_kept_log_record_is_not_a_leak(harness, caplog):
 
 
 @pytest.mark.integration
-def test_harness_tells_what_each_key_found():
+def test_harness_tells_what_each_key_found(monkeypatch):
     with Coverage() as coverage, UIHarness(coverage=coverage.take_new) as ui:
         first = ui.run(["RIGHT", "LEFT"], warm=False)
+        # The second of the frame counter ends during the next key.
+        monkeypatch.setattr(UIModule.frame_rate, "_window_start", 0.0)
         second = ui.run(["RIGHT", "LEFT"], warm=False)
     assert [step.key for step in first.trace] == ["RIGHT", "LEFT"]
     assert first.trace[0].new_coverage > 0

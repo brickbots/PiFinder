@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="237" viewBox="0 0 680 310" role="img" aria-labelledby="hf-title hf-desc" font-family="Helvetica, Arial, sans-serif">
+  <title id="hf-title">The HFD number on the Focus screen: lower is sharper, below 6 is good focus</title>
+  <desc id="hf-desc">A scale of the HFD number on the Focus screen. Higher numbers mean softer stars. Lower numbers mean sharper stars. Below 6 is good focus. About 4.5 is as sharp as it gets, unless the air is very steady. The scale is a sketch, not drawn to size.</desc>
+  <defs>
+    <radialGradient id="hf-glow"><stop offset="0" stop-color="#ffd2b8"/><stop offset="0.35" stop-color="#f4601e" stop-opacity="0.9"/><stop offset="1" stop-color="#f4601e" stop-opacity="0"/></radialGradient>
+    <pattern id="hf-hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="8" height="8" fill="#3a3a3a"/><line x1="0" y1="0" x2="0" y2="8" stroke="#1a1a1a" stroke-width="4"/></pattern>
+  </defs>
+  <rect x="0" y="0" width="680" height="310" fill="#ffffff"/>
+
+  <g transform="translate(30,0)">
+  <text x="-10" y="32" font-size="22" font-weight="700" fill="#1a1a1a">HFD number on the Focus screen: lower is sharper</text>
+
+  <!-- stars, soft to sharp. The strip and the bar have the same width. -->
+  <rect x="20" y="46" width="580" height="66" rx="4" fill="#141414"/>
+  <circle cx="90" cy="79" r="30" fill="url(#hf-glow)" opacity="0.6"/>
+  <circle cx="260" cy="79" r="20" fill="url(#hf-glow)" opacity="0.75"/>
+  <circle cx="430" cy="79" r="12" fill="url(#hf-glow)"/>
+  <circle cx="582" cy="79" r="8" fill="url(#hf-glow)"/>
+  <circle cx="582" cy="79" r="2.5" fill="#fff0e6"/>
+
+  <!-- direction -->
+  <g font-size="22" fill="#1a1a1a">
+    <text x="20" y="138">Higher: softer</text>
+    <text x="600" y="138" text-anchor="end">Lower: sharper</text>
+  </g>
+
+  <!-- scale: a sketch with only the two known marks. It ends at the 4.5 mark. -->
+  <rect x="20" y="148" width="410" height="18" fill="#d6d6d6"/>
+  <rect x="430" y="148" width="168" height="18" fill="url(#hf-hatch)"/>
+  <g stroke="#1a1a1a" stroke-width="2"><line x1="430" y1="142" x2="430" y2="172"/><line x1="598" y1="142" x2="598" y2="172"/></g>
+  <g font-size="24" font-weight="700" fill="#1a1a1a" text-anchor="middle"><text x="430" y="198">6</text><text x="594" y="198">4.5</text></g>
+
+  <!-- the good-focus span, from 6 to 4.5 -->
+  <path d="M430 208 V216 H598 V208" fill="none" stroke="#1a1a1a" stroke-width="1.5"/>
+  <line x1="514" y1="216" x2="514" y2="222" stroke="#1a1a1a" stroke-width="1.5"/>
+  <g font-size="22" fill="#1a1a1a" text-anchor="end">
+    <text x="600" y="246" font-weight="700">Below 6: good focus</text>
+    <text x="600" y="274">About 4.5: as sharp as it gets,</text>
+    <text x="600" y="300">unless the air is very steady</text>
+  </g>
+  </g>
+</svg>

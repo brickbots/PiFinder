@@ -2,23 +2,29 @@
 Unit tests for telemetry recording, replay, and the TelemetryManager facade.
 """
 
+import errno
 import json
 import queue
 import time
+from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 import quaternion as quaternion_module
 
 from PiFinder import telemetry as telemetry_module
+from PiFinder.keyboard_interface import KeyboardInterface
+from PiFinder.mount_client.events import MountEvents
 from PiFinder.telemetry import (
     TelemetryManager,
     TelemetryPlayer,
     TelemetryRecorder,
     _serialize_quat,
 )
+from PiFinder.types.mount import MountInfo, MountStatus
 from PiFinder.types.positioning import (
     FailedSolve,
     ImuSample,
@@ -26,6 +32,7 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SuccessfulSolve,
 )
+from PiFinder.ui_log import UiLog
 
 
 # ── Helpers ──────────────────────────────────────────────────────────
@@ -89,6 +96,7 @@ def _make_shared_state(location=None, dt=None):
     ss = MagicMock()
     ss.location.return_value = location or _make_location()
     ss.datetime.return_value = dt
+    ss.current_ui_state.return_value = None
     return ss
 
 
@@ -229,6 +237,8 @@ class TestTelemetryRecorder:
                         "background_per_pixel": 515.0,
                         "background_mad": 28.0,
                         "background_gradient": 12.0,
+                        "analogue_gain": 4.0,
+                        "exposure_mode": "native",
                     }
 
                 rec.record_radio(sample(1, 100.0))
@@ -243,6 +253,8 @@ class TestTelemetryRecorder:
                 assert event["exp"] == 1.0
                 assert event["bg"] == 515.0
                 assert event["grad"] == 12.0
+                assert event["gain"] == 4.0
+                assert event["mode"] == "native"
             finally:
                 rec.stop()
 
@@ -468,7 +480,7 @@ class TestTelemetryRecorder:
                 target.display_name = "M31"
                 target.ra = 10.68
                 target.dec = 41.27
-                rec.record_target(target, alt=45.0, az=90.0)
+                rec.record_target(target)
                 assert len(rec._buffer) == base
             finally:
                 rec.stop()
@@ -555,6 +567,25 @@ class TestTelemetryRecorder:
                 assert line["t"] == 1234.5
             finally:
                 rec.stop()
+
+    def test_a_later_header_has_the_real_camera(self, tmp_path):
+        """A recording can start before the camera process gives its camera."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path):
+            rec = TelemetryRecorder()
+            ss = _make_shared_state()
+            ss.camera_type.return_value = "imx296"
+            rec.start(_make_cfg(), ss)
+            try:
+                ss.camera_type.return_value = "imx462"
+                rec.update_session_context(
+                    datetime.fromisoformat("2026-01-01T22:30:00"), None
+                )
+                header = json.loads(rec._buffer[-1])
+            finally:
+                rec.stop()
+        assert header["e"] == "hdr"
+        assert header["cfg"]["camera_type"] == "imx462"
+        assert header["cfg"]["sqm_calibration"]["profile"]["bias_offset"] > 200
 
     def test_update_session_context_late_binds_dt_and_location(self, tmp_path):
         """A session started before GPS lock gains dt/location later."""
@@ -713,8 +744,8 @@ class TestTelemetryRecorder:
                 assert line["name"] == "NGC 7331"
                 assert line["ra"] == 339.267
                 assert line["dec"] == 34.416
-                assert "alt" in line
-                assert "az" in line
+                assert "alt" not in line
+                assert "az" not in line
             finally:
                 rec.stop()
 
@@ -772,8 +803,6 @@ class TestTelemetryRecorder:
                 assert line["e"] == "tgt"
                 assert line["name"] is None
                 assert line["ra"] is None
-                assert line["alt"] is None
-                assert line["az"] is None
             finally:
                 rec.stop()
 
@@ -976,7 +1005,169 @@ class TestTelemetryPlayer:
 
 
 @pytest.mark.unit
+def _mount_status(**changes):
+    values = dict(
+        phase="MOUNT_TRACKING",
+        text="Tracking",
+        distance_deg=None,
+        step_deg=1.0,
+        model="AZ-GTi",
+        updated=100.0,
+        mount_ra_deg=10.0,
+        mount_dec_deg=20.0,
+    )
+    return MountStatus(**{**values, **changes})
+
+
+class TestMountRecords:
+    """What a recording has about the mount."""
+
+    @pytest.fixture
+    def rig(self, tmp_path):
+        """A manager that records, and a mount process that writes to its
+        shared state."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
+            ss = _make_shared_state()
+            ss.mount_status.return_value = None
+            ss.mount_info.return_value = None
+            events = MountEvents(ss)
+            ss.mount_events.side_effect = lambda: ss.set_mount_events.call_args.args[0]
+            mgr = TelemetryManager(
+                _make_cfg(telemetry_record=True, telemetry_sections=[]),
+                ss,
+                queue.Queue(),
+            )
+            written = []
+            mgr._recorder._append = written.append
+
+            def look(status, info=None):
+                ss.mount_status.return_value = status
+                ss.mount_info.return_value = info
+                mgr._mount_poll = 0.0
+                written.clear()
+                mgr._poll_mount()
+                return list(written)
+
+            yield SimpleNamespace(mgr=mgr, look=look, events=events, ss=ss)
+            mgr.stop()
+
+    def test_no_mount_gives_no_record(self, rig):
+        assert rig.look(None) == []
+        rig.ss.mount_events.assert_not_called()
+
+    def test_the_position_that_the_mount_reports(self, rig):
+        status = _mount_status(ra_deg=11.0, dec_deg=21.0, pier_side="PIER_EAST")
+        assert rig.look(status) == [
+            {
+                "t": 100.0,
+                "e": "mnt",
+                "ra": 10.0,
+                "dec": 20.0,
+                "mv": False,
+                "ph": "MOUNT_TRACKING",
+                "side": "PIER_EAST",
+            }
+        ]
+
+    def test_only_changes_are_recorded(self, rig):
+        assert len(rig.look(_mount_status())) == 1
+        assert rig.look(_mount_status(updated=105.0)) == []
+        # A slew: the start at once, then one position a second.
+        assert len(rig.look(_mount_status(updated=105.5, moving=True))) == 1
+        moved = dict(moving=True, mount_ra_deg=12.0)
+        assert rig.look(_mount_status(updated=106.0, **moved)) == []
+        assert len(rig.look(_mount_status(updated=106.5, **moved))) == 1
+
+    def test_each_event_is_recorded_once(self, rig):
+        rig.events.add("sync", ra=1.0, dec=2.0, sent=True)
+        # An event from before the recording is in it too.
+        status = _mount_status(event_count=rig.events.count)
+        event = rig.look(status)[-1]
+        assert event.pop("t") > 0
+        assert event == {
+            "e": "mnt_ev",
+            "k": "sync",
+            "ra": 1.0,
+            "dec": 2.0,
+            "sent": True,
+        }
+        assert rig.look(status) == []
+        rig.events.add("fault", text="No solve")
+        records = rig.look(_mount_status(event_count=rig.events.count))
+        assert [r["k"] for r in records] == ["fault"]
+
+    def test_a_new_recording_gets_the_last_events_again(self, rig):
+        rig.events.add("sync", ra=1.0, dec=2.0, sent=True)
+        status = _mount_status(event_count=rig.events.count)
+        rig.look(status)
+        rig.mgr._recorder._reset_mount()
+        assert [r["e"] for r in rig.look(status)] == ["mnt", "mnt_ev"]
+
+    def test_the_details_without_the_address(self, rig):
+        info = MountInfo(driver="indi_x", port="192.168.4.2:11880", alignment_points=7)
+        record = rig.look(_mount_status(), info)[-1]
+        assert record["e"] == "mnt_info"
+        assert record["driver"] == "indi_x"
+        assert record["alignment_points"] == 7
+        assert "192.168.4.2" not in json.dumps(record)
+        # Then only what changed.
+        record = rig.look(_mount_status(), replace(info, alignment_points=8))[-1]
+        assert set(record) == {"t", "e", "alignment_points"}
+
+    def test_a_look_waits_for_its_time(self, rig):
+        rig.look(_mount_status())
+        rig.ss.mount_status.reset_mock()
+        rig.mgr._poll_mount()
+        rig.ss.mount_status.assert_not_called()
+
+    def test_a_replay_does_not_use_the_mount_records(self, tmp_path):
+        """An event can be older than the recording. It must not move the
+        start of the replay."""
+        session = tmp_path / "session.jsonl"
+        _write_session_jsonl(
+            session,
+            [
+                {"t": 50.0, "e": "mnt_ev", "k": "sync"},
+                {"t": 100.0, "e": "mnt", "ra": 1.0},
+                {"t": 101.0, "e": "mnt_info", "driver": "x"},
+                {"t": 102.0, "e": "imu", "q": [1, 0, 0, 0]},
+            ],
+            header={"t": 99.0, "e": "hdr"},
+        )
+        assert [e["e"] for e in TelemetryPlayer(session).events] == ["imu"]
+
+
 class TestTelemetryManager:
+    def test_pages_and_keys_are_recorded_one_time(self, tmp_path):
+        ss = _make_shared_state()
+        ss.set_ui_events.side_effect = lambda events: setattr(
+            ss.ui_events, "return_value", events
+        )
+        ui_log = UiLog(ss)
+        ui_log.page("UITextMenu/power")
+        with (
+            patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"),
+            patch("PiFinder.telemetry.UI_POLL_S", 0),
+        ):
+            mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
+            try:
+                ui_log.key(KeyboardInterface.RIGHT, False, False)
+                ui_log.page("UIAlignDaytime")
+                mgr._poll_ui_events()
+                mgr._poll_ui_events()
+                ui_log.key(KeyboardInterface.LNG_SQUARE, False, True)
+                mgr._poll_ui_events()
+                events = [json.loads(line) for line in mgr._recorder._buffer]
+            finally:
+                mgr.stop()
+        for event in events:
+            del event["t"]
+        assert events[1:] == [
+            {"e": "key", "key": "RIGHT", "name": "UITextMenu/power"},
+            {"e": "ui", "name": "UIAlignDaytime"},
+            {"e": "key", "key": "LNG_SQUARE", "name": "UIAlignDaytime", "woke": True},
+        ]
+
     def test_init_no_auto_record(self):
         cfg = _make_cfg(telemetry_record=False)
         ss = _make_shared_state()
@@ -1025,17 +1216,16 @@ class TestTelemetryManager:
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, cq)
             try:
-                mgr.record_radio(
-                    {
-                        "sequence": 1,
-                        "captured_at": 100.0,
-                        "exposure_sec": 1.0,
-                        "background_per_pixel": 515.0,
-                        "background_mad": 28.0,
-                        "background_gradient": 12.0,
-                        "background_red": 540.0,
-                    }
-                )
+                ss.sqm_radiometer_sample.return_value = {
+                    "sequence": 1,
+                    "captured_at": 100.0,
+                    "exposure_sec": 1.0,
+                    "background_per_pixel": 515.0,
+                    "background_mad": 28.0,
+                    "background_gradient": 12.0,
+                    "background_red": 540.0,
+                }
+                mgr.record_radio()
                 event = json.loads(mgr._recorder._buffer[-1])
                 assert event["e"] == "radio"
                 assert event["red"] == 540.0
@@ -1053,19 +1243,63 @@ class TestTelemetryManager:
             cq = queue.Queue()
             mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, cq)
             try:
-                mgr.record_radio(
-                    {
-                        "sequence": 1,
-                        "captured_at": 100.0,
-                        "exposure_sec": 1.0,
-                        "background_per_pixel": 515.0,
-                        "background_mad": 28.0,
-                        "background_gradient": 12.0,
-                    }
-                )
+                ss.sqm_radiometer_sample.return_value = {
+                    "sequence": 1,
+                    "captured_at": 100.0,
+                    "exposure_sec": 1.0,
+                    "background_per_pixel": 515.0,
+                    "background_mad": 28.0,
+                    "background_gradient": 12.0,
+                }
+                mgr.record_radio()
                 event = json.loads(mgr._recorder._buffer[-1])
                 assert event["sqm"] is None
                 assert event["floor"] is None
+            finally:
+                mgr.stop()
+
+    def test_record_radio_reads_nothing_when_not_recording(self):
+        ss = _make_shared_state()
+        mgr = TelemetryManager(_make_cfg(), ss, queue.Queue())
+        ss.reset_mock()
+        mgr.record_radio()
+        assert ss.mock_calls == []
+
+    def test_record_radio_reads_the_sqm_only_for_a_new_sample(self, tmp_path):
+        """30 calls per second give one read of the SQM state per sample."""
+        with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):
+            ss = _make_shared_state()
+            ss.sqm.return_value = MagicMock(value=20.9)
+            ss.sqm_details.return_value = {"skyglow_floor": 51.5}
+            mgr = TelemetryManager(_make_cfg(telemetry_record=True), ss, queue.Queue())
+            sample = {
+                "sequence": 1,
+                "captured_at": 1000.0,
+                "background_per_pixel": 515.0,
+                "background_mad": 28.0,
+                "background_gradient": 12.0,
+            }
+            ss.sqm_radiometer_sample.return_value = sample
+            try:
+                with patch("PiFinder.telemetry.time.time") as now:
+                    for step in range(30):
+                        now.return_value = 1000.0 + step / 30
+                        mgr.record_radio()
+                    assert ss.sqm_radiometer_sample.call_count == 1
+                    assert ss.sqm_details.call_count == 1
+
+                    # A long exposure: the same sample is still the last one.
+                    now.return_value = 1002.0
+                    mgr.record_radio()
+                    assert ss.sqm_details.call_count == 1
+
+                    ss.sqm_radiometer_sample.return_value = {
+                        **sample,
+                        "sequence": 2,
+                        "captured_at": 1002.0,
+                    }
+                    mgr.record_radio()
+                    assert ss.sqm_details.call_count == 2
             finally:
                 mgr.stop()
 
@@ -1521,3 +1755,89 @@ class TestRecordReplayRoundTrip:
             assert replayed.quat == original.quat
             assert replayed.moving is True
             assert replayed.status == 3
+
+
+# ── A card that takes no data ────────────────────────────────────────
+
+
+@pytest.mark.unit
+class TestWriteFailure:
+    """An error of the card ends the recording. It must not reach the
+    integrator loop, because the integrator process would stop."""
+
+    def _manager(self, directory, record=True):
+        cfg = MagicMock()
+        cfg.get_option.side_effect = {
+            "telemetry_record": record,
+            "telemetry_destination": "card",
+        }.get
+        shared_state = MagicMock()
+        shared_state.datetime.return_value = None
+        shared_state.location.return_value = None
+        shared_state.ui_state.return_value.target.return_value = None
+        shared_state.current_ui_state.return_value = None
+        console = queue.Queue()
+        with patch.object(telemetry_module, "TELEMETRY_DIR", directory):
+            manager = TelemetryManager(cfg, shared_state, console, queue.Queue())
+        return manager, console
+
+    def _full_card(self, recorder):
+        """Each write gives the error of a full card."""
+        recorder._file.close()
+        error = OSError(errno.ENOSPC, "No space left on device")
+        recorder._file = MagicMock()
+        recorder._file.writelines.side_effect = error
+        recorder._file.close.side_effect = error
+
+    def _messages(self, console):
+        return [console.get_nowait() for _ in range(console.qsize())]
+
+    def _blocked(self, tmp_path):
+        """A path below a file: no user can make a directory there."""
+        (tmp_path / "file").write_text("")
+        return tmp_path / "file" / "telemetry"
+
+    def test_recording_on_at_the_start(self, tmp_path):
+        manager, console = self._manager(self._blocked(tmp_path))
+        manager.record_solve(_make_successful_solve())
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+        assert not manager._recorder.enabled
+        manager.flush()
+        assert self._messages(console) == []
+
+    def test_recording_turned_on_in_the_menu(self, tmp_path):
+        blocked = self._blocked(tmp_path)
+        manager, console = self._manager(blocked, record=False)
+        with patch.object(telemetry_module, "TELEMETRY_DIR", blocked):
+            manager.handle_command("telemetry_record_on", None)
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+
+    def test_card_full_during_a_recording(self, tmp_path):
+        manager, console = self._manager(tmp_path)
+        recorder = manager._recorder
+        self._full_card(recorder)
+        recorder._last_flush = 0.0
+        manager.record_solve(_make_successful_solve())
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]
+        assert not recorder.enabled
+        manager.record_solve(_make_successful_solve())
+        manager.stop()
+
+    def test_card_full_at_the_stop(self, tmp_path):
+        manager, _console = self._manager(tmp_path)
+        self._full_card(manager._recorder)
+        manager.record_solve(_make_successful_solve())
+        manager.stop()
+        assert not manager._recorder.enabled
+
+    def test_location_file_that_cannot_be_written(self, tmp_path):
+        manager, console = self._manager(tmp_path)
+        (manager._recorder.get_session_dir() / "session.location").mkdir()
+        manager._shared_state.location.return_value = MagicMock(
+            lat=1.0, lon=2.0, altitude=3.0
+        )
+        manager.flush()
+        assert self._messages(console) == ["Telemetry: Write failed"]

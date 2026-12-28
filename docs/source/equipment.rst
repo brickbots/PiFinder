@@ -75,7 +75,7 @@ highlight an item, then press **RIGHT** to make it active.
 .. image:: images/equipment/select_eyepiece_docs.png
    :width: 45%
 
-Each telescope keeps its own :ref:`alignment <quick_start:alignment>`. When you align the
+Each telescope keeps its own :ref:`alignment <user_guide:alignment>`. When you align the
 PiFinder, it saves the alignment for the active telescope. When you change the active
 telescope, the PiFinder uses the alignment of that telescope. You do not need to align
 again.

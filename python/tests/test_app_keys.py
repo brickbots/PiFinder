@@ -19,12 +19,14 @@ from PiFinder.app.handlers.keys import (
     Screenshot,
 )
 from PiFinder.keyboard_interface import KeyboardInterface as K
+from PiFinder.ui.base import UIModule
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture
 def rig(monkeypatch):
+    monkeypatch.setattr(UIModule, "arrow_held", False)
     beeps: list = []
     monkeypatch.setattr(
         keys_module.sound, "request", lambda q, earcon: beeps.append((q, earcon))
@@ -33,7 +35,9 @@ def rig(monkeypatch):
     display = Mock()
     power_manager = Mock()
     power_manager.register_activity.return_value = False
+    logged: list = []
     menu = Mock()
+    menu.log_key = lambda keycode, woke_up: logged.append((keycode, woke_up))
     brightness, screenshot, debug_dump = Mock(), Mock(), Mock()
     dispatcher = KeyDispatcher(
         keys,
@@ -55,6 +59,7 @@ def rig(monkeypatch):
         screenshot=screenshot,
         debug_dump=debug_dump,
         beeps=beeps,
+        logged=logged,
     )
 
 
@@ -88,6 +93,25 @@ def test_a_key_that_wakes_the_pifinder_does_nothing_else(rig):
     press(rig, K.SQUARE)
     assert rig.menu.mock_calls == []
     assert rig.beeps == []
+
+
+def test_the_recording_gets_the_key(rig):
+    press(rig, K.UP)
+    rig.power_manager.register_activity.return_value = True
+    press(rig, K.SQUARE)
+    assert rig.logged == [(K.UP, False), (K.SQUARE, True)]
+
+
+def test_the_recording_gets_a_release_that_a_later_key_replaced(rig):
+    press(rig, K.HOLD_UP)
+    press(rig, K.HOLD_END, K.LEFT)
+    press(rig, K.HOLD_END)
+    assert rig.logged == [
+        (K.HOLD_UP, False),
+        (K.HOLD_END, False),
+        (K.LEFT, False),
+        (K.HOLD_END, False),
+    ]
 
 
 def test_an_accepted_key_beeps(rig):
@@ -224,3 +248,24 @@ def test_the_screenshot_key(caplog):
     menu.screengrab.assert_called_once_with()
     console.write.assert_called_once_with("Screenshot saved")
     assert "Screenshot saved" in caplog.text
+
+
+def test_a_held_arrow_is_known_to_the_screens(rig):
+    press(rig, K.HOLD_DOWN)
+    assert UIModule.arrow_held
+    press(rig, K.DOWN)  # a repeat
+    assert UIModule.arrow_held
+    press(rig, K.DOWN, K.HOLD_END)  # the release
+    assert not UIModule.arrow_held
+
+
+def test_a_held_arrow_that_wakes_the_screen_is_known(rig):
+    rig.power_manager.register_activity.return_value = True
+    press(rig, K.HOLD_DOWN)
+    rig.menu.arrow_hold.assert_not_called()
+    assert UIModule.arrow_held
+
+
+def test_a_hold_replaced_by_a_later_key_is_known(rig):
+    press(rig, K.HOLD_DOWN, K.DOWN)
+    assert UIModule.arrow_held

@@ -136,6 +136,9 @@ def _driver(info: MountInfo) -> Section:
         rows.append((_("Type"), _("Alt-az")))
     elif info.mount_type == "equatorial":
         rows.append((_("Type"), _("Equatorial")))
+    if info.mount_type:
+        source = _("Plate solves") if info.mount_type_measured else _("Driver")
+        rows.append((_("Type from"), source))
     return Section(_("Driver"), info.firmware_name or info.driver_version, rows)
 
 
@@ -203,7 +206,7 @@ def model_name(choice: str) -> str:
     if choice == MODEL_PIFINDER:
         return _("PiFinder model")
     if choice == MODEL_MOUNT:
-        return _("Mount model")
+        return _("OnStep model")
     return _("Point model")
 
 
@@ -280,6 +283,9 @@ def _pointing_model(
             rows.append((_("Stored"), _("Yes") if mount.stored else _("Not yet")))
     if info.first_slew_deg is not None:
         rows.append((_("First slew"), format_distance(info.first_slew_deg)))
+    if info.moved_at is not None and info.moved_deg is not None:
+        rows.append((_("Mount moved"), format_distance(info.moved_deg)))
+        rows.append((_("Moved at"), _clock(info.moved_at, tz)))
     rows += _build_rows(build, tz)
     return Section(model_name(settings.pointing_model), summary, rows)
 
@@ -298,7 +304,7 @@ def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section
             _("Point model"),
             {
                 MODEL_PIFINDER: "PiFinder",
-                MODEL_MOUNT: _("Mount"),
+                MODEL_MOUNT: "OnStep",
             }.get(settings.pointing_model, _("Off")),
         ),
     ]

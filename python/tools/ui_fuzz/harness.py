@@ -12,7 +12,7 @@ state left from an earlier run.
 
 An input is a key name or an event name. An event (a name that starts with
 "@") changes what the other processes give the UI: the GPS fix, the plate
-solve, the camera, the battery.
+solve, the camera, the battery, the mount. It can also let time pass.
 """
 
 import builtins
@@ -33,7 +33,7 @@ import threading
 import time
 import traceback
 import weakref
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 from typing import Any, Callable, Iterator, Optional
@@ -55,6 +55,25 @@ from PiFinder.displays import get_display
 from PiFinder.state import Location, SharedStateObj, UIState
 from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.types.hardware import BatteryState, ChargeStatus, HardwareCapabilities
+from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    MODEL_LEARNING,
+    MODEL_NONE,
+    ROTATION_DONE,
+    ROTATION_FAILED,
+    ROTATION_STALE,
+    ROTATION_STOPPED,
+    ROTATION_TURNING,
+    ModelBuild,
+    MountInfo,
+    MountModelInfo,
+    MountStatus,
+    PointingModelInfo,
+    is_connected,
+)
 from PiFinder.types.positioning import (
     AlignedResult,
     AlignOnRaDec,
@@ -66,9 +85,18 @@ from PiFinder.types.positioning import (
     SolveSource,
 )
 import PiFinder.ui as ui_pkg
-from PiFinder.ui import callbacks, console, menu_structure, sqm_calibration
-from PiFinder.ui.base import UIModule
+from PiFinder.ui import (
+    callbacks,
+    console,
+    list_wrap,
+    menu_structure,
+    polar_align,
+    sqm_calibration,
+)
+from PiFinder.ui.base import FrameRate, UIModule
+from PiFinder.ui.list_wrap import ListWrap
 from PiFinder.ui.menu_manager import MenuManager
+from PiFinder.ui.object_details import UIObjectDetails
 from PiFinder.ui.text_menu import UITextMenu
 
 logger = logging.getLogger("UIFuzz")
@@ -77,6 +105,14 @@ logger = logging.getLogger("UIFuzz")
 # .pfs script uses). The ALT_* codes are left out: the main loop handles
 # them itself (brightness, screenshots, debug dumps), not the UI.
 DIGITS = [str(n) for n in range(10)]
+# The keypad sends a hold code while an arrow is down and HOLD_END at the
+# release. Between them it repeats the code of UP and DOWN.
+HOLD_DIRECTIONS = {
+    "HOLD_LEFT": "left",
+    "HOLD_UP": "up",
+    "HOLD_DOWN": "down",
+    "HOLD_RIGHT": "right",
+}
 KEYS = [
     "LEFT",
     "UP",
@@ -92,6 +128,8 @@ KEYS = [
     "LNG_RIGHT",
     "LNG_SQUARE",
     "POWER_BTN",
+    *HOLD_DIRECTIONS,
+    "HOLD_END",
 ]
 
 # What the other processes can do to the UI between two keys. The names
@@ -107,19 +145,27 @@ EVENTS = [
     "@BATTERY_CHARGING",
     "@PUSH_OBJECT",  # SkySafari sends a target: the main loop opens "recent"
     "@DEGRADED",  # the main loop shows the degraded message
+    "@MOUNT_ON",  # mount control on, with a connected mount that tracks
+    "@MOUNT_DONE",  # the goto, the RA rotation or the model build ends well
+    "@MOUNT_FAULT",  # the same motion ends with a fault
+    "@MOUNT_LOST",  # the mount does not answer any more
+    "@WAIT",  # a few seconds without a key: messages and list hints end
 ]
 INPUTS = KEYS + EVENTS
 
 # What a user tries, in order, to go back one level: LEFT, at most three
 # times (an entry screen goes back one box for each LEFT); leave a mode with
-# SQUARE, then LEFT; cancel with 0, then LEFT. And how many presses in all
-# must bring the user back to the top menu.
+# SQUARE, then LEFT; cancel with 0, then LEFT. The last one comes after the
+# 0: on the mount page 0 cancels a question, SQUARE closes the page, and LEFT
+# goes back. And how many presses in all must bring the user back to the top
+# menu.
 ESCAPE_SEQUENCES: tuple[tuple[str, ...], ...] = (
     ("LEFT",),
     ("LEFT", "LEFT"),
     ("SQUARE", "LEFT"),
     ("0",),
     ("0", "LEFT"),
+    ("SQUARE", "LEFT"),
 )
 ESCAPE_PRESSES = 80
 ESCAPE_CHECK_EVERY = 16
@@ -142,7 +188,8 @@ class StepTimeout(Exception):
 class Failure:
     """One way in which a run failed."""
 
-    # exception, logged-error, hang, deep-stack, stuck, blank-screen, leak, slow
+    # exception, logged-error, hang, deep-stack, stuck, blank-screen, leak,
+    # slow, list-jump
     kind: str
     signature: str  # equal for failures with the same cause
     message: str
@@ -288,12 +335,15 @@ def _gps_fix(shared_state: SharedStateObj) -> None:
     )
 
 
-def _camera_solve(shared_state: SharedStateObj, ra: float = 83.82) -> None:
-    """Gives the shared state a fresh camera solve at ``ra``. Without a time
+def _camera_solve(
+    shared_state: SharedStateObj, ra: float = 83.82, dec: float = -5.39
+) -> None:
+    """Gives the shared state a fresh camera solve at that place. Without a time
     and a location there is no altitude and azimuth, as in the app."""
     civil = shared_state.datetime()
-    now = time.time() if civil is None else civil.timestamp()
-    direction = Pointing(RA=ra, Dec=-5.39, Roll=0.0)
+    # As in the app, the solve times are times of the system clock.
+    now = time.time()
+    direction = Pointing(RA=ra, Dec=dec, Roll=0.0)
     shared_state.set_solution(
         PointingEstimate(
             pointing=PointingMatrix(
@@ -344,6 +394,58 @@ class _SkipClock:
 
     def __getattr__(self, name: str) -> Any:
         return getattr(time, name)
+
+
+class _StillClock:
+    """The ``time`` module for the hint at the end of a list.
+
+    A second press goes to the other end only while the hint shows. With the
+    real clock that depends on the speed of the computer, and a finding would
+    not replay. This clock moves only with the event @WAIT.
+    """
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+@dataclass
+class _ListPlace:
+    """Where the cursor of a list is, and which places a key may move it to."""
+
+    module: ListWrap
+    index: int
+    count: int
+    hint: int  # ListWrap.end_hint_direction
+    held: bool
+
+    @classmethod
+    def of(cls, module: UIModule) -> Optional["_ListPlace"]:
+        if getattr(module, "jump_input_display", False):
+            # After a number, UP and DOWN go to the next object with it.
+            return None
+        if isinstance(module, UITextMenu):
+            index = module._current_item_index
+            count = module.get_nr_of_menu_items()
+        elif isinstance(module, UIObjectDetails):
+            index = module.object_index
+            count = len(module.object_list)
+        else:
+            return None
+        hint = module.end_hint_direction(index)
+        return cls(module, index, count, hint, UIModule.arrow_held)
+
+    def allowed_after(self, direction: int) -> set[int]:
+        """One press moves one item, or stays. It goes to the other end only
+        after the hint, and never while an arrow is held."""
+        allowed = {self.index}
+        if 0 <= self.index + direction < self.count:
+            allowed.add(self.index + direction)
+        elif self.hint == direction and not self.held:
+            allowed.add(0 if direction > 0 else self.count - 1)
+        return allowed
 
 
 class _CameraQueue(queue.Queue):
@@ -406,6 +508,132 @@ class _CameraQueue(queue.Queue):
                 "sensor_temp_c": None,
             }
         )
+
+
+class _MountQueue(queue.Queue):
+    """The queue to the mount process, with a simulated mount.
+
+    The mount connects with connect(). It then takes the commands of the
+    UI: a goto, an RA rotation and a model build start at once and go on
+    until finish() or a stop command. After each change it publishes the
+    status and the details, as the mount process does.
+    """
+
+    def __init__(self, shared_state: SharedStateObj) -> None:
+        super().__init__()
+        self._shared_state = shared_state
+        self._status = MountStatus("MOUNT_UNKNOWN", "", None, 1.0, "Simulator", 0.0)
+        self._turn_deg = 0.0
+
+    def connect(self) -> None:
+        pointing = self._shared_state.solution().pointing.aligned.estimate
+        self._shared_state.set_mount_info(
+            MountInfo(
+                connected_at=time.time(),
+                connection="serial",
+                port="/dev/ttyUSB0",
+                baud="9600",
+                driver="Simulator",
+                mount_type="equatorial",
+                tracking=True,
+                model_state=MODEL_LEARNING,
+                pointing_model=PointingModelInfo(3, 0.1, 0.5, 0.2),
+                mount_model=MountModelInfo(MODEL_NONE),
+                first_slew_deg=0.4,
+                moved_at=time.time(),
+                moved_deg=5.2,
+            )
+        )
+        self._publish(
+            phase="MOUNT_TRACKING",
+            text="Tracking",
+            ra_deg=83.82 if pointing is None else pointing.RA,
+            dec_deg=-5.39 if pointing is None else pointing.Dec,
+        )
+
+    def lose(self) -> None:
+        self._fail_motion(ROTATION_STALE)
+        self._publish(phase="MOUNT_INIT_TELESCOPE", text="Connecting")
+
+    def finish(self) -> None:
+        """The motion ends at its target. The camera then has a new solve."""
+        status = self._status
+        if not is_connected(status):
+            return
+        ra, dec = status.ra_deg, status.dec_deg
+        if status.rotation == ROTATION_TURNING:
+            ra = (ra + self._turn_deg) % 360.0
+        elif status.phase == "MOUNT_TARGET_ACQUISITION_MOVE":
+            ra, dec = status.target_ra_deg, status.target_dec_deg
+        _camera_solve(self._shared_state, ra, dec)
+        build = status.build
+        if build is not None and build.state == BUILD_RUNNING:
+            build = ModelBuild(BUILD_DONE, 6, 6, 0.0, 6, time.time())
+        self._publish(
+            phase="MOUNT_TRACKING",
+            text="Tracking",
+            distance_deg=0.0 if status.target_ra_deg is not None else None,
+            ra_deg=ra,
+            dec_deg=dec,
+            rotation=ROTATION_DONE if status.rotation else "",
+            build=build,
+        )
+
+    def fault(self) -> None:
+        if not is_connected(self._status):
+            return
+        self._fail_motion(ROTATION_FAILED)
+        self._publish(
+            phase="MOUNT_STOPPED",
+            text="Stopped",
+            error="Goto failed!",
+            error_count=self._status.error_count + 1,
+        )
+
+    def put(self, item: Any, *args: Any, **kwargs: Any) -> None:
+        super().put(item, *args, **kwargs)
+        if not is_connected(self._status):
+            return
+        command = item["type"]
+        if command == "goto_target":
+            self._publish(
+                phase="MOUNT_TARGET_ACQUISITION_MOVE",
+                text="Slewing",
+                distance_deg=20.0,
+                target_ra_deg=float(item["ra"]),
+                target_dec_deg=float(item["dec"]),
+            )
+        elif command == "rotate_ra":
+            self._turn_deg = item["angle_deg"]
+            self._publish(
+                phase="MOUNT_RA_ROTATION",
+                text="Turning",
+                rotation_id=item["id"],
+                rotation=ROTATION_TURNING,
+            )
+        elif command == "build_model":
+            self._publish(
+                phase="MOUNT_MODEL_BUILD",
+                text="Model 1/6",
+                build=ModelBuild(BUILD_RUNNING, 1, 6, time.time() + 300.0),
+            )
+        elif command == "stop_movement":
+            self._fail_motion(ROTATION_STOPPED)
+            self._publish(phase="MOUNT_STOPPED", text="Stopped")
+
+    def _fail_motion(self, rotation: str) -> None:
+        """Ends an RA rotation and a model build without a good result."""
+        build = self._status.build
+        if build is not None and build.state == BUILD_RUNNING:
+            state = BUILD_STOPPED if rotation == ROTATION_STOPPED else BUILD_FAILED
+            build = ModelBuild(state, 2, 6, 0.0, 1, time.time(), "Goto failed!")
+        if self._status.rotation == ROTATION_TURNING:
+            self._status = replace(self._status, rotation=rotation)
+        self._status = replace(self._status, build=build)
+
+    def _publish(self, **changes: Any) -> None:
+        self._status = replace(self._status, updated=time.time(), **changes)
+        self._shared_state.set_mount_status(self._status)
 
 
 class _AlignQueue(queue.Queue):
@@ -483,6 +711,7 @@ class UIHarness:
         self._known_threads: weakref.WeakSet[threading.Thread] = weakref.WeakSet()
         self._config: Optional[Config] = None
         self._solves = 0
+        self._hint_clock = _StillClock()
         self._stack = contextlib.ExitStack()
         self._errors = _ErrorCollector()
         self.display = get_display("headless")
@@ -546,6 +775,9 @@ class UIHarness:
         enter(mock.patch("timezonefinder.TimezoneFinder", _StubTimezoneFinder))
         enter(mock.patch("time.sleep", lambda *a, **k: None))
         enter(mock.patch.object(sqm_calibration, "time", _SkipClock()))
+        enter(mock.patch.object(list_wrap, "time", self._hint_clock))
+        # The simulated mount does not vibrate after a turn.
+        enter(mock.patch.object(polar_align, "MOUNT_SETTLE_SECS", 0.0))
 
         fake_response = mock.Mock(text="1.0.0", status_code=200)
         enter(
@@ -596,6 +828,9 @@ class UIHarness:
 
         enter(mock.patch("builtins.open", side_effect=fake_open))
         enter(mock.patch.object(MenuManager, "preload_modules", lambda self: None))
+        # The counter runs some lines only once per second of real time, so
+        # these lines would count as new code of a random key.
+        enter(mock.patch.object(FrameRate, "tick", lambda self: None))
 
         # One Config object for each run. Each Config() reads and decodes two
         # files, and a new shared state alone makes two.
@@ -664,6 +899,8 @@ class UIHarness:
         _clear_module_state(menu_structure.pifinder_menu)
         _forget_console()
         UIModule.message_until = 0.0
+        UIModule.arrow_held = False
+        self._hint_clock.now = 0.0
         self._modules.clear()
         self._solves = 0
 
@@ -692,6 +929,7 @@ class UIHarness:
         command_queues["align_command"] = _AlignQueue(
             shared_state, command_queues["align_response"]
         )
+        command_queues["mountcontrol"] = _MountQueue(shared_state)
         # A warm start has a camera with raw frames; a cold start has none.
         command_queues["camera"] = _CameraQueue(shared_state, raw_frames=warm)
         self.shared_state = shared_state
@@ -719,6 +957,7 @@ class UIHarness:
         state = self.shared_state
         assert mm is not None and state is not None
         camera = mm.command_queues["camera"]
+        mount = mm.command_queues["mountcontrol"]
         if name == "@GPS_FIX":
             _gps_fix(state)
         elif name == "@GPS_LOST":
@@ -765,13 +1004,25 @@ class UIHarness:
             mm.jump_to_label("recent")
         elif name == "@DEGRADED":
             mm.message(_("Degraded\nCheck Status"), 5)
+        elif name == "@MOUNT_ON":
+            mm.config_object.set_option("mount_control", True)
+            mount.connect()
+        elif name == "@MOUNT_DONE":
+            mount.finish()
+        elif name == "@MOUNT_FAULT":
+            mount.fault()
+        elif name == "@MOUNT_LOST":
+            mount.lose()
+        elif name == "@WAIT":
+            self._hint_clock.now += 2 * list_wrap.END_HINT_S
+            UIModule.message_until = 0.0
         else:
             raise ValueError(f"unknown event {name!r}")
 
     def press(self, key: str) -> None:
-        """Sends one key the way main.py's loop sends it, then updates.
+        """Sends one key the way the app sends it, then updates.
 
-        Keep this in step with the key dispatch in PiFinder/main.py: LNG_UP
+        Keep this in step with PiFinder/app/handlers/keys.py: LNG_UP
         and LNG_DOWN reach no handler there, so they do nothing here either.
         """
         mm = self.menu_manager
@@ -802,6 +1053,12 @@ class UIHarness:
             mm.key_long_square()
         elif key == "POWER_BTN":
             mm.key_power()
+        elif key in HOLD_DIRECTIONS:
+            UIModule.arrow_held = True
+            mm.arrow_hold(HOLD_DIRECTIONS[key])
+        elif key == "HOLD_END":
+            UIModule.arrow_held = False
+            mm.arrow_hold_end()
         elif key in ("LNG_UP", "LNG_DOWN"):
             pass
         else:
@@ -923,6 +1180,8 @@ class UIHarness:
         result.states.add(self.ui_state())
         for step, key in enumerate(keys):
             screen = self.screen_kind()
+            # In a marking menu an arrow picks an option, for example a sort.
+            place = None if mm.marking_menu_stack else _ListPlace.of(mm.stack[-1])
             failure = self._step(key, step)
             result.steps = step + 1
             if probe is not None:
@@ -931,6 +1190,8 @@ class UIHarness:
                 result.trace.append(Step(screen, key, gain, self.ui_state()))
             if failure is None:
                 failure = self._logged_failure(step)
+            if failure is None and place is not None:
+                failure = self._list_jump(place, key, step)
             if failure is None:
                 failure = self._blank_screen(step)
             if failure is None and len(mm.stack) > MAX_STACK_DEPTH:
@@ -959,6 +1220,28 @@ class UIHarness:
             result.failure = self._escape_check()
             if result.failure is None:
                 self._escapable.add(end)
+
+    def _list_jump(self, before: _ListPlace, key: str, step: int) -> Optional[Failure]:
+        """UP and DOWN may move the cursor only as _ListPlace allows."""
+        mm = self.menu_manager
+        assert mm is not None
+        if key not in ("UP", "DOWN") or mm.stack[-1] is not before.module:
+            return None
+        after = _ListPlace.of(before.module)
+        if after is None or after.count != before.count:
+            return None
+        if after.index in before.allowed_after(1 if key == "DOWN" else -1):
+            return None
+        return Failure(
+            kind="list-jump",
+            signature=f"list-jump {type(before.module).__name__} {key}",
+            message=(
+                f"{key} on {self.ui_state()[-1]} went from {before.index} to "
+                f"{after.index} of {before.count} (hint {before.hint}, "
+                f"held {before.held})"
+            ),
+            step=step,
+        )
 
     def _blank_screen(self, step: int) -> Optional[Failure]:
         """A display with no lit pixel shows the user nothing. The check
@@ -1051,6 +1334,11 @@ class UIHarness:
                 + (mm.help_images is not None)
             )
 
+        # A user who wants to go back has released the arrows.
+        if UIModule.arrow_held:
+            failure = self._step("HOLD_END", -1) or self._logged_failure(-1)
+            if failure is not None:
+                return failure
         presses = 0
         while depth() > 1 and presses < ESCAPE_PRESSES:
             before = depth()

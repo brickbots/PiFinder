@@ -22,6 +22,8 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import cast
 from xml.sax.saxutils import escape
 
+from PiFinder.location_log import without_site
+
 logger = logging.getLogger("MountControl.IndiClient")
 
 TELESCOPE_INTERFACE = 1
@@ -557,7 +559,7 @@ class IndiClient:
             return False
         device = elem.get("device", "")
         timestamp = elem.get("timestamp", time.strftime("%Y-%m-%dT%H:%M:%S"))
-        line = f"{timestamp}: {text}"
+        line = f"{timestamp}: {without_site(text)}"
         with self._lock:
             queue = self._messages.get(device)
             if queue is None:

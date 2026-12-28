@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="540" height="325" viewBox="0 0 780 470" role="img" aria-labelledby="ct-title ct-desc" font-family="Helvetica, Arial, sans-serif">
+  <title id="ct-title">What the joystick does, and how to change the brightness</title>
+  <desc id="ct-desc">Joystick: UP and DOWN scroll, RIGHT selects, LEFT goes back. Press the joystick straight in, as shown from the side: that is the same as the SQUARE key, the key with a square on it. Brightness: hold SQUARE and press + for brighter, or hold SQUARE and press - for dimmer. One press is one step. Press several times. Holding + or - down does not repeat: it is still one step.</desc>
+  <defs>
+    <marker id="ct-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0L10 5L0 10z" fill="#1a1a1a"/></marker>
+    <!-- a key cap -->
+    <rect id="ct-key" x="-26" y="-26" width="52" height="52" rx="9" fill="#141414"/>
+  </defs>
+  <rect x="0" y="0" width="780" height="470" fill="#ffffff"/>
+
+  <!-- ===== Joystick ===== -->
+  <text x="16" y="36" font-size="26" font-weight="700" fill="#1a1a1a">Joystick</text>
+  <g transform="translate(205,190)">
+    <circle r="46" fill="#141414"/>
+    <!-- the knob's embossed cross, as on the real joystick -->
+    <g fill="#5a5a5a">
+      <path d="M0 -30 L8 -18 L3 -18 L3 -3 L18 -3 L18 -8 L30 0 L18 8 L18 3 L3 3 L3 18 L8 18 L0 30 L-8 18 L-3 18 L-3 3 L-18 3 L-18 8 L-30 0 L-18 -8 L-18 -3 L-3 -3 L-3 -18 L-8 -18 Z"/>
+    </g>
+    <g stroke="#1a1a1a" stroke-width="4" marker-end="url(#ct-arrow)">
+      <line x1="0" y1="-54" x2="0" y2="-92"/>
+      <line x1="0" y1="54" x2="0" y2="92"/>
+      <line x1="54" y1="0" x2="92" y2="0"/>
+      <line x1="-54" y1="0" x2="-92" y2="0"/>
+    </g>
+  </g>
+  <g fill="#1a1a1a" font-size="24">
+    <text x="222" y="122"><tspan font-weight="700">UP</tspan>  scroll</text>
+    <text x="222" y="276"><tspan font-weight="700">DOWN</tspan>  scroll</text>
+    <text x="308" y="184" font-weight="700">RIGHT</text>
+    <text x="308" y="212">select</text>
+    <text x="102" y="184" text-anchor="end" font-weight="700">LEFT</text>
+    <text x="102" y="212" text-anchor="end">go back</text>
+  </g>
+  <!-- press straight in: the joystick seen from the side, with no leader to the top view -->
+  <g id="ct-press">
+    <line x1="65" y1="300" x2="65" y2="336" stroke="#1a1a1a" stroke-width="4" marker-end="url(#ct-arrow)"/>
+    <!-- the joystick from the side: a short post, wider at the faceplate, narrower at its flat top -->
+    <path d="M53 344 H77 Q80 344 81 347 L88 376 H42 L49 347 Q50 344 53 344 Z" fill="#141414"/>
+    <rect x="26" y="376" width="78" height="10" rx="2" fill="#6a6a6a"/>
+    <text x="65" y="410" font-size="22" text-anchor="middle" fill="#444444">side view</text>
+  </g>
+  <text x="132" y="340" font-size="24" font-weight="700" fill="#1a1a1a">Press it straight in:</text>
+  <text x="132" y="370" font-size="24" fill="#1a1a1a">the same as the</text>
+  <text x="132" y="400" font-size="24" fill="#1a1a1a">SQUARE key</text>
+  <g transform="translate(316,392) scale(0.62)">
+    <use href="#ct-key"/>
+    <rect x="-9" y="-9" width="18" height="18" fill="#f4601e"/>
+  </g>
+
+  <line x1="436" y1="16" x2="436" y2="454" stroke="#c4c4c4" stroke-width="1.5"/>
+
+  <!-- ===== Brightness ===== -->
+  <text x="460" y="36" font-size="26" font-weight="700" fill="#1a1a1a">Brightness</text>
+  <g font-size="24" fill="#444444" text-anchor="middle">
+    <text x="492" y="76">hold</text>
+    <text x="604" y="76">press</text>
+  </g>
+  <!-- row: brighter -->
+  <g transform="translate(492,116)">
+    <use href="#ct-key"/>
+    <rect x="-9" y="-9" width="18" height="18" fill="#f4601e"/>
+    <text x="56" y="8" font-size="24" text-anchor="middle" fill="#1a1a1a">and</text>
+    <g transform="translate(112,0)"><use href="#ct-key"/><text x="0" y="11" font-size="32" font-weight="700" text-anchor="middle" fill="#f4601e">+</text></g>
+    <text x="156" y="9" font-size="24" font-weight="700" fill="#1a1a1a">brighter</text>
+  </g>
+  <!-- row: dimmer -->
+  <g transform="translate(492,192)">
+    <use href="#ct-key"/>
+    <rect x="-9" y="-9" width="18" height="18" fill="#f4601e"/>
+    <text x="56" y="8" font-size="24" text-anchor="middle" fill="#1a1a1a">and</text>
+    <g transform="translate(112,0)"><use href="#ct-key"/><text x="0" y="11" font-size="32" font-weight="700" text-anchor="middle" fill="#f4601e">−</text></g>
+    <text x="156" y="9" font-size="24" font-weight="700" fill="#1a1a1a">dimmer</text>
+  </g>
+
+  <!-- one press is one step -->
+  <path d="M464 318 H502 V296 H540 V274 H578 V252 H616" fill="none" stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round"/>
+  <text x="630" y="258" font-size="24" font-weight="700" fill="#1a1a1a">…</text>
+  <g font-size="22" font-weight="700" fill="#1a1a1a" text-anchor="middle">
+    <text x="502" y="288">+</text><text x="540" y="266">+</text><text x="578" y="244">+</text>
+  </g>
+  <g font-size="24" fill="#1a1a1a">
+    <text x="460" y="360" font-weight="700">One press is one step.</text>
+    <text x="460" y="390">Press several times.</text>
+    <text x="460" y="424">Holding + or − down</text>
+    <text x="460" y="454">does not repeat.</text>
+  </g>
+</svg>

@@ -38,6 +38,7 @@ The page set (registered in `docs/source/index.rst`):
 | File | Covers |
 |------|--------|
 | `quick_start.rst` | First-night, get-observing walkthrough |
+| `mounting.rst` | Fitting the PiFinder to a telescope: finder shoes, other bases, where to put it, suggested parts |
 | `user_guide.rst` | Workflow reference for operating & observing — the printable core; defers enumeration to `menu_map`, deep topics to satellite pages |
 | `menu_map.rst` | Every menu item in the tree, one entry each |
 | `equipment.rst` | Telescopes & eyepieces: gear setup, magnification/TFOV, flip/flop |

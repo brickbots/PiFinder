@@ -47,6 +47,8 @@ class UIPointModel(UIModule):
         # The time and the fault count of the last start command.
         self._sent: Optional[float] = None
         self._sent_faults = 0
+        # Why the last start command did not start a build.
+        self._refusal = ""
         # True after this page showed a running build.
         self._was_running = False
 
@@ -71,8 +73,10 @@ class UIPointModel(UIModule):
         if self._sent is None or status is None:
             return False
         if status.error_count != self._sent_faults:
-            # It refused, and the reason is on the screen.
+            # It refused. The message with the reason goes away after a few
+            # seconds, so the page keeps the reason.
             self._sent = None
+            self._refusal = status.error
             return False
         return time.time() - self._sent < ANSWER_SECS
 
@@ -99,15 +103,18 @@ class UIPointModel(UIModule):
     def _draw_ask(self) -> None:
         places = pointing_model.PLAN_POINTS
         minutes = minutes_left(places * pointing_model.PLACE_SECS)
-        self._lines(
-            _("SCOPE WILL MOVE"),
-            [
-                _("To {n} places").format(n=places),
-                _("around the sky"),
-                _("About {n} min").format(n=minutes),
-                _("Check cables"),
-            ],
-        )
+        if self._refusal:
+            self._lines(_("Not started"), [self._refusal])
+        else:
+            self._lines(
+                _("SCOPE WILL MOVE"),
+                [
+                    _("To {n} places").format(n=places),
+                    _("around the sky"),
+                    _("About {n} min").format(n=minutes),
+                    _("Check cables"),
+                ],
+            )
         # TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
         self._hint(_("{icon} START  0 CANCEL").format(icon=self._SQUARE_))
 
@@ -200,6 +207,7 @@ class UIPointModel(UIModule):
         if status is None:
             self.message(_("Not connected"), 2)
             return
+        self._refusal = ""
         self._sent = time.time()
         self._sent_faults = status.error_count
         self._send("build_model")

@@ -365,6 +365,7 @@ class SharedStateObj:
         # The last raw IMU readings, and if a telemetry recording wants them.
         self.__imu_raw: Optional[list] = None
         self.__imu_raw_wanted = False
+        self.__ui_events: list = []
         # Are we prepared to do alt/az math
         # We need gps lock and datetime
         # TimezoneFinder takes about 10 s to build on a CM4, so it builds in the
@@ -384,6 +385,7 @@ class SharedStateObj:
         self.__test_mode = False
         self.__mount_status = None
         self.__mount_info = None
+        self.__mount_events: Optional[list] = None
         # The status of the sky simulator while it runs, else None.
         self.__sky_sim = None
         self.__publish_all()
@@ -836,6 +838,13 @@ class SharedStateObj:
     def set_imu_raw_wanted(self, v):
         self.__imu_raw_wanted = v
 
+    def ui_events(self):
+        """The last pages and keys of the user, see PiFinder.ui_log."""
+        return self.__ui_events
+
+    def set_ui_events(self, v):
+        self.__ui_events = v
+
     def ui_state(self):
         return self.__ui_state
 
@@ -901,6 +910,14 @@ class SharedStateObj:
     def set_mount_info(self, v):
         self.__mount_info = v
         state_snapshot.publish("mount_info", v)
+
+    def mount_events(self):
+        """The last events of the mount process (mount_client.events), or
+        None."""
+        return self.__mount_events
+
+    def set_mount_events(self, v):
+        self.__mount_events = v
 
     def sky_sim(self):
         """The SkySimulator.status() dict while the simulator runs, or None."""

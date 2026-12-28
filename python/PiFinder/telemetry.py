@@ -21,7 +21,6 @@ from dataclasses import asdict
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from PiFinder import calc_utils
 from PiFinder import utils
 from PiFinder import timez
 from PiFinder.sqm.camera_profiles import get_camera_profile
@@ -34,6 +33,7 @@ except ImportError:
     # without it there are simply no airglow constants to snapshot.
     airglow = None  # type: ignore[assignment]
 from PiFinder.imu_raw import ACCEL_UNIT, GYRO_UNIT, new_readings
+from PiFinder.mount_client.events import new_events
 from PiFinder.telemetry_remote import RemoteSession, server_address
 from PiFinder.types.positioning import (
     FailedSolve,
@@ -42,6 +42,7 @@ from PiFinder.types.positioning import (
     SolveDiagnostics,
     SuccessfulSolve,
 )
+from PiFinder.types.mount import MountInfo, MountStatus
 
 logger = logging.getLogger("Telemetry")
 
@@ -85,6 +86,22 @@ SERVER, BOTH = "server", "both"
 
 # Seconds between two looks at the raw IMU readings. A batch has 0.6 s of them.
 RAW_IMU_POLL_S = 0.1
+# Seconds between two looks at the pages and the keys of the user.
+UI_POLL_S = 1.0
+
+# Seconds between two recorded radiometer samples. The sky changes slowly.
+RADIO_INTERVAL_S = 1.0
+
+# Seconds between two looks at the mount, and between two recorded positions of
+# a mount that moves. A change of the phase is recorded at the next look.
+MOUNT_POLL_S = 0.5
+MOUNT_POSITION_S = 1.0
+
+# The records of the mount control: the state, one event, and the details. They
+# have no section: they are small, and only a connected mount makes them. A
+# replay does not use them.
+MOUNT_STATE, MOUNT_EVENT, MOUNT_INFO = "mnt", "mnt_ev", "mnt_info"
+MOUNT_RECORDS = (MOUNT_STATE, MOUNT_EVENT, MOUNT_INFO)
 
 
 def _rf(v):
@@ -162,10 +179,16 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._reset_mount()
+        self._last_ui_sequence = 0
         self._dropped_events = 0
+        self._shared_state = None
         self._header_cfg = None
         self._dt_recorded = False
         self._loc_recorded = False
+        # The error of a write that failed. The flush thread can set it. The
+        # integrator loop then stops the recording (TelemetryManager.flush).
+        self.failure = None
 
     def _append(self, record):
         """Serialize a record into the buffer, counting overflow drops."""
@@ -178,18 +201,24 @@ class TelemetryRecorder:
         """Start a new recording session."""
         if self.enabled:
             self.stop()
+        self.failure = None
 
         timestamp = timez.local_now().strftime("%Y%m%d_%H%M%S")
         destination = cfg.get_option(DESTINATION_OPTION)
         if destination in (SERVER, BOTH) and server_address() is None:
             logger.warning("No telemetry server: the recording goes to the card")
             destination = None
-        if destination != SERVER:
-            self._session_dir = TELEMETRY_DIR / timestamp
-            self._session_dir.mkdir(parents=True, exist_ok=True)
-            self._file = open(self._session_dir / "session.jsonl", "a")
-        if destination in (SERVER, BOTH):
-            self._remote = RemoteSession(timestamp, self._session_dir)
+        try:
+            if destination != SERVER:
+                self._session_dir = TELEMETRY_DIR / timestamp
+                self._session_dir.mkdir(parents=True, exist_ok=True)
+                self._file = open(self._session_dir / "session.jsonl", "a")
+            if destination in (SERVER, BOTH):
+                self._remote = RemoteSession(timestamp, self._session_dir)
+        except OSError as e:
+            self.failure = e
+            self._close_outputs()
+            return
         self.enabled = True
         self.apply_sections(cfg)
         self._last_flush = time.time()
@@ -201,6 +230,9 @@ class TelemetryRecorder:
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
+        self._reset_mount()
+        ui_events = shared_state.ui_events()
+        self._last_ui_sequence = ui_events[-1][0] if ui_events else 0
         self._dropped_events = 0
         try:
             cap_mb = float(cfg.get_option(MAX_SESSION_MB_OPTION) or 0)
@@ -210,33 +242,15 @@ class TelemetryRecorder:
         self._session_bytes = 0
         self._cap_logged = False
 
-        # Write header (no location — written to separate .location file).
-        # camera_type + sqm_calibration snapshot the SQM/airglow constants
-        # (zero point, FOV, pedestal, red response, …) so the logged radio
-        # ingredients can be recomputed under a future calculation.
-        dt = shared_state.datetime()
-        camera_type = None
-        try:
-            candidate = shared_state.camera_type()
-            if isinstance(candidate, str):
-                camera_type = candidate
-        except Exception:
-            pass
+        self._shared_state = shared_state
         self._header_cfg = {
             "screen_direction": cfg.get_option("screen_direction"),
             "mount_type": cfg.get_option("mount_type"),
-            "camera_type": camera_type,
-            "sqm_calibration": _sqm_calibration_snapshot(camera_type),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
+            # The solves are J2000. The mount records are not.
+            "mount_epoch": "JNow",
         }
-        header = {
-            "t": time.time(),
-            "e": "hdr",
-            "dt": dt.isoformat() if dt else None,
-            "cfg": self._header_cfg,
-        }
-        self._append(header)
-        self._dt_recorded = dt is not None
+        self._append_header(shared_state.datetime())
 
         # Write location to a separate file to avoid leaking it in shared recordings
         location = shared_state.location()
@@ -278,8 +292,41 @@ class TelemetryRecorder:
             "lon": location.lon,
             "altitude": location.altitude,
         }
-        loc_file.write_text(json.dumps(loc_data))
+        try:
+            loc_file.write_text(json.dumps(loc_data))
+        except OSError as e:
+            self.failure = e
+            return False
         return True
+
+    def _append_header(self, dt):
+        """Write a header. It has no location, which goes to its own file.
+
+        camera_type + sqm_calibration snapshot the SQM/airglow constants
+        (zero point, FOV, pedestal, red response, …) so the logged radio
+        ingredients can be recomputed under a future calculation. Each header
+        reads the camera again: at the start of the PiFinder, the shared state
+        has a default until the camera process gives the real camera."""
+        camera_type = None
+        try:
+            candidate = self._shared_state.camera_type()
+            if isinstance(candidate, str):
+                camera_type = candidate
+        except Exception:
+            pass
+        self._append(
+            {
+                "t": time.time(),
+                "e": "hdr",
+                "dt": dt.isoformat() if dt else None,
+                "cfg": {
+                    **self._header_cfg,
+                    "camera_type": camera_type,
+                    "sqm_calibration": _sqm_calibration_snapshot(camera_type),
+                },
+            }
+        )
+        self._dt_recorded = dt is not None
 
     def update_session_context(self, dt, location):
         """Late-bind datetime/location that weren't available at start().
@@ -292,15 +339,7 @@ class TelemetryRecorder:
         if not self.enabled:
             return
         if dt is not None and not self._dt_recorded:
-            self._append(
-                {
-                    "t": time.time(),
-                    "e": "hdr",
-                    "dt": dt.isoformat(),
-                    "cfg": self._header_cfg,
-                }
-            )
-            self._dt_recorded = True
+            self._append_header(dt)
         if location is not None and not self._loc_recorded:
             self._loc_recorded = self._write_location_sidecar(location)
 
@@ -314,11 +353,18 @@ class TelemetryRecorder:
             self._flush_thread.join(timeout=2)
             self._flush_thread = None
         self._do_flush()
+        self._close_outputs()
+        logger.info("Telemetry recording stopped")
+
+    def _close_outputs(self):
         for output in self._outputs():
-            output.close()
+            try:
+                output.close()
+            except OSError as e:
+                # The close writes what the last flush did not write.
+                logger.warning("Telemetry: cannot close an output: %s", e)
         self._file = self._remote = None
         self._session_dir = None
-        logger.info("Telemetry recording stopped")
 
     def record_imu(self, imu):
         """Record an :class:`ImuSample`. No-op if disabled.
@@ -377,6 +423,25 @@ class TelemetryRecorder:
             }
         )
 
+    def radio_due(self, now):
+        """True when the SQM section records and the last radiometer sample is
+        at least RADIO_INTERVAL_S old at ``now``."""
+        return (
+            self.enabled
+            and self.sections["sqm"]
+            and now - self._last_radio_time >= RADIO_INTERVAL_S
+        )
+
+    def is_new_radio(self, sample):
+        """True when record_radio would record this sample."""
+        if not sample:
+            return False
+        seq = sample.get("sequence")
+        t = sample.get("captured_at")
+        if seq is None or t is None or seq == self._last_radio_sequence:
+            return False
+        return self.radio_due(t)
+
     def record_radio(self, sample, sqm=None, floor=None):
         """Record one radiometer sample event (camera-side sky background).
 
@@ -385,7 +450,9 @@ class TelemetryRecorder:
         blue = green/red/blue Bayer background medians [ADU] (red/blue None on
         mono sensors), ped = per-frame optical-black pedestal [ADU] (None if
         the sensor exposes no shielded pixels), px = photometry image side
-        [px], mad = background MAD [ADU], grad = quadrant gradient [ADU].
+        [px], mad = background MAD [ADU], grad = quadrant gradient [ADU],
+        gain = analogue gain of the frame, mode = what sets the exposure
+        ("pid", "snr", "manual", "native").
 
         Derived (audit only — what the device published at capture time, so the
         floor and its warm-up are visible without a rerun; do NOT treat as
@@ -396,14 +463,10 @@ class TelemetryRecorder:
         ~1 Hz: the integrator loop polls far faster than frames arrive at
         night, and daytime short exposures produce many frames per second.
         """
-        if not self.enabled or not self.sections["sqm"] or not sample:
+        if not self.is_new_radio(sample):
             return
-        seq = sample.get("sequence")
-        t = sample.get("captured_at")
-        if seq is None or t is None or seq == self._last_radio_sequence:
-            return
-        if t - self._last_radio_time < 1.0:
-            return
+        seq = sample["sequence"]
+        t = sample["captured_at"]
         self._last_radio_sequence = seq
         self._last_radio_time = t
         self._append(
@@ -412,6 +475,8 @@ class TelemetryRecorder:
                 "e": "radio",
                 "seq": int(seq),
                 "exp": sample.get("exposure_sec"),
+                "gain": _rfn(sample.get("analogue_gain")),
+                "mode": sample.get("exposure_mode"),
                 "bg": _rf(sample.get("background_per_pixel")),
                 "mad": _rf(sample.get("background_mad")),
                 "grad": _rf(sample.get("background_gradient")),
@@ -460,8 +525,22 @@ class TelemetryRecorder:
         self._append(record)
         return t
 
-    def record_target(self, target, alt=None, az=None):
-        """Record a target change event. Pass None when target is cleared."""
+    def record_ui_events(self, batch):
+        """Record the new pages ("ui") and keys ("key") of the user.
+
+        ``name`` is the class of the page, with the setting or the label of a
+        menu. ``key`` is the name of the key, or "typed" on a page with text
+        entry. ``woke`` is true for a key that only turned the screen on. See
+        PiFinder.ui_log."""
+        for sequence, event in batch:
+            if sequence > self._last_ui_sequence:
+                self._last_ui_sequence = sequence
+                self._append(event)
+
+    def record_target(self, target):
+        """Record a target change event. Pass None when target is cleared.
+        The record has no altitude and azimuth: with the time, they give the
+        position of the observer."""
         if not self.enabled or not self.sections["target"]:
             return
         if target is None:
@@ -480,8 +559,6 @@ class TelemetryRecorder:
                 "name": None,
                 "ra": None,
                 "dec": None,
-                "alt": None,
-                "az": None,
             }
         else:
             record = {
@@ -490,10 +567,74 @@ class TelemetryRecorder:
                 "name": getattr(target, "display_name", None),
                 "ra": _rf(target.ra) if target.ra is not None else None,
                 "dec": _rf(target.dec) if target.dec is not None else None,
-                "alt": _rf(alt) if alt is not None else None,
-                "az": _rf(az) if az is not None else None,
             }
         self._append(record)
+
+    def _reset_mount(self):
+        self.mount_events_seen = 0
+        self._last_mount = None
+        self._last_mount_time = 0.0
+        self._last_mount_info = {}
+
+    def record_mount_status(self, status):
+        """Record where the mount says that it is, after a change.
+
+        ``ra`` and ``dec`` are the position that the mount reports, before the
+        point model and the pointing offset of PiFinder. ``mv`` is True during a
+        slew, ``ph`` is the phase and ``side`` the pier side."""
+        if not self.enabled:
+            return
+        position = [_rfn(status.mount_ra_deg), _rfn(status.mount_dec_deg)]
+        state = [status.moving, status.phase, status.pier_side]
+        if self._last_mount == (position, state):
+            return
+        if (
+            self._last_mount is not None
+            and self._last_mount[1] == state
+            and status.updated - self._last_mount_time < MOUNT_POSITION_S
+        ):
+            return
+        self._last_mount = (position, state)
+        self._last_mount_time = status.updated
+        self._append(
+            {
+                "t": _rf(status.updated),
+                "e": MOUNT_STATE,
+                "ra": position[0],
+                "dec": position[1],
+                "mv": status.moving,
+                "ph": status.phase,
+                "side": status.pier_side,
+            }
+        )
+
+    def record_mount_events(self, events):
+        """Record the new events of the mount process: gotos, syncs, model
+        points and faults (mount_client.events). The first call also gives the
+        last events from before the start of the recording."""
+        if not self.enabled:
+            return
+        for event in new_events(events, self.mount_events_seen):
+            self.mount_events_seen = event["n"]
+            values = {k: v for k, v in event.items() if k != "n"}
+            self._append({"t": values.pop("t"), "e": MOUNT_EVENT, **values})
+
+    def record_mount_info(self, info):
+        """Record the details of the mount (MountInfo) that changed: the driver,
+        the mount type, the firmware, the point model and so on."""
+        if not self.enabled:
+            return
+        details = asdict(info)
+        # The port can be the network address of the mount.
+        del details["port"]
+        changed = {
+            name: value
+            for name, value in details.items()
+            if name not in self._last_mount_info or self._last_mount_info[name] != value
+        }
+        if changed:
+            self._last_mount_info = details
+            self._append({"t": _rf(time.time()), "e": MOUNT_INFO, **changed})
 
     def _outputs(self):
         return [output for output in (self._file, self._remote) if output]
@@ -592,9 +733,12 @@ class TelemetryRecorder:
                     lines.append(self._buffer.popleft())
                 except IndexError:
                     break
-            for output in outputs:
-                output.writelines(lines)
-                output.flush()
+            try:
+                for output in outputs:
+                    output.writelines(lines)
+                    output.flush()
+            except OSError as e:
+                self.failure = e
 
     def _flush_loop(self):
         """Background thread that flushes every 5 seconds, and faster while the
@@ -648,7 +792,7 @@ class TelemetryPlayer:
                     continue
                 if event.get("e") == "hdr":
                     self.header = event
-                else:
+                elif event.get("e") not in MOUNT_RECORDS:
                     self.events.append(event)
 
         if skipped:
@@ -790,6 +934,9 @@ class TelemetryManager:
         self._datetime_overridden = False
         # The time.monotonic() of the next look at the raw IMU readings.
         self._raw_poll = 0.0
+        # The time.monotonic() of the next look at the mount.
+        self._mount_poll = 0.0
+        self._ui_poll = 0.0
         if cfg.get_option("telemetry_record"):
             self._recorder.start(cfg, shared_state)
         self._request_raw_imu()
@@ -818,7 +965,8 @@ class TelemetryManager:
         if cmd_name == "telemetry_record_on":
             self._cap_announced = False
             self._recorder.start(self._cfg, self._shared_state)
-            self._console_queue.put("Telemetry: Recording")
+            if self._recorder.enabled:
+                self._console_queue.put("Telemetry: Recording")
 
         elif cmd_name == "telemetry_record_off":
             self._recorder.stop()
@@ -878,14 +1026,21 @@ class TelemetryManager:
             logger.warning("Skipping malformed replay event: %s", e)
         return None
 
-    def record_radio(self, sample):
-        """Record a radiometer sample event (no-op while replaying).
+    def record_radio(self):
+        """Record the last radiometer sample (no-op while replaying).
 
         Pulls the last published SQM value and applied airglow floor from
         shared state so each camera-side background frame is stamped with the
         sky brightness the device was reporting at the time.
+
+        The integrator calls this 30 times per second, and each read of the
+        shared state is a call to another process. So nothing is read until a
+        sample is due, and the SQM values only for a sample to record.
         """
-        if self.replaying:
+        if self.replaying or not self._recorder.radio_due(time.time()):
+            return
+        sample = self._shared_state.sqm_radiometer_sample()
+        if not self._recorder.is_new_radio(sample):
             return
         sqm_value = None
         floor = None
@@ -936,6 +1091,14 @@ class TelemetryManager:
             self._recorder.wants_raw_imu and not self.replaying
         )
 
+    def _poll_ui_events(self):
+        """The batches overlap, so a check now and then is sufficient."""
+        now = time.monotonic()
+        if not self._recorder.enabled or self.replaying or now < self._ui_poll:
+            return
+        self._ui_poll = now + UI_POLL_S
+        self._recorder.record_ui_events(self._shared_state.ui_events())
+
     def _poll_raw_imu(self):
         """The batches overlap, so a check now and then is sufficient."""
         now = time.monotonic()
@@ -944,11 +1107,41 @@ class TelemetryManager:
         self._raw_poll = now + RAW_IMU_POLL_S
         self._recorder.record_imu_raw(self._shared_state.imu_raw())
 
+    def _poll_mount(self):
+        """Record what the mount process wrote to the shared state."""
+        now = time.monotonic()
+        if not self._recorder.enabled or self.replaying or now < self._mount_poll:
+            return
+        self._mount_poll = now + MOUNT_POLL_S
+        status = self._shared_state.mount_status()
+        if not isinstance(status, MountStatus):
+            return
+        self._recorder.record_mount_status(status)
+        if status.event_count > self._recorder.mount_events_seen:
+            self._recorder.record_mount_events(self._shared_state.mount_events())
+        info = self._shared_state.mount_info()
+        if isinstance(info, MountInfo):
+            self._recorder.record_mount_info(info)
+
     def flush(self):
         self._poll_target()
+        self._poll_ui_events()
         self._poll_raw_imu()
+        self._poll_mount()
         self._update_session_context()
         self._recorder.flush()
+        self._stop_after_failure()
+
+    def _stop_after_failure(self):
+        """End a recording that cannot write, for example on a full card."""
+        error = self._recorder.failure
+        if error is None:
+            return
+        logger.error("Telemetry recording stopped, a write failed: %s", error)
+        self._recorder.stop()
+        self._recorder.failure = None
+        self._request_raw_imu()
+        self._console_queue.put("Telemetry: Write failed")
 
     def _update_session_context(self):
         """Late-bind session datetime/location once they become available."""
@@ -967,24 +1160,7 @@ class TelemetryManager:
             target = self._shared_state.ui_state().target()
         except Exception:
             return
-        target_id = None if target is None else getattr(target, "object_id", None)
-        if target_id == self._recorder._last_target_id:
-            return  # unchanged — skip the per-loop Alt/Az computation
-        alt, az = None, None
-        if target is not None and target.ra is not None:
-            try:
-                location = self._shared_state.location()
-                dt = self._shared_state.datetime()
-                if location and dt:
-                    calc_utils.sf_utils.set_location(
-                        location.lat, location.lon, location.altitude
-                    )
-                    alt, az = calc_utils.sf_utils.radec_to_altaz(
-                        target.ra, target.dec, dt
-                    )
-            except Exception:
-                pass
-        self._recorder.record_target(target, alt=alt, az=az)
+        self._recorder.record_target(target)
 
     def stop(self):
         self._recorder.stop()

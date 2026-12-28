@@ -1,6 +1,6 @@
 {
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -57,6 +57,8 @@
       boot.initrd.availableKernelModules = lib.mkForce [
         "mmc_block" "usbhid" "usb_storage" "vc4"
         "crc32c" "xxhash64" "sha256" "blake2b-256"
+        # systemd in stage 1 asks for it.
+        "autofs"
       ];
     };
 
@@ -263,68 +265,36 @@
           # Override the minimal module list from commonModules — add network drivers
           # Note: genet (RPi4 ethernet) is built into the kernel, not a module
           boot.initrd.availableKernelModules = lib.mkForce [
-            "mmc_block" "usbhid" "usb_storage" "vc4"
+            "mmc_block" "usbhid" "usb_storage" "vc4" "autofs"
           ];
-          # Add boot-splash to initrd
-          boot.initrd.extraUtilsCommands = ''
-            copy_bin_and_libs ${boot-splash}/bin/boot-splash
-          '';
+          # Static splash image, as early as possible
+          boot.initrd.systemd.storePaths = [ "${boot-splash}/bin/boot-splash" ];
+          boot.initrd.systemd.services.boot-splash = {
+            description = "Show the static splash image";
+            wantedBy = [ "initrd.target" ];
+            after = [ "systemd-modules-load.service" ];
+            unitConfig.DefaultDependencies = false;
+            serviceConfig = {
+              Type = "oneshot";
+              ExecStart = "-${boot-splash}/bin/boot-splash --static";
+            };
+          };
           # Disable predictable interface names so eth0 works
           boot.kernelParams = [ "net.ifnames=0" "biosdevname=0" ];
-          boot.initrd.network = {
+          # DHCP on eth0 before the NFS root is mounted. The address stays
+          # after stage 1, because the root file system needs it.
+          boot.initrd.systemd.network = {
             enable = true;
+            networks."10-eth0" = {
+              matchConfig.Name = "eth0";
+              networkConfig = {
+                DHCP = "ipv4";
+                KeepConfiguration = "yes";
+              };
+              linkConfig.RequiredForOnline = "routable";
+            };
           };
-          # Show static splash, then configure network
-          boot.initrd.postDeviceCommands = ''
-            # Create device nodes for SPI OLED
-            mkdir -p /dev
-            mknod -m 666 /dev/spidev0.0 c 153 0 2>/dev/null || true
-            mknod -m 666 /dev/gpiochip0 c 254 0 2>/dev/null || true
-
-            # Show static splash image (--static flag = display once and exit)
-            boot-splash --static || true
-            # Wait for interface to appear (up to 30 seconds)
-            echo "Waiting for eth0..."
-            for i in $(seq 1 60); do
-              if ip link show eth0 >/dev/null 2>&1; then
-                echo "eth0 found after $i attempts"
-                break
-              fi
-              sleep 0.5
-            done
-
-            ip link set eth0 up
-
-            # Wait for link carrier (cable connected)
-            echo "Waiting for link carrier..."
-            for i in $(seq 1 20); do
-              if [ "$(cat /sys/class/net/eth0/carrier 2>/dev/null)" = "1" ]; then
-                echo "Link up after $i attempts"
-                break
-              fi
-              sleep 0.5
-            done
-
-            # DHCP with retries
-            echo "Starting DHCP..."
-            for attempt in 1 2 3; do
-              if udhcpc -i eth0 -t 5 -T 3 -n -q -s /etc/udhcpc.script; then
-                echo "DHCP succeeded on attempt $attempt"
-                break
-              fi
-              echo "DHCP attempt $attempt failed, retrying..."
-              sleep 2
-            done
-
-            # Verify we got an IP
-            if ip addr show eth0 | grep -q "inet "; then
-              echo "Network configured:"
-              ip addr show eth0
-            else
-              echo "WARNING: No IP address on eth0!"
-              ip addr show eth0
-            fi
-          '';
+          boot.initrd.network.flushBeforeStage2 = false;
           # NFS root filesystem - NFSv4 with disabled caching for Nix compatibility
           fileSystems."/" = {
             device = "192.168.5.12:/srv/nfs/pifinder";
@@ -504,6 +474,20 @@
       '';
     };
 
+    # A VM test on x86_64 that runs the app with its own Python environment.
+    appVmTest = test: let
+      pkgs = import nixpkgs {
+        system = "x86_64-linux";
+        overlays = [ (import ./nixos/libcamera-overlay.nix) ];
+      };
+      pyPkgs = import ./nixos/pkgs/uv-python.nix {
+        inherit pkgs pyproject-nix uv2nix pyproject-build-systems;
+      };
+    in pkgs.testers.runNixOSTest (import test {
+      inherit pkgs;
+      inherit (pyPkgs) pifinderEnv;
+    });
+
     # The data packs (ADR 0040): one per JSON shard list in nixos/pkgs/packs.
     # Not in any system closure.
     dataPacks = let
@@ -587,24 +571,13 @@
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
     # VM test of the full app with fake hardware. No workflow runs it.
-    checks.x86_64-linux.app-smoke = let
-      pkgs = import nixpkgs {
-        system = "x86_64-linux";
-        overlays = [ (import ./nixos/libcamera-overlay.nix) ];
-      };
-      pyPkgs = import ./nixos/pkgs/uv-python.nix {
-        inherit pkgs pyproject-nix uv2nix pyproject-build-systems;
-      };
-    in pkgs.testers.runNixOSTest (import ./nixos/tests/app-smoke/test.nix {
-      inherit pkgs;
-      inherit (pyPkgs) pifinderEnv;
-    });
+    checks.x86_64-linux.app-smoke = appVmTest ./nixos/tests/app-smoke/test.nix;
     # VM test of the card health verdict on a real btrfs file system (ADR 0058).
     checks.x86_64-linux.card-health =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/card-health/test.nix;
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
-      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/packs/test.nix;
+      appVmTest ./nixos/tests/packs/test.nix;
     # VM test of the camera switch scripts with fake systems.
     checks.x86_64-linux.camera-switch =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;

@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates, diagnostics, generations, utils
+from PiFinder import delta_updates, diagnostics, generations, upgrade_report, utils
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -42,6 +42,8 @@ CAMERA_TYPE_FILE = Path("/var/lib/pifinder/camera-type")
 # The attachment of the diagnostics record of a failed upgrade: the status,
 # the store path, the error and the tail of the nix log.
 FAILURE_ATTACHMENT = RUN_DIR / "upgrade-failure.txt"
+# Sends the upgrade reports (nixos/services.nix).
+REPORT_SERVICE = "pifinder-upgrade-report.service"
 SYSTEM_PROFILE = "/nix/var/nix/profiles/system"
 # Free space that the upgrade keeps on top of the download. The activation,
 # the boot loader files and the app need space after the build.
@@ -75,9 +77,11 @@ CACHES = (DEV_CACHE, RELEASE_CACHE)
 UPSTREAM_CACHE = "https://cache.nixos.org"
 
 STORE_PATH_RE = re.compile(r"/nix/store/[a-z0-9]+-[A-Za-z0-9._+=?,-]+")
-# The characters that the version keeps in the User-Agent. A label such as
-# "PR#700-381c91f" has a "#", which starts a comment in a nix.conf value.
-_USER_AGENT_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._+-]+")
+# The characters that a version keeps when it goes to a server. A label such
+# as "PR#700-381c91f" has a "#", which starts a comment in a nix.conf value.
+_VERSION_UNSAFE_RE = re.compile(r"[^A-Za-z0-9._+-]+")
+# The longest version that goes to a server.
+MAX_VERSION_TOKEN = 64
 
 # nix's --dry-run prints e.g. "(0.0 KiB download, 894.9 MiB unpacked)". Attic
 # narinfos carry no compressed FileSize, so the unpacked figure is the only
@@ -231,17 +235,27 @@ def command(
     return result
 
 
+def version_token(version: str) -> str:
+    """`version` in the form that the servers get: "PR#700-381c91f" becomes
+    "PR-700-381c91f". "Unknown" for a version without a usable character."""
+    token = _VERSION_UNSAFE_RE.sub("-", version).strip("-")
+    return token[:MAX_VERSION_TOKEN] or "Unknown"
+
+
+def running_version_token() -> str:
+    """version_token of the build that runs now. Never raises: the text is
+    for the statistics of the servers only."""
+    try:
+        return version_token(utils.get_version())
+    except Exception as exc:
+        logger.warning("Could not read the running version: %s", exc)
+        return version_token("")
+
+
 def user_agent() -> str:
     """The User-Agent text of this device: "PiFinder/<version>", with the
-    version of the build that runs now. Never raises: the text is for the
-    statistics of the servers only."""
-    try:
-        version = utils.get_version()
-    except Exception as exc:
-        logger.warning("Could not read the version for the User-Agent: %s", exc)
-        version = ""
-    version = _USER_AGENT_UNSAFE_RE.sub("-", version).strip("-")
-    return f"PiFinder/{version or 'Unknown'}"
+    version of the build that runs now."""
+    return f"PiFinder/{running_version_token()}"
 
 
 def identify_requests() -> None:
@@ -713,6 +727,39 @@ def persist_current_build(store_path: str, selection: dict) -> None:
         logger.warning("Could not persist current build metadata: %s", exc)
 
 
+def begin_report(store_path: str, camera: str) -> upgrade_report.UpgradeReport:
+    """The record of this upgrade for the result report (upgrade_report).
+    When the user does not send reports, the record stores nothing, and the
+    records of earlier upgrades go. Never raises."""
+    try:
+        if not upgrade_report.enabled():
+            upgrade_report.clear()
+            return upgrade_report.UpgradeReport()
+        selection = load_selection()
+        target = selection.get("version") or selection.get("label")
+        # A build without a label reports the start of its store hash.
+        target = target or store_path.rsplit("/", 1)[-1][:8]
+        return upgrade_report.begin(
+            running_version_token(), version_token(str(target)), store_path, camera
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not record the upgrade report: %s", exc)
+        return upgrade_report.UpgradeReport()
+
+
+def end_report(report: upgrade_report.UpgradeReport, result: str) -> None:
+    """Set the result of an upgrade that ends before the reboot, and start the
+    service that sends the reports. The runner does not send them itself: while
+    it waits for a slow server, the user cannot start the upgrade again. Never
+    raises."""
+    try:
+        report.finish(result)
+        if report.path is not None:
+            command(["systemctl", "start", "--no-block", REPORT_SERVICE])
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Could not send the upgrade report: %s", exc)
+
+
 def fallback_system(
     boot_target: str | Path, running: Path = Path("/run/current-system")
 ) -> Path:
@@ -912,6 +959,14 @@ def stop_pack_service() -> None:
         logger.warning("cannot stop %s: %s", PACK_SERVICE_UNIT, exc)
 
 
+def selected_camera(default_camera: str) -> str:
+    """The camera type that the user selected, or `default_camera`."""
+    try:
+        return CAMERA_TYPE_FILE.read_text().strip()
+    except OSError:
+        return default_camera
+
+
 def activate_system(store_path: str, default_camera: str) -> None:
     write_status("activating")
     previous_profile: str | None = None
@@ -925,10 +980,7 @@ def activate_system(store_path: str, default_camera: str) -> None:
     command(["nix-env", "-p", SYSTEM_PROFILE, "--set", store_path])
 
     try:
-        try:
-            camera = CAMERA_TYPE_FILE.read_text().strip()
-        except OSError:
-            camera = default_camera
+        camera = selected_camera(default_camera)
 
         # Whether the chosen camera boots via a specialisation entry is a property
         # of the NEW build, so ask the new store path — never compare against
@@ -1203,6 +1255,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
     terminal = False
     selected_unavailable = False
     store_path = ""
+    report = upgrade_report.UpgradeReport()
     try:
         write_status("starting")
         stop_btrfs_tidy()
@@ -1210,6 +1263,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         store_path = ref_file.read_text().strip()
         if not valid_store_path(store_path):
             raise UpgradeError(f"invalid store path: {store_path!r}")
+        report = begin_report(store_path, selected_camera(default_camera))
 
         write_status("checking")
         # Open the delta session first: the server starts to patch this step
@@ -1228,7 +1282,10 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 write_status("checking")
         if estimate is None:
             estimate = estimate_download(store_path)
+        report.add(new_bytes=estimate.total_bytes)
+        report.step(upgrade_report.STEP_SPACE)
         ensure_space(estimate.total_bytes)
+        report.step(upgrade_report.STEP_PATCH)
         staged = delta_updates.prefetch_deltas(
             store_path,
             estimate.paths,
@@ -1246,6 +1303,8 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
             staged.cleanup()
             staged = delta_updates.StagedCache()
             ensure_space(estimate.total_bytes)
+        report.add(patched_bytes=staged.nar_bytes)
+        report.step(upgrade_report.STEP_DOWNLOAD)
         try:
             build_rc = run_build(
                 store_path,
@@ -1277,6 +1336,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
                 raise UpgradeError(f"caches unreachable for {store_path}")
             raise UpgradeError(f"nix build failed rc={build_rc}")
 
+        report.step(upgrade_report.STEP_ACTIVATE)
         selection = load_selection()
         check_root_mountable(Path(store_path))
         snapshot_user_data(store_path)
@@ -1284,17 +1344,20 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         arm_boot_counter(boot_target=store_path)
         persist_current_build(store_path, selection)
         cleanup_old_generations()
+        report.step(upgrade_report.STEP_REBOOT)
         write_status("rebooting")
         command(["systemctl", "reboot"])
         terminal = True
         return 0
     except UnavailableError:
+        end_report(report, upgrade_report.UNAVAILABLE)
         return 1
     except Exception as exc:
         logger.exception("upgrade failed: %s", exc)
         # A build that is gone or a cache that cannot be reached is not a
         # fault of the device: the status says it, and no record is written.
         if terminal or selected_unavailable:
+            end_report(report, upgrade_report.UNREACHABLE)
             return 1
         if is_no_space(exc):
             # Delete what the failed download left, so that the app and the
@@ -1305,9 +1368,11 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
             status = f"nospace {needed} {free}"
             write_status(status)
             write_diagnostics("update-nospace", status, store_path, exc)
+            end_report(report, upgrade_report.NO_SPACE)
             return 1
         write_status("failed")
         write_diagnostics("update-failed", "failed", store_path, exc)
+        end_report(report, upgrade_report.FAILED)
         return 1
 
 

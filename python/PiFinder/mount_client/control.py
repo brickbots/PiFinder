@@ -23,10 +23,18 @@ from typing import TYPE_CHECKING, Any, Callable, Generator, Iterator, Optional
 
 from PiFinder import calc_utils
 from PiFinder.keypad import HOLD_START_S
+from PiFinder.location_log import log_position
 from PiFinder.mount_client import learning_model
+from PiFinder.mount_client import mount_kind
 from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
+from PiFinder.mount_client.events import MountEvents
+from PiFinder.mount_client.pointing_model import (
+    ALTAZ,
+    EQUATORIAL,
+    EQUATORIAL_FLIPS,
+)
 from PiFinder.mount_client.target_follow import (
     SIDEREAL_DEG_PER_DAY,
     FollowStage,
@@ -57,6 +65,7 @@ from PiFinder.types.mount import (
     MODEL_NO_TIME,
     MODEL_READY,
     compass_letter,
+    format_distance,
     format_step,
 )
 
@@ -232,6 +241,14 @@ REFINE_ON_TARGET_DEG = 0.05
 # The part of a solve that the pointing model does not explain is local: it
 # stays for gotos nearer than this to the solve.
 MODEL_LOCAL_DEG = 15.0
+# An alt-az mount gets a sync when its zero points are off by more than this
+# (_sync_zero_points). An error of 1° gives a drift of about 0.25"/s.
+ZERO_SYNC_DEG = 1.0
+# After a sync, the zero points change by more than this only when the mount
+# restarted or got a new setup. It then gets one more sync.
+ZERO_SYNC_AGAIN_DEG = 5.0
+# Above this altitude, a small error of a sync is a large error in azimuth.
+ZERO_SYNC_MAX_ALT_DEG = 75.0
 # The track rates of the pointing model are the motion of the mount over the
 # next step, and they are new after each step.
 MODEL_RATE_STEP_S = 60.0
@@ -374,6 +391,11 @@ FOLLOW_KEEPING_COMMANDS = (
 )
 # During a follow these commands correct the path, they do not move the mount.
 FOLLOW_NUDGE_COMMANDS = ("manual_movement", "motion_start", "motion_stop")
+# Two solves in a row, or two mount positions, that are nearer than this
+# (degrees) show that the telescope stands still after a manual move.
+REST_DEG = 0.05
+# No warning when the mount moved by less than this angle.
+MOVED_WARN_DEG = 0.5
 # The follow reads the trusted time again after this many seconds.
 CLOCK_REFRESH_S = 30.0
 # A mount position report older than this has no known time.
@@ -582,6 +604,65 @@ class RaRotation:
     still_since: float = 0.0
 
 
+@dataclasses.dataclass(frozen=True)
+class RefineStop:
+    """A refine that ended without the target in the center. The distance
+    (degrees) is from the last plate solve, None without a plate solve."""
+
+    distance_deg: Optional[float]
+
+    def reason(self) -> str:
+        """The phase text of the status line."""
+        if self.distance_deg is None:
+            return _("No plate solve")
+        return _("Off target")
+
+
+class SiteReader:
+    """The location and the time of the shared state for the mount process.
+
+    Each read of the shared state is a call to another process, and many
+    steps of the loop need the location and the time. In a loop pass
+    (start_pass) the first read of each goes to the shared state, and later
+    reads use that value. The time moves on with the monotonic clock. Before
+    the first pass each read goes to the shared state."""
+
+    def __init__(self, shared_state: SharedStateObj) -> None:
+        self._shared_state = shared_state
+        self._in_pass = False
+        # The reads of this pass. The value of a read can be None, so each
+        # is in a tuple.
+        self._location: Optional[tuple[Any]] = None
+        # (time, time.monotonic() of the read)
+        self._time: Optional[tuple[Optional[datetime.datetime], float]] = None
+
+    def start_pass(self) -> None:
+        self._in_pass = True
+        self._location = None
+        self._time = None
+
+    def location(self) -> Any:
+        """The location, or None."""
+        if self._location is None:
+            location = self._shared_state.location()
+            if not self._in_pass:
+                return location
+            self._location = (location,)
+        return self._location[0]
+
+    def datetime(self) -> Optional[datetime.datetime]:
+        """The UTC time now, or None."""
+        if self._time is None:
+            dt = self._shared_state.datetime()
+            if not self._in_pass:
+                return dt
+            self._time = (dt, time.monotonic())
+        dt, read_at = self._time
+        if dt is None:
+            return None
+        return dt + datetime.timedelta(seconds=time.monotonic() - read_at)
+
+
 class MountControlBase:
     """
     Base class for mount control interfaces.
@@ -638,6 +719,12 @@ class MountControlBase:
         self.mount_queue = mount_queue
         self.console_queue = console_queue
         self.shared_state = shared_state
+        self.site = SiteReader(shared_state)
+        self.events = MountEvents(shared_state)
+        # The last solve that latest_solve() converted: what it depends on,
+        # and the JNow position.
+        self._solve_key: Optional[tuple] = None
+        self._solve_jnow = (0.0, 0.0)
 
         self.current_ra: Optional[float] = (
             None  # Mount current Right Ascension in degrees, or None
@@ -773,6 +860,11 @@ class MountControlBase:
         self.model_store = learning_model.ModelStore()
         # What PiFinder knows of the mount, or None before the first solve.
         self._learner: Optional[learning_model.ModelLearner] = None
+        # The points that show the kind of the mount.
+        self._kinds = mount_kind.KindFinder()
+        # The zero points of the mount after its last zero point sync, or None
+        # before the first one (_sync_zero_points).
+        self._zeros_after_sync: Optional[tuple[float, float]] = None
         # The local change of the two index errors from the last solve.
         self._model_shift: tuple[float, float] = (0.0, 0.0)
         # The pier side at the last solve in the east (True) and in the west
@@ -780,18 +872,29 @@ class MountControlBase:
         self._side_in_east: dict[bool, str] = {}
         # The last exact sidereal time: (time, longitude, degrees).
         self._sidereal: Optional[tuple[datetime.datetime, float, float]] = None
+        # True after a manual move until the model used its place, and the last
+        # solve and mount position at rest there (_learn_from_manual_move).
+        self._moved_manually = False
+        self._rest: Optional[tuple[float, float, float, float, float]] = None
         # The point of a running build (from 1), and how many there are.
         self._build_started = 0.0
         self._build_ends_at = 0.0
         # BUILD_*, or empty before the first build.
         self._build_result = ""
         self._build_solved = 0
+        # The RMS distance of the points of the last build from its model.
+        self._build_rms: Optional[float] = None
         # Why the last build failed, and the time.time() of its end (0: not
         # ended).
         self._build_reason = ""
         self._build_ended = 0.0
         # MountInfo.first_slew_deg.
         self._first_slew_deg: Optional[float] = None
+        # MountInfo.moved_at and moved_deg, and True until the model has a point
+        # after the connect.
+        self._moved_at: Optional[float] = None
+        self._moved_deg: Optional[float] = None
+        self._first_point = True
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -846,6 +949,9 @@ class MountControlBase:
         # that counted.
         self._recenter_off = 0
         self._recenter_solve: Optional[float] = None
+        # The last refine that ended without the target in the center, None
+        # after a command of RECENTER_ENDING_COMMANDS.
+        self._refine_stop: Optional[RefineStop] = None
         # The time.monotonic() of the last re-centre.
         self._recenter_at: float = -math.inf
 
@@ -980,9 +1086,27 @@ class MountControlBase:
 
     def pointing_model_enabled(self) -> bool:
         """True when the setting is on the PiFinder pointing model. PiFinder
-        then never syncs the mount (sync_enabled). Override in
+        then does not sync the mount to the solves (sync_enabled), only one
+        time for the zero points (_sync_zero_points). Override in
         subclasses."""
         return False
+
+    def sync_zero_points(self, ra_deg: float, dec_deg: float) -> bool:
+        """Sync the mount to this position (JNow degrees) and wait until the
+        mount reports it. False when the mount did not take the sync.
+        Override in subclasses."""
+        return False
+
+    def sync_corrects_altitude(self) -> bool:
+        """True when the zero point sync of an alt-az mount can correct both
+        axes. Override in subclasses."""
+        return True
+
+    def clear_sync_points(self) -> int:
+        """Delete the sync points in the mount that are not from
+        sync_zero_points. Return how many were deleted. Override in
+        subclasses."""
+        return 0
 
     def model_build_fault(self) -> str:
         """Why no model build is possible with this setting and this mount,
@@ -997,10 +1121,10 @@ class MountControlBase:
     def _mount_frame(self) -> Optional[pointing_model.Frame]:
         """The frame of the mount axes now, or None without a location lock
         or a time."""
-        location = self.shared_state.location()
+        location = self.site.location()
         if location is None or not location.lock:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is None:
             return None
         last = self._sidereal
@@ -1018,7 +1142,7 @@ class MountControlBase:
         """The model, or None before the first solve of this night."""
         if self._learner is None or self._learner.points == 0:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is not None and self._learner.stale(dt.timestamp()):
             return None
         return self._learner.model
@@ -1037,16 +1161,24 @@ class MountControlBase:
         model = self._known_model()
         return None if model is None else (model, frame)
 
+    def _german_side(self) -> str:
+        """The pier side that a German mount reports, or "". A fork mount can
+        report one side for the whole sky."""
+        return self.pier_side() if self.mount_type() == "EQ_GEM" else ""
+
     def _model_side(self, hour_angle: Optional[float] = None) -> int:
         """The side for the pointing model: -1 on PIER_WEST of a German
         equatorial mount, else 1. With an hour angle, the side that the mount
         has after a goto to it: the side that it had there before, else the
-        usual side. A fork mount can report one side for the whole sky."""
-        if self.mount_type() != "EQ_GEM":
-            return 1
-        side = self.pier_side()
+        usual side. When the solves show a side that the driver does not
+        report, it comes from the hour angle."""
+        kind, side = self.measured_kind(), self._german_side()
         if not side:
-            return 1
+            if kind != EQUATORIAL_FLIPS:
+                return 1
+            if hour_angle is None:
+                hour_angle = self._hour_angle()
+            return 1 if hour_angle is None else mount_kind.side_of(hour_angle)
         if hour_angle is not None:
             east = hour_angle < 0
             side = self._side_in_east.get(east, PIER_WEST if east else PIER_EAST)
@@ -1069,8 +1201,8 @@ class MountControlBase:
         location or a time."""
         if self.track_rate == track_rates.SIDEREAL:
             return 0.0, 0.0
-        location = self.shared_state.location()
-        dt = self.shared_state.datetime()
+        location = self.site.location()
+        dt = self.site.datetime()
         if location is None or not location.lock or dt is None:
             return None
         return track_rates.body_rates(
@@ -1270,9 +1402,52 @@ class MountControlBase:
             self._model_side(),
         )
 
-    def _align_model(self, ra_deg: float, dec_deg: float) -> None:
+    def _learn_from_manual_move(self) -> None:
+        """Learn from the place where a manual move ended. Two solves in a
+        row, and the mount positions with them, must be the same: the
+        telescope and the mount then stand still."""
+        if (
+            not self._moved_manually
+            or not self.pointing_model_enabled()
+            or self.slew_active()
+            or self._motion_started is not None
+            or self.mount_parked()
+            or self.current_ra is None
+            or self.current_dec is None
+        ):
+            self._rest = None
+            return
+        latest = self.latest_solve()
+        if latest is None or latest[2] <= self._settled_at():
+            return
+        ra, dec, solve_time = latest
+        last = self._rest
+        if last is not None and last[4] == solve_time:
+            return
+        self._rest = (ra, dec, self.current_ra, self.current_dec, solve_time)
+        if (
+            last is None
+            or angular_distance(ra, dec, *last[:2]) > REST_DEG
+            or angular_distance(*self._rest[2:4], *last[2:4]) > REST_DEG
+        ):
+            return
+        self._align_model(ra, dec, manual=True)
+
+    def _align_model(self, ra_deg: float, dec_deg: float, manual: bool = False) -> None:
         """Learn from a solve. The rest of its distance from the model applies
-        near this place only (_drop_far_shift)."""
+        near this place only (_drop_far_shift). ``manual`` is for a solve
+        after a manual move: the model can refuse it."""
+        self._moved_manually = False
+        if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
+            self._drop_sync_points()
+        self.events.add(
+            "point",
+            ra=ra_deg,
+            dec=dec_deg,
+            mount_ra=self.current_ra,
+            mount_dec=self.current_dec,
+            manual=manual or None,
+        )
         if not self.pointing_model_enabled():
             return
         frame = self._mount_frame()
@@ -1281,10 +1456,27 @@ class MountControlBase:
             return
         point = self._model_point(frame, ra_deg, dec_deg)
         # A build learns from all its points at its end.
-        if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
+        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
+            self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
+        else:
             learner = self._usable_learner(frame)
+            learner.moved_deg = None
+            if manual and not learner.accept_manual(point, dt.timestamp()):
+                logger.info("Pointing model: no point from this manual move")
+                self.events.add("point_refused")
+                return
             before = learner.model.residual_deg(point) if learner.points else None
+            if learner.stale(dt.timestamp()):
+                self._kinds.clear()
             if learner.learn(point, dt.timestamp()):
+                self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
+                self._warn_mount_moved(learner.moved_deg)
+                measured = self._measured_learner(learner)
+                if measured is not learner:
+                    self._learner = learner = measured
+                    # The same solve in the frame of the other kind.
+                    frame = dataclasses.replace(frame, altaz=learner.altaz)
+                    point = self._model_point(frame, ra_deg, dec_deg)
                 self.model_store.save(self.model_key(), learner)
                 logger.info(
                     "Pointing model: point %d, %s off before, expected error %.3f°",
@@ -1295,17 +1487,153 @@ class MountControlBase:
         model = self._known_model()
         if model is not None:
             self._model_shift = model.shift_at(point)
+            if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
+                self._sync_zero_points(model, frame, point)
+
+    def _warn_mount_moved(self, moved_deg: Optional[float]) -> None:
+        """Tell the user when a point shows that the mount moved by this
+        angle. The first point after a connect gives no warning, because the
+        zero points of a mount change with a restart."""
+        first, self._first_point = self._first_point, False
+        if moved_deg is None or first or moved_deg < MOVED_WARN_DEG:
+            return
+        self._moved_at, self._moved_deg = time.time(), moved_deg
+        self.events.add("mount_moved", deg=moved_deg)
+        # TRANSLATORS: two lines, at most 18 characters each (128 px).
+        # {angle} is for example 5.2°.
+        text = _("Mount moved {angle}\nCheck the clutches").format(
+            angle=format_distance(moved_deg)
+        )
+        self.console_queue.put(["WARNING", text])
+
+    def _drop_sync_points(self) -> None:
+        """Delete the old sync points of the mount before PiFinder makes its
+        own model. Such points change the reported position by another angle in
+        each part of the sky, and the model cannot describe that. Without the
+        PiFinder model, the points stay."""
+        if not self.pointing_model_enabled():
+            return
+        deleted = self.clear_sync_points()
+        if deleted == 0:
+            return
+        logger.info("Pointing model: %d old sync points deleted", deleted)
+        self.events.add("sync_points_deleted", points=deleted)
+        # The stored model is from the positions with these points.
+        self._forget_setup()
+
+    def _sync_zero_points(
+        self,
+        model: pointing_model.PointingModel,
+        frame: pointing_model.Frame,
+        point: pointing_model.Point,
+    ) -> None:
+        """Sync an alt-az mount one time when its zero points are far off, and
+        move the zero points of the model by the same angle.
+
+        An alt-az mount calculates its own track rates from the position that
+        it has. With wrong zero points these rates are wrong, and the target
+        drifts. The rate of an equatorial mount does not depend on them."""
+        if not frame.altaz or point.b > ZERO_SYNC_MAX_ALT_DEG:
+            return
+        off = (
+            model.index_a,
+            model.index_b + model.shift_b if self.sync_corrects_altitude() else 0.0,
+        )
+        last, limit = self._zeros_after_sync, ZERO_SYNC_AGAIN_DEG
+        if last is None:
+            last, limit = (0.0, 0.0), ZERO_SYNC_DEG
+        if max(abs(wrap180(off[0] - last[0])), abs(off[1] - last[1])) < limit:
+            return
+        shift = (-off[0], -off[1])
+        position = frame.to_radec(point.mount_a + shift[0], point.mount_b + shift[1])
+        assert self.current_ra is not None and self.current_dec is not None
+        equatorial = dataclasses.replace(frame, altaz=False)
+        old = equatorial.from_radec(self.current_ra, self.current_dec)
+        new = equatorial.from_radec(*position)
+        taken = self.sync_zero_points(*position)
+        self.events.add(
+            "zero_sync",
+            taken=taken,
+            shift_a=round(wrap180(shift[0]), 3),
+            shift_b=round(shift[1], 3),
+        )
+        if not taken:
+            # No second try with the same zero points.
+            self._zeros_after_sync = off
+            logger.warning("Pointing model: the mount did not take the sync")
+            return
+        self._zeros_after_sync = (0.0, 0.0)
+        assert self._learner is not None
+        self._learner.shift_zero_points(*shift)
+        self._kinds.shift(shift, (new[0] - old[0], new[1] - old[1]))
+        self.model_store.save(self.model_key(), self._learner)
+        logger.info("Pointing model: zero points synced, %.2f° %.2f° off", *off)
 
     def _usable_learner(
         self, frame: pointing_model.Frame
     ) -> learning_model.ModelLearner:
         """The learner for this mount type. A new one when there is none."""
         if self._learner is None or self._learner.altaz != frame.altaz:
+            logger.info(
+                "Pointing model: new model of an %s mount",
+                "alt-az" if frame.altaz else "equatorial",
+            )
             self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
+            self._kinds.clear()
+            self.events.add("new_model", altaz=frame.altaz)
         # The solves show a new setup of the mount. The latitude is only for the
         # bend of the tube.
         self._learner.lat = frame.lat
         return self._learner
+
+    def measured_kind(self) -> str:
+        """The kind of the mount that the plate solves show (ALTAZ,
+        EQUATORIAL or EQUATORIAL_FLIPS), or "" when it is not clear or the
+        PiFinder model is off. It ends when the driver reports another type
+        than at the measurement: the user can put a mount in another mode."""
+        learner = self._learner
+        if learner is None or not learner.kind or not self.pointing_model_enabled():
+            return ""
+        return learner.kind if learner.driver_altaz == self.driver_altaz() else ""
+
+    def _add_kind_point(
+        self, frame: pointing_model.Frame, ra_deg: float, dec_deg: float, now: float
+    ) -> None:
+        """Give a solve to the search for the kind of the mount."""
+        assert self.current_ra is not None and self.current_dec is not None
+        frames = [dataclasses.replace(frame, altaz=altaz) for altaz in (True, False)]
+        altaz, equatorial = (
+            pointing_model.Point(
+                *f.from_radec(ra_deg, dec_deg),
+                *f.from_radec(self.current_ra, self.current_dec),
+            )
+            for f in frames
+        )
+        side = self._german_side()
+        if side == PIER_WEST:
+            equatorial = dataclasses.replace(equatorial, side=-1)
+        self._kinds.add(altaz, equatorial, bool(side), frame.lat, now)
+
+    def _measured_learner(
+        self, learner: learning_model.ModelLearner
+    ) -> learning_model.ModelLearner:
+        """The learner for the kind that the points show. It is a new one with
+        the points of this setup when ``learner`` is for another kind."""
+        kind = self._kinds.find()
+        if kind is None or kind == self.measured_kind():
+            return learner
+        logger.info("Mount kind: the plate solves show %s", kind)
+        old = learner.kind or (ALTAZ if learner.altaz else EQUATORIAL)
+        if kind != old:
+            learner = learning_model.ModelLearner(kind == ALTAZ, learner.lat)
+            dt = self.shared_state.datetime()
+            assert dt is not None
+            for point in self._kinds.points(kind):
+                learner.learn(point, dt.timestamp())
+            self._zeros_after_sync = None
+            self.events.add("new_model", altaz=learner.altaz)
+        learner.kind, learner.driver_altaz = kind, self.driver_altaz()
+        return learner
 
     def _drop_far_shift(self, ra_deg: float, dec_deg: float) -> None:
         """Before a goto to a distant target: the local change from the last
@@ -1319,14 +1647,20 @@ class MountControlBase:
 
     def _load_model(self) -> None:
         """Use the stored model of this mount after a connect."""
+        self._first_point = True
+        self._moved_at = self._moved_deg = None
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
+        self._zeros_after_sync = None
+        self._kinds.clear()
         self._learner = self.model_store.load(self.model_key())
 
     def _forget_setup(self) -> None:
         """The mount gets another tilt: keep only the errors of the mount
         itself."""
         self._model_shift = (0.0, 0.0)
+        self._zeros_after_sync = None
+        self._kinds.clear()
         if self._learner is None:
             return
         logger.info("Pointing model: new setup")
@@ -1341,6 +1675,7 @@ class MountControlBase:
                 self.stop_mount()
             self.state = MountControlPhases.MOUNT_TRACKING
         self._model_shift = (0.0, 0.0)
+        self._zeros_after_sync = None
         logger.info(
             "Pointing model %s", "on" if self.pointing_model_enabled() else "off"
         )
@@ -1367,9 +1702,10 @@ class MountControlBase:
         ):
             # The first goto needs a solve: the zero points of the mount can
             # be wrong by any angle.
-            self.warn(_("No solve"))
+            self.warn(_("No plate solve"))
             return
         self.update_site()
+        self._drop_sync_points()
         self._reset_drift_compensation_data()
         self._sync_after_init = None
         self._set_track_rate(track_rates.SIDEREAL)
@@ -1384,6 +1720,8 @@ class MountControlBase:
         self._build_reason = ""
         self._build_ended = 0.0
         self._build_solved = 0
+        self._build_rms = None
+        self.events.add("build", state=BUILD_RUNNING)
         # The first point uses a solve from after a new location or time of
         # the mount.
         self._refine_after = time.time()
@@ -1404,7 +1742,7 @@ class MountControlBase:
                 and solve[2]
                 >= max(
                     self._refine_after,
-                    max(self._last_motion, self._site_changed) + self.refine_settle_s,
+                    self._settled_at(),
                 )
                 and not self.is_mount_moving()
             ):
@@ -1431,10 +1769,12 @@ class MountControlBase:
         if points:
             model = pointing_model.fit(points, frame.altaz)
             target = self._model_to_mount(model, frame, *target)
-        logger.info("Pointing model: goto azimuth %.0f°, altitude %.0f°", az, alt)
+        log_position(
+            logger, logging.INFO, "Pointing model: goto", {"az": az, "alt": alt}
+        )
         self._build_goto_failed = False
         self.target_reached = False
-        if not self.move_mount_to_target(*target):
+        if not self._send_goto((self.target_ra, self.target_dec), target):
             return None
         self._last_motion = time.time()
         while not self.target_reached and self.is_mount_moving():
@@ -1466,10 +1806,11 @@ class MountControlBase:
             self._build_solved = places.good()
             if solve is not None:
                 return solve
-            logger.warning(
-                "Pointing model: no point at azimuth %.0f°, altitude %.0f°",
-                az,
-                try_alt,
+            log_position(
+                logger,
+                logging.WARNING,
+                "Pointing model: no point",
+                {"az": az, "alt": try_alt},
             )
         places.failed()
         return None
@@ -1508,6 +1849,8 @@ class MountControlBase:
             self.warn(self._build_reason)
             self.state = MountControlPhases.MOUNT_TRACKING
             return
+        known = self._usable_learner(frame)
+        self._kinds.clear()
         self.align(*first)
         points = [self._model_point(frame, *first)]
         horizon = pointing_model.Frame(True, frame.lat, frame.lst)
@@ -1521,7 +1864,12 @@ class MountControlBase:
             if solve is not None and now is not None:
                 self.align(*solve)
                 points.append(self._model_point(now, *solve))
-        model, used = pointing_model.fit_points(points, frame.altaz)
+        self._learner = learner = self._measured_learner(known)
+        if learner is not known:
+            # The same solves in the frame of the other kind.
+            points = self._kinds.points(learner.kind)
+        model, used = pointing_model.fit_points(points, learner.altaz)
+        self._build_rms = model.rms_deg
         logger.info(
             "Pointing model: %d points, RMS %.3f°, tilt %.2f°, cone %.2f°, "
             "distance of each point: %s",
@@ -1544,10 +1892,9 @@ class MountControlBase:
             self.state = MountControlPhases.MOUNT_TRACKING
             self.warn(_("Model failed"))
             return
-        self._learner = learning_model.learner_of(
-            used, self._usable_learner(frame), dt.timestamp()
-        )
+        self._learner = learning_model.learner_of(used, learner, dt.timestamp())
         self._model_shift = (0.0, 0.0)
+        self._zeros_after_sync = None
         self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE
         self.state = MountControlPhases.MOUNT_TRACKING
@@ -1582,6 +1929,22 @@ class MountControlBase:
             bool: True if commanding a stop was successful, False otherwise.
         """
         raise NotImplementedError("This method should be overridden by subclasses.")
+
+    def _send_goto(
+        self, target: tuple[float, float], position: tuple[float, float]
+    ) -> bool:
+        """Move the mount to ``position``, its own position (to_mount) for the
+        sky position ``target``."""
+        sent = self.move_mount_to_target(*position)
+        self.events.add(
+            "goto",
+            ra=target[0],
+            dec=target[1],
+            mount_ra=position[0],
+            mount_dec=position[1],
+            sent=sent,
+        )
+        return sent
 
     def move_mount_to_target(self, target_ra_deg, target_dec_deg) -> bool:
         """Move the mount to the specified target position.
@@ -1742,6 +2105,12 @@ class MountControlBase:
         return False
 
     def is_altaz(self) -> bool:
+        """True for an alt-az mount: the plate solves show it
+        (measured_kind). Until they do, the driver tells it."""
+        kind = self.measured_kind()
+        return kind == ALTAZ if kind else self.driver_altaz()
+
+    def driver_altaz(self) -> bool:
         """True when the mount reports that it is alt-az. Override in
         subclasses."""
         return False
@@ -1752,9 +2121,14 @@ class MountControlBase:
         return ""
 
     def continuous_motion(self) -> bool:
-        """True if start_motion moves in sky directions. If False, a held
-        arrow makes one step. Override in subclasses."""
+        """True if start_motion can move in sky directions now. If False, a
+        held arrow makes one step. Override in subclasses."""
         return True
+
+    def check_motion_direction(self) -> None:
+        """Correct a continuous move that goes the wrong way. The main loop
+        calls this in every phase. Override in subclasses."""
+        pass
 
     def mount_connected(self) -> bool:
         """True if PiFinder can send commands to the mount. Override in
@@ -1920,10 +2294,10 @@ class MountControlBase:
         It ignores nutation and aberration. These are below 0.01°, which
         does not matter for a limit.
         """
-        location = self.shared_state.location()
+        location = self.site.location()
         if location is None or not location.lock:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is None:
             return None
         altaz = calc_utils.FastAltAz(location.lat, location.lon, dt)
@@ -1975,10 +2349,11 @@ class MountControlBase:
         if now_alt is None or new_alt is None:
             return False
         if new_alt < limit and new_alt < now_alt:
-            logger.info(
-                "Step refused: altitude %.1f° is below the limit %.0f°",
-                new_alt,
-                limit,
+            log_position(
+                logger,
+                logging.INFO,
+                f"Step refused: below the altitude limit {limit:.0f}°",
+                {"alt": new_alt},
             )
             self.warn(_("Altitude limit"))
             return True
@@ -1988,6 +2363,11 @@ class MountControlBase:
         """Keep the time of the last move. The main loop calls this."""
         if self.slew_active() or self._motion_started is not None:
             self._last_motion = time.time() if now is None else now
+
+    def _settled_at(self) -> float:
+        """A solve with an exposure that ended after this time belongs to the
+        position that the mount reports now."""
+        return max(self._last_motion, self._site_changed) + self.refine_settle_s
 
     def refine_rounds(self) -> int:
         """The sync-and-move rounds of the current REFINE."""
@@ -2016,6 +2396,28 @@ class MountControlBase:
         """Keep centred stops for this target, until the next goto."""
         self._recenter_armed = False
         self._recenter_off = 0
+
+    def _stop_refine(self, warning: str, distance: Optional[float] = None) -> None:
+        """The refine ends without the target in the center. The status
+        shows the reason until the next command. ``distance`` is the
+        distance of the last plate solve from the target (degrees), or None
+        without a plate solve."""
+        self.warn(warning)
+        self._refine_stop = RefineStop(distance)
+        self.state = MountControlPhases.MOUNT_TRACKING
+        logger.debug("Phase: -> MOUNT_TRACKING")
+
+    def _shown_refine_stop(self) -> Optional[RefineStop]:
+        """The refine stop that the status shows, or None. Another state of
+        the mount is more important."""
+        if (
+            self.state != MountControlPhases.MOUNT_TRACKING
+            or self._motion_started is not None
+            or self.mount_parked()
+            or self.tracking_off()
+        ):
+            return None
+        return self._refine_stop
 
     def _recenter_due(self) -> bool:
         """True when the target needs a re-centre.
@@ -2066,10 +2468,11 @@ class MountControlBase:
         if limit is not None:
             altitude = self.altitude_deg(self.target_ra, self.target_dec)
             if altitude is not None and altitude < limit:
-                logger.info(
-                    "No re-centre: target altitude %.1f° is below %.0f°",
-                    altitude,
-                    limit,
+                log_position(
+                    logger,
+                    logging.INFO,
+                    f"No re-centre: target below the altitude limit {limit:.0f}°",
+                    {"alt": altitude},
                 )
                 self.warn(_("Target too low"))
                 self._end_recenter()
@@ -2085,6 +2488,7 @@ class MountControlBase:
         )
         self._recenter_at = time.monotonic()
         self._recenter_off = 0
+        self._refine_stop = None
         if self.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION:
             self._reset_drift_compensation_data()
         assert self._recenter_solve is not None
@@ -2127,8 +2531,11 @@ class MountControlBase:
             return
         fall = last - alt
         if alt < limit and fall > ALTITUDE_FALL_MIN_DEG_S * (now - last_time):
-            logger.warning(
-                "Continuous move stopped at altitude %.1f°, limit %.0f°", alt, limit
+            log_position(
+                logger,
+                logging.WARNING,
+                f"Continuous move stopped below the altitude limit {limit:.0f}°",
+                {"alt": alt},
             )
             self._stop_motion()
             self.warn(_("Altitude limit"))
@@ -2190,6 +2597,7 @@ class MountControlBase:
             logger.debug("Phase: -> MOUNT_TRACKING due to manual movement")
         self.state = MountControlPhases.MOUNT_TRACKING
         self._last_motion = time.time()
+        self._moved_manually = True
 
     def move_mount_manual(
         self, direction: MountDirections, step_size_deg: float
@@ -2290,15 +2698,14 @@ class MountControlBase:
         if shift_deg <= SITE_SHIFT_RESTART_DEG:
             return
         self._site_changed = time.time()
+        self.events.add("site", shift=shift_deg)
         if self.state not in (
             MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
             MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE,
         ):
             return
-        logger.info(
-            "Mount site changed by %.3f° during a goto: refine starts again",
-            shift_deg,
-        )
+        # Without the shift: from a site of 0, 0 it is the site itself.
+        logger.info("Mount site changed during a goto: refine starts again")
         self._refine_count = 0
         self._sync_stale = True
         self._refine_after = max(self._refine_after, time.time() + self.refine_settle_s)
@@ -2396,6 +2803,9 @@ class MountControlBase:
             return self._follow_status_text()
         if self.mount_parked():
             return _("Parked")
+        refine_stop = self._shown_refine_stop()
+        if refine_stop is not None:
+            return refine_stop.reason()
         text = texts.get(self.state, str(self.state.name))
         if (
             self.tracking_off()
@@ -2463,6 +2873,11 @@ class MountControlBase:
             and pointing is not None
         ):
             distance = angular_distance(*pointing, self.target_ra, self.target_dec)
+        refine_stop = self._shown_refine_stop()
+        if refine_stop is not None:
+            # The mount reports that it is at the target. The plate solve
+            # shows where it is.
+            distance = refine_stop.distance_deg
         ra, dec = pointing if pointing is not None else (None, None)
         return MountStatus(
             phase=self.state.name,
@@ -2493,6 +2908,11 @@ class MountControlBase:
             altaz=self.is_altaz(),
             pier_side=self.pier_side(),
             build=self._model_build(),
+            refine_stopped=refine_stop is not None,
+            mount_ra_deg=self.current_ra,
+            mount_dec_deg=self.current_dec,
+            moving=self.slew_active(),
+            event_count=self.events.count,
         )
 
     def _model_build(self) -> Optional[ModelBuild]:
@@ -2522,10 +2942,10 @@ class MountControlBase:
         if self._active_model() is not None:
             assert self._learner is not None
             return MODEL_READY if self._learner.ready() else MODEL_LEARNING
-        location = self.shared_state.location()
+        location = self.site.location()
         if location is None or not location.lock:
             return MODEL_NO_LOCATION
-        if self.shared_state.datetime() is None:
+        if self.site.datetime() is None:
             return MODEL_NO_TIME
         # The next solve is the first point.
         return MODEL_LEARNING
@@ -2540,6 +2960,13 @@ class MountControlBase:
             and self.state != MountControlPhases.MOUNT_MODEL_BUILD
         ):
             self._build_ended = now
+            self.events.add(
+                "build",
+                state=self._build_result,
+                reason=self._build_reason or None,
+                solved=self._build_solved,
+                rms=self._build_rms,
+            )
         status = self.mount_status(now)
         if status.error != self._fault_text:
             self._fault_text = status.error
@@ -2561,6 +2988,8 @@ class MountControlBase:
             status.altaz,
             status.pier_side,
             status.build,
+            status.moving,
+            status.event_count,
         )
         age = now - self._status_written
         # The distance changes at each position update.
@@ -2613,6 +3042,10 @@ class MountControlBase:
             pointing_model=model,
             model_state=self.model_state(),
             first_slew_deg=self._first_slew_deg,
+            moved_at=self._moved_at,
+            moved_deg=self._moved_deg,
+            mount_type_measured=bool(self.measured_kind()),
+            tfov_deg=self.tfov_deg,
         )
 
     def publish_info(self, now: Optional[float] = None) -> None:
@@ -2632,6 +3065,7 @@ class MountControlBase:
         """Show a fault on the screen and keep it for the status."""
         self._last_error = text
         self._error_count += 1
+        self.events.add("fault", text=text)
         self.console_queue.put(["WARNING", text])
 
     def notify(self, text: str) -> None:
@@ -2711,7 +3145,9 @@ class MountControlBase:
         # The goto uses the frame of the current location and time.
         self.update_site()
         self._drop_far_shift(target_ra, target_dec)
-        success = self.move_mount_to_target(*self.to_mount(target_ra, target_dec))
+        success = self._send_goto(
+            (target_ra, target_dec), self.to_mount(target_ra, target_dec)
+        )
         if success:
             self._set_track_rate(self._goto_track_rate)
             # Reset drift compensation when starting a new target acquisition
@@ -2773,9 +3209,10 @@ class MountControlBase:
         """Unix time from the time of PiFinder (GPS), or None without it.
 
         The system clock of a PiFinder without a network can be wrong by
-        seconds or more.
+        seconds or more. It also jumps when it gets the time from the GPS or
+        from NTP, so the time between two reads comes from time.monotonic().
         """
-        now = time.time()
+        now = time.monotonic()
         if (
             self._clock_offset is None
             or now - self._clock_offset_time > CLOCK_REFRESH_S
@@ -2848,10 +3285,11 @@ class MountControlBase:
         target = follow.aim(now)
         limit = self.altitude_limit()
         if limit is not None and target.alt < limit:
-            logger.info(
-                "Follow goto refused: altitude %.1f° is below %.0f°",
-                target.alt,
-                limit,
+            log_position(
+                logger,
+                logging.INFO,
+                f"Follow goto refused: below the altitude limit {limit:.0f}°",
+                {"alt": target.alt},
             )
             self.warn(_("Target too low"))
             self._end_follow()
@@ -2859,14 +3297,16 @@ class MountControlBase:
         self.target_ra, self.target_dec = target.ra, target.dec
         self.target_reached = False
         d_ra, d_dec = self._follow_offset
-        if self.move_mount_to_target((target.ra - d_ra) % 360.0, target.dec - d_dec):
+        if self._send_goto(
+            (target.ra, target.dec), ((target.ra - d_ra) % 360.0, target.dec - d_dec)
+        ):
             self.state = MountControlPhases.MOUNT_TARGET_FOLLOW
-            logger.debug(
-                "Follow: aim %d, lead %.0f s, RA=%.3f Dec=%.3f",
-                follow.aim_count,
-                follow.lead_s,
-                target.ra,
-                target.dec,
+            # The place of a satellite in the sky depends on the site.
+            log_position(
+                logger,
+                logging.DEBUG,
+                f"Follow: aim {follow.aim_count}, lead {follow.lead_s:.0f} s",
+                {"ra": target.ra, "dec": target.dec},
             )
         else:
             self.warn(_("Goto failed!"))
@@ -3200,8 +3640,8 @@ class MountControlBase:
     def _hour_angle(self) -> Optional[float]:
         """The hour angle of the mount position in degrees, or None
         without the time, a located site or a mount position."""
-        dt = self.shared_state.datetime()
-        location = self.shared_state.location()
+        dt = self.site.datetime()
+        location = self.site.location()
         if dt is None or location is None or not location.lock:
             return None
         if self.current_ra is None:
@@ -3457,8 +3897,7 @@ class MountControlBase:
             logger.debug("No sync before the goto: no solve")
             return
         ra, dec, solve_time = latest
-        changed = max(self._last_motion, self._site_changed)
-        if solve_time <= changed + self.refine_settle_s:
+        if solve_time <= self._settled_at():
             logger.debug("No sync before the goto: the solve is before the last move")
             return
         age = time.time() - solve_time
@@ -3505,7 +3944,9 @@ class MountControlBase:
 
         Returns (ra_deg, dec_deg, exposure_end) or None. Only a camera solve
         counts, never an IMU estimate. Mounts use the coordinates of date,
-        so the J2000 solve is converted with the current datetime.
+        so the J2000 solve is converted with the current datetime. The
+        conversion changes by less than 0.2" in a day, so it runs one time
+        for each solve and date.
         """
         solution = self.shared_state.solution()
         if solution is None or solution.last_solve_success is None:
@@ -3513,10 +3954,14 @@ class MountControlBase:
         solve = solution.pointing.aligned.solve
         if solve is None:
             return None
-        dt = self.shared_state.datetime()
+        dt = self.site.datetime()
         if dt is None:
             return None
-        ra, dec = calc_utils.j2000_to_jnow(solve.RA, solve.Dec, dt)
+        key = (solve.RA, solve.Dec, dt.date())
+        if key != self._solve_key:
+            self._solve_jnow = calc_utils.j2000_to_jnow(solve.RA, solve.Dec, dt)
+            self._solve_key = key
+        ra, dec = self._solve_jnow
         return ra, dec, solution.last_solve_success
 
     def periodic_mount_task(self) -> None:
@@ -3536,12 +3981,14 @@ class MountControlBase:
         The only exception is when retrying failed and we need to change the state to MOUNT_INIT_TELESCOPE or MOUNT_STOPPED.
         """
 
+        self.events.add_command(command["type"])
         # Any other command ends a continuous move first. Every command
         # ends an RA rotation.
         if command["type"] not in ("motion_start", "motion_stop"):
             self._stop_motion()
         if command["type"] in RECENTER_ENDING_COMMANDS:
             self._end_recenter()
+            self._refine_stop = None
         if self._follow is not None and command["type"] in FOLLOW_NUDGE_COMMANDS:
             self._follow_nudge_command(command, self.clock())
             return
@@ -3703,20 +4150,21 @@ class MountControlBase:
             if limit is not None or upper is not None:
                 altitude = self.altitude_deg(target_ra, target_dec)
             if altitude is not None and limit is not None and altitude < limit:
-                logger.info(
-                    "Goto refused: target altitude %.1f° is below %.0f°",
-                    altitude,
-                    limit,
+                log_position(
+                    logger,
+                    logging.INFO,
+                    f"Goto refused: target below the altitude limit {limit:.0f}°",
+                    {"alt": altitude},
                 )
                 self.warn(_("Target too low"))
                 return
             if altitude is not None and upper is not None and altitude > upper:
                 # ERROR, so that the default log keeps it.
-                logger.error(
-                    "Goto refused: target altitude %.1f° is above the mount "
-                    "limit %.0f°",
-                    altitude,
-                    upper,
+                log_position(
+                    logger,
+                    logging.ERROR,
+                    f"Goto refused: target above the mount limit {upper:.0f}°",
+                    {"alt": altitude},
                 )
                 self.warn(_("Target too high"))
                 return
@@ -3911,6 +4359,8 @@ class MountControlBase:
         This is a generator function that yields control back to the main loop to allow for processing of UI commands
         """
 
+        if self.state != MountControlPhases.MOUNT_TRACKING:
+            self._moved_manually = False
         if self.state == MountControlPhases.MOUNT_UNKNOWN:
             # Do nothing, until we receive a command to initialize the mount.
             return
@@ -3978,7 +4428,9 @@ class MountControlBase:
             self.state = MountControlPhases.MOUNT_TRACKING
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""
+            self._refine_stop = None
             self._connected_at = time.time()
+            self.events.add("connect", model=self.status_model())
             # The first plate solve after this time syncs the mount.
             self._sync_after_init = time.time()
             self._end_recenter()
@@ -3993,8 +4445,10 @@ class MountControlBase:
             # a user command, for example a goto. A tracking mount can still
             # keep a goto target centred.
             self._sync_first_solve()
-            if self.state == MountControlPhases.MOUNT_TRACKING and self._recenter_due():
-                self._start_recenter()
+            if self.state == MountControlPhases.MOUNT_TRACKING:
+                self._learn_from_manual_move()
+                if self._recenter_due():
+                    self._start_recenter()
             return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_FOLLOW:
@@ -4066,11 +4520,9 @@ class MountControlBase:
                     if self._refine_count > 0 and not self._sync_stale:
                         # An earlier round synced the mount to a solve: the
                         # mount points near the target.
-                        self.warn(_("Refine stopped"))
+                        self._stop_refine(_("Refine stopped: no plate solve"))
                     else:
-                        self.warn(_("Solve failed!"))
-                    self.state = MountControlPhases.MOUNT_TRACKING
-                    logger.debug("Phase: -> MOUNT_TRACKING")
+                        self._stop_refine(_("Solve failed!"))
                     return
                 yield
                 solve = self.latest_solve()
@@ -4135,8 +4587,13 @@ class MountControlBase:
                     "Phase REFINE: still off target after %d refinements.",
                     self._refine_count,
                 )
-                self.warn(_("Refine stopped"))
-                self.state = MountControlPhases.MOUNT_TRACKING
+                self._stop_refine(
+                    # TRANSLATORS: {distance} is an angle, such as 12'.
+                    _("Refine stopped: {distance} off target").format(
+                        distance=format_distance(off_target)
+                    ),
+                    off_target,
+                )
                 # A target that the refine cannot reach gets no re-centre.
                 self._end_recenter()
                 return
@@ -4166,9 +4623,10 @@ class MountControlBase:
                 logger.info("Phase REFINE: Align successful.")
                 self._sync_stale = False
 
-                target = self.to_mount(self.target_ra, self.target_dec)
+                target = (self.target_ra, self.target_dec)
+                position = self.to_mount(*target)
                 moved = yield from self._retry(
-                    lambda: self.move_mount_to_target(*target),
+                    lambda: self._send_goto(target, position),
                     retry_count,
                     delay,
                     "move mount to target",
@@ -4385,12 +4843,14 @@ class MountControlBase:
             phase_state = self.state
             urgent_running = False
             while True:
+                self.site.start_pass()
                 self.check_connection()
                 self.check_slew_end()
                 self.check_follow_phase()
                 self.periodic_mount_task()
                 self.refresh_track_rate()
                 self.check_motion_timeout()
+                self.check_motion_direction()
                 self.check_altitude_limit()
                 self.note_motion()
                 self.check_tracking()

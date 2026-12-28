@@ -95,10 +95,18 @@ class MountStatus:
     mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
     ``rotation_id`` is the id of the last rotate_ra command and
     ``rotation`` is its state (ROTATION_*), empty before the first one.
-    ``altaz`` is True when the driver reports an alt-az mount.
+    ``altaz`` is True for an alt-az mount: the plate solves show it, or the
+    driver reports it.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
     not report it. ``build`` is the last build of a point model, None
-    before the first one.
+    before the first one. ``refine_stopped`` is True after a goto that ended
+    without the target in the center, until the next command. ``text`` is
+    then the reason, and ``distance_deg`` the distance of the last plate
+    solve, None without one.
+    ``mount_ra_deg`` and ``mount_dec_deg`` are the position that the mount
+    itself reports, without the point model and the pointing offset.
+    ``moving`` is True during a goto or another slew. ``event_count`` is the
+    number of mount events up to now (mount_client.events).
     """
 
     phase: str
@@ -123,6 +131,11 @@ class MountStatus:
     altaz: bool = False
     pier_side: str = ""
     build: Optional[ModelBuild] = None
+    refine_stopped: bool = False
+    mount_ra_deg: Optional[float] = None
+    mount_dec_deg: Optional[float] = None
+    moving: bool = False
+    event_count: int = 0
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.time() if now is None else now
@@ -175,7 +188,8 @@ class MountInfo:
     ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
     DRIVER_INFO, the ``firmware_*`` fields from the "Firmware Info"
     property of OnStep and LX200 drivers. ``mount_type`` is "altaz" or
-    "equatorial". ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
+    "equatorial", and ``mount_type_measured`` tells if the plate solves show
+    it. ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
@@ -186,7 +200,12 @@ class MountInfo:
     ``model_state`` is MODEL_*, or empty with the point model setting off.
     ``mount_model`` is None unless the setting is on the model of the mount.
     ``first_slew_deg`` is the distance from the target to the first plate
-    solve after the last goto, before a refine round.
+    solve after the last goto, before a refine round. ``moved_at`` is the
+    time.time() when the pointing model found that the mount moved without a
+    command, and ``moved_deg`` the angle. ``alignment_points`` is
+    the number of sync points that the INDI alignment subsystem of the driver
+    has, None for a driver without it. ``tfov_deg`` is the true field of view
+    that keep centred uses, None before the first one.
     """
 
     connected_at: Optional[float] = None
@@ -199,6 +218,7 @@ class MountInfo:
     firmware_number: str = ""
     firmware_date: str = ""
     mount_type: str = ""
+    mount_type_measured: bool = False
     tracking: Optional[bool] = None
     track_mode: str = ""
     track_mode_label: str = ""
@@ -210,6 +230,10 @@ class MountInfo:
     model_state: str = ""
     mount_model: Optional[MountModelInfo] = None
     first_slew_deg: Optional[float] = None
+    moved_at: Optional[float] = None
+    moved_deg: Optional[float] = None
+    alignment_points: Optional[int] = None
+    tfov_deg: Optional[float] = None
 
 
 # Phases in which the distance to the target means something. In TRACKING
@@ -235,6 +259,23 @@ def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> 
         status is not None
         and not status.is_stale(now)
         and status.phase not in UNCONNECTED_PHASES
+    )
+
+
+# Phases in which the PiFinder must not sleep. The camera takes only one frame
+# in 30 seconds during a sleep, and a goto and a model build wait for a plate
+# solve.
+AWAKE_PHASES = (
+    "MOUNT_TARGET_ACQUISITION_MOVE",
+    "MOUNT_TARGET_ACQUISITION_REFINE",
+    "MOUNT_MODEL_BUILD",
+)
+
+
+def keeps_awake(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
+    """True when the mount status says that the PiFinder must stay awake."""
+    return (
+        status is not None and not status.is_stale(now) and status.phase in AWAKE_PHASES
     )
 
 

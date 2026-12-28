@@ -120,6 +120,11 @@ webserver), or upload your own.  The PiFinder restarts with the new configuratio
 The richer logs make it much easier to capture what happened for a bug report.  Switch back
 to default when you're done.
 
+The logs do not contain your position.  They show the state and the accuracy of the GPS, but
+not the latitude, the longitude or the altitude.  The PiFinder writes the position to a separate
+file, **location.log**.  **Download All Logs** does not include that file.  Logs from software
+before this version can still contain your position.
+
 SkySafari and Planetarium Apps
 ==============================
 

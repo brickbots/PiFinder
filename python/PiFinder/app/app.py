@@ -16,6 +16,7 @@ from PiFinder.app.handlers.keys import BrightnessKeys, KeyDispatcher, Screenshot
 from PiFinder.app.handlers.pygame_input import PygameInput
 from PiFinder.app.handlers.sky_sim_tour import SkySimTour
 from PiFinder.app.handlers.ui_commands import UiCommands
+from PiFinder.app.power import must_stay_awake
 from PiFinder.app.queues import Queues
 from PiFinder.ui.base import UIModule
 
@@ -64,6 +65,7 @@ class App:
         self.menu_manager = menu_manager
         self.power_manager = power_manager
         self.display_device = backlight.display_device
+        self.current_snapshot = current_snapshot
         self.publish_snapshot = publish_snapshot
         sound_queue = queues.sound
 
@@ -137,7 +139,9 @@ class App:
         self.key_dispatcher.tick()
 
         self.menu_manager.update()
-        self.power_manager.update(keep_awake=self.menu_manager.keep_awake())
+        self.power_manager.update(
+            keep_awake=must_stay_awake(self.menu_manager, self.current_snapshot())
+        )
         self.display_device.tick()
 
     def run(self) -> None:

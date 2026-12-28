@@ -404,7 +404,57 @@ class TestMountControlPhases:
         """An earlier round synced the mount: the mount points near the
         target, and the user sees that the refine stopped."""
         self._refine_without_solve(refine_count=2)
-        assert self.console_queue.get_nowait() == ["WARNING", "Refine stopped"]
+        assert self.console_queue.get_nowait() == [
+            "WARNING",
+            "Refine stopped: no plate solve",
+        ]
+        self._assert_refine_stop("No plate solve", None)
+
+    def _assert_refine_stop(self, text, distance):
+        status = self.mount_control.mount_status()
+        assert status.refine_stopped
+        assert status.text == text
+        assert status.distance_deg == pytest.approx(distance)
+
+    def _stop_off_target(self):
+        """The last round ends 0.2 degrees off the target. The mount reports
+        that it is at the target."""
+        mc = self.mount_control
+        mc.target_ra, mc.target_dec = 15.5, 45.2
+        mc.pointing = Mock(return_value=(15.5, 45.2))
+        mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
+        mc._refine_count = mc.refine_rounds()
+        self.mock_solution["RA_target"] = 15.5
+        self.mock_solution["Dec_target"] = 45.4
+        self._execute_phase_generator()
+        assert mc.state == MountControlPhases.MOUNT_TRACKING
+
+    def test_a_stop_off_target_shows_the_distance_of_the_solve(self):
+        self._stop_off_target()
+        assert self.console_queue.get_nowait() == [
+            "WARNING",
+            "Refine stopped: 12' off target",
+        ]
+        self._assert_refine_stop("Off target", 0.2)
+
+    @pytest.mark.parametrize("command", ["sync", "stop_movement"])
+    def test_the_next_command_ends_the_refine_stop(self, command):
+        self._stop_off_target()
+        for _step in self.mount_control._process_command({"type": command}):
+            break
+        assert not self.mount_control.mount_status().refine_stopped
+
+    def test_a_recenter_ends_the_refine_stop(self):
+        self._stop_off_target()
+        self.mount_control._recenter_solve = time.time()
+        self.mount_control._start_recenter()
+        assert self.mount_control._refine_stop is None
+
+    @pytest.mark.parametrize("override", ["mount_parked", "tracking_off"])
+    def test_a_parked_mount_shows_no_refine_stop(self, override):
+        self._stop_off_target()
+        setattr(self.mount_control, override, Mock(return_value=True))
+        assert not self.mount_control.mount_status().refine_stopped
 
     def test_site_change_in_refine_syncs_again_on_target(self):
         """The solve is on target, but the sync of the earlier rounds is in
