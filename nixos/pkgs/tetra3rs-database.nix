@@ -16,9 +16,11 @@ let
     import sys
     import tetra3rs
 
-    # The field range of the Cedar database: DB_MIN_FOV and DB_MAX_FOV.
+    # The Cedar database is for 10 to 30 degrees. The usual camera has 10.4
+    # degrees, and fewer frames solve so close to the limit. This database
+    # starts at 8.8 degrees, the lower end of the FOV gate for that camera.
     tetra3rs.SolverDatabase.generate_from_gaia(
-        min_fov_deg=10.0, max_fov_deg=30.0
+        min_fov_deg=8.8, max_fov_deg=30.0
     ).save_to_file(sys.argv[1])
     PY
   '';

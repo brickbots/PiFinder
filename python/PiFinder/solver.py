@@ -1048,6 +1048,7 @@ def _build_successful_solve(
             FullFrame=full_frame,
             Solver=solver_name,
             Sigma=sigma,
+            Hinted=solution.get("Hinted"),
         ),
         alignment=AlignmentResult(
             x_target=solution.get("x_target"),
@@ -1114,8 +1115,8 @@ def _detect_and_solve(detect, solvers: SolverSelector, size, **solver_args):
         t0 = precision_timestamp()
         found = detect(sigma)
         t_extract += (precision_timestamp() - t0) * 1000
-        if len(found) == len(centroids):
-            # No new stars, so a new solve gives the same result.
+        if len(found) in (0, len(centroids)):
+            # No stars, or no new ones, so a new solve cannot help.
             continue
         centroids = found
         solution = solvers.solve(centroids, size, **solver_args)

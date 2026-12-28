@@ -11,8 +11,6 @@ from typing import Any, Dict, Optional, Tuple
 
 import numpy as np
 
-from PiFinder.solve_geometry import DB_MAX_FOV, DB_MIN_FOV
-
 try:
     import tetra3rs
 except ImportError:
@@ -24,6 +22,12 @@ logger = logging.getLogger("Solver")
 SOLVE_TIMEOUT_MS = 1000
 # A tetra3rs star and a Cedar star closer than this are the same star.
 SAME_STAR_ARCSEC = 30.0
+# The largest error of a star pattern. The default of tetra3rs (0.001) is too
+# strict for real frames. 0.005 solves few frames more, but a frame with only
+# false stars then takes five times as long.
+TETRA3RS_MATCH_MAX_ERROR = 0.003
+# How far the telescope can move from the last solve while the hint still counts.
+HINT_UNCERTAINTY_DEG = 0.3
 
 
 @dataclass(frozen=True)
@@ -31,6 +35,8 @@ class SolverChoice:
     """One value of the ``solver_choice`` option."""
 
     use_tetra3rs: bool = False
+    # Look for the stars near the last solve first (tetra3rs only).
+    use_hint: bool = False
     match_radius: float = 0.01
     # Detection thresholds, tried in turn until one gives a solve.
     sigmas: Tuple[int, ...] = (8,)
@@ -42,6 +48,7 @@ SOLVER_CHOICES: Dict[str, SolverChoice] = {
     "cedar_005": SolverChoice(match_radius=0.005),
     "cedar_005_s5": SolverChoice(match_radius=0.005, sigmas=(8, 5)),
     "tetra3rs": SolverChoice(use_tetra3rs=True, sigmas=(8, 5)),
+    "tetra3rs_hint": SolverChoice(use_tetra3rs=True, use_hint=True, sigmas=(8, 5)),
 }
 
 
@@ -51,6 +58,10 @@ class Tetra3rsSolver:
     tetra3rs identifies stars by Gaia number. SQM and the focus screen need
     Hipparcos numbers and V magnitudes, so each matched star is looked up by
     position in the catalog of ``cedar``, the loaded Cedar-Solve instance.
+
+    With a hint, tetra3rs looks for the catalog stars near the last solve. This
+    solves frames with only 3 to 6 stars. The normal search follows when the
+    hint gives no solve, so an old or wrong hint does no harm.
     """
 
     def __init__(self, cedar) -> None:
@@ -59,6 +70,8 @@ class Tetra3rsSolver:
         path = Path(tetra3rs.__file__).with_name("pifinder-database.bin")
         self._db = tetra3rs.SolverDatabase.load_from_file(str(path))
         self._cedar = cedar
+        # The last solve and its frame size.
+        self._last: Optional[Tuple[Any, Tuple[int, int]]] = None
 
         stars = [self._db.get_star(i) for i in range(self._db.num_stars)]
         vectors = _unit_vectors(
@@ -70,6 +83,34 @@ class Tetra3rsSolver:
             star.id: int(row) for star, row, ok in zip(stars, rows, same) if ok
         }
 
+    def forget_last_solve(self) -> None:
+        self._last = None
+
+    def _solve(self, stars, size, hint: bool, **kwargs: Any):
+        """The tetra3rs result, None when there is no solve, with the time in
+        ms and whether the hint gave the result."""
+        kwargs.update(image_shape=size, match_max_error=TETRA3RS_MATCH_MAX_ERROR)
+        solve_time = 0.0
+        attempts = [kwargs]
+        if hint and self._last is not None and self._last[1] == size:
+            last = self._last[0]
+            near = dict(
+                kwargs,
+                fov_estimate_deg=last.fov_deg,
+                attitude_hint=last.rotation_matrix_icrs_to_camera,
+                hint_uncertainty_deg=HINT_UNCERTAINTY_DEG,
+                strict_hint=True,
+            )
+            attempts.insert(0, near)
+        for attempt in attempts:
+            result = self._db.solve_from_centroids(stars, **attempt)
+            solve_time += result.solve_time_ms
+            # The camera image is never mirrored, so a mirrored match is false.
+            if not isinstance(result, tetra3rs.SolveFailure) and not result.parity_flip:
+                self._last = (result, size)
+                return result, solve_time, attempt is not kwargs
+        return None, solve_time, False
+
     def solve_from_centroids(
         self,
         star_centroids,
@@ -80,28 +121,29 @@ class Tetra3rsSolver:
         solve_timeout: Optional[int] = None,
         target_pixel=None,
         target_sky_coord=None,
+        use_hint: bool = False,
         **_cedar_only: Any,
     ) -> Dict[str, Any]:
         """Solve ``(y, x)`` centroids; see ``Tetra3.solve_from_centroids``."""
-        centroids = np.asarray(star_centroids, dtype=float)
+        centroids = np.asarray(star_centroids, dtype=float).reshape(-1, 2)
         if fov_estimate is None:
             # tetra3rs has no default: search the range of the database.
-            fov_estimate = (DB_MIN_FOV + DB_MAX_FOV) / 2
-            fov_max_error = (DB_MAX_FOV - DB_MIN_FOV) / 2
+            low, high = self._db.min_fov_deg, self._db.max_fov_deg
+            fov_estimate, fov_max_error = (low + high) / 2, (high - low) / 2
 
         # tetra3rs counts (x, y) from the image centre.
         centre_y, centre_x = size[0] / 2, size[1] / 2
-        result = self._db.solve_from_centroids(
+        result, solve_time, hinted = self._solve(
             centroids[:, ::-1] - (centre_x, centre_y),
-            image_shape=size,
+            size,
+            use_hint,
             fov_estimate_deg=fov_estimate,
             fov_max_error_deg=fov_max_error,
             match_radius=match_radius,
             solve_timeout_ms=solve_timeout,
         )
-        # The camera image is never mirrored, so a mirrored match is false.
-        if isinstance(result, tetra3rs.SolveFailure) or result.parity_flip:
-            return {"RA": None, "FOV": None, "T_solve": result.solve_time_ms}
+        if result is None:
+            return {"RA": None, "FOV": None, "T_solve": solve_time}
 
         # Cedar's roll is the position angle of image up; tetra3rs states it
         # for +Y, which is down.
@@ -114,7 +156,8 @@ class Tetra3rsSolver:
             "RMSE": result.rmse_arcsec,
             "Matches": result.num_matches,
             "Prob": result.probability,
-            "T_solve": result.solve_time_ms,
+            "T_solve": solve_time,
+            "Hinted": hinted,
         }
         if target_pixel is not None:
             y, x = target_pixel
@@ -168,6 +211,8 @@ class SolverSelector:
             name = DEFAULT_SOLVER
         self.name: str = name
         self.choice = SOLVER_CHOICES[name]
+        if self._tetra3rs is not None:
+            self._tetra3rs.forget_last_solve()
         logger.info("Plate solver: %s, %s", self.name, self.choice)
 
     def solve(self, centroids, size, **kwargs: Any) -> Dict[str, Any]:
@@ -178,7 +223,9 @@ class SolverSelector:
             try:
                 if self._tetra3rs is None:
                     self._tetra3rs = Tetra3rsSolver(self._cedar)
-                return self._tetra3rs.solve_from_centroids(centroids, size, **kwargs)
+                return self._tetra3rs.solve_from_centroids(
+                    centroids, size, use_hint=self.choice.use_hint, **kwargs
+                )
             except (KeyboardInterrupt, SystemExit):
                 raise
             # A Rust panic is not an Exception.
