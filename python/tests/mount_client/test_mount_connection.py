@@ -494,6 +494,26 @@ def test_the_upper_altitude_limit_comes_from_the_driver():
     assert _mount(FakeClient({}), "usb").upper_altitude_limit() is None
 
 
+@pytest.mark.parametrize(
+    "max_alt, reported, expected",
+    [
+        (70, None, 70.0),
+        (70, 85.0, 70.0),
+        (80, 75.0, 75.0),
+        (mount_settings.MAX_ALT_OFF, None, None),
+        (mount_settings.MAX_ALT_OFF, 85.0, 85.0),
+    ],
+)
+def test_the_lowest_upper_altitude_limit_counts(max_alt, reported, expected):
+    numbers = {} if reported is None else {"Slew elevation Limit": {"maxAlt": reported}}
+    mount = _mount(FakeClient(numbers), "usb")
+    mount.settings = MountSettings(True, "SAL-33", "usb", max_alt=max_alt)
+    assert mount.upper_altitude_limit() == expected
+    # A follow, a move and the tracking use only the setting.
+    off = max_alt == mount_settings.MAX_ALT_OFF
+    assert mount.max_altitude() == (None if off else max_alt)
+
+
 class SlewProbe(MountControlIndi):
     """Records the goto values at the moment _slewing becomes True: the
     reader thread can use them from then on."""
@@ -1502,6 +1522,14 @@ def test_form_limit_fields(drivers):
 def test_form_limit_errors(drivers, value):
     with pytest.raises(ValueError):
         mount_settings.settings_from_form(_form(min_alt=value))
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form(_form(max_alt=value))
+
+
+def test_the_form_has_the_maximum_altitude(drivers):
+    assert mount_settings.settings_from_form(_form()).max_alt == 90
+    assert mount_settings.settings_from_form(_form(max_alt="70")).max_alt == 70
+    assert MountSettings(max_alt=70).options()["mount_control_max_alt"] == 70
 
 
 def test_limit_defaults_and_config_options():
@@ -1665,6 +1693,7 @@ def test_a_change_of_the_port_still_reconnects(monkeypatch):
 def test_only_live_fields_differ():
     base = MountSettings(True, "SAL-33")
     assert base.only_live_fields_differ(MountSettings(True, "SAL-33", min_alt=20))
+    assert base.only_live_fields_differ(MountSettings(True, "SAL-33", max_alt=70))
     assert base.only_live_fields_differ(
         MountSettings(True, "SAL-33", limit_override=True)
     )
@@ -1870,6 +1899,7 @@ def test_reconnect_is_in_the_mount_settings_menu():
     entry = next(i for i in items if i["name"] == "Reconnect")
     assert entry["callback"] is callbacks.mount_reconnect
     names = [i["name"] for i in items]
+    assert names.index("Max altitude") == names.index("Min altitude") + 1
     assert "Min altitude" in names and "Set mount limit" in names
     port = next(i for i in items if i["name"] == "Port")
     assert port["items"][0]["value"] == "auto"

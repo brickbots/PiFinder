@@ -73,6 +73,7 @@ from PiFinder.mount_client.rate_signs import (
 )
 from PiFinder.mount_client.settings import (
     AUTO_PORT,
+    MAX_ALT_OFF,
     MIN_ALT_OFF,
     MountSettings,
 )
@@ -585,16 +586,17 @@ class MountControlIndi(MountControlBase):
     def reload_settings(self) -> None:
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
-        is on. A change of only LIVE_FIELDS (the altitude limit, keep
+        is on. A change of only LIVE_FIELDS (the altitude limits, keep
         centred, tracking, sync, pointing model) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
             return
         if new.only_live_fields_differ(self.settings):
             logger.info(
-                "Mount altitude limit: %s, override %s, keep centred %s, "
+                "Mount altitude limits: %s to %s, override %s, keep centred %s, "
                 "tracking %s, sync %s, pointing model %s",
                 new.min_alt,
+                new.max_alt,
                 new.limit_override,
                 new.recenter,
                 new.tracking,
@@ -1558,7 +1560,12 @@ class MountControlIndi(MountControlBase):
             return None
         return float(self.settings.min_alt)
 
-    def upper_altitude_limit(self) -> Optional[float]:
+    def max_altitude(self) -> Optional[float]:
+        if not self.settings.enabled or self.settings.max_alt == MAX_ALT_OFF:
+            return None
+        return float(self.settings.max_alt)
+
+    def mount_max_altitude(self) -> Optional[float]:
         if self.device is None:
             return None
         for name, element in UPPER_ALTITUDE_PROPERTIES:
@@ -2089,6 +2096,14 @@ class MountControlIndi(MountControlBase):
             return False
         return self._set_switch(
             "TELESCOPE_TRACK_STATE", "TRACK_ON" if on else "TRACK_OFF"
+        )
+
+    def mount_tracks(self) -> bool:
+        return (
+            self.client.get_value(
+                self.device or "", "TELESCOPE_TRACK_STATE", "TRACK_ON"
+            )
+            is not False
         )
 
     def set_track_rates(self, ra_rate_deg_s: float, dec_rate_deg_s: float) -> bool:

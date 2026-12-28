@@ -78,6 +78,7 @@ def test_the_page_has_the_limit_fields(mount_client):
     _server, client = mount_client
     html = client.get("/mount").get_data(as_text=True)
     assert 'name="min_alt"' in html
+    assert 'name="max_alt"' in html
     assert '<option value="0" selected>' in html
     assert 'name="limit_override"' in html
     assert '<option value="auto">' in html

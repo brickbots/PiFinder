@@ -449,6 +449,10 @@ Experimental
       Min altitude
          Values: Off, 0° (default), 5°, 10°, 15°, 20°, 30°.  No goto or move
          below this altitude.
+      Max altitude
+         Values: Off (default), 85°, 80°, 75°, 70°, 65°, 60°, 55°, 50°.  No goto
+         or move above this altitude, and the mount stops when it tracks an
+         object above it.
       Set mount limit
          Values: Off (default), On.  On: the PiFinder writes the minimum
          altitude to the mount's own limit.

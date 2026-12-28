@@ -1351,6 +1351,10 @@ msgid "Min alt"
 msgstr "最低高度"
 
 # AI-TRANSLATED (claude): needs human review
+msgid "Max alt"
+msgstr "最高高度"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "支架限位"
@@ -2401,6 +2405,10 @@ msgstr "重新连接"
 #: PiFinder/ui/menu_structure.py:210
 msgid "Min altitude"
 msgstr "最低高度"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Max altitude"
+msgstr "最高高度"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:222
@@ -6482,6 +6490,14 @@ msgstr "WiFi 地址（主机:端口，留空则使用驱动默认值）"
 #: views/mount.html:118
 msgid "Minimum altitude"
 msgstr "最低高度"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Maximum altitude"
+msgstr "最高高度"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount when the telescope goes above it, also when the mount tracks an object."
+msgstr "PiFinder 拒绝高于最高高度的 GoTo。当望远镜超过该高度时，它会停止赤道仪，跟踪天体时也是如此。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123

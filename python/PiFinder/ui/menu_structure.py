@@ -28,7 +28,13 @@ from PiFinder.ui.telemetry_list import UITelemetryList
 import PiFinder.ui.callbacks as callbacks
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
-from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
+from PiFinder.mount_client.settings import (
+    AUTO_PORT,
+    MAX_ALT_CHOICES,
+    MAX_ALT_OFF,
+    MIN_ALT_CHOICES,
+    MIN_ALT_OFF,
+)
 
 
 # override locally the gettext marker function, i.e. the strings are not translated on load, but extracted. CHECK END OF FILE
@@ -243,6 +249,19 @@ _mount_control_menu = {
             "items": [
                 {"name": _("Off") if alt == MIN_ALT_OFF else f"{alt}°", "value": alt}
                 for alt in MIN_ALT_CHOICES
+            ],
+        },
+        {
+            # PiFinder refuses a goto or a move up above this altitude, and
+            # stops a mount that goes above it.
+            "name": _("Max altitude"),
+            "class": UITextMenu,
+            "select": "single",
+            "config_option": "mount_control_max_alt",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Off") if alt == MAX_ALT_OFF else f"{alt}°", "value": alt}
+                for alt in MAX_ALT_CHOICES
             ],
         },
         {

@@ -31,6 +31,7 @@ from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.mount_client.control_indi import POSITION, MountControlIndi
 from PiFinder.mount_client.control import (
+    CLIMB_CHECK_PAUSE_S,
     RA_ROTATION_OVERSHOOT_DEG,
     MountControlPhases,
     angular_distance,
@@ -788,6 +789,45 @@ def test_a_skywatcher_tracks_the_sky_after_the_sync(skywatcher) -> None:
     time.sleep(20.0)
     # Without the correct altitude this is about 0.04 degrees.
     assert angular_distance(*before, *_sky(mount, fake, 25.0, 40.0)) < 0.012
+
+
+def test_a_skywatcher_stops_at_the_maximum_altitude(skywatcher) -> None:
+    """The driver has no altitude limit. The mount stops in a move up, and also
+    when it tracks an object that rises. The next goto runs and tracks."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+
+    def stop_at_the_limit(timeout: float) -> None:
+        def due() -> bool:
+            mount.check_max_altitude()
+            return bool(mount._pending)
+
+        assert _wait(due, timeout)
+        for _step in mount._process_command(mount._take_urgent()):
+            time.sleep(0.05)
+        assert _wait(lambda: not mount.mount_tracks(), 10)
+        time.sleep(2.0)
+        stopped = fake.position()
+        time.sleep(5.0)
+        assert fake.position() == pytest.approx(stopped, abs=0.01)
+
+    # An object in the east rises.
+    _goto_altaz(mount, 90.0, 50.0)
+    assert _tracks(mount)
+    mount.settings = replace(mount.settings, max_alt=50)
+    stop_at_the_limit(90)
+    assert fake.position()[1] < 50.5
+
+    _goto_altaz(mount, 90.0, 40.0)
+    assert _tracks(mount)
+    time.sleep(CLIMB_CHECK_PAUSE_S)
+    mount.check_max_altitude()
+    assert not mount._pending
+    # A move up that no other check stops.
+    assert mount._set_switch("TELESCOPE_SLEW_RATE", mount.available_slew_rates[-1])
+    assert mount._set_switch("TELESCOPE_MOTION_NS", "MOTION_NORTH")
+    stop_at_the_limit(60)
+    assert 50.0 < fake.position()[1] < 60.0
 
 
 def test_a_refused_park_leaves_the_skywatcher_as_it_was(skywatcher) -> None:

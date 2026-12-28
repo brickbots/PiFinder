@@ -1295,6 +1295,8 @@ class Server:
                 baud_rates=mount_settings.BAUD_RATES,
                 min_alt_choices=mount_settings.MIN_ALT_CHOICES,
                 min_alt_off=mount_settings.MIN_ALT_OFF,
+                max_alt_choices=mount_settings.MAX_ALT_CHOICES,
+                max_alt_off=mount_settings.MAX_ALT_OFF,
                 pointing_models=mount_settings.MODEL_CHOICES,
                 presets=mount_settings.presets(cfg),
                 clients=mount_settings.wifi_clients(),

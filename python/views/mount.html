@@ -121,7 +121,17 @@
           </select>
           <label for="min_alt" class="active">{{ _('Minimum altitude') }}</label>
         </div>
-        <div class="col s6">
+        <div class="input-field col s6">
+          <select name="max_alt" id="max_alt" class="browser-default">
+            {% for alt in max_alt_choices %}
+            <option value="{{ alt }}" {% if alt|string == values.max_alt|string %}selected{% endif %}>{% if alt == max_alt_off %}{{ _('Off') }}{% else %}{{ alt }}°{% endif %}</option>
+            {% endfor %}
+          </select>
+          <label for="max_alt" class="active">{{ _('Maximum altitude') }}</label>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col s12">
           <label>
             <input type="checkbox" name="limit_override" id="limit_override" {% if values.limit_override %}checked{% endif %}/>
             <span>{{ _('PiFinder overrides mount limits') }}</span>
@@ -131,6 +141,7 @@
       <div class="row">
         <div class="col s12">
           <p class="grey-text">{{ _('PiFinder refuses a goto below the minimum altitude, and a move that goes down below it. With the override on, PiFinder also writes the minimum altitude to the mount (OnStep, LX200 classic, ZWO AM5, Pegasus NYX-101).') }}</p>
+          <p class="grey-text">{{ _('PiFinder refuses a goto above the maximum altitude. It stops the mount when the telescope goes above it, also when the mount tracks an object.') }}</p>
         </div>
       </div>
       <div class="row">

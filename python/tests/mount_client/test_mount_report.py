@@ -341,6 +341,7 @@ def test_the_report_of_a_full_driver():
     ).strftime("%H:%M:%S")
     assert rows["Settings"] == {
         "Min alt": "10°",
+        "Max alt": "Off",
         "Mount limit": "Off",
         "Keep centred": "Off",
         "Mount sync": "On",
@@ -407,9 +408,20 @@ def test_the_report_without_a_current_status():
 
 
 def test_the_min_alt_off():
-    settings = MountSettings(enabled=True, min_alt=MIN_ALT_OFF, limit_override=True)
+    settings = MountSettings(enabled=True, min_alt=MIN_ALT_OFF)
     rows = _rows(report_sections(_status(), None, settings, now=NOW))
     assert rows["Settings"]["Min alt"] == "Off"
+
+
+def test_the_max_alt():
+    settings = MountSettings(enabled=True, max_alt=70)
+    rows = _rows(report_sections(_status(), None, settings, now=NOW))
+    assert rows["Settings"]["Max alt"] == "70°"
+
+
+def test_the_mount_limit_on():
+    settings = MountSettings(enabled=True, limit_override=True)
+    rows = _rows(report_sections(_status(), None, settings, now=NOW))
     assert rows["Settings"]["Mount limit"] == "On"
 
 

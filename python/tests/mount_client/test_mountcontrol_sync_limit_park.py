@@ -173,6 +173,95 @@ def _limited(min_alt: float, altitudes: dict) -> MountControlBase:
     return mount
 
 
+def _limited_above(max_alt: float, altitudes: dict) -> MountControlBase:
+    """A connected mount with only a maximum altitude."""
+    mount = _limited(0.0, altitudes)
+    mount.altitude_limit = Mock(return_value=None)
+    mount.max_altitude = Mock(return_value=max_alt)
+    mount.mount_connected = Mock(return_value=True)
+    mount.set_tracking = Mock(return_value=True)
+    return mount
+
+
+class TestMaximumAltitude:
+    def _go_to(self, mount, altitudes: dict, *values: float) -> None:
+        for value in values:
+            altitudes[0] = value
+            mount.check_max_altitude()
+
+    def test_goto_above_the_maximum_is_refused(self):
+        mount = _limited_above(70.0, {80: 75.0})
+        _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 80.0}))
+        mount.move_mount_to_target.assert_not_called()
+        assert _warnings(mount) == [["WARNING", "Target too high"]]
+
+    @pytest.mark.parametrize(
+        "now, target, refused",
+        [(68.0, 73.0, True), (75.0, 80.0, True), (80.0, 75.0, False)],
+    )
+    def test_a_step_up_above_the_maximum_is_refused(self, now, target, refused):
+        mount = _limited_above(70.0, {0: now, 5: target})
+        _run(
+            mount._process_command(
+                {"type": "manual_movement", "offset": (1.0, 0.0), "step_size": 5.0}
+            )
+        )
+        assert mount.move_mount_offset.called != refused
+        assert _warnings(mount) == ([["WARNING", "Altitude limit"]] if refused else [])
+
+    def test_a_mount_that_tracks_up_stops_once_with_tracking_off(self):
+        altitudes: dict = {}
+        mount = _limited_above(70.0, altitudes)
+        self._go_to(mount, altitudes, 69.98, 70.01, 70.02)
+        assert mount._take_urgent() is None
+        self._go_to(mount, altitudes, 70.04, 70.07, 70.1, 70.2)
+        stop = mount._take_urgent()
+        assert mount._take_urgent() is None
+        _run(mount._process_command(stop))
+        mount.stop_mount.assert_called_once()
+        mount.set_tracking.assert_called_once_with(False)
+        assert _warnings(mount) == [["WARNING", "Altitude limit"]]
+
+    def test_the_stop_drops_a_waiting_goto(self):
+        altitudes: dict = {}
+        mount = _limited_above(70.0, altitudes)
+        self._go_to(mount, altitudes, 69.0, 71.0)
+        assert mount._take_urgent()["type"] == "stop_movement"
+
+    def test_a_mount_above_the_maximum_can_go_down_and_not_up_again(self):
+        altitudes: dict = {}
+        mount = _limited_above(70.0, altitudes)
+        self._go_to(mount, altitudes, 80.0, 78.0, 75.0, 74.0)
+        assert mount._take_urgent() is None
+        self._go_to(mount, altitudes, 74.2)
+        assert mount._take_urgent() is not None
+
+    def test_a_sync_that_moves_the_position_up_does_not_stop_the_mount(self):
+        altitudes: dict = {}
+        mount = _limited_above(70.0, altitudes)
+        self._go_to(mount, altitudes, 75.0)
+        mount.mount_synced()
+        self._go_to(mount, altitudes, 76.0)
+        mount._climb_check_from = 0.0
+        self._go_to(mount, altitudes, 76.0, 75.9)
+        assert mount._take_urgent() is None
+
+    def test_a_mount_that_does_not_track_or_move_is_not_checked(self):
+        altitudes: dict = {}
+        mount = _limited_above(70.0, altitudes)
+        mount.mount_tracks = Mock(return_value=False)
+        self._go_to(mount, altitudes, 71.0, 72.0)
+        assert mount._take_urgent() is None
+        mount.slew_active = Mock(return_value=True)
+        self._go_to(mount, altitudes, 72.0, 73.0)
+        assert mount._take_urgent() is not None
+
+    def test_a_stop_of_the_user_keeps_the_tracking(self):
+        mount = _limited_above(70.0, {0: 50.0})
+        _run(mount._process_command({"type": "stop_movement"}))
+        mount.set_tracking.assert_not_called()
+
+
 class TestAltitudeLimit:
     def test_goto_below_the_limit_is_refused(self):
         mount = _limited(10.0, {-40: -5.0})

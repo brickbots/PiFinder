@@ -97,5 +97,8 @@ The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-
 **Altitude limit**:
 The minimum altitude of a goto or a manual move (`min_alt`, off at -90). PiFinder checks it itself, in addition to the mount's own limits. With the **limit override**, PiFinder also writes it to the driver's minimum altitude.
 
+**Maximum altitude**:
+The highest altitude of the mount (`max_alt`, off at 90). It limits a goto, a manual move and a follow, and it stops a mount that tracks up above it (`check_max_altitude`), with the tracking off. PiFinder never writes it to the driver.
+
 **Park**:
 The mount at its park position, not tracking (`TELESCOPE_PARK`). A parked mount refuses a goto and a move until an unpark.

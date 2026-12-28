@@ -1323,6 +1323,10 @@ msgid "Min alt"
 msgstr "Alt. mín."
 
 # AI-TRANSLATED (claude): needs human review
+msgid "Max alt"
+msgstr "Alt. máx."
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "Límite mont."
@@ -2338,6 +2342,10 @@ msgstr "Reconectar"
 #: PiFinder/ui/menu_structure.py:210
 msgid "Min altitude"
 msgstr "Altitud mín."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Max altitude"
+msgstr "Altitud máx."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:222
@@ -6425,6 +6433,14 @@ msgstr ""
 #: views/mount.html:118
 msgid "Minimum altitude"
 msgstr "Altitud mínima"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Maximum altitude"
+msgstr "Altitud máxima"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount when the telescope goes above it, also when the mount tracks an object."
+msgstr "PiFinder rechaza un goto por encima de la altitud máxima. Detiene la montura cuando el telescopio la supera, también cuando la montura sigue un objeto."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
