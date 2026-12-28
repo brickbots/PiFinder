@@ -29,7 +29,11 @@ from PiFinder.mount_client.report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
 from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
-from PiFinder.mount_client.control_indi import POSITION, MountControlIndi
+from PiFinder.mount_client.control_indi import (
+    FAST_PERIOD_MS,
+    POSITION,
+    MountControlIndi,
+)
 from PiFinder.mount_client.control import (
     RA_ROTATION_OVERSHOOT_DEG,
     MountControlPhases,
@@ -788,6 +792,192 @@ def test_a_skywatcher_tracks_the_sky_after_the_sync(skywatcher) -> None:
     time.sleep(20.0)
     # Without the correct altitude this is about 0.04 degrees.
     assert angular_distance(*before, *_sky(mount, fake, 25.0, 40.0)) < 0.012
+
+
+def _hold(mount: MountControlIndi, north: float, rate: float) -> None:
+    """Hold the arrow to the north or to the south."""
+    for _step in mount._process_command(
+        {"type": "motion_start", "north": north, "east": 0.0, "rate": rate}
+    ):
+        pass
+    assert mount._motion_started is not None
+
+
+def _check_limits(mount: MountControlIndi) -> None:
+    """What the main loop does for the altitude limits in each pass."""
+    mount.check_motion_direction()
+    mount.check_altitude_ahead()
+    mount.check_report_period()
+
+
+def _report_period(mount: MountControlIndi) -> float:
+    return _numbers(mount, "POLLING_PERIOD")["PERIOD_MS"]
+
+
+def _reports(mount: MountControlIndi, seconds: float) -> int:
+    """The number of position reports in this time."""
+    before = mount._updates(POSITION)
+    time.sleep(seconds)
+    return mount._updates(POSITION) - before
+
+
+def test_a_skywatcher_stops_at_the_altitude_limits(skywatcher) -> None:
+    """The driver has no altitude limit. The mount stops in a move up, and also
+    when it tracks an object that rises."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+
+    def stop_at_the_limit(timeout: float) -> float:
+        """The altitude of the mount after its stop at the limit."""
+
+        def stopped() -> bool:
+            _check_limits(mount)
+            return bool(mount._pending) or (held and mount._motion_started is None)
+
+        held = mount._motion_started is not None
+        assert _wait(stopped, timeout)
+        if not held:
+            for _step in mount._process_command(mount._take_urgent()):
+                time.sleep(0.05)
+        assert _wait(lambda: mount.mount_tracks() == held, 10)
+        time.sleep(3.0)
+        at_rest = fake.position()
+        time.sleep(5.0)
+        assert fake.position() == pytest.approx(at_rest, abs=0.05)
+        assert mount.mount_tracks() == held
+        return at_rest[1]
+
+    # An object in the east rises.
+    _goto_altaz(mount, 90.0, 50.0)
+    assert _tracks(mount)
+    mount.settings = replace(mount.settings, max_alt=50)
+    assert stop_at_the_limit(90) < 50.5
+
+    # A held arrow stops before the limit. In the south, north goes up.
+    mount.settings = replace(mount.settings, min_alt=20)
+    for start, north, rate in (
+        (35.0, 1.0, 1.0),
+        (48.0, 1.0, 1.0),
+        (49.0, 1.0, 0.6),
+        (35.0, -1.0, 1.0),
+        (21.5, -1.0, 1.0),
+    ):
+        _goto_altaz(mount, 180.0, start)
+        assert _tracks(mount)
+        _hold(mount, north, rate)
+        altitude = stop_at_the_limit(60)
+        print(f"from {start}, north {north}, rate {rate}: stopped at {altitude:.2f}°")
+        room = 50.0 - altitude if north > 0 else altitude - 20.0
+        assert 0.0 < room < 0.4
+        _check_limits(mount)
+        assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+
+
+@pytest.fixture
+def near_limit(skywatcher) -> tuple[MountControlIndi, FakeSkyWatcher]:
+    """A held arrow of a SkyWatcher mount near the maximum altitude: the
+    driver reports the position more often."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.settings = replace(mount.settings, max_alt=70)
+    _goto_altaz(mount, 180.0, 40.0)
+    assert _tracks(mount)
+    assert _report_period(mount) == 1000.0
+    assert _reports(mount, 4.0) <= 5
+    _hold(mount, 1.0, 1.0)
+
+    def reports_faster() -> bool:
+        _check_limits(mount)
+        return _report_period(mount) == FAST_PERIOD_MS
+
+    assert _wait(reports_faster, 30)
+    assert mount._motion_started is not None
+    return mount, fake
+
+
+def _second_start(mount: MountControlIndi, indi: int) -> MountControlIndi:
+    """A new PiFinder at the same indiserver."""
+    return MountControlIndi(
+        Queue(), Queue(), _shared_state(), None, mount.settings, indi_port=indi
+    )
+
+
+def test_a_skywatcher_reports_at_the_normal_rate_after_the_release(near_limit) -> None:
+    mount, _fake = near_limit
+    end = time.time() + 1.5
+    while time.time() < end:
+        _check_limits(mount)
+        time.sleep(0.05)
+    assert _reports(mount, 1.0) >= 3
+    for _step in mount._process_command({"type": "motion_stop"}):
+        pass
+    _check_limits(mount)
+    assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+    time.sleep(1.0)
+    assert _reports(mount, 4.0) <= 5
+
+
+def test_a_crash_near_the_limit_does_not_leave_the_fast_reports(
+    near_limit, indi
+) -> None:
+    """A crash closes only the connection to indiserver. The driver goes on
+    with the fast period and with the move, until PiFinder starts again."""
+    crashed, fake = near_limit
+    crashed.client.disconnect()
+    mount = _second_start(crashed, indi)
+    try:
+        # The driver still has the fast period.
+        assert mount.client.connect()
+        mount.device = crashed.device
+        assert _wait(lambda: mount._has("POLLING_PERIOD"), 5)
+        assert _report_period(mount) == FAST_PERIOD_MS
+
+        assert mount.init_mount()
+        assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+        time.sleep(2.0)
+        assert _reports(mount, 4.0) <= 5
+        at_rest = fake.position()
+        time.sleep(2.0)
+        assert fake.position() == pytest.approx(at_rest, abs=0.05)
+    finally:
+        mount.disconnect_mount()
+
+
+def test_a_fast_period_in_the_driver_config_does_not_stay(
+    near_limit, indi, indi_server
+) -> None:
+    """INDI can write the period to the config file of the driver. The driver
+    then starts with it."""
+    crashed, _fake = near_limit
+    _port, _proc, home = indi_server
+    assert crashed._set_switch("CONFIG_PROCESS", "CONFIG_SAVE")
+
+    def saved() -> bool:
+        files = (home / ".indi").glob("*_config.xml")
+        return any("\n      251\n" in file.read_text() for file in files)
+
+    assert _wait(saved, 5), [f.read_text() for f in (home / ".indi").iterdir()]
+    crashed.client.disconnect()
+    indi_drivers.stop_driver()
+    mount = _second_start(crashed, indi)
+    periods = []
+    set_number = mount.client.set_number
+
+    def record(device, name, values):
+        if name == "POLLING_PERIOD":
+            periods.append((_report_period(mount), values["PERIOD_MS"]))
+        return set_number(device, name, values)
+
+    mount.client.set_number = record
+    try:
+        assert mount.init_mount()
+        assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+        # The driver started with the fast period.
+        assert periods == [(FAST_PERIOD_MS, 1000.0)]
+        time.sleep(2.0)
+        assert _reports(mount, 4.0) <= 5
+    finally:
+        mount.disconnect_mount()
 
 
 def test_a_refused_park_leaves_the_skywatcher_as_it_was(skywatcher) -> None:

@@ -17,6 +17,7 @@ import datetime
 import logging
 import math
 import os
+import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -73,6 +74,7 @@ from PiFinder.mount_client.rate_signs import (
 )
 from PiFinder.mount_client.settings import (
     AUTO_PORT,
+    MAX_ALT_OFF,
     MIN_ALT_OFF,
     MountSettings,
 )
@@ -134,6 +136,17 @@ MOTION_CLEAR_DEG = 0.02
 MOTION_DRIFT_DEG_S = 2 * 15.04 / 3600
 # An axis can still turn from an earlier move for this time.
 MOTION_SETTLE_S = 2.0
+# The time (ms) between two position reports of a driver. The driver keeps it
+# when PiFinder ends, and possibly writes it to its config file.
+REPORT_PERIOD = "POLLING_PERIOD"
+PERIOD_MS = "PERIOD_MS"
+# The INDI default.
+DEFAULT_PERIOD_MS = 1000.0
+# The period near an altitude limit. No driver has this value as its own, so
+# a new start of PiFinder knows that it stayed from an earlier run.
+FAST_PERIOD_MS = 251.0
+# A period that the driver did not take is sent again after this time.
+PERIOD_RETRY_S = 2.0
 # The firmware property of the OnStep and LX200 drivers.
 FIRMWARE_INFO = "Firmware Info"
 # The number of sync points in the INDI alignment subsystem of a driver.
@@ -193,6 +206,8 @@ TIME_PROPERTY_WAIT_S = 1.0
 TIME_RESYNC_S = 2.0
 # The sidereal rate in degrees per second of time.
 SIDEREAL_DEG_PER_S = SIDEREAL_DEG_PER_DAY / 86400.0
+# The label of a slew rate that is a multiple of the sidereal rate: "800x".
+SIDEREAL_LABEL_RE = re.compile(r"(\d+(?:\.\d+)?)x$")
 # A build of the model inside the mount: the time to go home, the time until
 # the driver shows a new number of points, and the fewest measured points.
 HOME_TIMEOUT_S = 180.0
@@ -478,6 +493,10 @@ class MountControlIndi(MountControlBase):
         # running continuous move (start_motion, check_motion_direction).
         self.motion_signs = MotionSigns(motion_sign_store)
         self._axis_motion: Optional[AxisMotion] = None
+        # The report period of the driver without the fast one, and the last
+        # period that PiFinder sent with its time.monotonic().
+        self._normal_period_ms = DEFAULT_PERIOD_MS
+        self._period_sent = (0.0, 0.0)
         # The USB device of the mount from the last good connect.
         self.known_ports = known_port_store or KnownPortStore()
         self.port_search = PortSearch()
@@ -585,16 +604,17 @@ class MountControlIndi(MountControlBase):
     def reload_settings(self) -> None:
         """Apply changed settings at once: stop a move, disconnect, change
         the driver if the model changed, and connect again if mount control
-        is on. A change of only LIVE_FIELDS (the altitude limit, keep
+        is on. A change of only LIVE_FIELDS (the altitude limits, keep
         centred, tracking, sync, pointing model) keeps the connection."""
         new = self._load_settings()
         if new == self.settings:
             return
         if new.only_live_fields_differ(self.settings):
             logger.info(
-                "Mount altitude limit: %s, override %s, keep centred %s, "
+                "Mount altitude limits: %s to %s, override %s, keep centred %s, "
                 "tracking %s, sync %s, pointing model %s",
                 new.min_alt,
+                new.max_alt,
                 new.limit_override,
                 new.recenter,
                 new.tracking,
@@ -635,6 +655,7 @@ class MountControlIndi(MountControlBase):
         if not new.enabled or new.model != old.model:
             indi_drivers.stop_driver()
             self.rate_signs.reset()
+            self._normal_period_ms = DEFAULT_PERIOD_MS
         self.settings = new
         if (new.enabled, new.usb_port) != (old.enabled, old.usb_port):
             self.apply_service()
@@ -1118,6 +1139,7 @@ class MountControlIndi(MountControlBase):
         # during a held arrow. Check now and again after the remaining
         # properties arrive.
         self._stop_active_motion_switches()
+        self.check_report_period()
 
         # The driver defines the location and time properties a moment
         # after the connection. Without a wait, the first send fails and the
@@ -1558,7 +1580,12 @@ class MountControlIndi(MountControlBase):
             return None
         return float(self.settings.min_alt)
 
-    def upper_altitude_limit(self) -> Optional[float]:
+    def max_altitude(self) -> Optional[float]:
+        if not self.settings.enabled or self.settings.max_alt == MAX_ALT_OFF:
+            return None
+        return float(self.settings.max_alt)
+
+    def mount_max_altitude(self) -> Optional[float]:
         if self.device is None:
             return None
         for name, element in UPPER_ALTITUDE_PROPERTIES:
@@ -1761,7 +1788,40 @@ class MountControlIndi(MountControlBase):
     def on_manual_init(self) -> None:
         self._auto_reconnect = False
 
+    def check_report_period(self) -> None:
+        """The fast period never stays after the move. The period that the
+        driver reports counts: a fast one that stayed, for example because a
+        send failed or PiFinder crashed, is set back in the next pass or at
+        the next connection."""
+        period = self.client.get_value(self.device or "", REPORT_PERIOD, PERIOD_MS)
+        if not isinstance(period, float):
+            return
+        if period != FAST_PERIOD_MS:
+            self._normal_period_ms = period
+        fast = self._near_limit and self._normal_period_ms > FAST_PERIOD_MS
+        wanted = FAST_PERIOD_MS if fast else self._normal_period_ms
+        if period != wanted:
+            self._send_report_period(wanted)
+
+    def _send_report_period(self, wanted: float) -> None:
+        sent, sent_at = self._period_sent
+        now = time.monotonic()
+        if sent == wanted and now - sent_at < PERIOD_RETRY_S:
+            return
+        logger.info("Report period of the mount: %.0f ms", wanted)
+        self._period_sent = (wanted, now)
+        self._set_number(REPORT_PERIOD, {PERIOD_MS: wanted})
+
+    def _end_fast_reports(self) -> None:
+        """Set the normal report period before the connection ends. The driver
+        possibly did not report the fast one yet."""
+        self._near_limit = False
+        self.check_report_period()
+        if self._period_sent[0] == FAST_PERIOD_MS:
+            self._send_report_period(self._normal_period_ms)
+
     def close(self) -> None:
+        self._end_fast_reports()
         self._reset_tracking_rate()
         self.client.disconnect()
 
@@ -1796,6 +1856,9 @@ class MountControlIndi(MountControlBase):
         Busy. Position updates alone do not count: a driver can report
         small changes at each poll while it tracks."""
         return self.slew_active()
+
+    def slew_target(self) -> Optional[tuple[float, float]]:
+        return self._slew_target if self.is_slewing() else None
 
     def is_slewing(self) -> bool:
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
@@ -2089,6 +2152,14 @@ class MountControlIndi(MountControlBase):
             return False
         return self._set_switch(
             "TELESCOPE_TRACK_STATE", "TRACK_ON" if on else "TRACK_OFF"
+        )
+
+    def mount_tracks(self) -> bool:
+        return (
+            self.client.get_value(
+                self.device or "", "TELESCOPE_TRACK_STATE", "TRACK_ON"
+            )
+            is not False
         )
 
     def set_track_rates(self, ra_rate_deg_s: float, dec_rate_deg_s: float) -> bool:
@@ -2413,10 +2484,31 @@ class MountControlIndi(MountControlBase):
         """The TELESCOPE_SLEW_RATE element for a held arrow at the current
         step (step_rate over available_slew_rates), or None for a driver
         without slew rates."""
+        return self._slew_rate_element(None)
+
+    def _slew_rate_element(self, rate: Optional[float]) -> Optional[str]:
+        """The TELESCOPE_SLEW_RATE element for a rate from 0 (slowest) to 1
+        (fastest). None: the rate of the current step."""
         names = self.available_slew_rates
         if not names:
             return None
-        return names[round(step_rate(self.step_size) * (len(names) - 1))]
+        if rate is None:
+            rate = step_rate(self.step_size)
+        return names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
+
+    def held_rates(self) -> list[float]:
+        last = len(self.available_slew_rates) - 1
+        return [index / last for index in range(last, -1, -1)] if last > 0 else []
+
+    def held_speed(self, rate: Optional[float]) -> float:
+        """The label of a slew rate such as "800x" gives its speed as a
+        multiple of the sidereal rate."""
+        element = self._slew_rate_element(rate)
+        label = self.slew_rate_labels.get(element, element) if element else ""
+        match = SIDEREAL_LABEL_RE.match(label)
+        if match is None:
+            return super().held_speed(rate)
+        return float(match.group(1)) * SIDEREAL_DEG_PER_S
 
     def held_slew_rate(self) -> str:
         """The label of held_rate_element. Empty when a held arrow makes
@@ -2451,17 +2543,14 @@ class MountControlIndi(MountControlBase):
             ns, we = self._altaz_switches(self._axis_motion)
         self._reset_tracking_rate()
         names = self.available_slew_rates
-        element: Optional[str] = None
         if fastest and names:
             if self._slew_rate_before is None:
                 self._slew_rate_before, _label = self._switch_label(
                     "TELESCOPE_SLEW_RATE"
                 )
-            element = names[-1]
-        elif rate is None:
-            element = self.held_rate_element()
-        elif names:
-            element = names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
+            element: Optional[str] = names[-1]
+        else:
+            element = self._slew_rate_element(rate)
         if element is not None:
             self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False
@@ -2549,11 +2638,7 @@ class MountControlIndi(MountControlBase):
         if not self.motion_signs.measure(alt_motion, az_motion):
             return
         logger.info("Continuous move goes the wrong way, turning it")
-        if not self.stop_motion() or not self.start_motion(
-            motion.north, motion.east, motion.rate
-        ):
-            self._stop_motion()
-            self.warn(_("Mount did not move!"))
+        self._restart_held_arrow(motion.rate)
 
     def mount_type(self) -> str:
         """ALTAZ for an alt-az mount (is_altaz), EQ_FORK when
@@ -2578,6 +2663,7 @@ class MountControlIndi(MountControlBase):
         return ok
 
     def disconnect_mount(self) -> bool:
+        self._end_fast_reports()
         self._reset_tracking_rate()
         if self.device is not None and self.client.is_connected():
             self._set_switch("CONNECTION", "DISCONNECT")

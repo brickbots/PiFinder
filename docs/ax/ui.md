@@ -411,8 +411,8 @@ hardware, or network dependency at construct or update time — are:
 
 The entry screens — `UIDateEntry` (`dateentry.py:14`), `UITimeEntry`
 (`timeentry.py:16`), `UILocationEntry` (`locationentry.py:21`),
-`UIRADecEntry` (`radec_entry.py:590`), `UINumericEntry`
-(`numeric_entry.py`) — read optional `callback`/`custom_callback`/
+`UIRADecEntry` (`radec_entry.py:590`), `UINumberEntry`
+(`number_setting.py`) — read optional `callback`/`custom_callback`/
 coordinate keys from `item_definition` and otherwise need only the base
 dependencies plus `shared_state` for the current date/time/location.
 
