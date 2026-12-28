@@ -511,7 +511,7 @@ process. Typical consumer patterns:
   position of the selected object with `ObjectSequence.index`.
 - **Nearby** (`nearby.py`) de-duplicates on columns: one listing per
   sky object, M before NGC before the rest, the earliest listing among
-  equal ranks, in order of first appearance. It builds the BallTree
+  equal ranks, in order of first appearance. It builds the k-d tree
   from the `ra`/`dec` columns. `get_closest_objects` returns an
   `ObjectSequence`, so only the results on screen become objects.
 - **CatalogDesignator** (`catalogs.py`, near the bottom) holds the
