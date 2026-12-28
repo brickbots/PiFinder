@@ -19,7 +19,7 @@ from PiFinder.pointing_model.imu_camera_angle import (
     MIN_PROOF,
     TURN_PUSHES,
     ImuCameraAngle,
-    whole_error_deg,
+    fit_correction,
 )
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
 from PiFinder.types.coordinates import RaDecRoll
@@ -189,7 +189,58 @@ def test_pushes_around_one_axis_give_the_smallest_error():
     turn = quaternion.from_rotation_vector(np.radians([25.0, 0.0, 0.0]))
     imu = camera @ quaternion.as_rotation_matrix(turn).T
     imu += np.random.default_rng(2).normal(0, 0.005, camera.shape)
-    assert whole_error_deg(camera, imu) == pytest.approx(25.0, abs=2.0)
+    correction = np.degrees(np.linalg.norm(fit_correction(camera, imu)))
+    assert correction == pytest.approx(25.0, abs=2.0)
+
+
+def some_pushes(rng, count, smallest, largest):
+    turns = rng.normal(size=(count, 3))
+    turns /= np.linalg.norm(turns, axis=1)[:, None]
+    return turns * np.radians(rng.uniform(smallest, largest, count))[:, None]
+
+
+def turned(correction, camera, rng, noise_deg=0.3):
+    matrix = quaternion.as_rotation_matrix(quaternion.from_rotation_vector(correction))
+    return camera @ matrix.T + np.radians(rng.normal(0, noise_deg, camera.shape))
+
+
+def apart_deg(a, b):
+    a, b = (quaternion.from_rotation_vector(v) for v in (a, b))
+    return math.degrees(qt.get_quat_angular_diff(a, b))
+
+
+@pytest.mark.parametrize("error", [0.0, 4.0, 10.0, 30.0, 45.0, 90.0, 150.0, 179.0])
+def test_the_fit_finds_an_error_of_each_size(error):
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        real = some_pushes(rng, 1, error, error)[0]
+        camera = some_pushes(rng, 20, 5.0, 40.0)
+        got = fit_correction(camera, turned(real, camera, rng))
+        assert apart_deg(got, real) < 1.0
+
+
+@pytest.mark.parametrize("error", [4.0, 90.0])
+def test_bad_pushes_do_not_move_the_fit(error):
+    for seed in range(20):
+        rng = np.random.default_rng(seed)
+        real = some_pushes(rng, 1, error, error)[0]
+        camera = some_pushes(rng, 20, 5.0, 40.0)
+        imu = turned(real, camera, rng)
+        imu[::5] = some_pushes(rng, 4, 20.0, 40.0)
+        assert apart_deg(fit_correction(camera, imu), real) < 1.5
+
+
+def test_small_pushes_do_not_replace_the_big_ones():
+    for seed in range(5):
+        rng = np.random.default_rng(seed)
+        angle = ImuCameraAngle(FIXED)
+        camera = np.concatenate(
+            [some_pushes(rng, 20, 20.0, 40.0), some_pushes(rng, 120, 2.0, 4.0)]
+        )
+        for push in zip(camera, turned(ERROR, camera, rng)):
+            angle._learn(*push)
+        assert angle.pushes == MAX_PUSHES
+        assert apart_deg(angle.correction, ERROR) < 0.6
 
 
 @pytest.mark.parametrize("error", [0.0, 4.0, 8.0])

@@ -23,7 +23,7 @@ A wrong rotation makes the position worse, so there are five checks:
 
 * The size of a turn does not depend on C. A push where the two sizes differ
   has a wrong IMU sample or a wrong solve, and does not count (_same_size).
-* The fit starts from the fixed rotation, and one bad push has little weight.
+* The fit has a pull to the fixed rotation, and one bad push has little weight.
 * A correction above MAX_CORRECTION_DEG is not in use (least_error_deg).
 * When the camera turned, the last pushes do not fit the pushes before them.
   PiFinder then drops the older ones and goes back to the fixed rotation, and
@@ -57,7 +57,8 @@ STILL_DEG = 0.1
 # drifts during a longer time.
 MIN_PUSH_DEG = 2.0
 MAX_PUSH_S = 60.0
-# The pushes in the fit. An old push counts less: half after HALF_LIFE pushes.
+# The pushes in the fit. An old push counts less: half after HALF_LIFE later
+# pushes that tell as much (_age_weight).
 MAX_PUSHES = 60
 HALF_LIFE = 20.0
 # The usual error of the fixed rotation, and of a push (degrees, and a part of
@@ -118,58 +119,106 @@ def _noise(camera: np.ndarray) -> np.ndarray:
     )
 
 
-def _loss(correction: np.ndarray, camera: np.ndarray, imu: np.ndarray) -> float:
-    """How badly the correction fits the pushes (Cauchy, as in the fit)."""
+def _cauchy(size: np.ndarray | float) -> np.ndarray:
+    """The loss of an error, as a number of times the usual error."""
+    return 4.0 * np.log1p((np.asarray(size) / 2.0) ** 2)
+
+
+def _unusual(correction: np.ndarray) -> float:
+    """The size of the correction, as a number of times the usual one."""
+    return float(np.linalg.norm(correction)) / math.radians(USUAL_CORRECTION_DEG)
+
+
+def _loss(
+    correction: np.ndarray,
+    camera: np.ndarray,
+    imu: np.ndarray,
+    age: np.ndarray | float = 1.0,
+) -> float:
+    """How badly the correction fits the pushes."""
     rest = np.linalg.norm(imu - camera @ _turn(correction).T, axis=1)
-    return float(np.sum(4.0 * np.log1p((rest / _noise(camera) / 2.0) ** 2)))
+    return float(np.sum(age * _cauchy(rest / _noise(camera))))
 
 
 def least_error_deg(camera: np.ndarray, imu: np.ndarray) -> float:
     """The error of the fixed rotation is this large or larger.
 
     The angle between the turn of the camera and of the IMU is never larger
-    than the error. This holds for each error up to 180 degrees, where the fit
-    can stop at a wrong small correction. It is the median of the pushes, each
-    without the angle that its noise can give."""
+    than the error. This is also true for pushes around one axis, where many
+    corrections fit. It is the median of the pushes, each without the angle
+    that its noise can give."""
     size = np.linalg.norm(camera, axis=1)
     cosine = np.sum(camera * imu, axis=1) / size / np.linalg.norm(imu, axis=1)
     angle = np.arccos(np.clip(cosine, -1.0, 1.0))
     return math.degrees(float(np.median(angle - 2.0 * _noise(camera) / size)))
 
 
-def whole_error_deg(camera: np.ndarray, imu: np.ndarray) -> float:
-    """The error of the fixed rotation, from a fit that finds large errors too.
+def _information(camera: np.ndarray) -> np.ndarray:
+    """How much each push tells about the correction. A big push tells more."""
+    return (np.linalg.norm(camera, axis=1) / _noise(camera)) ** 2
+
+
+def _age_weight(camera: np.ndarray) -> np.ndarray:
+    """The weight of each push for its age, from 0 to 1, the newest last.
+
+    A later push makes an older one old only as far as it tells as much. So
+    small pushes do not replace a big one."""
+    information = _information(camera)
+    replaced = np.minimum(1.0, information[None, :] / information[:, None])
+    return 0.5 ** (np.sum(np.triu(replaced, 1), axis=1) / HALF_LIFE)
+
+
+def _start_correction(camera: np.ndarray, imu: np.ndarray) -> np.ndarray:
+    """The correction with the least squares, in one step (SVD). It needs no
+    start value, so it finds errors up to 180 degrees.
 
     Pushes around one axis fit many rotations. The small part toward no error
     selects the smallest of them."""
     toward_none = 0.001 * np.sum(camera**2) * np.eye(3)
     u, _s, vt = np.linalg.svd(imu.T @ camera + toward_none)
     u[:, 2] *= np.sign(np.linalg.det(u @ vt))
-    cosine = (float(np.trace(u @ vt)) - 1.0) / 2.0
-    return math.degrees(math.acos(min(1.0, max(-1.0, cosine))))
+    return _turn_vector(quaternion.from_rotation_matrix(u @ vt))
 
 
 def fit_correction(camera: np.ndarray, imu: np.ndarray) -> np.ndarray:
     """The correction (rotation vector, radians) from the turns of the camera
-    and of the IMU, one row for each push, the newest last."""
+    and of the IMU, one row for each push, the newest last.
+
+    The fit goes to the nearest solution, so there are two starts. Bad pushes
+    can move the SVD start. A large error is too far from the fixed rotation.
+    The result with the least loss is the correction."""
+    age = _age_weight(camera)
+    fits = [
+        _fit_from(start, camera, imu, age)
+        for start in (np.zeros(3), _start_correction(camera, imu))
+    ]
+    return min(
+        fits, key=lambda x: _loss(x, camera, imu, age) + float(_cauchy(_unusual(x)))
+    )
+
+
+def _fit_from(
+    start: np.ndarray, camera: np.ndarray, imu: np.ndarray, age: np.ndarray
+) -> np.ndarray:
     usual = math.radians(USUAL_CORRECTION_DEG)
     noise = _noise(camera)
-    age = np.arange(len(camera))[::-1]
-    known = 0.5 ** (age / HALF_LIFE) / noise**2
-    x = np.zeros(3)
+    x = start
     for _round in range(8):
-        matrix = _turn(x)
-        turned = camera @ matrix.T
+        turned = camera @ _turn(x).T
         rest = imu - turned
         # A push far off the others gets less weight (Cauchy).
-        weight = known / (1.0 + (np.linalg.norm(rest, axis=1) / noise / 2.0) ** 2)
+        weight = (
+            age / noise**2 / (1.0 + (np.linalg.norm(rest, axis=1) / noise / 2.0) ** 2)
+        )
+        # The pull to the fixed rotation is weak for a large correction.
+        pull = 1.0 / usual**2 / (1.0 + (_unusual(x) / 2.0) ** 2)
         # d(turned) = small x turned = -[turned]x small
         slope = np.zeros((len(turned), 3, 3))
         slope[:, 0, 1], slope[:, 0, 2] = turned[:, 2], -turned[:, 1]
         slope[:, 1, 0], slope[:, 1, 2] = -turned[:, 2], turned[:, 0]
         slope[:, 2, 0], slope[:, 2, 1] = turned[:, 1], -turned[:, 0]
-        left = np.einsum("k,kia,kib", weight, slope, slope) + np.eye(3) / usual**2
-        right = np.einsum("k,kia,ki", weight, slope, rest) - x / usual**2
+        left = np.einsum("k,kia,kib", weight, slope, slope) + np.eye(3) * pull
+        right = np.einsum("k,kia,ki", weight, slope, rest) - x * pull
         x = _turn_vector(
             quaternion.from_rotation_vector(np.linalg.solve(left, right))
             * quaternion.from_rotation_vector(x)
@@ -249,7 +298,7 @@ class ImuCameraAngle:
         last = self._pushes[-min(self._new, LARGE_PUSHES) :]
         if self._new < MIN_LARGE or not self._too_large(last):
             return None
-        return whole_error_deg(*_columns(last))
+        return math.degrees(float(np.linalg.norm(fit_correction(*_columns(last)))))
 
     @staticmethod
     def _too_large(pushes: list) -> bool:
@@ -257,6 +306,17 @@ class ImuCameraAngle:
             len(pushes) >= MIN_LARGE
             and least_error_deg(*_columns(pushes)) > MAX_CORRECTION_DEG
         )
+
+    @staticmethod
+    def _most_useful(pushes: list) -> list:
+        """Without the push that tells the least, when there are too many. The
+        last LARGE_PUSHES stay, for the checks that need the newest ones."""
+        if len(pushes) <= MAX_PUSHES:
+            return pushes
+        camera, _imu = _columns(pushes)
+        use = (_information(camera) * _age_weight(camera))[:-LARGE_PUSHES]
+        drop = int(np.argmin(use))
+        return pushes[:drop] + pushes[drop + 1 :]
 
     def _camera_turned(self) -> bool:
         """True when the last pushes do not fit the pushes before them."""
@@ -342,7 +402,7 @@ class ImuCameraAngle:
         corrected = push_error_deg(self.correction, camera, imu)
         if self._pushes:
             self._proof = [*self._proof, (fixed, corrected)][-PROOF_PUSHES:]
-        self._pushes = [*self._pushes, (camera, imu)][-MAX_PUSHES:]
+        self._pushes = self._most_useful([*self._pushes, (camera, imu)])
         self._new += 1
         if self._camera_turned():
             logger.info(
