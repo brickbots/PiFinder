@@ -221,6 +221,17 @@ CLIMB_CHECK_PAUSE_S = 3.0
 # The time (seconds) in which a moving mount gets the stop command and stops.
 # It stops this time before the maximum altitude.
 ALTITUDE_STOP_S = 1.5
+# A held arrow slows down near an altitude limit. The next rate has at most
+# this part of the speed: a smaller change is not worth the stop between them.
+SLOWER_RATE_PART = 0.6
+# At this speed (degrees per second) or a lower one, the arrow stops at the
+# limit: it is then about 0.2 degrees from it.
+LIMIT_END_SPEED = 0.15
+# A slower rate than this one takes too long to come to the limit.
+LIMIT_SLOWEST_SPEED = 0.03
+# The mount reports its position more often this time (seconds) before the
+# arrow slows down. The driver needs one normal report period for the change.
+FAST_REPORT_LEAD_S = 2.0
 # The time (seconds) between two position reports for a measured speed. The
 # time of a report is not exact, so a shorter time gives a wrong speed.
 CLIMB_REPORT_MIN_S = 0.2
@@ -830,6 +841,14 @@ class MountControlBase:
         self._climb_reports: list[ClimbReport] = []
         # How fast (degrees per second) a held arrow goes up, at most.
         self._held_climb_rate = 0.0
+        # The held arrow: its sky direction (north, east) and its slew rate.
+        self._held_direction = (0.0, 0.0)
+        self._held_rate: Optional[float] = None
+        # The altitude and the climb rate at the last change to a slower rate
+        # in this move, or None.
+        self._slowed_from: Optional[tuple[float, float]] = None
+        # True while a held arrow is near an altitude limit.
+        self._near_limit = False
         # The time.time() at which the mount last moved: a goto, a step or
         # a continuous move.
         self._last_motion: float = 0.0
@@ -2436,32 +2455,58 @@ class MountControlBase:
             return True
         return False
 
-    def _step_past_limit(self, north: float, east: float, step_size_deg: float) -> bool:
-        """Warn and return True if a step goes down to below the altitude
-        limit, or up to above the maximum altitude. A step back to the
-        permitted altitudes is always possible. Without a limit, a position,
-        a location lock or a time, there is no check."""
+    def _limit_passed(
+        self, north: float, east: float, step_size_deg: float
+    ) -> Optional[tuple[str, float]]:
+        """The side of the altitude limit ("below" or "above") and the
+        altitude of a step that goes down to below the altitude limit, or up
+        to above the maximum altitude. None for a permitted step. A step back
+        to the permitted altitudes is always possible. Without a limit, a
+        position, a location lock or a time, there is no check."""
         limit, highest = self.altitude_limit(), self.max_altitude()
         target = self.step_target(north, east, step_size_deg)
         if (limit is None and highest is None) or target is None:
-            return False
+            return None
         assert self.current_ra is not None and self.current_dec is not None
         now_alt = self.altitude_deg(*self.to_sky(self.current_ra, self.current_dec))
         new_alt = self.altitude_deg(*self.to_sky(*target))
         if now_alt is None or new_alt is None:
+            return None
+        if limit is not None and new_alt < min(limit, now_alt):
+            return "below", new_alt
+        if highest is not None and new_alt > max(highest, now_alt):
+            return "above", new_alt
+        return None
+
+    def _step_past_limit(self, north: float, east: float, step_size_deg: float) -> bool:
+        """Warn and return True if a step goes past an altitude limit
+        (_limit_passed)."""
+        passed = self._limit_passed(north, east, step_size_deg)
+        if passed is None:
             return False
-        too_low = limit is not None and new_alt < min(limit, now_alt)
-        too_high = highest is not None and new_alt > max(highest, now_alt)
-        if too_low or too_high:
-            log_position(
-                logger,
-                logging.INFO,
-                f"Step refused: {'below' if too_low else 'above'} the altitude limit",
-                {"alt": new_alt},
-            )
-            self.warn(_("Altitude limit"))
-            return True
-        return False
+        side, alt = passed
+        log_position(
+            logger,
+            logging.INFO,
+            f"Step refused: {side} the altitude limit",
+            {"alt": alt},
+        )
+        self.warn(_("Altitude limit"))
+        return True
+
+    def _rate_near_limit(
+        self, north: float, east: float, rate: Optional[float]
+    ) -> Optional[float]:
+        """The rate for a new held arrow: ``rate``, or near an altitude limit
+        the fastest slower one that has the space to stop."""
+        while self._limit_passed(
+            north, east, self.held_speed(rate) * self._limit_time(rate)
+        ):
+            slower = self._slower_rate(rate)
+            if slower is None:
+                break
+            rate = slower
+        return rate
 
     def note_motion(self, now: Optional[float] = None) -> None:
         """Keep the time of the last move. The main loop calls this."""
@@ -2635,6 +2680,56 @@ class MountControlBase:
         step = self.step_size if rate is None else rate_step_deg(rate)
         return step / ALTITUDE_STOP_S
 
+    def held_rates(self) -> list[float]:
+        """The slew rates (0 to 1) of a held arrow, fastest first. Empty for a
+        mount without a choice of rates. Subclasses override this."""
+        return []
+
+    def _slower_rate(self, rate: Optional[float]) -> Optional[float]:
+        """The rate that follows ``rate`` when a held arrow slows down near an
+        altitude limit, or None when it stops."""
+        speed = self.held_speed(rate)
+        if speed <= LIMIT_END_SPEED:
+            return None
+        for slower in self.held_rates():
+            part = self.held_speed(slower)
+            if LIMIT_SLOWEST_SPEED <= part <= SLOWER_RATE_PART * speed:
+                return slower
+        return None
+
+    def _limit_time(self, rate: Optional[float]) -> float:
+        """The time (seconds) before an altitude limit at which a held arrow
+        slows down or stops. After the change to the slower rate, the mount
+        needs the space to stop from that rate."""
+        slower = self._slower_rate(rate)
+        part = (
+            0.0 if slower is None else self.held_speed(slower) / self.held_speed(rate)
+        )
+        return ALTITUDE_STOP_S * (1.0 + part)
+
+    def _start_held_arrow(
+        self, north: float, east: float, rate: Optional[float]
+    ) -> bool:
+        """Start the continuous move of a held arrow, or start it again with
+        another rate."""
+        if not self.start_motion(north, east, rate):
+            return False
+        self._held_direction, self._held_rate = (north, east), rate
+        self._held_climb_rate = self._climb_direction(north, east) * self.held_speed(
+            rate
+        )
+        return True
+
+    def _restart_held_arrow(self, rate: Optional[float]) -> None:
+        """Stop the mount and move on in the same sky direction. A driver
+        ignores a second start in the direction of the move, and it reads the
+        rate at the start."""
+        if not self.stop_motion() or not self._start_held_arrow(
+            *self._held_direction, rate
+        ):
+            self._stop_motion()
+            self.warn(_("Mount did not move!"))
+
     def _climb_direction(self, north: float, east: float) -> int:
         """1 for a move in the sky direction (north, east) that goes up, -1
         for one that goes down, and 0 for one that goes almost sideways."""
@@ -2653,7 +2748,8 @@ class MountControlBase:
 
     def check_altitude_ahead(self) -> None:
         """Stop the mount before it goes past an altitude limit. The main
-        loop calls this in every phase.
+        loop calls this in every phase. A held arrow slows down before it
+        stops (_slow_or_stop).
 
         The minimum altitude applies to a held arrow. The maximum altitude
         applies to each move, because the telescope can hit the mount: also a
@@ -2665,6 +2761,7 @@ class MountControlBase:
         that stops below the limit needs no STOP."""
         self._note_climb_move()
         held = self._motion_started is not None and self._rotation is None
+        self._near_limit = self._near_limit and held
         lowest = self.altitude_limit() if held else None
         highest = self.max_altitude()
         pointing = self.pointing()
@@ -2684,9 +2781,19 @@ class MountControlBase:
         stop_alt = self._altitude_at_stop(
             ClimbReport(self._last_position_time, *pointing, alt)
         )
-        if lowest is not None and stop_alt < lowest <= alt:
-            self._stop_held_arrow(alt)
-            return
+        if held:
+
+            def past_limit(altitude: float) -> bool:
+                return (lowest is not None and altitude < lowest <= alt) or (
+                    highest is not None and alt <= highest < altitude
+                )
+
+            _now_alt, climb = self._held_altitude(alt)
+            if past_limit(stop_alt + climb * FAST_REPORT_LEAD_S):
+                self._near_limit = True
+            if past_limit(stop_alt):
+                self._slow_or_stop(alt)
+                return
         if highest is None:
             return
         if alt <= highest or self._climb_from is None:
@@ -2697,9 +2804,6 @@ class MountControlBase:
             self._climb_from = min(self._climb_from, alt)
             if alt - self._climb_from <= ALTITUDE_CLIMB_DEG:
                 return
-        if held and alt <= highest:
-            self._stop_held_arrow(alt)
-            return
         log_position(
             logger,
             logging.ERROR,
@@ -2709,6 +2813,28 @@ class MountControlBase:
         self.warn(_("Altitude limit"))
         self._pause_climb_check()
         self._pending.appendleft({"type": "stop_movement", "tracking_off": True})
+
+    def _slow_or_stop(self, alt: float) -> None:
+        """A held arrow comes to an altitude limit: it goes on with a slower
+        rate, or it stops."""
+        slower = self._slower_rate(self._held_rate)
+        if slower is None:
+            self._stop_held_arrow(alt)
+            return
+        now_alt, climb = self._held_altitude(alt)
+        if self._slowed_from is not None and not self._climb_reports:
+            # No report since the last change: the mount can still have the
+            # speed from before it.
+            climb = self._slowed_from[1]
+        logger.info(
+            "Altitude limit near: %.2f°/s in place of %.2f°/s",
+            self.held_speed(slower),
+            self.held_speed(self._held_rate),
+        )
+        self._slowed_from = (now_alt, climb)
+        self._climb_move_at = time.monotonic()
+        self._climb_reports = []
+        self._restart_held_arrow(slower)
 
     def _stop_held_arrow(self, alt: float) -> None:
         """The altitude limit ends a held arrow in the same way as its
@@ -2728,13 +2854,41 @@ class MountControlBase:
             return
         if self._motion_started not in (None, self._climb_move[0]):
             self._climb_check_from = 0.0
+        arrow_ended = self._climb_move[0] is not None and move == (None, None)
         self._climb_move = move
         self._climb_move_at = time.monotonic()
+        if arrow_ended:
+            # The mount still moves until it stops. That is not a new move.
+            self._climb_move_at += ALTITUDE_STOP_S
         self._climb_reports = []
+        self._slowed_from = None
+
+    def _held_altitude(self, alt: float) -> tuple[float, float]:
+        """The altitude (degrees) of a held arrow now and its climb rate
+        (degrees per second). ``alt`` is from the last position report.
+
+        The speed between the last two reports counts. Before the second
+        report of a move, the speed of its slew rate counts. After a change to
+        a slower rate, the mount has the old speed until a report comes."""
+        now, reports = time.monotonic(), self._climb_reports
+        if len(reports) > 1:
+            first, last = reports
+            climb = (last.alt - first.alt) / (last.at - first.at)
+            return last.alt + climb * (now - last.at), climb
+        if reports:
+            since = now - reports[0].at
+            return reports[0].alt + self._held_climb_rate * since, self._held_climb_rate
+        since = now - self._climb_move_at
+        if self._slowed_from is not None:
+            slowed_alt, climb = self._slowed_from
+            return slowed_alt + climb * since, self._held_climb_rate
+        return alt + self._held_climb_rate * since, self._held_climb_rate
 
     def _altitude_at_stop(self, report: "ClimbReport") -> float:
         """The altitude (degrees) at which the mount stands still after a
-        stop command now. ``report`` is the last position report.
+        stop command now. For a held arrow that slows down first, it is the
+        altitude after that and the stop. ``report`` is the last position
+        report.
 
         The driver reports the position less often than the main loop runs, so
         the speed between the last two reports gives the position now. A goto
@@ -2747,11 +2901,11 @@ class MountControlBase:
         if report.at >= max(self._climb_move_at, last_at):
             reports.append(report)
             del reports[:-2]
+        if self._motion_started is not None and self._rotation is None:
+            now_alt, climb = self._held_altitude(report.alt)
+            return now_alt + climb * self._limit_time(self._held_rate)
         if len(reports) < 2:
-            if self._motion_started is None or self._rotation is not None:
-                return report.alt
-            since = now - max(report.at, self._climb_move_at)
-            return report.alt + self._held_climb_rate * (since + ALTITUDE_STOP_S)
+            return report.alt
         first, last = reports
         part = (now - last.at + ALTITUDE_STOP_S) / (last.at - first.at)
         climbed = last.alt + part * (last.alt - first.alt)
@@ -2771,6 +2925,11 @@ class MountControlBase:
         )
         alt = self.altitude_deg(ra % 360.0, max(-90.0, min(90.0, dec)))
         return report.alt if alt is None else alt
+
+    def check_report_period(self) -> None:
+        """Set how often the mount reports its position: more often only
+        while a held arrow is near an altitude limit. The main loop calls this
+        in every phase. Subclasses with such a setting override this."""
 
     def _pause_climb_check(self) -> None:
         """No climb check for CLIMB_CHECK_PAUSE_S: a sync moves the reported
@@ -4239,22 +4398,22 @@ class MountControlBase:
             # The step of the move: the slew rate of a client sets it. A
             # continuous move that goes past an altitude limit in this step
             # does not start.
+            north, east = command["north"], command["east"]
             step = self.step_size if rate is None else rate_step_deg(rate)
             if self.continuous_motion():
+                rate = self._rate_near_limit(north, east, rate)
                 # The mount needs this much to stop again.
-                step = self.held_speed(rate) * ALTITUDE_STOP_S
-            if self._step_past_limit(command["north"], command["east"], step):
+                step = self.held_speed(rate) * self._limit_time(rate)
+            if self._step_past_limit(north, east, step):
                 return
             if not self.continuous_motion():
                 # One step in the sky direction instead (see
                 # continuous_motion).
-                if not self._move_mount_offset(command["north"], command["east"], step):
+                if not self._move_mount_offset(north, east, step):
                     self.warn(_("Mount did not move!"))
-            elif self.start_motion(command["north"], command["east"], rate):
+            elif self._start_held_arrow(north, east, rate):
                 self._motion_started = time.monotonic()
                 self._motion_position = None
-                direction = self._climb_direction(command["north"], command["east"])
-                self._held_climb_rate = direction * self.held_speed(rate)
                 self._manual_move_done()
             else:
                 self.warn(_("Mount did not move!"))
@@ -5074,6 +5233,7 @@ class MountControlBase:
                 self.check_motion_direction()
                 self.check_altitude_limit()
                 self.check_altitude_ahead()
+                self.check_report_period()
                 self.note_motion()
                 self.check_tracking()
                 self.publish_status()

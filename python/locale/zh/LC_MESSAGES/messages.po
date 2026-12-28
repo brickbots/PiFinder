@@ -6505,8 +6505,8 @@ msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount at
 msgstr "PiFinder 拒绝高于最高高度的 GoTo。它会在该高度停止赤道仪，跟踪天体时也是如此。"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "A fast move stops some degrees before an altitude limit."
-msgstr "快速移动会在高度限制前几度处停止。"
+msgid "A held arrow slows down near an altitude limit and stops before it."
+msgstr "按住方向键移动时，接近高度限制会减速，并在到达限制前停止。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123

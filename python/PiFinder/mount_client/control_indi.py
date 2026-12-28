@@ -136,6 +136,17 @@ MOTION_CLEAR_DEG = 0.02
 MOTION_DRIFT_DEG_S = 2 * 15.04 / 3600
 # An axis can still turn from an earlier move for this time.
 MOTION_SETTLE_S = 2.0
+# The time (ms) between two position reports of a driver. The driver keeps it
+# when PiFinder ends, and possibly writes it to its config file.
+REPORT_PERIOD = "POLLING_PERIOD"
+PERIOD_MS = "PERIOD_MS"
+# The INDI default.
+DEFAULT_PERIOD_MS = 1000.0
+# The period near an altitude limit. No driver has this value as its own, so
+# a new start of PiFinder knows that it stayed from an earlier run.
+FAST_PERIOD_MS = 251.0
+# A period that the driver did not take is sent again after this time.
+PERIOD_RETRY_S = 2.0
 # The firmware property of the OnStep and LX200 drivers.
 FIRMWARE_INFO = "Firmware Info"
 # The number of sync points in the INDI alignment subsystem of a driver.
@@ -482,6 +493,10 @@ class MountControlIndi(MountControlBase):
         # running continuous move (start_motion, check_motion_direction).
         self.motion_signs = MotionSigns(motion_sign_store)
         self._axis_motion: Optional[AxisMotion] = None
+        # The report period of the driver without the fast one, and the last
+        # period that PiFinder sent with its time.monotonic().
+        self._normal_period_ms = DEFAULT_PERIOD_MS
+        self._period_sent = (0.0, 0.0)
         # The USB device of the mount from the last good connect.
         self.known_ports = known_port_store or KnownPortStore()
         self.port_search = PortSearch()
@@ -640,6 +655,7 @@ class MountControlIndi(MountControlBase):
         if not new.enabled or new.model != old.model:
             indi_drivers.stop_driver()
             self.rate_signs.reset()
+            self._normal_period_ms = DEFAULT_PERIOD_MS
         self.settings = new
         if (new.enabled, new.usb_port) != (old.enabled, old.usb_port):
             self.apply_service()
@@ -1123,6 +1139,7 @@ class MountControlIndi(MountControlBase):
         # during a held arrow. Check now and again after the remaining
         # properties arrive.
         self._stop_active_motion_switches()
+        self.check_report_period()
 
         # The driver defines the location and time properties a moment
         # after the connection. Without a wait, the first send fails and the
@@ -1771,7 +1788,40 @@ class MountControlIndi(MountControlBase):
     def on_manual_init(self) -> None:
         self._auto_reconnect = False
 
+    def check_report_period(self) -> None:
+        """The fast period never stays after the move. The period that the
+        driver reports counts: a fast one that stayed, for example because a
+        send failed or PiFinder crashed, is set back in the next pass or at
+        the next connection."""
+        period = self.client.get_value(self.device or "", REPORT_PERIOD, PERIOD_MS)
+        if not isinstance(period, float):
+            return
+        if period != FAST_PERIOD_MS:
+            self._normal_period_ms = period
+        fast = self._near_limit and self._normal_period_ms > FAST_PERIOD_MS
+        wanted = FAST_PERIOD_MS if fast else self._normal_period_ms
+        if period != wanted:
+            self._send_report_period(wanted)
+
+    def _send_report_period(self, wanted: float) -> None:
+        sent, sent_at = self._period_sent
+        now = time.monotonic()
+        if sent == wanted and now - sent_at < PERIOD_RETRY_S:
+            return
+        logger.info("Report period of the mount: %.0f ms", wanted)
+        self._period_sent = (wanted, now)
+        self._set_number(REPORT_PERIOD, {PERIOD_MS: wanted})
+
+    def _end_fast_reports(self) -> None:
+        """Set the normal report period before the connection ends. The driver
+        possibly did not report the fast one yet."""
+        self._near_limit = False
+        self.check_report_period()
+        if self._period_sent[0] == FAST_PERIOD_MS:
+            self._send_report_period(self._normal_period_ms)
+
     def close(self) -> None:
+        self._end_fast_reports()
         self._reset_tracking_rate()
         self.client.disconnect()
 
@@ -2446,6 +2496,10 @@ class MountControlIndi(MountControlBase):
             rate = step_rate(self.step_size)
         return names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
 
+    def held_rates(self) -> list[float]:
+        last = len(self.available_slew_rates) - 1
+        return [index / last for index in range(last, -1, -1)] if last > 0 else []
+
     def held_speed(self, rate: Optional[float]) -> float:
         """The label of a slew rate such as "800x" gives its speed as a
         multiple of the sidereal rate."""
@@ -2584,11 +2638,7 @@ class MountControlIndi(MountControlBase):
         if not self.motion_signs.measure(alt_motion, az_motion):
             return
         logger.info("Continuous move goes the wrong way, turning it")
-        if not self.stop_motion() or not self.start_motion(
-            motion.north, motion.east, motion.rate
-        ):
-            self._stop_motion()
-            self.warn(_("Mount did not move!"))
+        self._restart_held_arrow(motion.rate)
 
     def mount_type(self) -> str:
         """ALTAZ for an alt-az mount (is_altaz), EQ_FORK when
@@ -2613,6 +2663,7 @@ class MountControlIndi(MountControlBase):
         return ok
 
     def disconnect_mount(self) -> bool:
+        self._end_fast_reports()
         self._reset_tracking_rate()
         if self.device is not None and self.client.is_connected():
             self._set_switch("CONNECTION", "DISCONNECT")

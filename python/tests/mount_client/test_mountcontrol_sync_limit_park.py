@@ -325,6 +325,172 @@ class _Climber:
         return None
 
 
+# The speeds (degrees per second) of the slew rates of a SkyWatcher mount.
+SPEEDS = [n * 0.004178 for n in (1, 2, 4, 8, 16, 32, 64, 128, 600, 800)]
+
+
+class _RateClimber(_Climber):
+    """A mount with slew rates. It needs ``slowing`` seconds to stop, and it
+    does a new start after that. ``period`` is the time between two reports,
+    in tenths of a second."""
+
+    def __init__(self, monkeypatch, alt, slowing=0.0, period=10):
+        super().__init__(monkeypatch, alt, 0.0)
+        self.slowing, self.period = slowing, period
+        self.starts: list[float] = []
+        self._next, self._change_at, self._braking = 0.0, 0.0, 0.0
+        last = len(SPEEDS) - 1
+        mount = self.mount
+        mount.held_rates = Mock(return_value=[n / last for n in range(last, -1, -1)])
+        mount.held_speed = Mock(side_effect=lambda rate: SPEEDS[round(rate * last)])
+        mount.start_motion = Mock(side_effect=self._start)
+        mount.stop_motion = Mock(side_effect=self._stop)
+
+    def _start(self, north, _east, rate) -> bool:
+        self._next = math.copysign(self.mount.held_speed(rate), north)
+        self.starts.append(abs(self._next))
+        return True
+
+    def _stop(self) -> bool:
+        self._braking = self.speed / self.slowing if self.slowing else 0.0
+        self._change_at, self._next = self.now + self.slowing, 0.0
+        return True
+
+    def hold(self, north: float = 1.0, rate: float = 1.0) -> None:
+        _run(
+            self.mount._process_command(
+                {"type": "motion_start", "north": north, "east": 0.0, "rate": rate}
+            )
+        )
+
+    def tick(self, count: int) -> None:
+        self.now += 0.1
+        if self.now >= self._change_at:
+            self.speed = self._next
+        else:
+            self.speed -= 0.1 * self._braking
+        self.alt += 0.1 * self.speed
+        if count % self.period == 0:
+            self._report()
+        self.mount.check_altitude_ahead()
+
+    def altitude_at_rest(self) -> float:
+        count = 0
+        while self.mount._motion_started is not None:
+            count += 1
+            assert count < 1200
+            self.tick(count)
+        for count in range(1, 31):
+            self.tick(count)
+        assert self.speed == 0.0
+        return self.alt
+
+
+class TestSlowDownNearTheLimit:
+    @pytest.mark.parametrize("period", [3, 10])
+    @pytest.mark.parametrize("slowing", [0.0, 0.5, 1.5])
+    @pytest.mark.parametrize("start", [40.0, 55.3, 62.0, 66.0, 69.0])
+    @pytest.mark.parametrize("rate", [1.0, 0.9, 0.7])
+    def test_a_held_arrow_stops_close_to_the_maximum(
+        self, monkeypatch, rate, start, slowing, period
+    ):
+        climber = _RateClimber(monkeypatch, start, slowing, period)
+        climber.hold(rate=rate)
+        room = 70.0 - climber.altitude_at_rest()
+        assert 0.0 < room < 0.35
+        assert climber.starts == sorted(climber.starts, reverse=True)
+        assert _warnings(climber.mount) == [["WARNING", "Altitude limit"]]
+
+    @pytest.mark.parametrize("start", [40.0, 14.0, 11.0])
+    def test_a_held_arrow_stops_close_to_the_minimum(self, monkeypatch, start):
+        climber = _RateClimber(monkeypatch, start, 0.5, 3)
+        climber.mount.altitude_limit = Mock(return_value=10.0)
+        climber.hold(north=-1.0)
+        assert 10.0 < climber.altitude_at_rest() < 10.35
+
+    def test_the_mount_slows_down_in_steps(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 40.0)
+        climber.hold()
+        climber.altitude_at_rest()
+        assert climber.starts == [SPEEDS[n] for n in (9, 7, 6, 5)]
+
+    def test_far_from_the_limit_the_speed_stays(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 20.0)
+        climber.hold()
+        for count in range(1, 100):
+            climber.tick(count)
+        assert climber.starts == [SPEEDS[9]]
+        assert not climber.mount._near_limit
+
+    def test_a_fast_arrow_near_the_limit_starts_slower(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 68.0)
+        climber.hold()
+        assert climber.starts == [SPEEDS[7]]
+
+    def test_a_fast_arrow_away_from_the_limit_starts_fast(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 69.0)
+        climber.hold(north=-1.0)
+        for count in range(1, 20):
+            climber.tick(count)
+        assert climber.starts == [SPEEDS[9]]
+        assert not climber.mount._near_limit
+
+    def test_an_arrow_at_the_limit_does_not_start(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 69.9)
+        climber.hold()
+        assert climber.starts == []
+        assert _warnings(climber.mount) == [["WARNING", "Altitude limit"]]
+
+    def test_the_mount_is_near_the_limit_only_during_the_move(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 40.0)
+        climber.hold()
+        near = []
+        count = 0
+        while climber.mount._motion_started is not None:
+            count += 1
+            climber.tick(count)
+            near.append((climber.alt, climber.mount._near_limit))
+        first = next(alt for alt, is_near in near if is_near)
+        assert 54.0 < first < 62.0
+        # The last pass stops the move.
+        assert all(is_near for alt, is_near in near[:-1] if alt >= first)
+        climber.tick(1)
+        assert not climber.mount._near_limit
+
+    def test_a_release_after_a_slow_down_ends_the_move(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 40.0)
+        climber.hold()
+        count = 0
+        while len(climber.starts) < 2:
+            count += 1
+            climber.tick(count)
+        _run(climber.mount._process_command({"type": "motion_stop"}))
+        for count in range(1, 30):
+            climber.tick(count)
+        assert len(climber.starts) == 2
+        assert climber.speed == 0.0
+        assert not climber.mount._near_limit
+
+    def test_a_failed_slow_down_stops_the_mount(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 40.0)
+        climber.hold()
+        climber.mount.start_motion = Mock(return_value=False)
+        climber.altitude_at_rest()
+        assert climber.mount._motion_started is None
+        assert climber.alt < 70.0
+        assert _warnings(climber.mount) == [["WARNING", "Mount did not move!"]]
+
+    def test_the_time_limit_of_the_move_starts_with_the_arrow(self, monkeypatch):
+        climber = _RateClimber(monkeypatch, 40.0)
+        climber.hold()
+        started = climber.mount._motion_started
+        count = 0
+        while len(climber.starts) < 2:
+            count += 1
+            climber.tick(count)
+        assert climber.mount._motion_started == started
+
+
 class TestStopBeforeTheMaximum:
     @pytest.mark.parametrize("start", [20.0, 55.0, 60.3, 64.9])
     @pytest.mark.parametrize("speed", [0.004, 0.5, 2.5, 3.3])

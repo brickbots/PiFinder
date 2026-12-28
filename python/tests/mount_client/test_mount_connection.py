@@ -688,6 +688,131 @@ def test_continuous_move_uses_the_client_slew_rate(rate, element):
     assert ("switch", "TELESCOPE_SLEW_RATE", element) in client.sent
 
 
+class PeriodClient(MotionClient):
+    """A driver with a report period. It outlives PiFinder. With ``answers``
+    False, it does not get what PiFinder sends."""
+
+    def __init__(self, period):
+        super().__init__({**MOTION_DRIVER, "POLLING_PERIOD": {"PERIOD_MS": period}})
+        self.answers = True
+
+    @property
+    def period(self):
+        return self.props["POLLING_PERIOD"].elements["PERIOD_MS"]
+
+    def set_number(self, device, name, values):
+        self.sent.append(("number", name, values))
+        if self.answers:
+            self.props[name].elements.update(values)
+        return self.answers
+
+    def is_connected(self):
+        return True
+
+    def disconnect(self):
+        self.answers = False
+
+
+FAST = mountcontrol_indi.FAST_PERIOD_MS
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = Mock(return_value=1000.0)
+    monkeypatch.setattr(mountcontrol_indi, "time", Mock(wraps=time, monotonic=now))
+    return now
+
+
+def _near_limit(period=1000.0):
+    """A mount with a held arrow near an altitude limit."""
+    client = PeriodClient(period)
+    mount = _mount(client, "usb")
+    mount._motion_started = 1000.0
+    mount._near_limit = True
+    mount.check_report_period()
+    return client, mount
+
+
+@pytest.mark.parametrize("period", [1000.0, 4000.0])
+def test_the_mount_reports_faster_only_near_an_altitude_limit(clock, period):
+    client, mount = _near_limit(period)
+    assert client.period == FAST
+    mount._stop_motion()
+    mount.check_altitude_ahead()
+    mount.check_report_period()
+    assert client.period == period
+    sent = len(client.sent)
+    mount.check_report_period()
+    assert len(client.sent) == sent
+
+
+def test_a_driver_that_reports_faster_keeps_its_period(clock):
+    client, _mount_control = _near_limit(200.0)
+    assert client.period == 200.0
+    assert client.sent == []
+
+
+def test_a_driver_without_a_report_period(clock):
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    mount._near_limit = True
+    mount.check_report_period()
+    assert client.sent == []
+
+
+def test_a_normal_report_period_that_the_driver_did_not_get_is_sent_again(clock):
+    client, mount = _near_limit()
+    mount._near_limit = False
+    client.answers = False
+    for clock.return_value in (1001.0, 1001.1, 1003.1):
+        mount.check_report_period()
+    assert client.period == FAST
+    assert len(client.sent) == 3
+    client.answers = True
+    clock.return_value = 1006.0
+    mount.check_report_period()
+    assert client.period == 1000.0
+
+
+@pytest.mark.parametrize("end", ["close", "disconnect_mount", "shutdown"])
+@pytest.mark.parametrize("reported", [True, False])
+def test_the_end_of_pifinder_sets_the_normal_report_period(clock, end, reported):
+    """Also when the driver did not report the fast period yet."""
+    client, mount = _near_limit()
+    if not reported:
+        client.props["POLLING_PERIOD"].elements["PERIOD_MS"] = 1000.0
+    getattr(mount, end)()
+    periods = [c[2]["PERIOD_MS"] for c in client.sent if c[1] == "POLLING_PERIOD"]
+    assert periods == [FAST, 1000.0]
+
+
+def test_a_new_start_after_a_crash_sets_the_normal_report_period(clock):
+    client, _crashed = _near_limit()
+    assert client.period == FAST
+    mount = _mount(client, "usb")
+    mount.check_report_period()
+    assert client.period == 1000.0
+    # The fast period is not taken for the normal one.
+    mount._near_limit = True
+    mount.check_report_period()
+    mount._near_limit = False
+    mount.check_report_period()
+    assert client.period == 1000.0
+
+
+def test_a_lost_connection_during_the_fast_reports(clock):
+    client, mount = _near_limit(4000.0)
+    mount._connection_lost = True
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.check_connection()
+    # The driver kept the fast period, and PiFinder connects again.
+    client.answers = True
+    mount.device = "Mount"
+    mount.check_altitude_ahead()
+    mount.check_report_period()
+    assert client.period == 4000.0
+
+
 def _run(mount, command):
     for _step in mount._process_command(command, 1, 0.0):
         pass

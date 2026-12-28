@@ -6516,8 +6516,8 @@ msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount at
 msgstr "PiFinder refuse un goto au-dessus de l'altitude maximale. Il arrête la monture à cette altitude, aussi quand la monture suit un objet."
 
 # AI-TRANSLATED (claude): needs human review
-msgid "A fast move stops some degrees before an altitude limit."
-msgstr "Un mouvement rapide s'arrête quelques degrés avant une limite d'altitude."
+msgid "A held arrow slows down near an altitude limit and stops before it."
+msgstr "Une flèche maintenue ralentit près d'une limite d'altitude et s'arrête avant."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123

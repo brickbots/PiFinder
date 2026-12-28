@@ -767,12 +767,15 @@ Altitude limit
      tracking then goes off, so that the mount does not continue.  The next goto
      starts the tracking again.
 
-   For the two limits, the PiFinder calculates the distance that the mount needs to
-   stop.  So a fast move stops some degrees before the limit, and does not start when
-   it is nearer than that.  Make the step size smaller to move slower and to go nearer
-   to the limit.
+   A held arrow slows down near a limit.  At the fastest rate, this starts about 6
+   degrees before the limit.  The mount then stops about 0.2 degrees before the limit.
+   A fast arrow that you press near a limit starts at a slower rate.  A mount without
+   slew rates cannot slow down.  It stops earlier, up to 5 degrees before the limit.
 
-   The PiFinder gets the position of the mount about one time each second.  It cannot
+   Near a limit, the PiFinder asks the mount for its position four times each second.
+   In all other cases, the mount uses its normal rate, about one time each second.
+
+   The PiFinder calculates the distance that the mount needs to stop.  It cannot
    know how fast your mount stops.  Set the limit a few degrees below the altitude
    where the telescope hits the mount, and try it with your hand at the power switch.
    The PiFinder does not write this limit to the mount.
@@ -846,8 +849,7 @@ Troubleshooting
 **Target too low**, **Altitude limit**
    The goto or the move goes below the **Min altitude**.  See **Altitude limit** above.
    The mount itself can also refuse a goto below its horizon limit.  **Altitude limit**
-   also shows when the mount comes to the **Max altitude**, or when a fast move is too
-   near to a limit.  Make the step size smaller then.
+   also shows when the mount comes to the **Max altitude**.
 
 **Target too high**
    The object is above the **Max altitude** (see **Altitude limit** above), or above
