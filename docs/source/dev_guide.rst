@@ -878,7 +878,7 @@ Connect to the PiFinder over SSH, then:
 
        sudo systemctl start pifinder
 
-From here the cycle is quick. Edit a file — ``vim`` is on the device, or re-copy
+From here the cycle is quick. Edit a file — ``vi`` is on the device, or re-copy
 it from your desktop — then restart the app and follow its log:
 
 .. code-block:: bash

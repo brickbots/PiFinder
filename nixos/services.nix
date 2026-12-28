@@ -176,6 +176,25 @@ in {
   } ];
 
   # ---------------------------------------------------------------------------
+  # Packages without a use on the device
+  # ---------------------------------------------------------------------------
+  # An update downloads each package of the system, so packages without a use
+  # stay out. The build fails when one of these comes back.
+  # - source: the nixpkgs source, for the "nixpkgs" name of the nix command.
+  # - gtk+3: a desktop program of gpsd.
+  # - gst-plugins-base: a plugin of libcamera (libcamera-overlay.nix).
+  nixpkgs.flake.setFlakeRegistry = false;
+  nixpkgs.flake.setNixPath = false;
+  nixpkgs.overlays = [
+    (final: prev: { gpsd = prev.gpsd.override { guiSupport = false; }; })
+  ];
+  system.forbiddenDependenciesRegexes = [ "-source$" "-gtk\\+3" "-gst-plugins-base" ];
+  # The device downloads finished systems, so the tools that install or build
+  # NixOS stay out. nixos-version is a small script.
+  system.disableInstallerTools = true;
+  system.tools.nixos-version.enable = true;
+
+  # ---------------------------------------------------------------------------
   # Camera switch wrapper (used by pifinder UI via sudo)
   # ---------------------------------------------------------------------------
   environment.systemPackages = with pkgs; [
@@ -185,7 +204,7 @@ in {
 
     # Diagnostic tools for SSH troubleshooting
     htop
-    vim
+    nvi             # vi; vim is 46 MB
     tcpdump
     iftop
     lsof
