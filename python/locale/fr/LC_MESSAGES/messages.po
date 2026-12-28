@@ -1429,6 +1429,10 @@ msgid "Min alt"
 msgstr "Alt. min."
 
 # AI-TRANSLATED (claude): needs human review
+msgid "Max alt"
+msgstr "Alt. max."
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "Limite mont."
@@ -7160,8 +7164,26 @@ msgstr "Adresse WiFi (hôte:port, vide pour la valeur par défaut du pilote)"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:118
-msgid "Minimum altitude"
-msgstr "Altitude minimale"
+msgid "Minimum altitude in degrees (empty: Off)"
+msgstr "Altitude minimale en degrés (vide : non)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Maximum altitude in degrees (empty: Off)"
+msgstr "Altitude maximale en degrés (vide : non)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid ""
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
+msgstr ""
+"PiFinder refuse un goto au-dessus de l'altitude maximale. Il arrête la "
+"monture à cette altitude, aussi quand la monture suit un objet."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A held arrow slows down near an altitude limit and stops before it."
+msgstr ""
+"Une flèche maintenue ralentit près d'une limite d'altitude et s'arrête "
+"avant."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
@@ -9454,6 +9476,20 @@ msgstr "8 GB"
 #: PiFinder/ui/menu_structure.py:1081
 msgid "Solver"
 msgstr "Solveur"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py:335
+msgid "Min altitude must be below max altitude"
+msgstr "L'altitude min. doit être sous l'altitude max."
+
+# AI-TRANSLATED (claude): needs human review
+#, python-brace-format
+msgid "An altitude limit is a whole number from {low} to {high}"
+msgstr "Une limite d'altitude est un nombre entier de {low} à {high}"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Max altitude"
+msgstr "Altitude max."
 
 #~ msgid "Integrator"
 #~ msgstr ""

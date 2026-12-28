@@ -179,10 +179,6 @@ def test_a_small_driver_leaves_the_values_empty():
     assert info.driver == "Telescope Simulator"
     assert info.port == "" and info.firmware_name == "" and info.mount_type == ""
     assert info.tracking is None and info.track_mode == "" and info.pier_side == ""
-    # An alt-az model label without TELESCOPE_MOUNT_TYPE.
-    assert _indi(SMALL_DRIVER, "AZ-GTi Alt-Az WiFi").mount_info().mount_type == (
-        "altaz"
-    )
 
 
 @pytest.mark.parametrize(
@@ -208,12 +204,6 @@ def test_the_measured_mount_type_wins(kind, reported, shown):
     assert info.mount_type_measured
     rows = _rows(report_sections(_status(), info, ON, _location(), None, None, NOW))
     assert rows["Driver"]["Type from"] == "Plate solves"
-
-
-def test_the_onstep_status_text_gives_the_mount_type():
-    driver = dict(FULL_DRIVER)
-    driver["OnStep Status"] = ("text", {"Mount Type": "AltAZ Mount"})
-    assert _indi(driver).mount_info().mount_type == "altaz"
 
 
 def test_no_driver_values_without_a_connected_mount():
@@ -351,6 +341,7 @@ def test_the_report_of_a_full_driver():
     ).strftime("%H:%M:%S")
     assert rows["Settings"] == {
         "Min alt": "10°",
+        "Max alt": "Off",
         "Mount limit": "Off",
         "Keep centred": "Off",
         "Mount sync": "On",
@@ -417,9 +408,20 @@ def test_the_report_without_a_current_status():
 
 
 def test_the_min_alt_off():
-    settings = MountSettings(enabled=True, min_alt=MIN_ALT_OFF, limit_override=True)
+    settings = MountSettings(enabled=True, min_alt=MIN_ALT_OFF)
     rows = _rows(report_sections(_status(), None, settings, now=NOW))
     assert rows["Settings"]["Min alt"] == "Off"
+
+
+def test_the_max_alt():
+    settings = MountSettings(enabled=True, max_alt=70)
+    rows = _rows(report_sections(_status(), None, settings, now=NOW))
+    assert rows["Settings"]["Max alt"] == "70°"
+
+
+def test_the_mount_limit_on():
+    settings = MountSettings(enabled=True, limit_override=True)
+    rows = _rows(report_sections(_status(), None, settings, now=NOW))
     assert rows["Settings"]["Mount limit"] == "On"
 
 

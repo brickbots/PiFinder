@@ -211,7 +211,7 @@ def test_the_altitude_limit_uses_the_sky_position():
     mount._pointing_offset = ERROR
     mount.altitude_limit = Mock(return_value=10.0)
     mount.altitude_deg = Mock(return_value=20.0)
-    assert not mount._step_below_limit(1.0, 0.0, 1.0)
+    assert not mount._step_past_limit(1.0, 0.0, 1.0)
     first = mount.altitude_deg.call_args_list[0].args
     assert first == pytest.approx((START[0] - ERROR[0], START[1] - ERROR[1]))
 

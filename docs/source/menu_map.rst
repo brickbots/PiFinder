@@ -496,8 +496,11 @@ Experimental
       Reconnect
          Connect the mount again, for a mount that does not answer.
       Min altitude
-         Values: Off, 0° (default), 5°, 10°, 15°, 20°, 30°.  No goto or move
-         below this altitude.
+         A whole number of degrees, or Off.  Default 0°.  No goto or move below
+         this altitude.
+      Max altitude
+         A whole number of degrees, or Off.  Default Off.  No goto or move above
+         this altitude, and the mount stops when it tracks an object up to it.
       Set mount limit
          Values: Off (default), On.  On: the PiFinder writes the minimum
          altitude to the mount's own limit.

@@ -317,6 +317,29 @@ def test_follow_ends_below_the_altitude_limit():
     assert ["WARNING", "Altitude limit"] in console_messages(mount)
 
 
+def test_follow_goto_above_the_maximum_altitude_is_refused():
+    mount = FakeMount()
+    mount.max_altitude = Mock(return_value=1.0)
+    mount.now = iss_pass().culmination.timestamp()
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert ["WARNING", "Target too high"] in console_messages(mount)
+
+
+def test_follow_ends_above_the_maximum_altitude():
+    mount = FakeMount()
+    mount.now = iss_pass().culmination.timestamp()
+    mount.command(follow_command())
+    follow = mount._follow
+    assert follow is not None
+    mount.max_altitude = Mock(return_value=follow.point(mount.now).alt - 1.0)
+    mount.phase()
+    assert mount._follow is None
+    mount.stop_mount.assert_called()
+    assert ["WARNING", "Altitude limit"] in console_messages(mount)
+
+
 def test_stop_drops_a_waiting_follow():
     mount = FakeMount()
     mount.mount_queue.put(follow_command())

@@ -1,11 +1,15 @@
 # libcamera with the Python bindings for picamera2. The device
 # (nixos/python-env.nix) and the dev shell (flake.nix) use this overlay.
 final: prev: {
-  libcamera = prev.libcamera.overrideAttrs (old: {
-    # v0.7.2 binds Camera with pybind11's smart holder (upstream cb5fcd20).
-    # With v0.7.0 and pybind11 3.0.4 (NixOS 26.05), CameraManager.cameras
-    # fails with "Unable to convert std::shared_ptr<T> to Python", so
-    # picamera2 finds no camera. Drop this when nixpkgs has >= 0.7.2.
+  libcamera = (prev.libcamera.override {
+    # PiFinder uses Python 3.13; the default of NixOS 26.11 is 3.14.
+    python3 = final.python313;
+    python3Packages = final.python313Packages;
+    # The Pi uses its hardware ISP.
+    withSoftispGPU = false;
+  }).overrideAttrs (old: {
+    # NixOS 26.11 has 0.8.0. The optical black patch and the camera tests on
+    # a PiFinder are for 0.7.2. Move both together.
     version = "0.7.2";
     src = final.fetchgit {
       url = "https://git.libcamera.org/libcamera/libcamera.git";
@@ -14,24 +18,6 @@ final: prev: {
     };
     patches = (old.patches or []) ++ [
       ./patches/libcamera-imx290-optical-black.patch
-    ];
-    # 0.7.2 adds optional features the 0.7.0 recipe does not know, and the
-    # recipe turns every auto feature on. Off: the cam tool outputs and the
-    # GPU software ISP (the Pi uses its hardware ISP), and libdw backtraces.
-    # The nixpkgs master recipe for 0.7.2 turns off the same cam outputs
-    # and libdw.
-    mesonFlags = (old.mesonFlags or []) ++ [
-      "-Dpycamera=enabled"
-      "-Dcam-jpeg=disabled"
-      "-Dcam-output-sdl2=disabled"
-      "-Dapps-output-dng=disabled"
-      "-Dsoftisp-gpu=disabled"
-      "-Dlibdw=disabled"
-    ];
-    buildInputs = (old.buildInputs or []) ++ [
-      final.python313
-      final.python313.pkgs.pybind11
-      final.libyuv
     ];
   });
 }

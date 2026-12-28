@@ -125,7 +125,7 @@ class SwitchClient:
         return Mock() if name.startswith("TELESCOPE_MOTION") else None
 
     def get_value(self, device, name, element):
-        return None
+        return (name, element) == ("TELESCOPE_MOUNT_TYPE", "ALTAZ") or None
 
     def axis_rates(self) -> tuple[float, float]:
         ns, we = self.on.get("TELESCOPE_MOTION_NS"), self.on.get("TELESCOPE_MOTION_WE")

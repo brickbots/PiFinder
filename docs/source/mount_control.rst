@@ -103,6 +103,13 @@ On the PiFinder
      mount as connected but the mount does not answer.  A parked mount stays parked.
    - **Min altitude**: the lowest altitude for a goto or a manual move (see
      **Altitude limit** below).  Default 0°.
+   - **Max altitude**: the highest altitude for the mount (see **Altitude limit**
+     below).  Default Off.  Set it when the telescope can hit the mount or the tripod
+     at a high altitude.
+   - To enter an altitude limit, type the number of degrees, or press **UP** and
+     **DOWN** to change it by 1°.  **-** deletes a digit.  An empty number is
+     **Off**.  Press **RIGHT** or **SQUARE** to save, or **LEFT** to cancel.  The
+     minimum must be below the maximum.
    - **Set mount limit**: On or Off (default).  On: the PiFinder also writes the
      minimum altitude to the mount's own limit.
    - **Keep centred**: On or Off (default).  On: the PiFinder centres the object
@@ -110,8 +117,8 @@ On the PiFinder
 
 In the web interface
    In the menu of the web interface, open **Observe**, then **Mount**.  The page has the same settings
-   except **Arrows**.  It has no **Reset step** and no **Reconnect**.  The two limit
-   settings are **Minimum altitude** and **PiFinder overrides mount limits**.  The
+   except **Arrows**.  It has no **Reset step** and no **Reconnect**.  The limit
+   settings are **Minimum altitude**, **Maximum altitude** and **PiFinder overrides mount limits**.  The
    page also has a free field for the USB port (for example a
    ``/dev/serial/by-id/...`` link), a free field for the WiFi address
    (``host:port``) and the **presets**.  With a connected mount, it has a **Park**
@@ -133,7 +140,8 @@ Use the mount
 
 Before the first night
    - Set the limits in the mount controller: horizon, overhead and meridian.  The
-     PiFinder checks only the minimum altitude (see **Altitude limit** below).  For
+     PiFinder checks only the **Min altitude** and the **Max altitude** (see
+     **Altitude limit** below).  The **Max altitude** is Off until you set it.  For
      the other limits it relies on the mount.
    - The goto speed is the setting of the mount controller.  The PiFinder does not
      change it.
@@ -374,7 +382,7 @@ Mount status
      sync.  With **Mount sync** Off, the RA and Dec are the sky position (the mount
      position minus the offset), and the offset shows as **Offset RA** and **Offset
      Dec**.
-   - **Settings**: the minimum altitude, the mount limit, keep centred, mount
+   - **Settings**: the minimum and maximum altitude, the mount limit, keep centred, mount
      sync, the point model and the slew rate of a held arrow.
    - **PiFinder model** or **OnStep model** (**Point model** when it is off): the state,
      for example **Ready**, **Not built**,
@@ -669,7 +677,7 @@ Point model
    - When the model is **Ready**, it also corrects the tracking after a goto.  The
      correction starts at once and continues when clouds stop the plate solves.
      Drift compensation corrects the rest.  The mount must accept custom track rates.
-     OnStep and OnStepX do not accept them.
+     OnStepX accepts them.  OnStep (version 4) does not.
      For the Moon and the Sun, the PiFinder adds the correction to the lunar or the
      solar rate.  There is no drift compensation at these rates.
      **Tracking** on the status page shows the correction.
@@ -756,7 +764,7 @@ Altitude limit
    - A step that goes down to below the limit does not start.  The PiFinder shows
      **Altitude limit**.  A step up is always possible, so you can move the mount up
      when it is below the limit.
-   - A held arrow that moves the mount down below the limit stops, with **Altitude
+   - A held arrow that moves the mount down stops before the limit, with **Altitude
      limit**.
    - A satellite that is below the meet altitude gets a meet point.  The meet
      altitude is 20°.  With a limit of 20° or more, it is 1° above the limit, for
@@ -770,6 +778,32 @@ Altitude limit
    - A follow ends at the limit.  An aim point below the limit gives **Target too
      low**.  An object that goes down below the limit gives **Altitude limit**, and
      the mount stops.
+
+   With a **Max altitude**, the PiFinder also keeps the mount below that altitude.
+   Some mounts have no such limit of their own, for example a SkyWatcher alt-az mount.
+
+   - A goto to an object above the limit does not start.  The PiFinder shows
+     **Target too high**.  A follow of such an object does not start either.
+   - A step up to above the limit does not start.  A move down is always possible.
+   - A held arrow that moves the mount up stops before the limit, with **Altitude
+     limit**.
+   - A goto with a path that goes above the limit stops too.
+   - The mount stops at the limit when it tracks or follows an object that rises.  The
+     tracking then goes off, so that the mount does not continue.  The next goto
+     starts the tracking again.
+
+   A held arrow slows down near a limit.  At the fastest rate, this starts about 6
+   degrees before the limit.  The mount then stops about 0.2 degrees before the limit.
+   A fast arrow that you press near a limit starts at a slower rate.  A mount without
+   slew rates cannot slow down.  It stops earlier, up to 5 degrees before the limit.
+
+   Near a limit, the PiFinder asks the mount for its position four times each second.
+   In all other cases, the mount uses its normal rate, about one time each second.
+
+   The PiFinder calculates the distance that the mount needs to stop.  It cannot
+   know how fast your mount stops.  Set the limit a few degrees below the altitude
+   where the telescope hits the mount, and try it with your hand at the power switch.
+   The PiFinder does not write this limit to the mount.
 
    This check is in addition to the limits of the mount itself.  With **Set mount
    limit** On, the PiFinder also writes the minimum altitude to the mount's own
@@ -787,7 +821,7 @@ What the PiFinder does to keep the mount safe
      first.  The mount keeps tracking.
    - When you turn mount control off or change the mount, the connection, the port,
      the baud rate or the address during a slew, the PiFinder stops the slew first.
-     **Min altitude**, **Set mount limit**, **Keep centred** and **Tracking** change
+     **Min altitude**, **Max altitude**, **Set mount limit**, **Keep centred** and **Tracking** change
      with no new connect and do not stop the slew.
    - When the PiFinder loses the connection to the mount software, it shows
      **Mount connection lost** and connects again.  This connect does not change
@@ -839,13 +873,15 @@ Troubleshooting
 
 **Target too low**, **Altitude limit**
    The goto or the move goes below the **Min altitude**.  See **Altitude limit** above.
-   The mount itself can also refuse a goto below its horizon limit.
+   The mount itself can also refuse a goto below its horizon limit.  **Altitude limit**
+   also shows when the mount comes to the **Max altitude**.
 
 **Target too high**
-   The object is above the highest altitude of the mount, for example the overhead
-   limit (Elev Max) of an OnStep mount.  The PiFinder reads this limit from the mount
+   The object is above the **Max altitude** (see **Altitude limit** above), or above
+   the highest altitude of the mount itself, for example the overhead
+   limit (Elev Max) of an OnStep mount.  The PiFinder reads the limit of OnStep from the mount
    and does not send the goto.  The mount can also refuse the goto itself.  Wait until
-   the object is lower, or set a higher limit in the mount.
+   the object is lower, or set a higher limit.
 
 **Outside mount limits**
    The mount refused the goto because of one of its own limits, for example a Dec

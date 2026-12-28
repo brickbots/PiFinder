@@ -18,7 +18,11 @@ from typing import Any, Callable, TYPE_CHECKING
 from PiFinder.mount_client import track_rates
 from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
-from PiFinder.mount_client.settings import MountSettings
+from PiFinder.mount_client.settings import (
+    OPTIONS,
+    MountSettings,
+    altitude_limits_fault,
+)
 from PiFinder import timez
 from PiFinder.location_log import log_position
 from PiFinder.locations import Location as SavedLocation
@@ -239,6 +243,14 @@ def mount_settings_changed(ui_module: UIModule) -> None:
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None:
         mount_queue.put({"type": "reload_config"})
+
+
+def mount_altitude_fault(ui_module: UIModule, option: str, value: int) -> str:
+    """Why the mount cannot use the new altitude limit, or ""."""
+    settings = MountSettings.from_config(ui_module.config_object)
+    if option == OPTIONS["min_alt"]:
+        return altitude_limits_fault(value, settings.max_alt)
+    return altitude_limits_fault(settings.min_alt, value)
 
 
 def mount_sync_not_used(ui_module: UIModule) -> str:

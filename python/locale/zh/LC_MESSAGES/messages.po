@@ -1434,6 +1434,10 @@ msgid "Min alt"
 msgstr "最低高度"
 
 # AI-TRANSLATED (claude): needs human review
+msgid "Max alt"
+msgstr "最高高度"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "支架限位"
@@ -7116,8 +7120,22 @@ msgstr "WiFi 地址（主机:端口，留空则使用驱动默认值）"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:118
-msgid "Minimum altitude"
-msgstr "最低高度"
+msgid "Minimum altitude in degrees (empty: Off)"
+msgstr "最低高度（度，留空：关闭）"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Maximum altitude in degrees (empty: Off)"
+msgstr "最高高度（度，留空：关闭）"
+
+# AI-TRANSLATED (claude): needs human review
+msgid ""
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
+msgstr "PiFinder 拒绝高于最高高度的 GoTo。它会在该高度停止赤道仪，跟踪天体时也是如此。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A held arrow slows down near an altitude limit and stops before it."
+msgstr "按住方向键移动时，接近高度限制会减速，并在到达限制前停止。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
@@ -9317,6 +9335,20 @@ msgstr "8 GB"
 #: PiFinder/ui/menu_structure.py:1081
 msgid "Solver"
 msgstr "解析器"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py:335
+msgid "Min altitude must be below max altitude"
+msgstr "最低高度必须低于最高高度"
+
+# AI-TRANSLATED (claude): needs human review
+#, python-brace-format
+msgid "An altitude limit is a whole number from {low} to {high}"
+msgstr "高度限制是 {low} 到 {high} 的整数"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Max altitude"
+msgstr "最高高度"
 
 #~ msgid "Integrator"
 #~ msgstr ""

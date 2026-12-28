@@ -4,6 +4,7 @@ from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.catalog_names import SATELLITES, catalog_menu_items
 from PiFinder.ui.timeentry import UITimeEntry
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui.number_setting import UINumberEntry
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.mount_status import UIMountStatus
@@ -34,7 +35,12 @@ import PiFinder.ui.sat_groups as sat_groups
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import settings as mount_settings
-from PiFinder.mount_client.settings import AUTO_PORT, MIN_ALT_CHOICES, MIN_ALT_OFF
+from PiFinder.mount_client.settings import (
+    ALT_RANGE,
+    AUTO_PORT,
+    MAX_ALT_OFF,
+    MIN_ALT_OFF,
+)
 
 
 # override locally the gettext marker function, i.e. the strings are not translated on load, but extracted. CHECK END OF FILE
@@ -88,6 +94,20 @@ def _with_sat_groups(items: list[dict]) -> list[dict]:
         if item["name"] == SATELLITES:
             item["items"].append(_SAT_GROUPS_ITEM)
     return items
+
+
+def _altitude_limit(name: str, option: str, off_value: int) -> dict:
+    """The menu line of an altitude limit of the mount (degrees)."""
+    return {
+        "name": name,
+        "class": UINumberEntry,
+        "config_option": option,
+        "range": ALT_RANGE,
+        "off_value": off_value,
+        "unit": "°",
+        "check_callback": callbacks.mount_altitude_fault,
+        "post_callback": callbacks.mount_settings_changed,
+    }
 
 
 # Experimental > Mount Control. The mount list comes from the installed INDI
@@ -294,18 +314,8 @@ _mount_control_menu = {
             "callback": callbacks.mount_reconnect,
             "acts_at_once": True,
         },
-        {
-            # PiFinder refuses a goto or a move down below this altitude.
-            "name": _("Min altitude"),
-            "class": UITextMenu,
-            "select": "single",
-            "config_option": "mount_control_min_alt",
-            "post_callback": callbacks.mount_settings_changed,
-            "items": [
-                {"name": _("Off") if alt == MIN_ALT_OFF else f"{alt}°", "value": alt}
-                for alt in MIN_ALT_CHOICES
-            ],
-        },
+        _altitude_limit(_("Min altitude"), "mount_control_min_alt", MIN_ALT_OFF),
+        _altitude_limit(_("Max altitude"), "mount_control_max_alt", MAX_ALT_OFF),
         {
             # PiFinder writes the minimum altitude to the limit of the mount.
             "name": _("Set mount limit"),

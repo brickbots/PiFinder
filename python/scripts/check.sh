@@ -77,7 +77,7 @@ run_stage() {
         # FAKETIME_DONT_FAKE_MONOTONIC is 0. On x86_64, 0 is the default.
         indi)
             indi="$(nix build --no-link --print-out-paths "$repo_dir#indi")"
-            faketime="$(nix build --no-link --print-out-paths --inputs-from "$repo_dir" nixpkgs#libfaketime)"
+            faketime="$(nix build --no-link --print-out-paths --inputs-from "$repo_dir" "nixpkgs#libfaketime^out")"
             speed="${INDI_CLOCK_SPEED:-10}"
             clock=()
             if [ "$speed" != 1 ]; then

@@ -853,12 +853,24 @@ def test_an_open_alignment_gets_no_zero_point_sync():
     assert mount.client.sent == []
 
 
-def test_onstep_gets_no_custom_track_rates():
+class RefusingClient(Client):
+    """The driver has the track mode Custom, and refuses it for this mount."""
+
+    def set_switch(self, device, name, element, on=True):
+        self.sent.append(("switch", name, element))
+        self.props[name].updates += 1
+        self.props[name].state = "Alert"
+        return True
+
+
+def test_a_refused_custom_track_mode_is_not_sent_again():
     mount = _indi()
+    mount.client = RefusingClient(DRIVER)
     assert mount._has_custom_tracking()
-    status = {"OnStep Status": {"Mount Type": "AltAZ Mount"}}
-    mount.client = Client({**DRIVER, **status})
+    assert not mount.set_track_rates(0.001, 0.0)
+    assert not mount.set_track_rates(0.001, 0.0)
     assert not mount._has_custom_tracking()
+    assert mount.client.sent == [("switch", "TELESCOPE_TRACK_MODE", "TRACK_CUSTOM")]
 
 
 def test_the_setting_is_off_by_default():

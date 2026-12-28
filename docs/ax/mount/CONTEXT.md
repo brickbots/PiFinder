@@ -95,7 +95,10 @@ A USB-serial chip that both GPS dongles and mount controllers use (CP210x, ATEN,
 The serial port of a USB mount, for example `/dev/ttyUSB0` or a `/dev/serial/by-id` link, or `auto`: the one USB serial device that is not a GPS, found at each connect. While mount control is on with USB, PiFinder writes it to `/var/lib/pifinder/mount/usb`, and a udev rule keeps gpsd off that tty (`mount_client/service.py`, `nixos/indi.nix`).
 
 **Altitude limit**:
-The minimum altitude of a goto or a manual move (`min_alt`, off at -90). PiFinder checks it itself, in addition to the mount's own limits. With the **limit override**, PiFinder also writes it to the driver's minimum altitude. With a connected mount, the meet altitude of a satellite follow is the higher of `MEET_ALT_DEG` (20°) and the limit plus `MEET_LIMIT_MARGIN_DEG` (1°) (`target_follow.meet_altitude`). The mount process reads it at the start of each follow.
+The minimum altitude of a goto or a manual move (`min_alt`, off at -90). PiFinder checks it itself, in addition to the mount's own limits. A held arrow stops before it (`check_altitude_ahead`). With the **limit override**, PiFinder also writes it to the driver's minimum altitude. With a connected mount, the meet altitude of a satellite follow is the higher of `MEET_ALT_DEG` (20°) and the limit plus `MEET_LIMIT_MARGIN_DEG` (1°) (`target_follow.meet_altitude`). The mount process reads it at the start of each follow.
+
+**Maximum altitude**:
+The highest altitude of the mount (`max_alt`, off at 90). It limits a goto, a manual move and a follow, and it stops a mount before it moves or tracks up above it (`check_altitude_ahead`). PiFinder never writes it to the driver.
 
 **Park**:
 The mount at its park position, not tracking (`TELESCOPE_PARK`). A parked mount refuses a goto and a move until an unpark.

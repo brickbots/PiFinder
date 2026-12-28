@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
 from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
-from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.settings import MAX_ALT_OFF, MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
@@ -292,8 +292,10 @@ def _pointing_model(
 
 def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section:
     min_alt = _("Off") if settings.min_alt == MIN_ALT_OFF else f"{settings.min_alt}°"
+    max_alt = _("Off") if settings.max_alt == MAX_ALT_OFF else f"{settings.max_alt}°"
     rows: list[Row] = [
         (_("Min alt"), min_alt),
+        (_("Max alt"), max_alt),
         (_("Mount limit"), _on_off(settings.limit_override)),
         (_("Keep centred"), _on_off(settings.recenter)),
         (

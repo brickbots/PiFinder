@@ -1690,6 +1690,87 @@ def test_reset_step_in_the_mount_settings(monkeypatch):
     module.message.assert_called_once_with("Step reset\n20% of field", 1.5)
 
 
+@pytest.fixture
+def altitude_entry(display, camera_image, catalogs, monkeypatch):
+    """Opens the entry screen of an altitude limit."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    cfg = Config()
+    monkeypatch.setattr(cfg, "set_option", cfg._config_dict.__setitem__)
+    queues = _make_command_queues()
+    queues["mountcontrol"] = queue.Queue()
+
+    def open_entry(name, **options):
+        cfg._config_dict.update(options)
+        node = next(
+            item
+            for item in menu_structure._mount_control_menu["items"]
+            if item["name"] == name
+        )
+        module = node["class"](
+            display,
+            camera_image,
+            _make_shared_state("cold"),
+            queues,
+            cfg,
+            catalogs,
+            item_definition=node,
+            remove_from_stack=Mock(),
+        )
+        module.message = Mock()
+        module.active()
+        return module
+
+    return open_entry
+
+
+@pytest.mark.integration
+def test_the_maximum_altitude_is_typed_in_whole_degrees(altitude_entry):
+    module = altitude_entry("Max altitude", mount_control_max_alt=70)
+    module.key_number(6)
+    module.key_number(7)
+    module.key_number(1)  # 671 is not possible.
+    assert module.number == 67
+    module.key_up()
+    module.update()
+    module.key_right()
+    assert module.config_object.get_option("mount_control_max_alt") == 68
+    assert module.command_queues["mountcontrol"].get_nowait()["type"] == "reload_config"
+    module.remove_from_stack.assert_called_once()
+
+
+@pytest.mark.integration
+def test_an_empty_altitude_limit_is_off(altitude_entry):
+    module = altitude_entry("Max altitude", mount_control_max_alt=89)
+    module.key_up()
+    assert module.number is None
+    module.key_down()
+    assert module.number == 89
+    module.key_minus()
+    module.key_minus()
+    module.key_square()
+    assert module.config_object.get_option("mount_control_max_alt") == 90
+    module = altitude_entry("Min altitude", mount_control_min_alt=5)
+    module.key_number(0)
+    assert module.number == 0
+    module.key_down()
+    module.key_right()
+    assert module.config_object.get_option("mount_control_min_alt") == -90
+
+
+@pytest.mark.integration
+def test_the_minimum_altitude_stays_below_the_maximum(altitude_entry):
+    module = altitude_entry(
+        "Min altitude", mount_control_min_alt=0, mount_control_max_alt=30
+    )
+    module.key_number(3)
+    module.key_number(0)
+    module.key_right()
+    module.message.assert_called_once()
+    module.remove_from_stack.assert_not_called()
+    assert module.config_object.get_option("mount_control_min_alt") == 0
+
+
 @pytest.mark.integration
 def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     """The page asks before the telescope moves, shows the place and the
