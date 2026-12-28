@@ -1,18 +1,26 @@
 """UP and DOWN at the ends of a list (PiFinder.ui.list_wrap): stop first, then
 go to the other end; a held arrow only stops."""
 
+import gettext
+from pathlib import Path
+
 import pytest
+from PIL import Image, ImageDraw
 
 import PiFinder.i18n  # noqa: F401  Installs _(), before any PiFinder.ui import.
 
+from PiFinder.displays import get_display
 from PiFinder.ui import list_wrap
 from PiFinder.ui.base import UIModule
+from PiFinder.ui.fonts import Fonts
 from PiFinder.ui.list_wrap import END_HINT_S, ListWrap
+from PiFinder.ui.popup import PopupBox, popup_text_width
 from PiFinder.ui.text_menu import UITextMenu
 
 pytestmark = pytest.mark.unit
 
 DOWN, UP = 1, -1
+LOCALE = Path(__file__).parent.parent / "locale"
 
 
 @pytest.fixture
@@ -98,3 +106,50 @@ def test_text_menu_keys(clock):
     menu.key_up()
     menu.key_up()
     assert menu._current_item_index == 2
+
+
+@pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize("lang", ["en", "de", "es", "fr", "zh"])
+@pytest.mark.parametrize("end, direction", [(4, DOWN), (0, UP)])
+def test_the_hint_is_a_box_with_a_border(
+    screen, monkeypatch, display, lang, end, direction
+):
+    if lang != "en":
+        translation = gettext.translation("messages", str(LOCALE), [lang])
+        monkeypatch.setattr("builtins._", translation.gettext)
+    d = get_display(display)
+    screen.display_class = d
+    screen.colors = d.colors
+    screen.fonts = Fonts(
+        d.base_font_size,
+        d.bold_font_size,
+        d.small_font_size,
+        d.large_font_size,
+        d.huge_font_size,
+        d.resX,
+        lang=lang,
+    )
+    screen.screen = Image.new("RGB", (d.resX, d.resY))
+    screen.draw = ImageDraw.Draw(screen.screen)
+    boxes = []
+    real_draw = PopupBox.draw
+    monkeypatch.setattr(
+        PopupBox, "draw", lambda self, *args: boxes.append(real_draw(self, *args))
+    )
+
+    screen.draw_end_hint(end)
+    assert boxes == []  # No press at the end yet.
+
+    screen.step_index(end, direction, 5)
+    screen.draw_end_hint(end)
+    ((x0, y0, x1, y1),) = boxes
+    border = d.colors.get(128)
+    for corner in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+        assert screen.screen.getpixel(corner) == border
+    assert d.titlebar_height < y0 and y1 < d.resY
+    lines = PopupBox(*screen.end_hint_lines(direction)).lines(
+        screen.draw, screen.fonts, popup_text_width(d)
+    )
+    # A long translation takes more lines, and the box grows to hold them.
+    text_h = sum(font.height for _text, font in lines)
+    assert text_h < y1 - y0, lines
