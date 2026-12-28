@@ -92,6 +92,10 @@ its name, so it needs no change there.
 
 6. **Merge the pull request into `nixos`.**
 
+   The check "data packs in the cache" fails in this pull request, because the
+   new pack is not uploaded yet. This is correct. Look at its log: only the
+   changed shards and the pack may be missing.
+
 7. **Upload the pack to the pack cache.** Do this directly after the merge.
    Before the upload, a PiFinder with a build of the new `nixos` shows "not in
    the cache" and keeps its old images.
@@ -103,7 +107,7 @@ its name, so it needs no change there.
 
    `379` is the pull request of the `nixos` branch on `brickbots/PiFinder`.
    Then run "List data packs" (`list-packs.yml`) and check that the new pack is
-   there.
+   there. Run the failed check on `nixos` again. It must pass.
 
 8. **Make a release** ([RELEASE.md](RELEASE.md)). A release also uploads a pack
    that is not in the cache yet. The full SD image gets the new images.
