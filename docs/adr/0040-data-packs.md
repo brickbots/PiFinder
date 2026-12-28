@@ -18,6 +18,8 @@ PiFinder has large data sets. The catalog images are 4.0 GB, and a Gaia deep cha
 
 **The packs have their own fixed nixpkgs**, the flake input `nixpkgs-packs`. The store path of a pack depends on the nixpkgs that builds it. With the fixed commit, a NixOS update does not change the path, so the pack in the cache stays valid. The system does not use this input.
 
+**CI checks that the pack cache has the packs of a build.** `check_packs.sh` gets the path of each pack and shard from the flake and looks for it in the bucket. The `nox` workflow runs it on each PR, and the device build of a PR stops when a path is missing.
+
 ## The pack cache
 
 **The pack cache is a public S3 bucket**, `pifinder-packs` in `us-west-1`, in the same AWS account as the chunk store of Attic. It is a plain Nix binary cache, signed with its own key `pifinder-packs-1`.
