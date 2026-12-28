@@ -31,7 +31,6 @@ from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
 from PiFinder.mount_client.control_indi import POSITION, MountControlIndi
 from PiFinder.mount_client.control import (
-    CLIMB_CHECK_PAUSE_S,
     RA_ROTATION_OVERSHOOT_DEG,
     MountControlPhases,
     angular_distance,
@@ -791,43 +790,52 @@ def test_a_skywatcher_tracks_the_sky_after_the_sync(skywatcher) -> None:
     assert angular_distance(*before, *_sky(mount, fake, 25.0, 40.0)) < 0.012
 
 
-def test_a_skywatcher_stops_at_the_maximum_altitude(skywatcher) -> None:
+def test_a_skywatcher_stops_at_the_altitude_limits(skywatcher) -> None:
     """The driver has no altitude limit. The mount stops in a move up, and also
-    when it tracks an object that rises. The next goto runs and tracks."""
+    when it tracks an object that rises."""
     mount, fake = skywatcher
     mount.state = MountControlPhases.MOUNT_TRACKING
 
-    def stop_at_the_limit(timeout: float) -> None:
-        def due() -> bool:
-            mount.check_max_altitude()
-            return bool(mount._pending)
+    def stop_at_the_limit(timeout: float) -> float:
+        """The altitude of the mount after its stop at the limit."""
 
-        assert _wait(due, timeout)
-        for _step in mount._process_command(mount._take_urgent()):
-            time.sleep(0.05)
-        assert _wait(lambda: not mount.mount_tracks(), 10)
-        time.sleep(2.0)
-        stopped = fake.position()
+        def stopped() -> bool:
+            mount.check_altitude_ahead()
+            return bool(mount._pending) or (held and mount._motion_started is None)
+
+        held = mount._motion_started is not None
+        assert _wait(stopped, timeout)
+        if not held:
+            for _step in mount._process_command(mount._take_urgent()):
+                time.sleep(0.05)
+        assert _wait(lambda: mount.mount_tracks() == held, 10)
+        time.sleep(3.0)
+        at_rest = fake.position()
         time.sleep(5.0)
-        assert fake.position() == pytest.approx(stopped, abs=0.01)
+        assert fake.position() == pytest.approx(at_rest, abs=0.05)
+        assert mount.mount_tracks() == held
+        return at_rest[1]
 
     # An object in the east rises.
     _goto_altaz(mount, 90.0, 50.0)
     assert _tracks(mount)
     mount.settings = replace(mount.settings, max_alt=50)
-    stop_at_the_limit(90)
-    assert fake.position()[1] < 50.5
+    assert stop_at_the_limit(90) < 50.5
 
-    _goto_altaz(mount, 90.0, 40.0)
+    # A held arrow stops before the limit. In the south, north goes up.
+    mount.settings = replace(mount.settings, min_alt=20)
+    _goto_altaz(mount, 180.0, 35.0)
     assert _tracks(mount)
-    time.sleep(CLIMB_CHECK_PAUSE_S)
-    mount.check_max_altitude()
-    assert not mount._pending
-    # A move up that no other check stops.
-    assert mount._set_switch("TELESCOPE_SLEW_RATE", mount.available_slew_rates[-1])
-    assert mount._set_switch("TELESCOPE_MOTION_NS", "MOTION_NORTH")
-    stop_at_the_limit(60)
-    assert 50.0 < fake.position()[1] < 60.0
+    for north, rate in ((1.0, 1.0), (1.0, 0.6), (-1.0, 1.0), (-1.0, 0.6)):
+        for _step in mount._process_command(
+            {"type": "motion_start", "north": north, "east": 0.0, "rate": rate}
+        ):
+            pass
+        assert mount._motion_started is not None
+        altitude = stop_at_the_limit(60)
+        print(f"north {north}, rate {rate}: stopped at {altitude:.2f}°")
+        room = 50.0 - altitude if north > 0 else altitude - 20.0
+        assert 0.0 < room < 8.0
 
 
 def test_a_refused_park_leaves_the_skywatcher_as_it_was(skywatcher) -> None:

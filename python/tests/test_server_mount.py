@@ -2,6 +2,7 @@
 altitude limit fields."""
 
 import queue
+import re
 import time
 
 import pytest
@@ -79,7 +80,9 @@ def test_the_page_has_the_limit_fields(mount_client):
     html = client.get("/mount").get_data(as_text=True)
     assert 'name="min_alt"' in html
     assert 'name="max_alt"' in html
-    assert '<option value="0" selected>' in html
+    assert re.search(r'id="min_alt" min="0" max="90" step="1".* value="0"', html)
+    # Off is an empty field.
+    assert re.search(r'id="max_alt" min="0" max="90" step="1".* value=""', html)
     assert 'name="limit_override"' in html
     assert '<option value="auto">' in html
 

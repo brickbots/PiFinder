@@ -269,6 +269,7 @@ def test_mount_template_renders():
         manufacturers={"MLAstro": ["SAL-33"], "OnStep": ["LX200 OnStep"]},
         usb_ports=mount_settings.USB_PORTS,
         baud_rates=mount_settings.BAUD_RATES,
+        alt_range=mount_settings.ALT_RANGE,
         presets=mount_settings.presets(FakeConfig()),
         clients=[mount_settings.WifiClient("OnStep-SWS", "10.42.0.23")],
         error_message=None,
@@ -1512,13 +1513,13 @@ def test_form_limit_fields(drivers):
         _form(min_alt="15", limit_override="on")
     )
     assert (settings.min_alt, settings.limit_override) == (15, True)
-    off = mount_settings.settings_from_form(_form(min_alt="-90"))
+    off = mount_settings.settings_from_form(_form(min_alt=""))
     assert (off.min_alt, off.limit_override) == (mount_settings.MIN_ALT_OFF, False)
     assert mount_settings.settings_from_form(_form(port="auto")).port == "auto"
     assert mount_settings.settings_from_form(_form(port="")).port == "auto"
 
 
-@pytest.mark.parametrize("value", ["7", "-30", "high", ""])
+@pytest.mark.parametrize("value", ["-30", "91", "45.5", "high"])
 def test_form_limit_errors(drivers, value):
     with pytest.raises(ValueError):
         mount_settings.settings_from_form(_form(min_alt=value))
@@ -1528,8 +1529,17 @@ def test_form_limit_errors(drivers, value):
 
 def test_the_form_has_the_maximum_altitude(drivers):
     assert mount_settings.settings_from_form(_form()).max_alt == 90
-    assert mount_settings.settings_from_form(_form(max_alt="70")).max_alt == 70
+    assert mount_settings.settings_from_form(_form(max_alt=" 67 ")).max_alt == 67
+    off = mount_settings.settings_from_form(_form(max_alt=""))
+    assert off.max_alt == mount_settings.MAX_ALT_OFF
     assert MountSettings(max_alt=70).options()["mount_control_max_alt"] == 70
+
+
+def test_the_minimum_must_be_below_the_maximum(drivers):
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form(_form(min_alt="40", max_alt="40"))
+    settings = mount_settings.settings_from_form(_form(min_alt="39", max_alt="40"))
+    assert (settings.min_alt, settings.max_alt) == (39, 40)
 
 
 def test_limit_defaults_and_config_options():

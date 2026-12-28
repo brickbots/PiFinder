@@ -17,6 +17,7 @@ import datetime
 import logging
 import math
 import os
+import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -194,6 +195,8 @@ TIME_PROPERTY_WAIT_S = 1.0
 TIME_RESYNC_S = 2.0
 # The sidereal rate in degrees per second of time.
 SIDEREAL_DEG_PER_S = SIDEREAL_DEG_PER_DAY / 86400.0
+# The label of a slew rate that is a multiple of the sidereal rate: "800x".
+SIDEREAL_LABEL_RE = re.compile(r"(\d+(?:\.\d+)?)x$")
 # A build of the model inside the mount: the time to go home, the time until
 # the driver shows a new number of points, and the fewest measured points.
 HOME_TIMEOUT_S = 180.0
@@ -1804,6 +1807,9 @@ class MountControlIndi(MountControlBase):
         small changes at each poll while it tracks."""
         return self.slew_active()
 
+    def slew_target(self) -> Optional[tuple[float, float]]:
+        return self._slew_target if self.is_slewing() else None
+
     def is_slewing(self) -> bool:
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
@@ -2428,10 +2434,27 @@ class MountControlIndi(MountControlBase):
         """The TELESCOPE_SLEW_RATE element for a held arrow at the current
         step (step_rate over available_slew_rates), or None for a driver
         without slew rates."""
+        return self._slew_rate_element(None)
+
+    def _slew_rate_element(self, rate: Optional[float]) -> Optional[str]:
+        """The TELESCOPE_SLEW_RATE element for a rate from 0 (slowest) to 1
+        (fastest). None: the rate of the current step."""
         names = self.available_slew_rates
         if not names:
             return None
-        return names[round(step_rate(self.step_size) * (len(names) - 1))]
+        if rate is None:
+            rate = step_rate(self.step_size)
+        return names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
+
+    def held_speed(self, rate: Optional[float]) -> float:
+        """The label of a slew rate such as "800x" gives its speed as a
+        multiple of the sidereal rate."""
+        element = self._slew_rate_element(rate)
+        label = self.slew_rate_labels.get(element, element) if element else ""
+        match = SIDEREAL_LABEL_RE.match(label)
+        if match is None:
+            return super().held_speed(rate)
+        return float(match.group(1)) * SIDEREAL_DEG_PER_S
 
     def held_slew_rate(self) -> str:
         """The label of held_rate_element. Empty when a held arrow makes
@@ -2466,17 +2489,14 @@ class MountControlIndi(MountControlBase):
             ns, we = self._altaz_switches(self._axis_motion)
         self._reset_tracking_rate()
         names = self.available_slew_rates
-        element: Optional[str] = None
         if fastest and names:
             if self._slew_rate_before is None:
                 self._slew_rate_before, _label = self._switch_label(
                     "TELESCOPE_SLEW_RATE"
                 )
-            element = names[-1]
-        elif rate is None:
-            element = self.held_rate_element()
-        elif names:
-            element = names[round(max(0.0, min(1.0, rate)) * (len(names) - 1))]
+            element: Optional[str] = names[-1]
+        else:
+            element = self._slew_rate_element(rate)
         if element is not None:
             self._set_switch("TELESCOPE_SLEW_RATE", element)
         moved = False

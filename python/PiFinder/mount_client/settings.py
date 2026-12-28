@@ -33,11 +33,11 @@ DEV_GLOBS = ("/dev/ttyUSB*", "/dev/ttyACM*")
 GPS_WORDS = ("u-blox", "gps", "gnss")
 # The min_alt value for no altitude limit.
 MIN_ALT_OFF = -90
-# The altitude limits (degrees) that the menu and the web page offer.
-MIN_ALT_CHOICES = (MIN_ALT_OFF, 0, 5, 10, 15, 20, 30)
-# The max_alt value for no maximum altitude, and the values to choose from.
+# The max_alt value for no maximum altitude.
 MAX_ALT_OFF = 90
-MAX_ALT_CHOICES = (MAX_ALT_OFF, 85, 80, 75, 70, 65, 60, 55, 50)
+# The lowest and the highest value (degrees) that the user can enter for the
+# two limits.
+ALT_RANGE = (0, 90)
 # The point model of a goto: none, the one that PiFinder calculates
 # (pointing_model.py), or the one inside the mount (mount_model.py). The values
 # are here because the USB port search runs with a Python without numpy.
@@ -340,15 +340,30 @@ def check_address(address: str) -> str:
     return f"{host}:{port}" if port else host
 
 
-def _altitude_from_form(
-    form: Mapping[str, str], field: str, choices: tuple[int, ...]
-) -> int:
-    """An altitude limit from the Mount form. Raises ValueError with a
-    message for the user."""
-    value = form.get(field, str(getattr(MountSettings, field)))
-    if value not in map(str, choices):
-        raise ValueError(_("Unknown altitude limit"))
-    return int(value)
+def altitude_limits_fault(min_alt: int, max_alt: int) -> str:
+    """Why the mount cannot use the two altitude limits together, or ""."""
+    if min_alt < max_alt:
+        return ""
+    return _("Min altitude must be below max altitude")
+
+
+def _altitude_from_form(form: Mapping[str, str], field: str, off: int) -> int:
+    """An altitude limit from the Mount form. An empty field is ``off``.
+    Raises ValueError with a message for the user."""
+    text = form.get(field)
+    if text is None:
+        return getattr(MountSettings, field)
+    text = text.strip()
+    if not text:
+        return off
+    lowest, highest = ALT_RANGE
+    if not (text.isdecimal() and lowest <= int(text) <= highest):
+        raise ValueError(
+            _("An altitude limit is a whole number from {low} to {high}").format(
+                low=lowest, high=highest
+            )
+        )
+    return int(text)
 
 
 def settings_from_form(form: Mapping[str, str]) -> MountSettings:
@@ -371,8 +386,10 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         baud = 0
     if baud not in BAUD_RATES:
         raise ValueError(_("Unknown baud rate"))
-    min_alt = _altitude_from_form(form, "min_alt", MIN_ALT_CHOICES)
-    max_alt = _altitude_from_form(form, "max_alt", MAX_ALT_CHOICES)
+    min_alt = _altitude_from_form(form, "min_alt", MIN_ALT_OFF)
+    max_alt = _altitude_from_form(form, "max_alt", MAX_ALT_OFF)
+    if fault := altitude_limits_fault(min_alt, max_alt):
+        raise ValueError(fault)
     model_choice = form.get("pointing_model", MODEL_OFF)
     if model_choice not in MODEL_CHOICES:
         raise ValueError(_("Unknown pointing model"))

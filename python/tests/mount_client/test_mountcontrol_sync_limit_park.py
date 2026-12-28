@@ -2,12 +2,15 @@
 machine (mount_client/control.py)."""
 
 import datetime
+import math
 import time
 from queue import Queue
+from typing import Optional
 from unittest.mock import Mock
 
 import pytest
 
+from PiFinder.mount_client import control
 from PiFinder.mount_client.control import (
     GOTO_SYNC_MAX_AGE_S,
     MOVING_COMMANDS,
@@ -187,7 +190,7 @@ class TestMaximumAltitude:
     def _go_to(self, mount, altitudes: dict, *values: float) -> None:
         for value in values:
             altitudes[0] = value
-            mount.check_max_altitude()
+            mount.check_altitude_ahead()
 
     def test_goto_above_the_maximum_is_refused(self):
         mount = _limited_above(70.0, {80: 75.0})
@@ -260,6 +263,137 @@ class TestMaximumAltitude:
         mount = _limited_above(70.0, {0: 50.0})
         _run(mount._process_command({"type": "stop_movement"}))
         mount.set_tracking.assert_not_called()
+
+    def test_a_mount_that_stops_below_the_maximum_tracks_on(self, monkeypatch):
+        climber = _Climber(monkeypatch, alt=60.0, speed=3.3)
+        climber.held_arrow()
+        assert climber.move_until_stop() is not None
+        climber.mount.stop_motion.assert_called_once()
+        assert climber.mount._take_urgent() is None
+        assert _warnings(climber.mount) == [["WARNING", "Altitude limit"]]
+
+
+class _Climber:
+    """A mount with the maximum altitude 70° in simulated time. The altitude
+    is the Dec. The driver reports the position once a second, and the main
+    loop runs ten times a second."""
+
+    def __init__(self, monkeypatch, alt: float, speed: float, altaz: bool = True):
+        self.now = 1000.0
+        monkeypatch.setattr(
+            control, "time", Mock(wraps=time, monotonic=lambda: self.now)
+        )
+        self.mount = mount = _limited_above(70.0, {})
+        mount.altitude_deg = Mock(side_effect=lambda _ra, dec: dec)
+        mount.is_altaz = Mock(return_value=altaz)
+        mount.slew_active = Mock(return_value=True)
+        mount.continuous_motion = Mock(return_value=True)
+        mount.start_motion = Mock(return_value=True)
+        self.alt, self.speed, self.target = alt, speed, None
+        self._report()
+        mount.check_altitude_ahead()
+
+    def _report(self) -> None:
+        self.mount.mount_current_position(100.0, self.alt)
+
+    def held_arrow(self, north: float = 1.0) -> None:
+        """Hold the arrow at the speed that the driver gives."""
+        self.mount.held_speed = Mock(return_value=self.speed)
+        _run(
+            self.mount._process_command(
+                {"type": "motion_start", "north": north, "east": 0.0}
+            )
+        )
+        self.speed = math.copysign(self.speed, north)
+
+    def goto(self, alt: float) -> None:
+        self.target = alt
+        self.mount.slew_target = Mock(return_value=(100.0, alt))
+
+    def move_until_stop(self) -> Optional[float]:
+        """The altitude at the stop, or None without a stop in 60 s."""
+        for tick in range(1, 601):
+            self.now += 0.1
+            self.alt += 0.1 * self.speed
+            if self.target is not None:
+                self.alt = min(self.alt, self.target)
+            if tick % 10 == 7:
+                self._report()
+            self.mount.check_altitude_ahead()
+            if self.mount.stop_motion.called or self.mount._take_urgent():
+                return self.alt
+        return None
+
+
+class TestStopBeforeTheMaximum:
+    @pytest.mark.parametrize("start", [20.0, 55.0, 60.3, 64.9])
+    @pytest.mark.parametrize("speed", [0.004, 0.5, 2.5, 3.3])
+    def test_a_held_arrow_stops_before_the_maximum(self, monkeypatch, start, speed):
+        climber = _Climber(monkeypatch, start, speed)
+        climber.held_arrow()
+        stopped = climber.move_until_stop()
+        if start + 60 * speed < 70:
+            assert stopped is None
+            return
+        assert stopped is not None
+        # The mount needs time to stop. A slow move goes close to the limit.
+        room = 70.0 - stopped
+        assert speed * 1.3 < room < speed * 1.8
+
+    @pytest.mark.parametrize("start", [60.0, 25.1, 15.2])
+    @pytest.mark.parametrize("speed", [0.5, 2.5, 3.3])
+    def test_a_held_arrow_stops_before_the_minimum(self, monkeypatch, start, speed):
+        climber = _Climber(monkeypatch, start, speed)
+        climber.mount.altitude_limit = Mock(return_value=10.0)
+        climber.held_arrow(north=-1.0)
+        stopped = climber.move_until_stop()
+        if start - 60 * speed > 10:
+            assert stopped is None
+            return
+        assert stopped is not None
+        assert speed * 1.3 < stopped - 10.0 < speed * 1.8
+        climber.mount.stop_motion.assert_called_once()
+        assert _warnings(climber.mount) == [["WARNING", "Altitude limit"]]
+
+    def test_the_minimum_does_not_stop_a_park(self, monkeypatch):
+        """The park position of many mounts is level."""
+        climber = _Climber(monkeypatch, 40.0, -3.3)
+        climber.mount.altitude_limit = Mock(return_value=10.0)
+        assert climber.move_until_stop() is None
+
+    def test_a_fast_arrow_near_the_maximum_does_not_start(self, monkeypatch):
+        climber = _Climber(monkeypatch, 67.0, 3.3)
+        climber.held_arrow()
+        climber.mount.start_motion.assert_not_called()
+        assert _warnings(climber.mount) == [["WARNING", "Altitude limit"]]
+
+    def test_a_slow_arrow_near_the_maximum_starts(self, monkeypatch):
+        climber = _Climber(monkeypatch, 69.0, 0.1)
+        climber.held_arrow()
+        climber.mount.start_motion.assert_called_once()
+        assert 69.8 < (climber.move_until_stop() or 0.0) < 69.9
+
+    def test_a_fast_arrow_down_near_the_maximum_runs(self, monkeypatch):
+        climber = _Climber(monkeypatch, 69.0, 3.3)
+        climber.held_arrow(north=-1.0)
+        climber.mount.start_motion.assert_called_once()
+        assert climber.move_until_stop() is None
+
+    @pytest.mark.parametrize("altaz", [True, False])
+    def test_a_goto_to_just_below_the_maximum_ends_there(self, monkeypatch, altaz):
+        climber = _Climber(monkeypatch, 40.0, 3.3, altaz)
+        climber.goto(69.9)
+        assert climber.move_until_stop() is None
+        assert climber.alt == 69.9
+
+    def test_a_goto_with_a_path_above_the_maximum_stops_before_it(self, monkeypatch):
+        climber = _Climber(monkeypatch, 40.0, 3.3, altaz=False)
+        climber.goto(80.0)
+        assert 63.0 < (climber.move_until_stop() or 0.0) < 70.0
+
+    def test_a_park_stops_before_the_maximum(self, monkeypatch):
+        climber = _Climber(monkeypatch, 40.0, 3.3)
+        assert 63.0 < (climber.move_until_stop() or 0.0) < 70.0
 
 
 class TestAltitudeLimit:

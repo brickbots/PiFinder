@@ -1398,8 +1398,13 @@ msgstr "Unbekannte Baudrate"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/settings.py:335
-msgid "Unknown altitude limit"
-msgstr "Unbekannte Höhengrenze"
+msgid "Min altitude must be below max altitude"
+msgstr "Min. Höhe muss unter max. Höhe liegen"
+
+# AI-TRANSLATED (claude): needs human review
+#, python-brace-format
+msgid "An altitude limit is a whole number from {low} to {high}"
+msgstr "Eine Höhengrenze ist eine ganze Zahl von {low} bis {high}"
 
 #: PiFinder/ui/align.py:52
 msgid "Align Timeout"
@@ -6349,16 +6354,20 @@ msgstr "WLAN-Adresse (Host:Port, leer für den Treiber-Standard)"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:118
-msgid "Minimum altitude"
-msgstr "Minimale Höhe"
+msgid "Minimum altitude in degrees (empty: Off)"
+msgstr "Minimale Höhe in Grad (leer: Aus)"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Maximum altitude"
-msgstr "Maximale Höhe"
+msgid "Maximum altitude in degrees (empty: Off)"
+msgstr "Maximale Höhe in Grad (leer: Aus)"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount when the telescope goes above it, also when the mount tracks an object."
-msgstr "PiFinder lehnt ein Goto über der maximalen Höhe ab. Es stoppt die Montierung, wenn das Teleskop darüber geht, auch beim Nachführen eines Objekts."
+msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount at this altitude, also when the mount tracks an object."
+msgstr "PiFinder lehnt ein Goto über der maximalen Höhe ab. Es stoppt die Montierung bei dieser Höhe, auch beim Nachführen eines Objekts."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A fast move stops some degrees before an altitude limit."
+msgstr "Eine schnelle Bewegung stoppt einige Grad vor einer Höhengrenze."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123

@@ -1434,8 +1434,13 @@ msgstr "未知的波特率"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/settings.py:335
-msgid "Unknown altitude limit"
-msgstr "未知的高度限制"
+msgid "Min altitude must be below max altitude"
+msgstr "最低高度必须低于最高高度"
+
+# AI-TRANSLATED (claude): needs human review
+#, python-brace-format
+msgid "An altitude limit is a whole number from {low} to {high}"
+msgstr "高度限制是 {low} 到 {high} 的整数"
 
 #: PiFinder/ui/align.py:52
 msgid "Align Timeout"
@@ -6488,16 +6493,20 @@ msgstr "WiFi 地址（主机:端口，留空则使用驱动默认值）"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:118
-msgid "Minimum altitude"
-msgstr "最低高度"
+msgid "Minimum altitude in degrees (empty: Off)"
+msgstr "最低高度（度，留空：关闭）"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "Maximum altitude"
-msgstr "最高高度"
+msgid "Maximum altitude in degrees (empty: Off)"
+msgstr "最高高度（度，留空：关闭）"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount when the telescope goes above it, also when the mount tracks an object."
-msgstr "PiFinder 拒绝高于最高高度的 GoTo。当望远镜超过该高度时，它会停止赤道仪，跟踪天体时也是如此。"
+msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount at this altitude, also when the mount tracks an object."
+msgstr "PiFinder 拒绝高于最高高度的 GoTo。它会在该高度停止赤道仪，跟踪天体时也是如此。"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A fast move stops some degrees before an altitude limit."
+msgstr "快速移动会在高度限制前几度处停止。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
