@@ -1,6 +1,11 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.05";
+    # Only for the data packs (ADR 0040). The store path of a pack depends on
+    # the nixpkgs that builds it, and devices download the pack by that path.
+    # The fixed commit keeps the path equal to the one in the pack cache when
+    # nixpkgs changes. A new commit here needs an "Upload data packs" run.
+    nixpkgs-packs.url = "github:NixOS/nixpkgs/c56a87d8e41ce69bd2af57eb35dcc117a9dfca33";
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -23,7 +28,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixos-hardware, pyproject-nix, uv2nix, pyproject-build-systems, ... }: let
+  outputs = { self, nixpkgs, nixpkgs-packs, nixos-hardware, pyproject-nix, uv2nix, pyproject-build-systems, ... }: let
     # Flake inputs the python-env module needs, passed via specialArgs.
     pythonInputs = { inherit nixos-hardware pyproject-nix uv2nix pyproject-build-systems; };
     # The release version that the SD images record in current-build.json.
@@ -341,6 +346,8 @@
     };
     # Custom u-boot variants
     pkgsAarch64 = import nixpkgs { system = "aarch64-linux"; };
+    # Builds the data packs, and nothing else.
+    pkgsPacks = import nixpkgs-packs { system = "aarch64-linux"; };
     # SD boot: straight to mmc extlinux, with the boot counter (ADR 0038).
     ubootSD = import ./nixos/pkgs/uboot-sd.nix { pkgs = pkgsAarch64; };
     # Netboot: PCI + DHCP + PXE
@@ -525,7 +532,7 @@
         (builtins.readDir ./nixos/pkgs/packs);
     in lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix ".json" file)
       (import ./nixos/pkgs/data-pack.nix {
-        pkgs = pkgsAarch64;
+        pkgs = pkgsPacks;
         manifestFile = ./nixos/pkgs/packs + "/${file}";
       })) packFiles;
 

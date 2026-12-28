@@ -16,6 +16,8 @@ PiFinder has large data sets. The catalog images are 4.0 GB, and a Gaia deep cha
 
 **A pack is a small store path that joins its shards** into one folder tree, with symlinks to the files. CI builds the shards and the pack, and uploads them to the pack cache.
 
+**The packs have their own fixed nixpkgs**, the flake input `nixpkgs-packs`. The store path of a pack depends on the nixpkgs that builds it. With the fixed commit, a NixOS update does not change the path, so the pack in the cache stays valid. The system does not use this input.
+
 ## The pack cache
 
 **The pack cache is a public S3 bucket**, `pifinder-packs` in `us-west-1`, in the same AWS account as the chunk store of Attic. It is a plain Nix binary cache, signed with its own key `pifinder-packs-1`.
