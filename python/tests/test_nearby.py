@@ -3,10 +3,9 @@ Unit tests for ``ClosestObjectsFinder`` -- both the radius (angular-distance)
 query the chart uses to find catalog objects inside the current field, and the
 k-NN ``get_closest_objects`` behind the object-list "Nearby" sort.
 
-The BallTree is built from ``[dec_rad, ra_rad]`` rows with the haversine
-metric, because sklearn's haversine reads dimension 0 as latitude. Objects that
-share a meridian are the one case where the axis order cannot be observed
-(the metric degenerates to ``|dec1 - dec2|``), so every ordering assertion here
+The k-d tree has the objects as points on the unit sphere. Objects that
+share a meridian are the one case where a mix-up of RA and Dec cannot be
+observed (the separation is ``|dec1 - dec2|``), so every ordering assertion here
 places objects at *different* RAs and checks against an independently computed
 great-circle separation. High-declination cases are included: that is where a
 swapped axis order goes most badly wrong. See ADR 0030.
@@ -43,7 +42,7 @@ class TestGetObjectsWithinRadius:
 
     def test_empty_object_set_returns_empty(self):
         finder = ClosestObjectsFinder()
-        finder.calculate_objects_balltree([])
+        finder.index_objects([])
         assert finder.get_objects_within_radius(10.0, 20.0, 5.0) == []
 
     def test_returns_only_objects_within_radius(self):
@@ -51,7 +50,7 @@ class TestGetObjectsWithinRadius:
         center = _obj(1, 0.0, 0.0)
         near = _obj(2, 0.0, 2.0)  # 2 deg away
         far = _obj(3, 0.0, 20.0)  # 20 deg away
-        finder.calculate_objects_balltree([center, near, far])
+        finder.index_objects([center, near, far])
 
         result = finder.get_objects_within_radius(0.0, 0.0, 5.0)
         assert {o.object_id for o in result} == {1, 2}
@@ -60,7 +59,7 @@ class TestGetObjectsWithinRadius:
         finder = ClosestObjectsFinder()
         center = _obj(1, 0.0, 0.0)
         five_north = _obj(2, 0.0, 5.0)  # exactly 5 deg away
-        finder.calculate_objects_balltree([center, five_north])
+        finder.index_objects([center, five_north])
 
         # radius just under 5 deg excludes it, just over includes it
         assert {
@@ -76,7 +75,7 @@ class TestGetObjectsWithinRadius:
         finder = ClosestObjectsFinder()
         ngc = _obj(1, 0.0, 0.0, catalog_code="NGC")
         messier = _obj(1, 0.0, 0.0, catalog_code="M")
-        finder.calculate_objects_balltree([ngc, messier])
+        finder.index_objects([ngc, messier])
 
         result = finder.get_objects_within_radius(0.0, 0.0, 1.0)
         assert len(result) == 1
@@ -90,7 +89,7 @@ class TestGetObjectsWithinRadius:
         pointing = (0.0, 80.0)
         close_in_ra = _obj(1, 10.0, 80.0)
         far_in_dec = _obj(2, 0.0, 70.0)
-        finder.calculate_objects_balltree([close_in_ra, far_in_dec])
+        finder.index_objects([close_in_ra, far_in_dec])
 
         assert _separation(*pointing, 10.0, 80.0) < 2.0
         assert _separation(*pointing, 0.0, 70.0) == pytest.approx(10.0)
@@ -113,7 +112,7 @@ class TestGetClosestObjects:
             _obj(3, 90.0, 60.0),  # ~41.4 deg
             _obj(4, 180.0, 62.0),  # 58.0 deg
         ]
-        finder.calculate_objects_balltree(objects)
+        finder.index_objects(objects)
 
         expected = [
             o.object_id
@@ -127,14 +126,14 @@ class TestGetClosestObjects:
     def test_n_caps_the_result(self):
         finder = ClosestObjectsFinder()
         objects = [_obj(i, i * 3.0, 30.0) for i in range(1, 11)]
-        finder.calculate_objects_balltree(objects)
+        finder.index_objects(objects)
 
         result = finder.get_closest_objects(3.0, 30.0, n=3)
         assert [o.object_id for o in result] == [1, 2, 3]
 
     def test_n_larger_than_catalog_is_clamped(self):
         finder = ClosestObjectsFinder()
-        finder.calculate_objects_balltree([_obj(1, 0.0, 0.0), _obj(2, 5.0, 5.0)])
+        finder.index_objects([_obj(1, 0.0, 0.0), _obj(2, 5.0, 5.0)])
 
         assert len(finder.get_closest_objects(0.0, 0.0, n=100)) == 2
 

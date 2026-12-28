@@ -90,7 +90,7 @@ run_pos_server = lazy_import.lazy_function("PiFinder.pos_server", "run_server")
 UI_PRELOAD_MODULES = [
     "quaternion",
     "pandas",
-    "sklearn.neighbors",
+    "scipy.spatial",
     "pydeepskylog",
     "scipy.ndimage",
     "scipy.optimize",
