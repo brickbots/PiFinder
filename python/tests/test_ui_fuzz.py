@@ -12,7 +12,9 @@ Run from python/ (catalog paths are relative to it):
 import gettext
 import logging
 import queue
+import threading
 import time
+import weakref
 
 import pytest
 
@@ -37,6 +39,7 @@ from tools.ui_fuzz.harness import (
     UIHarness,
     _AlignQueue,
     _CameraQueue,
+    _join_short_threads,
 )
 
 # Findings that the campaign may report until their bug is fixed. Each one
@@ -536,6 +539,20 @@ def test_harness_reports_a_blank_screen(harness, monkeypatch):
     result = harness.run(["UP"], warm=False)
     assert result.failure is not None
     assert result.failure.kind == "blank-screen"
+
+
+@pytest.mark.unit
+def test_the_wait_includes_a_thread_that_did_not_start_yet(monkeypatch):
+    """threading.enumerate() lists a thread before it runs, and join() then
+    raises an error."""
+    done = threading.Event()
+    late = threading.Thread(target=done.set, daemon=True)
+    monkeypatch.setattr(threading, "enumerate", lambda: [late])
+    starter = threading.Timer(0.05, late.start)
+    starter.start()
+    _join_short_threads(weakref.WeakSet())
+    assert done.is_set()
+    starter.join()
 
 
 @pytest.mark.integration

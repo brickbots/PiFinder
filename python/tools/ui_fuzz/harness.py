@@ -429,6 +429,18 @@ class _AlignQueue(queue.Queue):
             self._responses.put(AlignedResult(y_target=pixel, x_target=pixel))
 
 
+def _join_thread(thread: threading.Thread, deadline: float) -> None:
+    """Waits until the thread ends, or until the time.monotonic() ``deadline``.
+    threading.enumerate() also lists a thread that did not start yet. join()
+    raises a RuntimeError for it, so wait for its start first."""
+    while time.monotonic() < deadline:
+        try:
+            thread.join(max(0.0, deadline - time.monotonic()))
+            return
+        except RuntimeError:
+            time.sleep(0.001)
+
+
 def _join_short_threads(known: "weakref.WeakSet[threading.Thread]") -> None:
     """Waits for the short threads that screens started: all threads that are
     not in ``known``, but no timer with an interval above SHORT_TIMER. Such a
@@ -442,7 +454,7 @@ def _join_short_threads(known: "weakref.WeakSet[threading.Thread]") -> None:
             continue
         if isinstance(thread, threading.Timer) and thread.interval > SHORT_TIMER:
             continue
-        thread.join(max(0.0, deadline - time.monotonic()))
+        _join_thread(thread, deadline)
 
 
 class UIHarness:
