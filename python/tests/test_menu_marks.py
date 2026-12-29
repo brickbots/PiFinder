@@ -1,14 +1,18 @@
 """The marks at the right of the menu lines."""
 
 import builtins
+import gettext
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
+from PIL import Image, ImageDraw
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder.displays import get_display
 from PiFinder.ui import menu_marks, menu_structure
+from PiFinder.ui.fonts import Fonts
 from PiFinder.ui.menu_marks import MAX_CHARS, SHORT_VALUES, Kind, Mark, mark_of
 from PiFinder.ui.text_menu import UITextMenu
 
@@ -171,6 +175,68 @@ def test_the_mark_does_not_cover_the_name(hardware, monkeypatch):
     assert menu._font_beside("Lens", row, menu_marks.SELECT) is display.fonts.large
     font = menu._font_beside("Constellation", row, menu_marks.SELECT)
     assert menu._fits("Constellation", font, menu_marks.SELECT)
+
+
+def _possible_values(item) -> set:
+    """The values that the mark of a setting can show."""
+    if "off_value" in item:
+        return {"Off", f"90{item['unit']}"}
+    if item.get("select") == "multi":
+        return {"All", "12"}
+    names = {str(child["name"]) for child in item["items"]}
+    if names == {"On", "Off"}:
+        return set()
+    shown = {SHORT_VALUES.get(name, name) for name in names}
+    return {text for text in shown if len(text) <= MAX_CHARS}
+
+
+@pytest.mark.parametrize("hardware", ["headless", "headless_176", "headless_320"])
+@pytest.mark.parametrize("lang", ["en", "de", "es", "fr", "zh"])
+def test_the_mark_is_the_same_with_and_without_the_focus(hardware, lang, monkeypatch):
+    if lang == "en":
+        monkeypatch.setattr(builtins, "_", lambda text: text, raising=False)
+    else:
+        locale = str(Path(__file__).parent.parent / "locale")
+        translation = gettext.translation("messages", locale, [lang])
+        monkeypatch.setattr(builtins, "_", translation.gettext, raising=False)
+    display = get_display(hardware)
+    menu = UITextMenu.__new__(UITextMenu)
+    menu.display_class, menu.colors = display, display.colors
+    menu.fonts = Fonts(
+        display.base_font_size,
+        display.bold_font_size,
+        display.small_font_size,
+        display.large_font_size,
+        display.huge_font_size,
+        display.resX,
+        lang=lang,
+    )
+    monkeypatch.setattr(display, "fonts", menu.fonts)
+    menu.screen = Image.new("RGB", (display.resX, display.resY))
+    menu.draw = ImageDraw.Draw(menu.screen)
+    menu._selected_values = []
+    menu.screen_update = lambda: None
+    drawn = []
+    menu._draw_mark = lambda mark, middle, brightness: drawn.append(mark)
+
+    lines = {
+        (str(item["name"]), value)
+        for item in _all_items(menu_structure.pifinder_menu)
+        if ("config_option" in item or "value_callback" in item)
+        and ("items" in item or "off_value" in item)
+        and not item.get("group")
+        for value in _possible_values(item)
+    }
+    assert len(lines) > 60
+    for name, value in sorted(lines):
+        # Two lines without a mark, to move the focus away from the setting.
+        menu.item_definition = {"items": [{"name": name}]}
+        menu._menu_items = [name, "", " "]
+        menu._mark = lambda item: item and Mark(Kind.VALUE, value)
+        drawn.clear()
+        for menu._current_item_index in range(3):
+            menu.update()
+        assert len(drawn) == 3 and len(set(drawn)) == 1, (name, drawn)
 
 
 def test_a_slow_value_is_read_once_per_opening():
