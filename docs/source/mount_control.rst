@@ -608,7 +608,8 @@ Point model
    near the ones that had a plate solve, and the total number of places can change.
    An open part of about 60° of azimuth can be enough.  After three places in a row
    without a plate solve, the search ends.  At the
-   end the PiFinder shows **PiFinder model** and **Ready**.  With fewer than four good points, or
+   end the PiFinder shows **PiFinder model** and the state of the model: **Ready**, or
+   **Learning** with **Do more gotos**.  With fewer than four good points, or
    when the points do not agree, it shows **Failed** and keeps the last
    model.  With **Try an open place**, start again with the telescope at a more open
    part of the sky.

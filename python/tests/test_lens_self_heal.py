@@ -12,26 +12,18 @@ See docs/adr/0029-fov-gate-width-follows-lens-confidence.md.
 
 import pytest
 
+from PiFinder import config
 from PiFinder.integrator import LENS_IDENTIFY_CONSECUTIVE, LensSelfHeal
 from PiFinder.optics import build_optical_train
 from PiFinder.types.positioning import Pointing, SolveDiagnostics, SuccessfulSolve
 
 
 class FakeConfig:
-    """Just enough Config to see what self-heal does, and in what order.
-
-    ``load_config`` is recorded because the integrator's dict was loaded at
-    process start: reloading first keeps its view current with what the menu
-    has changed since boot. (The write itself only touches ``camera_lens``;
-    see ``Config._persist``.)
-    """
+    """The options, and each write in ``calls``."""
 
     def __init__(self, options=None):
         self.options = dict(options or {})
         self.calls = []
-
-    def load_config(self):
-        self.calls.append("load_config")
 
     def set_option(self, option, value):
         self.calls.append(("set_option", option, value))
@@ -140,18 +132,18 @@ class TestSelfHealWrites:
         # Every solve alternates, so no lens ever reaches a run of three.
         assert "camera_lens" not in cfg.options
 
-    def test_reloads_config_before_writing(self):
-        """Ordering, not just the fact of a reload.
-
-        The reload refreshes the dict this process loaded at start-up; done
-        after the set_option it would be pointless.
-        """
-        cfg, state = FakeConfig(), FakeSharedState()
-        healer = LensSelfHeal(cfg, state)
+    def test_a_setting_from_the_menu_stays_after_the_write(self, tmp_path, monkeypatch):
+        """The menu and the integrator are two processes with a Config each."""
+        monkeypatch.setattr(config.utils, "data_dir", tmp_path)
+        integrator_cfg, menu_cfg = config.Config(), config.Config()
+        healer = LensSelfHeal(integrator_cfg, FakeSharedState())
+        menu_cfg.set_option("sleep_timeout", "5m")
 
         _feed(healer, TWELVE_MM_ON_IMX462, LENS_IDENTIFY_CONSECUTIVE)
 
-        assert cfg.calls == ["load_config", ("set_option", "camera_lens", "12mm")]
+        for cfg in (integrator_cfg, menu_cfg):
+            assert cfg.get_option("sleep_timeout") == "5m"
+            assert cfg.get_option("camera_lens") == "12mm"
 
     def test_publishes_to_shared_state_so_the_solver_sees_it(self):
         # The config write alone would not take effect until a restart; the
@@ -189,7 +181,7 @@ class TestSelfHealWrites:
         _feed(healer, TWELVE_MM_ON_IMX462, LENS_IDENTIFY_CONSECUTIVE * 4)
 
         assert state.published == ["12mm"]
-        assert cfg.calls.count("load_config") == 1
+        assert cfg.calls == [("set_option", "camera_lens", "12mm")]
 
 
 @pytest.mark.unit

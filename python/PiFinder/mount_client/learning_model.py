@@ -211,7 +211,7 @@ class ModelLearner:
         not fit waits for the next point at another place. With the same error
         there, the mount moved, and the model learns from both. With another
         error, the first one goes."""
-        if self.points < _KNOWN_POINTS or self.stale(now) or not self._can_learn(point):
+        if self.points < _KNOWN_POINTS or self.stale(now) or not self.can_learn(point):
             return False
         waiting = self._waiting
         off, distance = self._off(point, self._cov_at(now))
@@ -237,7 +237,8 @@ class ModelLearner:
         return difference < max(_SAME_DEG, _SAME_PART * size)
 
     @staticmethod
-    def _can_learn(point: Point) -> bool:
+    def can_learn(point: Point) -> bool:
+        """False for a bad number and for a point near a pole of the axes."""
         values = (point.a, point.b, point.mount_a, point.mount_b)
         return (
             all(math.isfinite(v) for v in values) and abs(point.b) <= 90.0 - _POLE_DEG
@@ -334,7 +335,7 @@ class ModelLearner:
         """Learn from a point at the unix time ``now``. False when it is at
         the place of the last point and tells nothing new, or near a pole of
         the axes."""
-        if not self._can_learn(point):
+        if not self.can_learn(point):
             return False
         if self.stale(now):
             self._new_night(point)

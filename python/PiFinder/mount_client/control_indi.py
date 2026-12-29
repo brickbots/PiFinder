@@ -1422,7 +1422,7 @@ class MountControlIndi(MountControlBase):
         self.state = MountControlPhases.MOUNT_TRACKING
         self._build_result = BUILD_DONE if ready else BUILD_FAILED
         if ready:
-            self.notify(_("Model ready"))
+            self.notify(_("Model built"))
         else:
             self.warn(_("Model failed"))
 
