@@ -28,6 +28,9 @@ SAME_STAR_ARCSEC = 30.0
 TETRA3RS_MATCH_MAX_ERROR = 0.003
 # How far the telescope can move from the last solve while the hint still counts.
 HINT_UNCERTAINTY_DEG = 0.3
+# The field of view and the distortion are fitted to at least this many stars. A
+# hint can solve with 3 stars, which are too few to measure a lens.
+MIN_LENS_FIT_STARS = 6
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,9 @@ class Tetra3rsSolver:
     With a hint, tetra3rs looks for the catalog stars near the last solve. This
     solves frames with only 3 to 6 stars. The normal search follows when the
     hint gives no solve, so an old or wrong hint does no harm.
+
+    tetra3rs uses a lens distortion but does not measure it. Each solve
+    therefore ends with the fit of Cedar-Solve (see ``_fit_lens``).
     """
 
     def __init__(self, cedar) -> None:
@@ -122,6 +128,7 @@ class Tetra3rsSolver:
         target_pixel=None,
         target_sky_coord=None,
         use_hint: bool = False,
+        distortion: Optional[float] = None,
         **_cedar_only: Any,
     ) -> Dict[str, Any]:
         """Solve ``(y, x)`` centroids; see ``Tetra3.solve_from_centroids``."""
@@ -133,17 +140,36 @@ class Tetra3rsSolver:
 
         # tetra3rs counts (x, y) from the image centre.
         centre_y, centre_x = size[0] / 2, size[1] / 2
+        points = centroids[:, ::-1] - (centre_x, centre_y)
         result, solve_time, hinted = self._solve(
-            centroids[:, ::-1] - (centre_x, centre_y),
+            points,
             size,
             use_hint,
             fov_estimate_deg=fov_estimate,
             fov_max_error_deg=fov_max_error,
+            camera_model=_camera_model(fov_estimate, distortion, size),
             match_radius=match_radius,
             solve_timeout_ms=solve_timeout,
         )
         if result is None:
             return {"RA": None, "FOV": None, "T_solve": solve_time}
+
+        fov, rmse = result.fov_deg, result.rmse_arcsec
+        distortion = distortion or 0.0
+        if result.num_matches >= MIN_LENS_FIT_STARS:
+            pairs = [
+                (int(index), star.ra_deg, star.dec_deg)
+                for index, star_id in zip(
+                    result.matched_centroids, result.matched_catalog_ids
+                )
+                if (star := self._db.get_star_by_id(int(star_id))) is not None
+            ]
+            indexes, ra_deg, dec_deg = zip(*pairs)
+            fov, distortion, rmse = _fit_lens(
+                points[list(indexes)] / centre_x,
+                _unit_vectors(np.array(ra_deg), np.array(dec_deg))
+                @ np.asarray(result.rotation_matrix_icrs_to_camera).T,
+            )
 
         # Cedar's roll is the position angle of image up; tetra3rs states it
         # for +Y, which is down.
@@ -151,9 +177,9 @@ class Tetra3rsSolver:
             "RA": result.ra_deg,
             "Dec": result.dec_deg,
             "Roll": (180 - result.roll_deg) % 360,
-            "FOV": result.fov_deg,
-            "distortion": 0.0,
-            "RMSE": result.rmse_arcsec,
+            "FOV": fov,
+            "distortion": distortion,
+            "RMSE": rmse,
             "Matches": result.num_matches,
             "Prob": result.probability,
             "T_solve": solve_time,
@@ -242,4 +268,48 @@ def _unit_vectors(ra_deg: np.ndarray, dec_deg: np.ndarray) -> np.ndarray:
     ra, dec = np.radians(ra_deg), np.radians(dec_deg)
     return np.stack(
         [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], axis=1
+    )
+
+
+def _camera_model(fov: float, distortion: Optional[float], size: Tuple[int, int]):
+    """The tetra3rs camera with the FOV and distortion of Cedar, or None when
+    there is no distortion.
+
+    Cedar's distortion is the part of the radius that the lens adds at half the
+    image width, and its FOV is that of the distorted image.
+    """
+    if not distortion:
+        return None
+    half_width = size[1] / 2
+    return tetra3rs.CameraModel(
+        half_width / np.tan(np.radians(fov / 2)) * (1 - distortion),
+        size[1],
+        size[0],
+        distortion=tetra3rs.RadialDistortion(k1=distortion / half_width**2),
+    )
+
+
+def _fit_lens(points: np.ndarray, stars: np.ndarray) -> Tuple[float, float, float]:
+    """The FOV (degrees), the distortion and the RMSE (arcsec) of one solve.
+
+    The same least squares fit as Cedar-Solve. ``points`` are the matched
+    centroids from the image centre, in units of half the image width.
+    ``stars`` are the unit vectors of their catalog stars in the camera frame,
+    with z along the optical axis.
+    """
+    radius = np.hypot(points[:, 0], points[:, 1])
+    tangent = np.hypot(stars[:, 0], stars[:, 1]) / stars[:, 2]
+    (focal, distortion), *_ = np.linalg.lstsq(
+        np.stack([tangent, radius**3], axis=1), radius, rcond=None
+    )
+    focal /= 1 - distortion
+
+    straight = points * ((1 - distortion * radius**2) / (1 - distortion))[:, None]
+    seen = np.column_stack([straight / focal, np.ones(len(points))])
+    seen /= np.linalg.norm(seen, axis=1, keepdims=True)
+    errors = 2 * np.arcsin(np.linalg.norm(seen - stars, axis=1) / 2)
+    return (
+        float(np.degrees(2 * np.arctan(1 / focal))),
+        float(distortion),
+        float(np.degrees(np.sqrt(np.mean(errors**2))) * 3600),
     )

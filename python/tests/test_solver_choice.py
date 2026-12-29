@@ -96,6 +96,79 @@ def test_tetra3rs_gives_the_result_of_cedar(cedar, rust, name, gate):
     assert same >= 0.9 * len(shared)
 
 
+def _distorted_frame(rust, fov, distortion, size):
+    """Centroids of the 30 brightest catalog stars of one field, through a lens.
+    The field centre is Dec 60, RA 25 and the sky north is image up."""
+    ra0, dec0 = np.radians((25.0, 60.0))
+    east = np.array([-np.sin(ra0), np.cos(ra0), 0])
+    axis = np.array(
+        [np.cos(dec0) * np.cos(ra0), np.cos(dec0) * np.sin(ra0), np.sin(dec0)]
+    )
+    stars = [rust._db.get_star(i) for i in range(rust._db.num_stars)]
+    ra, dec = np.radians([(s.ra_deg, s.dec_deg) for s in stars]).T
+    sky = np.stack([np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], 1)
+    depth = sky @ axis
+    ahead = depth > 0.9
+    sky, depth = sky[ahead], depth[ahead]
+    magnitude = np.array([s.magnitude for s in stars])[ahead]
+    # Image right is west, image down is south.
+    straight = np.stack([-(sky @ east), -(sky @ np.cross(axis, east))], 1)
+    straight /= depth[:, None] * np.tan(np.radians(fov / 2))
+    radius = np.hypot(*straight.T)
+    # Cedar's lens: straight = seen * (1 - k * seen**2) / (1 - k).
+    seen = radius.copy()
+    for _ in range(50):
+        seen = radius * (1 - distortion) / (1 - distortion * seen**2)
+    height, width = size
+    yx = (straight * (seen / radius)[:, None] * width / 2)[:, ::-1]
+    yx += (height / 2, width / 2)
+    inside = np.all((yx > 0) & (yx < size), axis=1) & (radius < 2)
+    return yx[inside][np.argsort(magnitude[inside])][:30]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("distortion", [-0.012, 0.008])
+@pytest.mark.parametrize("size", [(512, 512), (512, 900)])
+def test_a_solve_measures_the_lens_as_cedar_does(cedar, rust, distortion, size):
+    stars = _distorted_frame(rust, 10.5, distortion, size)
+    first = rust.solve_from_centroids(stars, size, **GATE)
+    theirs = cedar.solve_from_centroids(stars, size, match_max_error=0.005, **GATE)
+    assert first["distortion"] == pytest.approx(theirs["distortion"], abs=0.002)
+    assert first["distortion"] == pytest.approx(distortion, abs=0.002)
+    assert first["FOV"] == pytest.approx(10.5, abs=0.01)
+
+    # The next solve starts with the measured lens.
+    second = rust.solve_from_centroids(
+        stars,
+        size,
+        fov_estimate=first["FOV"],
+        fov_max_error=0.5,
+        distortion=first["distortion"],
+        target_pixel=(size[0] / 2, size[1] / 2),
+    )
+    assert second["distortion"] == pytest.approx(distortion, abs=0.0005)
+    assert second["FOV"] == pytest.approx(10.5, abs=0.002)
+    assert second["RMSE"] < 2
+    assert _separation((second["RA"], second["Dec"]), (25, 60)) < 0.001
+    assert _separation((second["RA_target"], second["Dec_target"]), (25, 60)) < 0.001
+
+
+@pytest.mark.unit
+def test_the_measured_lens_moves_a_target_near_the_corner(rust):
+    """The sky position of a pixel includes the lens."""
+    stars = _distorted_frame(rust, 10.5, -0.012, SIZE)
+    lens = {"fov_estimate": 10.5, "fov_max_error": 0.5, "distortion": -0.012}
+    first = rust.solve_from_centroids(stars, SIZE, **lens)
+    corner, (ra, dec, _) = max(
+        zip(first["matched_centroids"], first["matched_stars"]),
+        key=lambda match: np.hypot(match[0][0] - 256, match[0][1] - 256),
+    )
+    solution = rust.solve_from_centroids(stars, SIZE, target_pixel=corner, **lens)
+    target = (solution["RA_target"], solution["Dec_target"])
+    # Without the lens, the position is wrong by more than 100 arcsec.
+    assert _separation(target, (ra, dec)) * 3600 < 30
+
+
 @pytest.mark.unit
 def test_a_failed_tetra3rs_solve_has_no_position(rust):
     stars = np.random.default_rng(1).uniform(5, 507, (12, 2))
@@ -153,6 +226,18 @@ def test_the_last_solve_solves_a_frame_with_few_stars(rust, few_stars):
         < 0.05
     )
     assert solution["Roll"] == pytest.approx(first["Roll"], abs=0.5)
+
+
+@pytest.mark.unit
+def test_a_solve_with_few_stars_keeps_the_lens(rust, few_stars):
+    _, few, first = few_stars
+    lens = {"fov_estimate": first["FOV"], "distortion": first["distortion"]}
+    solution = rust.solve_from_centroids(
+        few, SIZE, use_hint=True, fov_max_error=0.5, **lens
+    )
+    assert solution["Hinted"] is True
+    assert solution["distortion"] == first["distortion"]
+    assert solution["FOV"] == pytest.approx(first["FOV"], rel=0.005)
 
 
 @pytest.mark.unit
