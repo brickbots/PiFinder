@@ -222,17 +222,8 @@ class UITextMenu(ListWrap):
             # figure out line text
             item_text = str(self._menu_items[i])
 
-            # Check if this item has a name_suffix_callback for dynamic display
             item_def = self.get_item(item_text)
-            suffix = ""
-            if item_def and item_def.get("name_suffix_callback"):
-                try:
-                    suffix = item_def["name_suffix_callback"](self)
-                except Exception:
-                    suffix = ""
-
-            # I18N: translate item for display, add suffix
-            text = _(item_text) + suffix
+            text = self._line_text(i)
             mark = self._mark(item_def)
             if mark == menu_marks.NOT_USED:
                 row = replace(row, brightness=row.brightness // 2)
@@ -260,8 +251,26 @@ class UITextMenu(ListWrap):
                     self.colors.get(row.brightness),
                 )
 
-        self.draw_end_hint(self._current_item_index)
+        self.draw_end_hint(
+            self._current_item_index,
+            self.get_nr_of_menu_items(),
+            layout,
+            self._line_text,
+        )
         return self.screen_update()
+
+    def _line_text(self, index: int) -> str:
+        """The translated text of a line, with its suffix."""
+        item_text = str(self._menu_items[index])
+        # Check if this item has a name_suffix_callback for dynamic display
+        item_def = self.get_item(item_text)
+        suffix = ""
+        if item_def and item_def.get("name_suffix_callback"):
+            try:
+                suffix = item_def["name_suffix_callback"](self)
+            except Exception:
+                suffix = ""
+        return _(item_text) + suffix
 
     def _draw_item_text(self, pos, text: str, row, is_focus: bool) -> None:
         """Draw one item's text on its carousel row.

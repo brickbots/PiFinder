@@ -715,6 +715,16 @@ class UIObjectList(UITextMenu):
         else:
             self.refresh_object_list()
 
+    def _second_text(self, obj: CompositeObject, pointing) -> str:
+        """The text beside the name of an object, for the display mode."""
+        if self.current_mode == DisplayModes.LOCATE:
+            return self.create_locate_text(obj, pointing)
+        if self.current_mode == DisplayModes.NAME:
+            return self.create_name_text(obj)
+        if self.current_mode == DisplayModes.INFO:
+            return self.create_info_text(obj)
+        return ""
+
     def update(self, force: bool = False) -> None:
         self.clear_screen()
 
@@ -838,13 +848,7 @@ class UIObjectList(UITextMenu):
                 is_focus = line_number == half
 
                 item_name = self.create_shortname_text(_menu_item)
-                item_text = ""
-                if self.current_mode == DisplayModes.LOCATE:
-                    item_text = self.create_locate_text(_menu_item, pointing)
-                elif self.current_mode == DisplayModes.NAME:
-                    item_text = self.create_name_text(_menu_item)
-                elif self.current_mode == DisplayModes.INFO:
-                    item_text = self.create_info_text(_menu_item)
+                item_text = self._second_text(_menu_item, pointing)
 
                 # figure out line position / color / font
                 line_font, line_color, line_pos = self.get_line_font_color_pos(
@@ -915,6 +919,17 @@ class UIObjectList(UITextMenu):
 
             line_number += 1
 
+        def preview_text(index: int) -> str:
+            obj = self._menu_items_sorted[index]
+            name = self.create_shortname_text(obj)
+            return f"{name} {self._second_text(obj, pointing)}"
+
+        self.draw_end_hint(
+            self._current_item_index,
+            len(self._menu_items_sorted),
+            layout,
+            preview_text,
+        )
         if self.jump_input_display:
             self.message(
                 str(self.jump_to_number),
@@ -922,7 +937,6 @@ class UIObjectList(UITextMenu):
                 [30, 10, 93, 40],
             )
         self._draw_scrollbar()
-        self.draw_end_hint(self._current_item_index)
 
         self.screen_update()
 
