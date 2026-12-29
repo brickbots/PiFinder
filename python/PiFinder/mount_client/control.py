@@ -1898,7 +1898,7 @@ class MountControlBase:
         self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE
         self.state = MountControlPhases.MOUNT_TRACKING
-        self.notify(_("Model ready"))
+        self.notify(_("Model built"))
 
     def sync_setting_changed(self) -> None:
         """Apply a new sync setting at once. The pointing offset goes back

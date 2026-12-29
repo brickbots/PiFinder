@@ -183,7 +183,7 @@ def test_the_first_goto_after_a_build_is_close():
     mount = FakeMount()
     _build(mount)
     assert mount.state == PHASES.MOUNT_TRACKING
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert "Model point 3/6" in _messages(mount)
     for place in places:
         assert _first_goto_error(mount, *place) < 0.05
@@ -286,7 +286,7 @@ def test_a_german_mount(start):
     hour_angle = mount._mount_frame().from_radec(mount.current_ra, 0.0)[0]
     mount.side = 1 if hour_angle >= 0 else -1
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     for place in ((80.0, 40.0), (140.0, 30.0), (250.0, 45.0)):
         assert _first_goto_error(mount, *place) < 0.1
 
@@ -295,7 +295,7 @@ def test_a_point_without_a_solve_gets_a_higher_try():
     mount = FakeMount()
     mount.clouds = lambda az, alt: alt < 45.0 and 210.0 < az < 250.0
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert mount._known_model().points == 7
     assert len(mount.gotos) == 7
 
@@ -310,7 +310,7 @@ def test_trees_around_a_part_of_the_sky(half_width):
     mount = FakeMount()
     mount.clouds = lambda az, alt: abs(pm.wrap180(az - 200.0)) > half_width
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert mount._known_model().points >= pm.MIN_POINTS
     for place in ((200.0, 55.0), (180.0, 40.0), (20.0, 50.0)):
         assert _first_goto_error(mount, *place) < 0.1
@@ -320,7 +320,7 @@ def test_trees_all_around_leave_only_the_high_sky():
     mount = FakeMount(start=(200.0, 65.0))
     mount.clouds = lambda az, alt: alt < 60.0
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert _first_goto_error(mount, 90.0, 62.0) < 0.1
 
 
@@ -369,7 +369,7 @@ def test_clouds_that_go_away():
     mount = FakeMount()
     mount.clouds = lambda az, alt: 1 <= len(mount.gotos) <= 5
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert _first_goto_error(mount, 100.0, 50.0) < 0.1
 
 
@@ -383,7 +383,7 @@ def test_one_wrong_solve_does_not_change_the_model():
 
     mount.latest_solve = wrong
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     mount.latest_solve = solve
     assert _first_goto_error(mount, 100.0, 50.0) < 0.1
 
@@ -592,7 +592,7 @@ def test_the_solves_show_an_equatorial_mount():
 def test_a_build_shows_the_mount_type():
     mount = FakeMount(mount_type="EQ_FORK")
     _build(mount)
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert mount.measured_kind() == pm.ALTAZ
     for place in PLACES:
         assert _first_goto_error(mount, *place) < 0.05
