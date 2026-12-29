@@ -24,7 +24,7 @@ logger = logging.getLogger("main")
 UI_PRELOAD_MODULES = [
     "quaternion",
     "pandas",
-    "sklearn.neighbors",
+    "scipy.spatial",
     "pydeepskylog",
     "scipy.ndimage",
     "scipy.optimize",
