@@ -70,6 +70,7 @@
       ./nixos/services.nix
       ./nixos/indi.nix
       ./nixos/telemetry.nix
+      ./nixos/stop-log.nix
       ./nixos/python-env.nix
       ./nixos/migration.nix
       ./nixos/packs.nix
@@ -581,6 +582,9 @@
     # VM test of the camera switch scripts with fake systems.
     checks.x86_64-linux.camera-switch =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;
+    # VM test of the record that each shutdown and restart writes.
+    checks.x86_64-linux.stop-log =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/stop-log/test.nix;
     # VM test of the diagnostics record that each failure path writes.
     checks.x86_64-linux.diagnostics =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/diagnostics/test.nix;

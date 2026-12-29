@@ -18,6 +18,7 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | [migration-init](migration-init/) | `migration-init` | The Pi OS initramfs script that converts a card: each fault before the conversion starts Pi OS again, and a power loss at each later step continues to a correct card. |
 | [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random`, `migration-wifi-sources` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
 | [packs](packs/) | `packs` | Data packs: download, adoption of kept files, update and delete. |
+| [stop-log](stop-log/) | `stop-log` | Each shutdown and restart writes a record with its request and the journal. |
 | [space-guard](space-guard/) | `space-guard` | The space guard frees space on a full card and keeps the paths in use. |
 
 ## End-to-end scripts
