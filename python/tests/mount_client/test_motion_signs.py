@@ -74,6 +74,34 @@ def test_the_move_goes_close_to_the_sky_direction(az, alt):
         assert math.degrees(math.acos(min(1.0, cos_angle))) < 35.0
 
 
+PARTS = (0.5, 0.25, 0.125)
+
+
+def _direction_error(az, alt, north, east, parts) -> float:
+    """The angle on the sky between a request and its move, in degrees."""
+    ra, dec = FRAME.to_radec(az, alt)
+    cos_dec = math.cos(math.radians(dec))
+    end = (ra + east * STEP / cos_dec, dec + north * STEP)
+    d_alt, d_az = axis_directions(FRAME, (ra, dec), end, parts)
+    ra1, dec1 = FRAME.to_radec(az + d_az * STEP, alt + d_alt * STEP)
+    moved = (dec1 - dec, (ra1 - ra) * cos_dec)
+    cos_angle = (moved[0] * north + moved[1] * east) / math.hypot(*moved)
+    return math.degrees(math.acos(min(1.0, cos_angle)))
+
+
+@pytest.mark.parametrize("alt", [10.0, 40.0, 65.0])
+def test_a_slower_axis_makes_the_direction_better(alt):
+    requests = [
+        (az, alt, math.cos(math.radians(angle)), math.sin(math.radians(angle)))
+        for az in range(0, 360, 30)
+        for angle in range(0, 360, 15)
+    ]
+    one_rate = max(_direction_error(*request, ()) for request in requests)
+    two_rates = max(_direction_error(*request, PARTS) for request in requests)
+    assert one_rate > 20.0
+    assert two_rates < 11.0
+
+
 def test_no_direction_without_a_distance():
     assert axis_directions(FRAME, (10.0, 20.0), (10.0, 20.0)) == (0, 0)
 
@@ -110,10 +138,16 @@ class SwitchClient:
         self.signs.update(EAST=az_sign, WEST=-az_sign)
         self.on: dict[str, str] = {}
         self.starts = 0
+        self.driver = ""
+        self.rate = 1.0
+        self.axis_rate: dict[str, float] = {}
 
     def set_switch(self, device, name, element, on=True):
+        if name == "TELESCOPE_SLEW_RATE":
+            self.rate = float(element.removesuffix("x"))
         if name.startswith("TELESCOPE_MOTION"):
             self.on[name] = element.removeprefix("MOTION_")
+            self.axis_rate[name] = self.rate
             self.starts += 1
         return True
 
@@ -125,6 +159,8 @@ class SwitchClient:
         return Mock() if name.startswith("TELESCOPE_MOTION") else None
 
     def get_value(self, device, name, element):
+        if (name, element) == ("DRIVER_INFO", "DRIVER_EXEC"):
+            return self.driver
         return (name, element) == ("TELESCOPE_MOUNT_TYPE", "ALTAZ") or None
 
     def axis_rates(self) -> tuple[float, float]:
@@ -267,3 +303,58 @@ def test_a_held_arrow_makes_one_step_without_a_location(monkeypatch):
     assert rig.client.starts == 0
     rig.mount.move_mount_offset.assert_called_once()
     assert rig.mount._motion_started is None
+
+
+RATES = ["1x", "2x", "4x", "8x", "16x", "32x", "64x", "128x", "600x", "800x"]
+
+
+def _slow_axis_rig(monkeypatch, driver, confirmed=True) -> Rig:
+    """The telescope points south-west: north is up and to the right."""
+    rig = Rig(monkeypatch)
+    rig.client.driver = driver
+    rig.mount.available_slew_rates = list(RATES)
+    if confirmed:
+        rig.mount.motion_signs.alt.set(1.0)
+        rig.mount.motion_signs.az.set(-1.0)
+    frame = rig.mount._mount_frame()
+    rig._report(*frame.to_radec(215.0, 35.0))
+    return rig
+
+
+# The rate 0.67 selects "64x".
+HOLD_NORTH = {**NORTH, "rate": 6 / 9}
+
+
+def test_one_axis_of_a_held_arrow_turns_slower(monkeypatch):
+    rig = _slow_axis_rig(monkeypatch, "indi_skywatcherAltAzMount")
+    rig.send(HOLD_NORTH)
+    assert rig.client.on == {
+        "TELESCOPE_MOTION_NS": "NORTH",
+        "TELESCOPE_MOTION_WE": "WEST",
+    }
+    alt_rate = rig.client.axis_rate["TELESCOPE_MOTION_NS"]
+    az_rate = rig.client.axis_rate["TELESCOPE_MOTION_WE"]
+    assert max(alt_rate, az_rate) == 64.0
+    assert min(alt_rate, az_rate) in (8.0, 16.0, 32.0)
+    # The driver keeps the rate of the move.
+    assert rig.client.rate == 64.0
+    # The slower axis is not a wrong direction.
+    rig.run(5)
+    assert rig.client.starts == 2
+
+
+@pytest.mark.parametrize(
+    "driver, confirmed",
+    [("indi_lx200_OnStep", True), ("indi_skywatcherAltAzMount", False)],
+)
+def test_both_axes_have_one_rate(monkeypatch, driver, confirmed):
+    """With another driver, and until the directions of both axes are known."""
+    rig = _slow_axis_rig(monkeypatch, driver, confirmed)
+    rig.send(HOLD_NORTH)
+    assert set(rig.client.axis_rate.values()) == {64.0}
+
+
+def test_the_slowest_rate_has_no_slower_axis(monkeypatch):
+    rig = _slow_axis_rig(monkeypatch, "indi_skywatcherAltAzMount")
+    rig.send({**NORTH, "rate": 0.0})
+    assert set(rig.client.axis_rate.values()) == {1.0}
