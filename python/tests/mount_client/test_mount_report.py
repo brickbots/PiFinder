@@ -449,6 +449,7 @@ def _point_model(info=None, choice=MODEL_PIFINDER, build=None):
     "state, text",
     [
         (MODEL_NONE, "Not built"),
+        (MODEL_READY, "Ready"),
         (MODEL_LEARNING, "Learning"),
         (MODEL_NO_LOCATION, "No location"),
         (MODEL_UNSUPPORTED, "Mount has none"),

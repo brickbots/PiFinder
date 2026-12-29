@@ -141,7 +141,7 @@ def test_the_build_syncs_one_time_at_each_place():
     mount = _mount()
     _build(mount)
     assert mount.client.log == ["sync", "home", "start 6"] + ["goto", "sync"] * 6
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
     assert mount.state == PHASES.MOUNT_TRACKING
 
 
@@ -160,7 +160,7 @@ def test_the_firmware_sets_the_most_points():
     mount = _mount(OnStepClient(max_points=4))
     _build(mount)
     assert "start 4" in mount.client.log
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
 
 
 def test_the_mount_stores_the_model_later():
@@ -181,7 +181,7 @@ def test_a_missing_place_gets_a_second_sync_at_the_last_one():
     _build(mount)
     assert mount.client.log.count("sync") == 1 + 6
     assert mount.client.progress["6"] == "7"
-    assert _messages(mount)[-1] == "Model ready"
+    assert _messages(mount)[-1] == "Model built"
 
 
 def _only_the_first_place(mount) -> None:

@@ -8195,8 +8195,13 @@ msgstr "Modelo fallido"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:1231
-msgid "Model ready"
-msgstr "Modelo listo"
+msgid "Model built"
+msgstr "Modelo creado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py
+msgid "Do more gotos"
+msgstr "Haz más gotos"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:2048
