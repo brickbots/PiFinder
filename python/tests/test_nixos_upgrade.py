@@ -16,13 +16,16 @@ STORE = "/nix/store/abc123-nixos-system-pifinder"
 # The real functions, for their own tests; every other test gets no-ops so
 # that no test calls systemctl or btrfs on the host.
 _REAL_SNAPSHOT_USER_DATA = nixos_upgrade.snapshot_user_data
-_REAL_STOP_BACKGROUND_WORK = nixos_upgrade.stop_background_work
+_REAL_STOP_BTRFS_TIDY = nixos_upgrade.stop_btrfs_tidy
 
 
 @pytest.fixture(autouse=True)
 def _no_host_btrfs(monkeypatch, tmp_path):
     monkeypatch.setattr(nixos_upgrade, "snapshot_user_data", lambda _store: None)
-    monkeypatch.setattr(nixos_upgrade, "stop_background_work", lambda: None)
+    monkeypatch.setattr(nixos_upgrade, "stop_btrfs_tidy", lambda: None)
+    # The store of the computer that runs the tests can be large.
+    monkeypatch.setattr(nixos_upgrade, "STORE_LINKS", Path("/no-store-links"))
+    monkeypatch.setattr(nixos_upgrade, "stop_pack_service", lambda: None)
     # No test reads the free space of the host or writes to /var/lib.
     monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
     monkeypatch.setattr(
@@ -470,7 +473,7 @@ def test_run_upgrade_success_writes_rebooting_and_persists(tmp_path, monkeypatch
     )
     monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
     monkeypatch.setattr(nixos_upgrade, "activate_system", lambda _store, _camera: None)
-    monkeypatch.setattr(nixos_upgrade, "request_cleanup", lambda _store: None)
+    monkeypatch.setattr(nixos_upgrade, "cleanup_old_generations", lambda: None)
     monkeypatch.setattr(
         nixos_upgrade,
         "command",
@@ -502,7 +505,7 @@ def test_run_upgrade_reboot_failure_writes_failed(tmp_path, monkeypatch):
     monkeypatch.setattr(nixos_upgrade, "load_selection", dict)
     monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
     monkeypatch.setattr(nixos_upgrade, "activate_system", lambda _store, _camera: None)
-    monkeypatch.setattr(nixos_upgrade, "request_cleanup", lambda _store: None)
+    monkeypatch.setattr(nixos_upgrade, "cleanup_old_generations", lambda: None)
 
     def fail_reboot(_args, **_kwargs):
         raise RuntimeError("reboot failed")
@@ -561,7 +564,7 @@ def test_run_upgrade_reports_a_failed_build(reporting_upgrade):
 @pytest.mark.unit
 def test_run_upgrade_reports_a_full_disk(reporting_upgrade, monkeypatch):
     monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 0)
-    monkeypatch.setattr(nixos_upgrade, "collect_garbage", lambda: None)
+    monkeypatch.setattr(nixos_upgrade, "collect_garbage", lambda _phase: None)
 
     assert reporting_upgrade() == 1
 
@@ -605,7 +608,7 @@ def test_run_upgrade_keeps_the_record_for_the_boot_check(
     monkeypatch.setattr(nixos_upgrade, "CURRENT_BUILD_FILE", tmp_path / "current")
     monkeypatch.setattr(nixos_upgrade, "check_root_mountable", lambda _system: None)
     monkeypatch.setattr(nixos_upgrade, "activate_system", lambda _store, _camera: None)
-    monkeypatch.setattr(nixos_upgrade, "request_cleanup", lambda _store: None)
+    monkeypatch.setattr(nixos_upgrade, "cleanup_old_generations", lambda: None)
     monkeypatch.setattr(nixos_upgrade, "command", lambda _args, **_kw: None)
 
     assert reporting_upgrade() == 0
@@ -921,19 +924,18 @@ def test_snapshot_failure_never_raises(monkeypatch, tmp_path):
 
     monkeypatch.setattr(nixos_upgrade, "command", missing)
     assert _REAL_SNAPSHOT_USER_DATA(STORE, tmp_path / "d", tmp_path / "s") is None
-    _REAL_STOP_BACKGROUND_WORK()
+    _REAL_STOP_BTRFS_TIDY()
 
 
 @pytest.mark.unit
-def test_stop_background_work_stops_each_unit(monkeypatch):
+def test_stop_btrfs_tidy_stops_the_unit(monkeypatch):
     calls = []
     monkeypatch.setattr(
         nixos_upgrade, "command", lambda args, **_kw: calls.append(args)
     )
-    _REAL_STOP_BACKGROUND_WORK()
+    _REAL_STOP_BTRFS_TIDY()
     assert calls == [
-        ["systemctl", "stop", "--no-ask-password", f"pifinder-{name}.service"]
-        for name in ("btrfs-tidy", "packs", "generation-cleanup")
+        ["systemctl", "stop", "--no-ask-password", "pifinder-btrfs-tidy.service"]
     ]
 
 
@@ -944,7 +946,7 @@ def test_run_upgrade_snapshots_before_activation(tmp_path, monkeypatch):
     _capture_status(monkeypatch)
     order: list[str] = []
     monkeypatch.setattr(
-        nixos_upgrade, "stop_background_work", lambda: order.append("stop")
+        nixos_upgrade, "stop_btrfs_tidy", lambda: order.append("stop-tidy")
     )
     monkeypatch.setattr(
         nixos_upgrade,
@@ -962,12 +964,12 @@ def test_run_upgrade_snapshots_before_activation(tmp_path, monkeypatch):
         lambda _store, _camera: order.append("activate"),
     )
     monkeypatch.setattr(nixos_upgrade, "persist_current_build", lambda *_a: None)
-    monkeypatch.setattr(nixos_upgrade, "request_cleanup", lambda _store: None)
+    monkeypatch.setattr(nixos_upgrade, "cleanup_old_generations", lambda: None)
     monkeypatch.setattr(nixos_upgrade, "command", lambda *a, **kw: None)
 
     nixos_upgrade.run_upgrade(ref_file, "imx462")
 
-    assert order == ["stop", "snapshot", "activate"]
+    assert order == ["stop-tidy", "snapshot", "activate"]
 
 
 @pytest.mark.unit
@@ -1235,75 +1237,76 @@ def test_boot_counter_in_recovery_names_the_confirmed_generation(monkeypatch):
 
 
 @pytest.mark.unit
-def test_the_upgrade_asks_for_a_cleanup_but_not_in_recovery_mode(tmp_path, monkeypatch):
-    marker = tmp_path / "cleanup-pending"
-    monkeypatch.setattr(
-        nixos_upgrade.generations, "recovery_mode_active", lambda: False
-    )
-    nixos_upgrade.request_cleanup(STORE, marker)
-    assert marker.read_text().strip() == STORE
-    monkeypatch.setattr(nixos_upgrade.generations, "recovery_mode_active", lambda: True)
-    nixos_upgrade.request_cleanup(STORE, marker)
-    assert not marker.exists()
-    # A card that cannot be written does not stop the upgrade.
-    monkeypatch.setattr(
-        nixos_upgrade.generations, "recovery_mode_active", lambda: False
-    )
-    nixos_upgrade.request_cleanup(STORE, tmp_path / "no-folder" / "marker")
-
-
-@pytest.fixture
-def cleanup(tmp_path, monkeypatch):
-    """Runs the cleanup with a new system that has one camera specialisation.
-    Returns (the commands, True when the request stays)."""
-    new, camera, old = (tmp_path / name for name in ("new", "camera", "old"))
-    for system in (new, camera, old):
-        system.mkdir()
-    (new / "specialisation").mkdir()
-    (new / "specialisation" / "imx477").symlink_to(camera)
-    marker = tmp_path / "cleanup-pending"
-    ledger = tmp_path / "ledger"
-    link = tmp_path / "current-system"
+def test_recovery_mode_keeps_the_old_generations(monkeypatch):
     calls = []
+    statuses = _capture_status(monkeypatch)
+    monkeypatch.setattr(
+        nixos_upgrade, "command", lambda args, **_kw: calls.append(args)
+    )
+    monkeypatch.setattr(nixos_upgrade.generations, "recovery_mode_active", lambda: True)
+    nixos_upgrade.cleanup_old_generations()
+    assert calls == []
+    monkeypatch.setattr(
+        nixos_upgrade.generations, "recovery_mode_active", lambda: False
+    )
+    nixos_upgrade.cleanup_old_generations()
+    assert calls[0][:2] == ["nix-env", "--delete-generations"]
+    assert calls[1:] == [["nix-store", "--gc"]]
+    assert set(statuses) == {"cleaning"}
 
-    def command(args, **_kw):
-        calls.append(args[0])
-        return subprocess.CompletedProcess(args, 0, "", "")
+
+@pytest.mark.unit
+def test_collect_garbage_reports_how_far_it_is(monkeypatch):
+    monkeypatch.setattr(nixos_upgrade, "_folder_marks", lambda _f: [10, 500, 510, 900])
+    positions = iter([None, 0, 10, 505, 505, 2**63 - 1, None])
+    monkeypatch.setattr(
+        nixos_upgrade, "_read_position", lambda _pid, _folder: next(positions)
+    )
+    statuses = _capture_status(monkeypatch)
+
+    def command(_args, poll, **_kw):
+        for _ in range(7):
+            poll(1)
 
     monkeypatch.setattr(nixos_upgrade, "command", command)
-
-    def run(running, confirmed, request=True):
-        if request:
-            marker.write_text(f"{new}\n")
-        ledger.write_text("".join(f"{tmp_path / name}\n" for name in confirmed))
-        link.symlink_to(tmp_path / running)
-        nixos_upgrade.cleanup_old_generations(marker, link, ledger)
-        return calls, marker.exists()
-
-    return run
+    nixos_upgrade.collect_garbage("cleaning")
+    assert statuses == ["cleaning", "cleaning 1/4", "cleaning 2/4", "cleaning 4/4"]
 
 
 @pytest.mark.unit
-@pytest.mark.parametrize(
-    "running, confirmed, cleans, request_stays",
-    [
-        ("new", ["old", "new"], True, False),
-        ("camera", ["old", "camera"], True, False),
-        # The watchdog did not confirm the new system yet.
-        ("new", ["old"], False, True),
-        # The device went back to the old system.
-        ("old", ["old"], False, False),
-    ],
-)
-def test_cleanup_after_the_boot(cleanup, running, confirmed, cleans, request_stays):
-    calls, stays = cleanup(running, confirmed)
-    assert calls == (["nix-env", "nix-collect-garbage"] if cleans else [])
-    assert stays is request_stays
+def test_folder_marks_go_up_and_a_reader_is_between_them(tmp_path):
+    folder = tmp_path / "links"
+    folder.mkdir()
+    for n in range(3000):
+        (folder / f"{n:052d}").touch()
+    marks = nixos_upgrade._folder_marks(folder)
+    assert len(marks) > 1
+    assert marks == sorted(set(marks))
+    # This process reads the folder; its position is one of the marks.
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with os.scandir(fd) as entries:
+            next(entries)
+            assert nixos_upgrade._read_position(os.getpid(), folder) == marks[0]
+    finally:
+        os.close(fd)
+    assert nixos_upgrade._read_position(os.getpid(), folder) is None
+    assert nixos_upgrade._folder_marks(tmp_path / "absent") == []
 
 
 @pytest.mark.unit
-def test_no_cleanup_without_a_request(cleanup):
-    assert cleanup("new", ["new"], request=False) == ([], False)
+def test_command_with_poll_gives_the_output_and_stops_at_the_timeout():
+    pids = []
+    result = nixos_upgrade.command(
+        ["sh", "-c", "echo out; sleep 0.8; echo err >&2; exit 3"],
+        check=False,
+        timeout=30,
+        poll=pids.append,
+    )
+    assert (result.stdout, result.stderr, result.returncode) == ("out\n", "err\n", 3)
+    assert pids
+    with pytest.raises(subprocess.TimeoutExpired):
+        nixos_upgrade.command(["sleep", "30"], timeout=0, poll=pids.append)
 
 
 @pytest.mark.unit
@@ -1771,8 +1774,8 @@ def test_run_upgrade_arms_boot_counter_before_persist_and_cleanup(
     )
     monkeypatch.setattr(
         nixos_upgrade,
-        "request_cleanup",
-        lambda _store: order.append("cleanup"),
+        "cleanup_old_generations",
+        lambda: order.append("cleanup"),
     )
     monkeypatch.setattr(
         nixos_upgrade, "command", lambda args, **_kw: order.append(args[0])

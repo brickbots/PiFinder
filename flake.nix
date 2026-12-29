@@ -591,6 +591,9 @@
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
     # VM test of the full app with fake hardware. No workflow runs it.
+    checks.x86_64-linux.update-cleanup =
+      appVmTest ./nixos/tests/update-cleanup/test.nix;
+
     checks.x86_64-linux.app-smoke = appVmTest ./nixos/tests/app-smoke/test.nix;
     # VM test of the card health verdict on a real btrfs file system (ADR 0058).
     checks.x86_64-linux.card-health =
@@ -598,9 +601,6 @@
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
       appVmTest ./nixos/tests/packs/test.nix;
-    # VM test of the cleanup of old generations after an upgrade.
-    checks.x86_64-linux.generation-cleanup =
-      appVmTest ./nixos/tests/generation-cleanup/test.nix;
     # VM test of the camera switch scripts with fake systems.
     checks.x86_64-linux.camera-switch =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;

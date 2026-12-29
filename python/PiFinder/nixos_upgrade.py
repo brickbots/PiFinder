@@ -8,6 +8,7 @@ terminal status for every non-reboot exit.
 from __future__ import annotations
 
 import argparse
+import bisect
 import errno
 import json
 import logging
@@ -15,6 +16,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections import deque
@@ -68,14 +70,13 @@ BTRFS_TIDY_UNIT = "pifinder-btrfs-tidy.service"
 # Data pack downloads compete with an OS upgrade for disk space, bandwidth and
 # GC locks (ADR 0040). An upgrade stops it; it runs again after the reboot.
 PACK_SERVICE_UNIT = "pifinder-packs.service"
-# Deletes the old generations after the reboot. An upgrade stops it: the new
-# upgrade asks for its own cleanup.
-CLEANUP_UNIT = "pifinder-generation-cleanup.service"
-BACKGROUND_UNITS = (BTRFS_TIDY_UNIT, PACK_SERVICE_UNIT, CLEANUP_UNIT)
-# The upgrade writes the store path of the new system here. CLEANUP_UNIT runs
-# while this file is there.
-CLEANUP_MARKER_FILE = Path("/var/lib/pifinder/cleanup-pending")
-CURRENT_SYSTEM = Path("/run/current-system")
+
+# Time between two looks at a command that runs.
+POLL_SECONDS = 0.5
+# Nix keeps one hard link here for each different file in the store.
+STORE_LINKS = Path("/nix/store/.links")
+# The read position after the last entry of a folder, not a place in it.
+END_POSITIONS = (2**31 - 1, 2**63 - 1)
 
 RELEASE_CACHE = "https://cache.pifinder.io/pifinder-release"
 DEV_CACHE = "https://cache.pifinder.io/pifinder"
@@ -222,20 +223,44 @@ def parse_progress_event(line: str) -> ProgressEvent | None:
     return ProgressEvent(action, activity_id, activity_type, path, source=source)
 
 
+def _run_with_poll(
+    args: list[str], poll: Callable[[int], None], timeout: int | None
+) -> subprocess.CompletedProcess[str]:
+    end = None if timeout is None else time.monotonic() + timeout
+    with subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    ) as process:
+        while True:
+            try:
+                out, err = process.communicate(timeout=POLL_SECONDS)
+                return subprocess.CompletedProcess(args, process.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                if end is not None and time.monotonic() > end:
+                    process.kill()
+                    raise
+            poll(process.pid)
+
+
 def command(
     args: list[str],
     *,
     check: bool = True,
     timeout: int | None = None,
     input_text: str | None = None,
+    poll: Callable[[int], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        args,
-        input=input_text,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+    """Run a command. ``poll(pid)`` is called each POLL_SECONDS while it runs,
+    for a command that reports no progress of its own."""
+    if poll is None:
+        result = subprocess.run(
+            args,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    else:
+        result = _run_with_poll(args, poll, timeout)
     if check and result.returncode != 0:
         raise UpgradeError(
             f"{args[0]} failed rc={result.returncode}: {result.stderr.strip()}"
@@ -941,18 +966,30 @@ def snapshot_user_data(
     return str(target)
 
 
-def stop_background_work() -> None:
-    """Stop the services that use the card, the network or the locks of the
-    Nix store. Each starts again at the next boot when its work is not done."""
-    for unit in BACKGROUND_UNITS:
-        try:
-            command(
-                ["systemctl", "stop", "--no-ask-password", unit],
-                check=False,
-                timeout=120,
-            )
-        except (subprocess.TimeoutExpired, OSError) as exc:
-            logger.warning("cannot stop %s: %s", unit, exc)
+def stop_btrfs_tidy() -> None:
+    """Stop the one-time balance: it must not compete with the download and
+    the switch. The stop cancels the balance; it runs again at the next boot."""
+    try:
+        command(
+            ["systemctl", "stop", "--no-ask-password", BTRFS_TIDY_UNIT],
+            check=False,
+            timeout=120,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("cannot stop %s: %s", BTRFS_TIDY_UNIT, exc)
+
+
+def stop_pack_service() -> None:
+    """Stop any running data-pack download so it does not compete with an OS
+    upgrade for disk space, bandwidth or nix-store locks."""
+    try:
+        command(
+            ["systemctl", "stop", "--no-ask-password", PACK_SERVICE_UNIT],
+            check=False,
+            timeout=120,
+        )
+    except (subprocess.TimeoutExpired, OSError) as exc:
+        logger.warning("cannot stop %s: %s", PACK_SERVICE_UNIT, exc)
 
 
 def selected_camera(default_camera: str) -> str:
@@ -1050,11 +1087,67 @@ def free_bytes(path: Path = Path("/nix/store")) -> int:
     return st.f_bavail * st.f_frsize
 
 
-def collect_garbage() -> None:
-    """Delete the store paths that no generation uses. These are the paths
-    that a failed download left, and the paths of deleted generations."""
+def _folder_marks(folder: Path) -> list[int]:
+    """The read positions in a folder, one for each block of entries that the
+    kernel gives. The positions go up in btrfs and in ext4, but their steps
+    are not equal, so progress is a count of these marks."""
+    marks: list[int] = []
     try:
-        command(["nix-store", "--gc"], check=False, timeout=1800)
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return marks
+    try:
+        # scandir reads through a copy of fd, which has the same position.
+        with os.scandir(fd) as entries:
+            for _entry in entries:
+                position = os.lseek(fd, 0, os.SEEK_CUR)
+                if position not in END_POSITIONS and position not in marks[-1:]:
+                    marks.append(position)
+    except OSError as exc:
+        logger.warning("cannot read %s: %s", folder, exc)
+        return []
+    finally:
+        os.close(fd)
+    return marks
+
+
+def _read_position(pid: int, folder: Path, proc: Path = Path("/proc")) -> int | None:
+    """How far the process is in a folder that it reads now."""
+    try:
+        for fd in os.listdir(proc / str(pid) / "fd"):
+            if os.readlink(proc / str(pid) / "fd" / fd) == str(folder):
+                info = (proc / str(pid) / "fdinfo" / fd).read_text()
+                return int(info.split()[1])
+    except (OSError, ValueError, IndexError):
+        # The process closed the file, or it stopped.
+        pass
+    return None
+
+
+def collect_garbage(phase: str) -> None:
+    """Delete the store paths that no generation uses. These are the paths
+    that a failed download left, and the paths of deleted generations.
+
+    Nix reports no progress. It first deletes the paths, for which the status
+    is ``phase`` alone. Then it looks at each file in STORE_LINKS, which is
+    long on an SD card. For that part the status is "<phase> <done>/<total>".
+    """
+    write_status(phase)
+    marks = _folder_marks(STORE_LINKS)
+    last = 0
+
+    def report(pid: int) -> None:
+        nonlocal last
+        position = _read_position(pid, STORE_LINKS)
+        if position is None or not marks:
+            return
+        done = bisect.bisect_right(marks, position)
+        if done > last:
+            last = done
+            write_status(f"{phase} {done}/{len(marks)}")
+
+    try:
+        command(["nix-store", "--gc"], check=False, timeout=1800, poll=report)
     except (subprocess.TimeoutExpired, OSError) as exc:
         logger.warning("nix-store --gc failed: %s", exc)
 
@@ -1118,9 +1211,8 @@ def ensure_space(download_bytes: int) -> None:
     if free >= needed:
         return
     logger.warning("%d bytes free, %d needed: freeing space", free, needed)
-    write_status("freeing")
     _prune_pack_profiles(keep_rollback=True)
-    collect_garbage()
+    collect_garbage("freeing")
     free = free_bytes()
     if free >= needed:
         return
@@ -1144,7 +1236,7 @@ def ensure_space(download_bytes: int) -> None:
             except (subprocess.TimeoutExpired, OSError) as exc:
                 logger.warning("cannot delete unconfirmed generations: %s", exc)
             _prune_pack_profiles(keep_rollback=True)
-            collect_garbage()
+            collect_garbage("freeing")
             free = free_bytes()
             if free >= needed:
                 return
@@ -1157,12 +1249,12 @@ def ensure_space(download_bytes: int) -> None:
         except (subprocess.TimeoutExpired, OSError) as exc:
             logger.warning("cannot delete old generations: %s", exc)
         _prune_pack_profiles(keep_rollback=True)
-        collect_garbage()
+        collect_garbage("freeing")
         free = free_bytes()
         if free >= needed:
             return
         if _prune_pack_profiles(keep_rollback=False) > 0:
-            collect_garbage()
+            collect_garbage("freeing")
             free = free_bytes()
             if free >= needed:
                 return
@@ -1232,61 +1324,20 @@ def write_diagnostics(
         logger.warning("cannot write the diagnostics record: %s", exc_write)
 
 
-def request_cleanup(store_path: str, marker: Path = CLEANUP_MARKER_FILE) -> None:
-    """Ask for a cleanup of the old generations after the reboot.
-
-    A garbage collection reads the metadata of each file in /nix/store/.links,
-    also when there is little to delete. One took about 2 minutes on a Pi 4,
-    so the user must not wait for it before the reboot.
-
-    Recovery mode asks for none: the newest confirmed generation can be older
-    than the 3 newest, and a failed trial goes back to it (fallback_system).
-    """
-    try:
-        if generations.recovery_mode_active():
-            logger.info("recovery mode: old generations stay")
-            marker.unlink(missing_ok=True)
-            return
-        marker.write_text(store_path + "\n")
-    except OSError as exc:
-        logger.warning("cannot ask for the cleanup of old generations: %s", exc)
-
-
-def cleanup_old_generations(
-    marker: Path = CLEANUP_MARKER_FILE,
-    running: Path = CURRENT_SYSTEM,
-    ledger: Path = generations.CONFIRMED_LEDGER,
-) -> None:
-    """Keep the 3 newest generations: the running one and 2 rollback targets
-    (the Rollback channel of the Software screen). Delete the store paths that
-    no generation uses.
-
-    It runs after the boot of the system in ``marker``, when the watchdog
-    confirmed that system. A stop leaves the marker, so the next boot does the
-    cleanup again.
-    """
-    try:
-        target = marker.read_text().strip()
-    except OSError as exc:
-        logger.info("no cleanup: %s", exc)
+def cleanup_old_generations() -> None:
+    # Keep the 3 newest generations: current + 2 rollback targets (surfaced in
+    # the Software screen's Rollback channel). Recovery mode deletes none: the
+    # newest confirmed generation can be older than the 3 newest, and a failed
+    # trial goes back to it (fallback_system).
+    if generations.recovery_mode_active():
+        logger.info("recovery mode: old generations stay")
         return
-    system = os.path.realpath(running)
-    if system not in generations.bootable_systems(Path(target)):
-        # The device went back to an older system. Keep each generation; the
-        # next upgrade asks for a cleanup again.
-        logger.info("%s does not run; old generations stay", target)
-        marker.unlink(missing_ok=True)
-        return
-    if system not in generations.read_ledger(ledger):
-        logger.info("%s is not confirmed yet; cleanup at a later boot", system)
-        return
+    write_status("cleaning")
     command(
-        ["nix-env", "--delete-generations", "+3", "-p", SYSTEM_PROFILE], check=False
+        ["nix-env", "--delete-generations", "+3", "-p", SYSTEM_PROFILE],
+        check=False,
     )
-    result = command(["nix-collect-garbage"], check=False)
-    if result.returncode != 0:
-        logger.warning("nix-collect-garbage failed: %s", result.stderr.strip()[-500:])
-    marker.unlink(missing_ok=True)
+    collect_garbage("cleaning")
 
 
 def run_upgrade(ref_file: Path, default_camera: str) -> int:
@@ -1296,7 +1347,8 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
     report = upgrade_report.UpgradeReport()
     try:
         write_status("starting")
-        stop_background_work()
+        stop_btrfs_tidy()
+        stop_pack_service()
         store_path = ref_file.read_text().strip()
         if not valid_store_path(store_path):
             raise UpgradeError(f"invalid store path: {store_path!r}")
@@ -1380,7 +1432,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         activate_system(store_path, default_camera)
         arm_boot_counter(boot_target=store_path)
         persist_current_build(store_path, selection)
-        request_cleanup(store_path)
+        cleanup_old_generations()
         report.step(upgrade_report.STEP_REBOOT)
         write_status("rebooting")
         command(["systemctl", "reboot"])
@@ -1399,7 +1451,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         if is_no_space(exc):
             # Delete what the failed download left, so that the app and the
             # next boot have space.
-            collect_garbage()
+            collect_garbage("freeing")
             needed = getattr(exc, "needed", 0)
             free = free_bytes()
             status = f"nospace {needed} {free}"
@@ -1417,16 +1469,8 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ref-file", type=Path, default=UPGRADE_REF_FILE)
     parser.add_argument("--default-camera", default="imx462")
-    parser.add_argument(
-        "--cleanup",
-        action="store_true",
-        help="delete the old generations after the boot of an upgrade",
-    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     logging.basicConfig(level=logging.INFO)
-    if args.cleanup:
-        cleanup_old_generations()
-        return 0
     identify_requests()
     return run_upgrade(args.ref_file, args.default_camera)
 

@@ -247,8 +247,13 @@ def test_upgrade_progress_freeing(sys_utils, tmp_path, monkeypatch):
     status = tmp_path / "status"
     monkeypatch.setattr(sys_utils, "UPGRADE_STATUS_FILE", status)
     monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "activating")
-    status.write_text("freeing")
-    assert sys_utils.get_upgrade_progress()["phase"] == "freeing"
+    for phase in ("freeing", "cleaning"):
+        status.write_text(phase)
+        got = sys_utils.get_upgrade_progress()
+        assert (got["phase"], got["total"]) == (phase, 0)
+        status.write_text(f"{phase} 90/300")
+        got = sys_utils.get_upgrade_progress()
+        assert (got["phase"], got["total"], got["percent"]) == (phase, 300, 30)
     # A stale status of a service that stopped is a failure.
     monkeypatch.setattr(sys_utils, "_upgrade_service_state", lambda: "failed")
     assert sys_utils.get_upgrade_progress()["phase"] == "failed"

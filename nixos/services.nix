@@ -271,8 +271,8 @@ in {
   boot.loader.generic-extlinux-compatible.configurationLimit = 3;
 
   # No timer for the garbage collection, because a timer can start it during
-  # an observation. pifinder-generation-cleanup collects garbage once after
-  # each update, and the upgrade service when it needs space. pifinder-space-guard collects garbage at boot
+  # an observation. The upgrade service collects garbage after each update
+  # and when it needs space. pifinder-space-guard collects garbage at boot
   # when the card is almost full.
   nix.gc.automatic = false;
   # Disable store optimization on NFS (hard links cause issues)
@@ -616,16 +616,6 @@ in {
     # zstd applies delta patches (unused, harmless when deltaUrl is unset).
     # btrfs-progs takes the PiFinder_data snapshot before the switch.
     path = with pkgs; [ nix systemd coreutils zstd btrfs-progs set-extlinux-default pifinder-bootcount pifinder-diagnostics ];
-  };
-
-  # ---------------------------------------------------------------------------
-  # Cleanup of the old generations after an upgrade
-  # ---------------------------------------------------------------------------
-  # The upgrade writes cleanup-pending and restarts. When the watchdog has
-  # confirmed the new system, this deletes the generations before the 3 newest
-  # and the store paths that nothing uses. An upgrade stops it.
-  systemd.services.pifinder-generation-cleanup = import ./generation-cleanup.nix {
-    inherit pkgs pifinderPythonEnv recoveryFlag;
   };
 
   # ---------------------------------------------------------------------------

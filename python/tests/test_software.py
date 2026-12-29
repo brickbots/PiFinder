@@ -907,8 +907,10 @@ def test_progress_bar_spans_the_screen(display_name):
             "unit": "paths",
         },
         {"phase": "downloading", "done": 3 << 20, "total": 9 << 20, "percent": 33},
-        {"phase": "activating", "percent": 100},
+        {"phase": "activating"},
         {"phase": "freeing"},
+        {"phase": "cleaning"},
+        {"phase": "cleaning", "done": 90, "total": 300, "percent": 30},
     ],
 )
 def test_draw_upgrading_every_phase(progress):

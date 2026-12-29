@@ -2882,6 +2882,16 @@ msgid "Freeing space"
 msgstr "Liberando espacio"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "Limpiando"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "Versiones antiguas"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/software.py:1400
 #, python-brace-format
 msgid "{done}/{total} patches"
