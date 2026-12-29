@@ -65,43 +65,20 @@ class Config:
         self.load_config()
 
     def load_config(self):
-        """
-        Loads all config from disk useful if another
-        process has changed config
+        """Load the settings, the equipment and the locations from disk.
+
+        ``get_option`` follows the file by itself (_follow_file). Only the
+        ``equipment`` and ``locations`` objects need this call after a change
+        by another process.
         """
         self.config_file_path = Path(utils.data_dir, "config.json")
 
         self.default_file_path = Path(utils.pifinder_dir, "default_config.json")
-        if not os.path.exists(self.config_file_path):
-            self._config_dict = {}
-        else:
-            try:
-                with open(self.config_file_path, "r") as config_file:
-                    logger.info("Loading config from %s", self.config_file_path)
-                    loaded = json.load(config_file)
-                if isinstance(loaded, dict):
-                    self._config_dict = loaded
-                else:
-                    logger.warning(
-                        "Config file %s is not a JSON object; using defaults",
-                        self.config_file_path,
-                    )
-                    self._config_dict = {}
-            except (OSError, ValueError):
-                logger.exception(
-                    "Could not load config from %s; falling back to defaults",
-                    self.config_file_path,
-                )
-                self._config_dict = {}
-
-        # Configs written before the rev4 build variants were renamed
-        # (v4_* -> rev4_*) still hold the old values; unknown values crash
-        # ImuDeadReckoning, so normalize on every load.
-        legacy_direction = self._config_dict.get("screen_direction")
-        if legacy_direction in _LEGACY_SCREEN_DIRECTIONS:
-            self._config_dict["screen_direction"] = _LEGACY_SCREEN_DIRECTIONS[
-                legacy_direction
-            ]
+        self._file_stamp = self._read_file_stamp()
+        self._config_dict = {}
+        if self._file_stamp is not None:
+            logger.info("Loading config from %s", self.config_file_path)
+            self._use_settings(self._read_config_file() or {})
 
         # open default default_config
         with open(self.default_file_path, "r") as config_file:
@@ -203,11 +180,10 @@ class Config:
         """Write ``changes`` into config.json, leaving every other key as is.
 
         Each process (UI, camera, web server, integrator...) holds its own
-        Config, read when it started.  Writing that whole dict back would
-        revert everything other processes have saved since -- the camera
-        process saving an exposure used to wipe an alignment made in the UI
-        moments before.  So a save re-reads the file and changes only its
-        own keys.  ``remove`` drops every on-disk key it returns True for.
+        Config.  Writing that whole dict back would revert a change that
+        another process saved after the last read.  So a save re-reads the
+        file and changes only its own keys.  ``remove`` drops every on-disk
+        key it returns True for.
 
         The read-modify-write runs under an exclusive lock, so two processes
         saving at once cannot drop each other's key, and the file is
@@ -229,6 +205,45 @@ class Config:
                     del on_disk[key]
             on_disk.update(changes)
             self._write_config_file(on_disk)
+            self._use_settings(on_disk)
+            self._file_stamp = self._read_file_stamp()
+
+    def _read_file_stamp(self) -> Optional[tuple[int, int, int]]:
+        """What changes with each save of config.json, or None without a
+        file. A save replaces the file, so the inode changes too."""
+        try:
+            info = os.stat(self.config_file_path)
+        except OSError:
+            return None
+        return info.st_mtime_ns, info.st_ino, info.st_size
+
+    def _use_settings(self, on_disk: dict) -> None:
+        """Take the settings of the file.
+
+        Configs written before the rev4 build variants were renamed (v4_* ->
+        rev4_*) still hold the old values; unknown values crash
+        ImuDeadReckoning. The file keeps the old value: a save changes only
+        its own keys."""
+        legacy_direction = on_disk.get("screen_direction")
+        if legacy_direction in _LEGACY_SCREEN_DIRECTIONS:
+            on_disk["screen_direction"] = _LEGACY_SCREEN_DIRECTIONS[legacy_direction]
+        self._config_dict = on_disk
+
+    def _follow_file(self) -> None:
+        """Read the settings again after another process saved one.
+
+        This is the one place that keeps the processes in step: no process
+        needs a command to see a new setting. The settings stay as they are
+        while the file is missing or unreadable."""
+        stamp = self._read_file_stamp()
+        if stamp is None or stamp == self._file_stamp:
+            return
+        on_disk = self._read_config_file()
+        # The stamp is from before the read: a save in between shows at the
+        # next call.
+        self._file_stamp = stamp
+        if on_disk is not None:
+            self._use_settings(on_disk)
 
     def _read_config_file(self) -> Optional[dict]:
         """The settings currently on disk, or None if there are none."""
@@ -238,9 +253,12 @@ class Config:
         except FileNotFoundError:
             return None
         except (OSError, ValueError):
-            logger.exception("Could not read %s before saving", self.config_file_path)
+            logger.exception("Could not read %s", self.config_file_path)
             return None
-        return on_disk if isinstance(on_disk, dict) else None
+        if not isinstance(on_disk, dict):
+            logger.warning("%s is not a JSON object", self.config_file_path)
+            return None
+        return on_disk
 
     def _write_config_file(self, settings: dict) -> None:
         """Replace config.json with ``settings`` in one atomic step."""
@@ -298,6 +316,7 @@ class Config:
             if option == "default":
                 return self.locations.default_location
         else:
+            self._follow_file()
             if option in self._config_dict:
                 return self._config_dict[option]
             # A copy: a caller that edits a list in place must not change
