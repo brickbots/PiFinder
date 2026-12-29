@@ -9,7 +9,6 @@ dependencies = [
     "numpy-quaternion",
     "pyerfa",
     "scipy",
-    "scikit-learn",
     # HEALPix tile queries for the Gaia deep-chart catalog (star_catalog.py)
     "healpy",
     "pillow",
@@ -284,7 +283,6 @@ module = [
     'sgp4.*',
     'skyfield.*',
     'sh.*',
-    'sklearn.*',
     'PyHotKey.*',
     'grpc',
     'ceder_detect_pb2',

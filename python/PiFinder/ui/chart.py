@@ -585,7 +585,7 @@ class UIChart(UIModule):
         types, magnitude-filtered for the current FOV (unknown mags hidden),
         and capped at ``NEARBY_MARKER_CAP`` keeping the brightest.
 
-        The BallTree is (re)built only when the catalog filter's ``dirty_time``
+        The k-d tree is (re)built only when the catalog filter's ``dirty_time``
         changes (filter edits) or deferred catalogs finish loading (which marks
         the filter dirty) -- otherwise the cached tree is reused. The radius
         query runs each call. ``_cached_dso_markers`` calls it only when
@@ -604,7 +604,7 @@ class UIChart(UIModule):
         dirty_time = getattr(catalog_filter, "dirty_time", None)
         if dirty_time != self._nearby_filter_dirty_time:
             objects = self.catalogs.get_objects(only_selected=True, filtered=True)
-            self._nearby_finder.calculate_objects_balltree(objects)
+            self._nearby_finder.index_objects(objects)
             self._nearby_filter_dirty_time = dirty_time
 
         aligned = self.solution.pointing.aligned.estimate
