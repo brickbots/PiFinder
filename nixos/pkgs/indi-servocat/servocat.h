@@ -60,6 +60,7 @@ class ServoCat : public INDI::Telescope
 
         // The status shows a goto, a park or an unpark a moment after the command.
         Clock::time_point m_CommandTime;
+        Clock::time_point m_StatusTime;
         // The arrow directions that move now, 0 for none.
         char m_MovingNS {0};
         char m_MovingWE {0};

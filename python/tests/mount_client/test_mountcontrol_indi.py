@@ -1339,6 +1339,16 @@ def test_servocat_arrows_park_and_tracking(servocat) -> None:
     assert _wait(lambda: not mount.mount_parked() and _tracks(mount), 10)
 
 
+def test_servocat_gets_at_most_two_position_requests_per_second(servocat) -> None:
+    mount, fake = servocat
+    mount._send_report_period(FAST_PERIOD_MS)
+    assert _wait(lambda: _report_period(mount) == FAST_PERIOD_MS, 5)
+    fake.status_times.clear()
+    assert _wait(lambda: len(fake.status_times) >= 6, 10)
+    times = list(fake.status_times)
+    assert min(b - a for a, b in zip(times, times[1:])) > 0.45
+
+
 def test_servocat_without_its_dsc_gives_no_position(indi: int) -> None:
     """The ServoCat then sends zeros. PiFinder must not use them."""
     fake = FakeServoCat()

@@ -23,6 +23,8 @@ constexpr int REPLY_TIMEOUT_S = 4;
 constexpr std::chrono::seconds NO_DSC_REPLY_TIME {2};
 constexpr std::chrono::seconds STATUS_DELAY {2};
 constexpr int STATUS_ATTEMPTS = 2;
+// The ServoCat manual permits two position requests per second.
+constexpr std::chrono::milliseconds STATUS_PERIOD {500};
 
 // The bits of the motion byte in the status.
 constexpr unsigned char MOTION_TRACK = 1;
@@ -223,7 +225,7 @@ bool ServoCat::Handshake()
     FirmwareTP[0].setText(version);
     FirmwareTP.setState(IPS_OK);
 
-    m_CommandTime = {};
+    m_CommandTime = m_StatusTime = {};
     m_MovingNS = m_MovingWE = 0;
     m_StatusFault = m_AlignWarned = false;
     return true;
@@ -256,6 +258,11 @@ bool ServoCat::requestStatus(Status &status)
 
 bool ServoCat::ReadScopeStatus()
 {
+    // PiFinder can set a shorter polling period than the ServoCat permits.
+    if (Clock::now() - m_StatusTime < STATUS_PERIOD)
+        return !m_StatusFault;
+    m_StatusTime = Clock::now();
+
     Status status;
     if (!requestStatus(status))
     {

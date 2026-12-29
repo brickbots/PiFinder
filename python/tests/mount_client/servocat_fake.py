@@ -39,6 +39,7 @@ class FakeServoCat:
         self.target: tuple[float, float] | None = None
         self.rates = {"NS": 0.0, "WE": 0.0}
         self.commands: list[bytes] = []
+        self.status_times: list[float] = []
         # The number of the next replies to send with a wrong checksum.
         self.bad_replies = 0
         self._moved_at = time.monotonic()
@@ -126,6 +127,7 @@ class FakeServoCat:
     def _reply(self, command: bytes) -> bytes:
         self._move()
         if command == b"\x0e":
+            self.status_times.append(time.monotonic())
             return self._status()
         self.commands.append(command)
         if command == b"v":
