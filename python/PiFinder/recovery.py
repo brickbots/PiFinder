@@ -29,7 +29,7 @@ from multiprocessing import Process, Queue
 from typing import Any, Callable, Dict, List, Optional, TYPE_CHECKING
 
 import PiFinder.i18n  # noqa: F401
-from PiFinder import config, hardware_detect, lazy_import, utils
+from PiFinder import config, hardware_detect, lazy_import, stop_request, utils
 from PiFinder.battery_bq25895 import BQ25895, POLL_INTERVAL
 from PiFinder.catalogs import Catalogs
 from PiFinder.displays import DisplayBase, get_display
@@ -314,7 +314,7 @@ def run(
                 while True:
                     keycode = keyboard_queue.get(block=False)
                     if keycode == KeyboardInterface.POWER_BTN:
-                        logger.info("Power button: shutting down")
+                        stop_request.note("power button in recovery mode")
                         utils.get_sys_utils().shutdown()
                     else:
                         screens.key(keycode)

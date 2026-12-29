@@ -16,7 +16,7 @@ import pydeepskylog as pds
 import pytz
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
-from PiFinder import diag_report
+from PiFinder import diag_report, stop_request
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.report import report_sections
@@ -977,6 +977,7 @@ class Server:
             """
             Restarts the RPI system
             """
+            stop_request.note("restart from the web page")
             sys_utils.restart_system()
             return "restarting"
 

@@ -181,6 +181,11 @@ three ways to get it:
   records.  With mount control on, it also contains the journal of the mount INDI server
   since the last boot (``indiserver-journal.txt``).
 
+If the PiFinder stops or restarts by itself, use **Download Diagnostics** too.  The folder
+**stop-logs** in the download has a record of each of the last 5 shutdowns and restarts.
+**stop-1.txt** is the newest.  It shows what asked for the stop.  A loss of power leaves no
+record.
+
 In recovery mode, the second line of the screen shows the newest record as **Last fault**,
 with its time.
 

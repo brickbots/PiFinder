@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any, List, Optional, Sequence, Tuple
 
-from PiFinder import diagnostics, generations, utils
+from PiFinder import diagnostics, generations, stop_request, utils
 from PiFinder.mount_client import indi_drivers
 from PiFinder.sys_utils_base import AP_CONNECTION_NAME, WIFI_COUNTRY_FILE
 
@@ -590,9 +590,11 @@ def write_bundle(f: IO[bytes], shared_state: Any = None) -> None:
             ),
         )
         _write_logs(zipf, data_dir)
-        for record in diagnostics.records():
+        records = [("diagnostics", r.path) for r in diagnostics.records()]
+        records += [("stop-logs", path) for path in stop_request.records()]
+        for folder, path in records:
             try:
-                zipf.write(record.path, f"diagnostics/{record.path.name}")
+                zipf.write(path, f"{folder}/{path.name}")
             except OSError:
                 continue
         notice = data_dir / "upgrade_failed.json"
