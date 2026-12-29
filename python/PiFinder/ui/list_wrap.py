@@ -8,7 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 from PiFinder.ui.base import UIModule
-from PiFinder.ui.ui_utils import draw_text_cached
+from PiFinder.ui.popup import PopupBox
 
 if TYPE_CHECKING:
 
@@ -59,18 +59,15 @@ class ListWrap(UIModule):
             return _("End of list"), _("Again: to top")
         return _("Start of list"), _("Again: to end")
 
-    def draw_end_hint(self, index: int, layout) -> None:
-        """Draw the hint in the two rows next to the focus row. They have no
-        items at an end of the list."""
+    def draw_end_hint(self, index: int) -> None:
+        """Draw the hint as a popup box in the middle of the list."""
         direction = self.end_hint_direction(index)
         if not direction:
             return
-        first = layout.center_index + (1 if direction > 0 else -2)
-        for row, text in zip(layout.rows[first:], self.end_hint_lines(direction)):
-            draw_text_cached(
-                self.screen,
-                (layout.text_x, row.y),
-                text,
-                self.fonts.base.font,
-                self.colors.get(192),
-            )
+        PopupBox(*self.end_hint_lines(direction)).draw(
+            self.draw,
+            self.display_class,
+            self.fonts,
+            self.colors,
+            self.display_class.titlebar_height,
+        )
