@@ -8654,8 +8654,13 @@ msgstr "Échec du modèle"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:1231
-msgid "Model ready"
-msgstr "Modèle prêt"
+msgid "Model built"
+msgstr "Modèle créé"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/point_model.py
+msgid "Do more gotos"
+msgstr "Faites des gotos"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py:2048

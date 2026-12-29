@@ -16,6 +16,7 @@ import pytest
 import quaternion as quaternion_module
 
 from PiFinder.clock import unix_time
+from PiFinder import config
 from PiFinder import telemetry as telemetry_module
 from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.mount_client.events import MountEvents
@@ -1563,6 +1564,31 @@ class TestTelemetryManager:
                 assert cam_q.empty()
             finally:
                 mgr.stop()
+
+    def test_settings_from_the_menu_reach_the_recorder(self, tmp_path, monkeypatch):
+        """The menu and the integrator are two processes with a Config each."""
+        monkeypatch.setattr(config.utils, "data_dir", tmp_path)
+        monkeypatch.setattr("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry")
+        integrator_cfg, menu_cfg = config.Config(), config.Config()
+        cam_q = queue.Queue()
+        mgr = TelemetryManager(
+            integrator_cfg, _make_shared_state(), queue.Queue(), cam_q
+        )
+        menu_cfg.set_option("telemetry_sections", ["solve", "images"])
+        menu_cfg.set_option("telemetry_max_session_mb", 250)
+        mgr.handle_command("telemetry_record_on", None)
+        try:
+            assert mgr._recorder.max_session_bytes == 250 * 1024 * 1024
+            mgr.record_solve(_make_successful_solve())
+            assert cam_q.get_nowait().startswith("save_image:")
+
+            # The recording runs: a change in the menu applies to it.
+            menu_cfg.set_option("telemetry_sections", ["solve"])
+            mgr.handle_command("telemetry_update_sections", None)
+            mgr.record_solve(_make_successful_solve())
+            assert cam_q.empty()
+        finally:
+            mgr.stop()
 
     def test_record_solve_no_image_once_cap_reached(self, tmp_path):
         with patch("PiFinder.telemetry.TELEMETRY_DIR", tmp_path / "telemetry"):

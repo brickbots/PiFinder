@@ -107,6 +107,8 @@ from PiFinder.types.mount import (
     ROTATION_STOPPED,
     ROTATION_TURNING,
     BUILD_DONE,
+    MODEL_LEARNING,
+    MODEL_READY,
     BUILD_FAILED,
     BUILD_RUNNING,
     BUILD_STOPPED,
@@ -1804,7 +1806,7 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     )
     module._hint = lambda text: texts.append(text) or draw_hint(text)
 
-    def show(build, distance=0.0, faults=0, error=""):
+    def show(build, distance=0.0, faults=0, error="", state=MODEL_READY):
         status = MountStatus(
             "MOUNT_TRACKING",
             "",
@@ -1816,7 +1818,9 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
             error_count=faults,
             build=build,
         )
-        info = MountInfo(pointing_model=PointingModelInfo(7, 0.05, 1.0, 0.5))
+        info = MountInfo(
+            pointing_model=PointingModelInfo(7, 0.05, 1.0, 0.5), model_state=state
+        )
         UIModule.snapshot = StateSnapshot({"mount_status": status, "mount_info": info})
         texts.clear()
         module.update()
@@ -1871,8 +1875,20 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     ]
     show(ModelBuild(BUILD_FAILED, solved=6), faults=1)
     assert "Try an open place" not in texts
-    show(ModelBuild(BUILD_DONE), faults=1)
-    assert texts[:3] == ["PiFinder model", "Ready", "Error 0.05°"]
+    done = ModelBuild(BUILD_DONE, solved=6)
+    show(done, faults=1)
+    assert texts[:4] == ["PiFinder model", "Ready", "Solved: 6", "Error 0.05°"]
+    assert "Do more gotos" not in texts
+    # A good build can give a model that still learns: the page shows the same
+    # state as the mount status page.
+    show(done, faults=1, state=MODEL_LEARNING)
+    assert texts[:5] == [
+        "PiFinder model",
+        "Learning",
+        "Solved: 6",
+        "Error 0.05°",
+        "Do more gotos",
+    ]
     closed.assert_not_called()
     module.key_square()
     closed.assert_called_once()
