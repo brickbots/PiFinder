@@ -70,7 +70,7 @@ from typing import Callable, Optional, Union
 
 import numpy as np
 
-from PiFinder import calc_utils, obslist_formats, utils
+from PiFinder import calc_utils, obslist_formats, timez, utils
 
 from PiFinder.mount_client import indi_drivers
 from PiFinder.polar_alignment import attitude_mat, extract_plate_solve
@@ -615,7 +615,7 @@ class MountSource:
         settings: SkySimSettings,
         client: Optional[IndiClient],
         location: Optional[LocationFn] = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
     ):
         # The true location of the telescope. Without one, or without a
         # lock, the location of the mount counts as true.
@@ -994,7 +994,7 @@ class SkySimulator:
         settings: SkySimSettings,
         now_utc: Callable[[], Optional[datetime.datetime]],
         client: Optional[IndiClient] = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
         location: Optional[LocationFn] = None,
         name: str = "default",
     ):
@@ -1129,7 +1129,7 @@ class SkySimulator:
         if self._start is None or now - self._last_imu < IMU_PERIOD_S:
             return None
         self._last_imu = now
-        dt = self._now_utc() or datetime.datetime.now(datetime.timezone.utc)
+        dt = self._now_utc() or timez.utc_now()
         position = self.source.position(self._source_elapsed(now - self._start), dt)
         if position is None or not position[2]:
             return None
@@ -1241,7 +1241,7 @@ class SkySimulator:
         self.elapsed = elapsed
         self._apply_events(elapsed)
 
-        dt = self._now_utc() or datetime.datetime.now(datetime.timezone.utc)
+        dt = self._now_utc() or timez.utc_now()
         position = self.source.position(self._source_elapsed(elapsed), dt)
         if position is None:
             return None

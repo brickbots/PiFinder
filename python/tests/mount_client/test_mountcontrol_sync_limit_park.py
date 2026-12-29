@@ -64,17 +64,17 @@ class TestSyncAfterInit:
     def test_first_solve_after_the_init_syncs_once(self):
         mount = _mount()
         _connect(mount)
-        mount.latest_solve.return_value = (10.0, 20.0, time.time() + 1)
+        mount.latest_solve.return_value = (10.0, 20.0, time.monotonic() + 1)
         _run(mount._process_phase())
         mount.sync_mount.assert_called_once_with(10.0, 20.0)
         mount.notify.assert_called_with("Mount synced")
         # Only once: the next solve does not sync.
-        mount.latest_solve.return_value = (11.0, 21.0, time.time() + 2)
+        mount.latest_solve.return_value = (11.0, 21.0, time.monotonic() + 2)
         _run(mount._process_phase())
         mount.sync_mount.assert_called_once()
 
     def test_a_solve_from_before_the_init_does_not_sync(self):
-        mount = _mount((10.0, 20.0, time.time() - 30))
+        mount = _mount((10.0, 20.0, time.monotonic() - 30))
         _connect(mount)
         _run(mount._process_phase())
         mount.sync_mount.assert_not_called()
@@ -82,7 +82,7 @@ class TestSyncAfterInit:
     def test_no_sync_while_the_mount_moves(self):
         mount = _mount()
         _connect(mount)
-        mount.latest_solve.return_value = (10.0, 20.0, time.time() + 1)
+        mount.latest_solve.return_value = (10.0, 20.0, time.monotonic() + 1)
         mount.slew_active = Mock(return_value=True)
         _run(mount._process_phase())
         mount._motion_started = time.monotonic()
@@ -95,7 +95,7 @@ class TestSyncAfterInit:
         mount.sync_mount.assert_called_once_with(10.0, 20.0)
 
     def test_no_sync_without_an_init(self):
-        mount = _mount((10.0, 20.0, time.time() + 1))
+        mount = _mount((10.0, 20.0, time.monotonic() + 1))
         mount.state = MountControlPhases.MOUNT_TRACKING
         _run(mount._process_phase())
         mount.sync_mount.assert_not_called()
@@ -104,7 +104,7 @@ class TestSyncAfterInit:
         mount = _mount()
         _connect(mount)
         _run(mount._process_command({"type": "stop_movement"}))
-        mount.latest_solve.return_value = (10.0, 20.0, time.time() + 1)
+        mount.latest_solve.return_value = (10.0, 20.0, time.monotonic() + 1)
         _run(mount._process_phase())
         mount.sync_mount.assert_not_called()
 
@@ -112,7 +112,7 @@ class TestSyncAfterInit:
         mount = _mount()
         _connect(mount)
         mount.sync_mount.return_value = False
-        mount.latest_solve.return_value = (10.0, 20.0, time.time() + 1)
+        mount.latest_solve.return_value = (10.0, 20.0, time.monotonic() + 1)
         _run(mount._process_phase())
         _run(mount._process_phase())
         mount.sync_mount.assert_called_once()
@@ -121,7 +121,7 @@ class TestSyncAfterInit:
 
 class TestSyncBeforeGoto:
     def test_a_fresh_solve_syncs_before_the_goto(self):
-        mount = _mount((10.0, 20.0, time.time() - 1))
+        mount = _mount((10.0, 20.0, time.monotonic() - 1))
         calls = Mock()
         mount.sync_mount.side_effect = lambda *a: calls.sync(*a) or True
         mount.move_mount_to_target.side_effect = lambda *a: calls.goto(*a) or True
@@ -132,20 +132,20 @@ class TestSyncBeforeGoto:
         assert "Mount synced" not in [c.args[0] for c in mount.notify.call_args_list]
 
     def test_an_old_solve_does_not_sync(self):
-        mount = _mount((10.0, 20.0, time.time() - GOTO_SYNC_MAX_AGE_S - 1))
+        mount = _mount((10.0, 20.0, time.monotonic() - GOTO_SYNC_MAX_AGE_S - 1))
         _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 5.0}))
         mount.sync_mount.assert_not_called()
         mount.move_mount_to_target.assert_called_once_with(50.0, 5.0)
 
     def test_a_solve_from_before_the_last_move_does_not_sync(self):
-        mount = _mount((10.0, 20.0, time.time() - 2))
-        mount._last_motion = time.time() - 1
+        mount = _mount((10.0, 20.0, time.monotonic() - 2))
+        mount._last_motion = time.monotonic() - 1
         _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 5.0}))
         mount.sync_mount.assert_not_called()
         mount.move_mount_to_target.assert_called_once_with(50.0, 5.0)
 
     def test_a_failed_sync_does_not_block_the_goto(self):
-        mount = _mount((10.0, 20.0, time.time()))
+        mount = _mount((10.0, 20.0, time.monotonic()))
         mount.sync_mount.return_value = False
         _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 5.0}))
         mount.move_mount_to_target.assert_called_once_with(50.0, 5.0)
@@ -153,7 +153,7 @@ class TestSyncBeforeGoto:
         assert _warnings(mount) == []
 
     def test_no_sync_while_a_slew_runs(self):
-        mount = _mount((10.0, 20.0, time.time()))
+        mount = _mount((10.0, 20.0, time.monotonic()))
         mount.slew_active = Mock(return_value=True)
         _run(mount._process_command({"type": "goto_target", "ra": 50.0, "dec": 5.0}))
         mount.sync_mount.assert_not_called()
@@ -803,7 +803,7 @@ class TestPark:
         mount = _mount()
         _run(mount._process_command({"type": "park"}))
         mount._last_motion = 0.0
-        before = time.time()
+        before = time.monotonic()
         _run(mount._process_command({"type": "unpark"}))
         assert mount._last_motion >= before
 
@@ -840,7 +840,9 @@ class TestPark:
 
     def test_the_park_state_changes_the_status_at_once(self, monkeypatch):
         mount = _mount()
-        monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: 100.0)
+        monkeypatch.setattr(
+            "PiFinder.mount_client.control.time.monotonic", lambda: 100.0
+        )
         mount.state = MountControlPhases.MOUNT_STOPPED
         mount.publish_status()
         mount._parked = True
@@ -851,7 +853,7 @@ class TestPark:
 
 class TestSyncCommand:
     def test_a_parked_mount_gets_no_sync(self):
-        mount = _mount((10.0, 22.0, time.time()))
+        mount = _mount((10.0, 22.0, time.monotonic()))
         _run(mount._process_command({"type": "park"}))
         _run(mount._process_command({"type": "sync"}))
         mount.sync_mount.assert_not_called()

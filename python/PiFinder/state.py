@@ -179,6 +179,8 @@ class SQM:
     value: float = 20.15  # mag/arcsec² - default typical dark sky value
     source: str = "None"  # "None", "Radiometer", "Manual", legacy "Calculated"
     last_update: Optional[str] = None  # ISO timestamp of last update
+    # The time.monotonic() of the last update, for its age.
+    updated_at: Optional[float] = None
 
     def __str__(self):
         return (
@@ -188,8 +190,10 @@ class SQM:
         )
 
     def to_dict(self):
-        """Convert the SQM object to a dictionary."""
-        return asdict(self)
+        """The value for the web API, without the internal ``updated_at``."""
+        values = asdict(self)
+        del values["updated_at"]
+        return values
 
     def to_json(self):
         """Convert the SQM object to a JSON string."""
@@ -684,7 +688,7 @@ class SharedStateObj:
         if self.__datetime is None:
             return self.__datetime
         return self.__datetime + datetime.timedelta(
-            seconds=time.time() - self.__datetime_time
+            seconds=time.monotonic() - self.__datetime_time
         )
 
     def local_datetime(self):
@@ -732,7 +736,7 @@ class SharedStateObj:
             dt = dt.astimezone(pytz.utc)
 
         if force:
-            self.__datetime_time = time.time()
+            self.__datetime_time = time.monotonic()
             self.__datetime = dt
             self.__datetime_manual = True
             self.__publish_datetime()
@@ -743,7 +747,7 @@ class SharedStateObj:
             return
 
         if self.__datetime is None:
-            self.__datetime_time = time.time()
+            self.__datetime_time = time.monotonic()
             self.__datetime = dt
             self.__publish_datetime()
         else:
@@ -751,10 +755,10 @@ class SharedStateObj:
             # as some gps recievers send multiple updates that can
             # rewind and fastforward the clock
             curtime = self.__datetime + datetime.timedelta(
-                seconds=time.time() - self.__datetime_time
+                seconds=time.monotonic() - self.__datetime_time
             )
             if curtime < dt:
-                self.__datetime_time = time.time()
+                self.__datetime_time = time.monotonic()
                 self.__datetime = dt
                 self.__publish_datetime()
 

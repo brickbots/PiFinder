@@ -385,7 +385,7 @@ def _slewing_mount(target):
 
 def test_slew_end_at_target_is_target_reached():
     mount = _slewing_mount((84.0, 22.0))
-    before = time.time()
+    before = time.monotonic()
     mount._mount_current_position(84.001, 22.0, "Ok")
     assert mount.target_reached
     assert mount.console_queue.empty()

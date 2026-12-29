@@ -449,7 +449,7 @@ class CameraInterface:
                     was_sleeping = False
 
                 imu_start = shared_state.imu()
-                image_start_time = time.time()
+                image_start_time = time.monotonic()
                 if self._camera_started:
                     # Test mode is owned by shared state (persisted in config
                     # and toggled from the menu), so it stays in sync with the
@@ -483,7 +483,7 @@ class CameraInterface:
                             "L"
                         )  # Convert to grayscale to match camera output
                         time.sleep(0.2)
-                    image_end_time = time.time()
+                    image_end_time = time.monotonic()
                     # check imu to make sure we're still static
                     imu_end = shared_state.imu()
 
@@ -739,7 +739,7 @@ class CameraInterface:
                             # this timestamp, preventing it from analysing the
                             # preceding continuously captured frame.
                             capture_imu_start = shared_state.imu()
-                            capture_start = time.time()
+                            capture_start = time.monotonic()
                             captured_image = self.capture().convert("L")
                             captured_image = captured_image.rotate(solve_rotation)
                             captured_raw = None
@@ -748,7 +748,7 @@ class CameraInterface:
                                 if captured_raw is not None:
                                     captured_raw = captured_raw.copy()
                             camera_image.paste(captured_image)
-                            capture_end = time.time()
+                            capture_end = time.monotonic()
                             capture_imu_end = shared_state.imu()
                             if capture_imu_start and capture_imu_end:
                                 capture_pointing_diff = qt.get_quat_angular_diff(

@@ -19,11 +19,18 @@ import urllib.error
 import urllib.request
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates, diagnostics, generations, upgrade_report, utils
+from PiFinder import (
+    delta_updates,
+    diagnostics,
+    generations,
+    timez,
+    upgrade_report,
+    utils,
+)
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -906,7 +913,7 @@ def snapshot_user_data(
         logger.info("PiFinder_data is not a btrfs subvolume; no snapshot")
         return None
 
-    target = snapshot_dir / snapshot_name(store_path, datetime.now(timezone.utc))
+    target = snapshot_dir / snapshot_name(store_path, timez.utc_now())
     try:
         snapshot_dir.mkdir(mode=0o700, exist_ok=True)
         result = command(

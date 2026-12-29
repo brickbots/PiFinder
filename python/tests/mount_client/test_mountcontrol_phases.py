@@ -51,7 +51,7 @@ class MountControlPhasesTestable(MountControlBase):
         return (
             solution["RA_target"],
             solution["Dec_target"],
-            solution.get("solve_time", time.time()),
+            solution.get("solve_time", time.monotonic()),
         )
 
 
@@ -104,10 +104,11 @@ class TestMountControlPhases:
         )
         if phase_generator is not None:
             iterations = 0
-            start_time = time.time()
+            start_time = time.monotonic()
             try:
                 while (
-                    iterations < max_iterations and (time.time() - start_time) < timeout
+                    iterations < max_iterations
+                    and (time.monotonic() - start_time) < timeout
                 ):
                     next(phase_generator)
                     iterations += 1
@@ -286,9 +287,9 @@ class TestMountControlPhases:
         # Execute the phase with 2 retries
         phase_generator = self.mount_control._process_phase(retry_count=2, delay=0.01)
 
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
-            while time.time() - start_time < 0.5:
+            while time.monotonic() - start_time < 0.5:
                 next(phase_generator)
         except StopIteration:
             pass
@@ -370,12 +371,12 @@ class TestMountControlPhases:
         mc = self.mount_control
         mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
         mc._refine_count = 2
-        self.mock_solution["solve_time"] = time.time() - 1.0
+        self.mock_solution["solve_time"] = time.monotonic() - 1.0
 
         def send_location():
             mc.mount_site_changed(1.35)
             if solve_time_after_change:
-                self.mock_solution["solve_time"] = time.time() + 0.001
+                self.mock_solution["solve_time"] = time.monotonic() + 0.001
 
         mc.update_site = Mock(side_effect=send_location)
         self._execute_phase_generator(timeout=0.5)
@@ -391,7 +392,7 @@ class TestMountControlPhases:
         mc = self.mount_control
         mc.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
         mc._refine_count = refine_count
-        mc._refine_after = time.time() + 10.0
+        mc._refine_after = time.monotonic() + 10.0
         self._execute_phase_generator(timeout=0.5)
         mc.sync_mount.assert_not_called()
         assert mc.state == MountControlPhases.MOUNT_TRACKING
@@ -446,7 +447,7 @@ class TestMountControlPhases:
 
     def test_a_recenter_ends_the_refine_stop(self):
         self._stop_off_target()
-        self.mount_control._recenter_solve = time.time()
+        self.mount_control._recenter_solve = time.monotonic()
         self.mount_control._start_recenter()
         assert self.mount_control._refine_stop is None
 
@@ -831,7 +832,7 @@ class TestMountControlPhases:
         mc = self.mount_control
         mc.mount_parked = Mock(return_value=case == "parked")
         mc.slew_active = Mock(return_value=case == "slew")
-        before = time.time()
+        before = time.monotonic()
         calls = self._feed_drift(30.0, 1.0, ra_drift_arcsec=36.0)
         assert calls == []
         assert mc.drift_solve_times == []
@@ -846,10 +847,10 @@ class TestMountControlPhases:
         mc.drift_solve_times.append(5.0)
         mc._start_drift_window()
         assert mc._drift_used_until == 5.0
-        before = time.time()
+        before = time.monotonic()
         mc._start_drift_window(changed=True)
         assert mc._drift_used_until >= before
-        for solve_time, count in ((before - 1.0, 0), (time.time() + 1.0, 1)):
+        for solve_time, count in ((before - 1.0, 0), (time.monotonic() + 1.0, 1)):
             self.shared_state.solution.return_value = {
                 "solve_time": solve_time,
                 "RA_target": 80.0,

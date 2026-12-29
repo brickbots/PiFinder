@@ -1789,7 +1789,7 @@ class Server:
             self.gps_queue.put(msg)
             log_position(logger, logging.DEBUG, "Location from the web", msg[1])
 
-        def time_lock(time=timez.local_now()):
+        def time_lock(time):
             msg = ("time", time)
             self.gps_queue.put(msg)
             logger.debug("Time from the web: %s", time)

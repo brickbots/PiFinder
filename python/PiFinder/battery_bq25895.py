@@ -414,8 +414,8 @@ class BQ25895:
         reg02 = self.read_reg(REG02)
         self.write_reg(REG02, reg02 | CONV_START_MASK)
 
-        deadline = time.time() + CONV_TIMEOUT
-        while time.time() < deadline:
+        deadline = time.monotonic() + CONV_TIMEOUT
+        while time.monotonic() < deadline:
             if not (self.read_reg(REG02) & CONV_START_MASK):
                 return True
             time.sleep(CONV_POLL_INTERVAL)
@@ -455,7 +455,7 @@ class BQ25895:
         reg0f = self.read_reg(REG0F)
         reg11 = self.read_reg(REG11)
         reg12 = self.read_reg(REG12)
-        return decode_registers(reg0b, reg0e, reg0f, reg11, reg12, time.time())
+        return decode_registers(reg0b, reg0e, reg0f, reg11, reg12, time.monotonic())
 
 
 def battery_monitor(shared_state, console_queue, ui_queue, log_queue):

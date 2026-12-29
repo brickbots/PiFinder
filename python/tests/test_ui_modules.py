@@ -869,7 +869,7 @@ def test_object_details_mount_keys(
                 3.2,
                 0.25,
                 "SAL-33",
-                time.time(),
+                time.monotonic(),
             )
         }
     )
@@ -917,7 +917,12 @@ def test_object_details_mount_keys(
     UIModule.snapshot = StateSnapshot(
         {
             "mount_status": MountStatus(
-                "MOUNT_INIT_TELESCOPE", "Connecting", None, 0.25, "SAL-33", time.time()
+                "MOUNT_INIT_TELESCOPE",
+                "Connecting",
+                None,
+                0.25,
+                "SAL-33",
+                time.monotonic(),
             )
         }
     )
@@ -928,7 +933,7 @@ def test_object_details_mount_keys(
     UIModule.snapshot = StateSnapshot(
         {
             "mount_status": MountStatus(
-                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.monotonic()
             )
         }
     )
@@ -988,7 +993,7 @@ def test_object_details_mount_keys(
                 None,
                 0.25,
                 "SAL-33",
-                time.time(),
+                time.monotonic(),
                 parked=True,
             )
         }
@@ -1001,7 +1006,7 @@ def test_object_details_mount_keys(
     UIModule.snapshot = StateSnapshot(
         {
             "mount_status": MountStatus(
-                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.monotonic()
             )
         }
     )
@@ -1088,7 +1093,7 @@ def _next_prev_module(display, camera_image, catalogs, monkeypatch):
     UIModule.snapshot = StateSnapshot(
         {
             "mount_status": MountStatus(
-                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.time()
+                "MOUNT_TRACKING", "Tracking", None, 0.25, "SAL-33", time.monotonic()
             )
         }
     )
@@ -1402,7 +1407,7 @@ def test_object_details_long_press_seven_on_a_parked_mount(
                 None,
                 0.25,
                 "SAL-33",
-                time.time(),
+                time.monotonic(),
                 parked=True,
             )
         }
@@ -1574,7 +1579,7 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
             distance,
             0.25,
             "",
-            time.time(),
+            time.monotonic(),
             error=error,
             error_count=faults,
             build=build,
@@ -1607,7 +1612,7 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
 
     module.key_square()
     assert commands() == ["build_model"]
-    running = ModelBuild(BUILD_RUNNING, 3, 6, time.time() + 130, 2)
+    running = ModelBuild(BUILD_RUNNING, 3, 6, time.monotonic() + 130, 2)
     show(running, distance=45.0, faults=1)
     assert texts == [
         "Point 3/6",
@@ -1660,7 +1665,7 @@ def test_the_mount_status_page(display, camera_image, catalogs, monkeypatch):
         catalogs,
         item_definition=item,
     )
-    now = time.time()
+    now = time.monotonic()
     UIModule.snapshot = StateSnapshot(
         {
             "mount_status": MountStatus(
@@ -1928,7 +1933,7 @@ class _PolarRig:
     ) -> None:
         """Give the wizard a frame: the camera solve at (ra, dec), and the
         mount at mount_ra (the default is the camera RA)."""
-        now = time.time()
+        now = time.monotonic()
         status = MountStatus(
             phase,
             "",
@@ -2048,7 +2053,7 @@ def test_polar_align_waits_for_the_settle_time(polar_rig):
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=command["id"])
     # A solve from before the end of the settle time is not a capture.
     assert module.state == PAState.WAIT_SOLVE
-    assert module.capture_request_time > time.time() + 1.0
+    assert module.capture_request_time > time.monotonic() + 1.0
     assert len(module.solves) == 1
 
 
@@ -2215,12 +2220,12 @@ def test_polar_align_stops_an_unanswered_turn(polar_rig):
     assert module.state == PAState.ROTATE
 
     # The status of an older command is no answer.
-    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS + 1.0
+    module._rotation_sent = time.monotonic() - polar_align.MOUNT_ANSWER_SECS + 1.0
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
     assert module.state == PAState.ROTATE
     assert polar_rig.mount_queue.empty()
 
-    module._rotation_sent = time.time() - polar_align.MOUNT_ANSWER_SECS - 0.1
+    module._rotation_sent = time.monotonic() - polar_align.MOUNT_ANSWER_SECS - 0.1
     polar_rig.show(ra, rotation=ROTATION_DONE, rotation_id=first["id"] - 1)
     assert module.state == PAState.AIM
     assert polar_rig.sent() == {"type": "stop_movement"}
@@ -2841,9 +2846,9 @@ def test_polar_align_refusals_say_what_to_do(polar_rig):
     UIModule.snapshot = StateSnapshot(
         {
             "mount_status": MountStatus(
-                "MOUNT_TRACKING", "", None, 1.0, "Sim", time.time(), ra_deg=ra
+                "MOUNT_TRACKING", "", None, 1.0, "Sim", time.monotonic(), ra_deg=ra
             ),
-            "solution": _CameraSolve(ra, 30.0, 10.0, time.time() + 0.1),
+            "solution": _CameraSolve(ra, 30.0, 10.0, time.monotonic() + 0.1),
         }
     )
     module.key_square()

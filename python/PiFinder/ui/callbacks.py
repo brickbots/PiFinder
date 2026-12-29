@@ -537,8 +537,8 @@ def create_custom_object_from_coords(
     """
     # Generate unique sequence number for custom objects
     # Use negative numbers to distinguish from regular catalog objects
-    current_time_ms = int(time.time() * 1000)
-    unique_id = -(current_time_ms % 1000000)  # Negative ID for custom objects
+    now_ms = time.monotonic_ns() // 1_000_000
+    unique_id = -(now_ms % 1000000)  # Negative ID for custom objects
 
     # Generate automatic name and get the sequence number from it
     custom_name = generate_custom_object_name(ui_module)

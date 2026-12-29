@@ -137,7 +137,7 @@ class Rig:
 
     def __init__(self, monkeypatch, alt_sign=1.0, az_sign=-1.0, store=None):
         self.now = 1_800_000_000.0
-        monkeypatch.setattr(time, "time", lambda: self.now)
+        monkeypatch.setattr(time, "monotonic", lambda: self.now)
         shared_state = Mock(spec=SharedStateObj)
         shared_state.location.return_value = Location(
             lat=50.0, lon=4.0, altitude=0.0, lock=True
