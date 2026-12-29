@@ -275,7 +275,7 @@ class UITextMenu(ListWrap):
                     self.colors.get(row.brightness),
                 )
 
-        self.draw_end_hint(self._current_item_index, layout)
+        self.draw_end_hint(self._current_item_index)
         return self.screen_update()
 
     def _draw_item_text(self, pos, text: str, row, is_focus: bool) -> None:
