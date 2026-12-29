@@ -1096,7 +1096,13 @@ def test_status_follows_a_goto(indi: int) -> None:
 
 
 POINTING_ERROR = (1.5, -0.8)
-CLOSED_LOOP_TARGET = (80.0, 25.0)
+# Three hours before the meridian at each time of the day. At the meridian the
+# simulator can turn the mount to its other side during a refine round. It then
+# reports the old position for a moment, which looks like one more sync.
+CLOSED_LOOP_TARGET = (
+    (local_sidereal_deg(TEST_DT, TRUE_LOCATION.lon) + 45.0) % 360.0,
+    25.0,
+)
 
 
 def _closed_loop_goto(
