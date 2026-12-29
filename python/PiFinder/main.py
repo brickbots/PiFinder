@@ -40,7 +40,7 @@ import PiFinder.i18n  # noqa: F401
 from PiFinder.i18n import N_
 from PiFinder import config
 from PiFinder import utils
-from PiFinder import timez
+from PiFinder import stop_request, timez
 from PiFinder import keyboard_interface
 from PiFinder import lazy_import
 import PiFinder.sound as sound
@@ -1335,6 +1335,7 @@ def main(
                         # chokepoint above (next loop pass picks it up) so the
                         # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
                         logger.warning("Low battery: shutting down (ADC blind floor)")
+                        stop_request.note("low battery")
                         console.write("Low battery: shutting down")
                         menu_manager.message(_("Low battery\nShutting down"), 10)
                         if hardware_platform == "Pi":

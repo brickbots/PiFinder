@@ -12,7 +12,7 @@ from datetime import timezone
 import pydeepskylog as pds
 from PiFinder import utils, calc_utils, config
 from PiFinder import data_browser
-from PiFinder import diagnostics
+from PiFinder import diagnostics, stop_request
 from PiFinder import telemetry_remote
 from PiFinder import timez
 from PiFinder.api_extensions import register_api_routes, screen_png
@@ -773,6 +773,7 @@ class Server:
             """
             Restarts the RPI system
             """
+            stop_request.note("restart from the web page")
             sys_utils.restart_system()
             return "restarting"
 
@@ -1334,10 +1335,12 @@ class Server:
                         if LOG_FILE_RE.match(filename):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
-                    # The diagnostics records (ADR 0038) and the rollback
-                    # notice.
+                    # The diagnostics records (ADR 0038), the stop records and
+                    # the rollback notice.
                     for record in diagnostics.records():
                         zipf.write(record.path, f"diagnostics/{record.path.name}")
+                    for path in stop_request.records():
+                        zipf.write(path, f"stop-logs/{path.name}")
                     notice = os.path.join(log_dir, "upgrade_failed.json")
                     if os.path.isfile(notice):
                         zipf.write(notice, "upgrade_failed.json")

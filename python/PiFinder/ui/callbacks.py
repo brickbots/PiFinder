@@ -16,7 +16,7 @@ import pytz
 
 from typing import Any, Callable, TYPE_CHECKING
 from PiFinder import utils, calc_utils
-from PiFinder import timez
+from PiFinder import stop_request, timez
 from PiFinder.location_log import log_position
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
@@ -196,6 +196,7 @@ def shutdown(ui_module: UIModule) -> None:
     main-loop handler plays the cue, waits, then triggers the shutdown — with
     or without a buzzer. See ADR 0008 and the Sound handoff §6.
     """
+    stop_request.note("shutdown confirmed in the menu")
     ui_module.message(_("Shutting Down"), 10)
     ui_module.command_queues["ui_queue"].put("play_shutdown_sound")
 
@@ -213,6 +214,7 @@ def restart_system(ui_module: UIModule) -> None:
     """
     Restarts the system
     """
+    stop_request.note("restart from the menu, a camera or a WiFi change")
     ui_module.message(_("Restarting..."), 2)
     sys_utils.restart_system()
 
