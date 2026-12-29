@@ -296,7 +296,7 @@ def test_a_point_without_a_solve_gets_a_higher_try():
     mount.clouds = lambda az, alt: alt < 45.0 and 210.0 < az < 250.0
     _build(mount)
     assert _messages(mount)[-1] == "Model built"
-    assert mount._known_model().points == 7
+    assert mount._known_model().points == 6
     assert len(mount.gotos) == 7
 
 
@@ -333,7 +333,7 @@ def test_no_solves_end_the_build_early():
     assert mount._known_model() is None
     assert mount.state == PHASES.MOUNT_TRACKING
     build = mount.mount_status(time.time()).build
-    assert build == ModelBuild(BUILD_FAILED, solved=1, reason="Too few solves")
+    assert build == ModelBuild(BUILD_FAILED, solved=0, reason="Too few solves")
     # Three places of the plan and three of the search, not twelve.
     assert mount._build_point_number == 6
     assert len(mount.gotos) <= 9
@@ -362,7 +362,7 @@ def test_an_old_solve_is_not_a_point():
     mount.latest_solve = stuck
     _build(mount)
     assert _warnings(mount) == ["Model failed"]
-    assert mount._build_solved == 2
+    assert mount._build_solved == 1
 
 
 def test_clouds_that_go_away():
@@ -939,7 +939,7 @@ def test_the_status_tells_the_place_and_the_time_left():
     assert seen[0].ends_at - time.time() == pytest.approx(6 * pm.PLACE_SECS, abs=20)
     # The places so far were quick, so the time left becomes short.
     assert seen[-1].ends_at < seen[0].ends_at
-    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE, solved=7)
+    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE, solved=6)
 
 
 def test_a_stopped_build_is_not_a_failed_one():
@@ -973,7 +973,7 @@ def test_the_status_page_shows_the_model():
     shown = rows()
     assert shown["PiFinder model"]["State"] == "Ready"
     assert shown["PiFinder model"]["Last build"] == "Done"
-    assert shown["PiFinder model"]["Points"] == "7"
+    assert shown["PiFinder model"]["Points"] == "6"
     assert shown["PiFinder model"]["Tilt"] == "1.39°"
     assert float(shown["PiFinder model"]["Cone"][:-1]) == pytest.approx(0.6, abs=0.05)
     assert shown["Settings"]["Point model"] == "PiFinder"
@@ -1417,6 +1417,78 @@ def test_the_first_point_after_a_connect_gives_no_warning():
     for place in PLACES:
         _goto_and_solve(mount, *place)
     assert _warnings(mount) == []
+
+
+def _drop_at_the_first_goto(mount, angle=1.0) -> None:
+    """Until the first goto, the telescope is off in altitude by this angle: the
+    play of the gears."""
+    mount.truth = mount.truth.shifted((0.0, -angle))
+    move = mount.move_mount_to_target
+
+    def first_move(ra, dec):
+        mount.truth = mount.truth.shifted((0.0, angle))
+        mount.move_mount_to_target = move
+        return move(ra, dec)
+
+    mount.move_mount_to_target = first_move
+
+
+def _restart(mount) -> None:
+    """The mount has a new start: its zero points are other ones."""
+    mount.model_store.save(mount.model_key(), mount._learner)
+    mount._load_model()
+    _slip(mount, 40.0)
+    _drop_at_the_first_goto(mount)
+
+
+def test_the_play_before_the_first_goto_does_not_spoil_a_known_model():
+    mount = _known_mount()
+    points = _points(mount)
+    _restart(mount)
+    mount.align(*mount.true_position())
+    mount.align(*mount.true_position())
+    errors = [_goto_and_solve(mount, *place) for place in PLACES]
+    assert _warnings(mount) == []
+    assert max(errors[1:]) < 0.05
+    assert _points(mount) > points
+
+
+def test_a_slip_after_the_first_goto_still_gives_a_warning():
+    mount = _known_mount()
+    _restart(mount)
+    mount.align(*mount.true_position())
+    _goto_and_solve(mount, *PLACES[0])
+    assert _warnings(mount) == []
+    _slip(mount)
+    _goto_and_solve(mount, *PLACES[1])
+    assert len(_warnings(mount)) == 1
+
+
+def test_the_store_never_has_the_point_before_the_first_goto():
+    mount = _known_mount()
+    points = _points(mount)
+    _restart(mount)
+    mount.align(*mount.true_position())
+    # The zero point sync stores the model.
+    assert _points(mount) == points + 1
+    assert mount.model_store.load(mount.model_key()).points == points
+
+
+def test_a_build_leaves_out_the_point_before_the_first_goto():
+    mount = FakeMount()
+    _drop_at_the_first_goto(mount)
+    _build(mount)
+    assert _points(mount) == 6
+    assert mount._learner.ready()
+    for place in PLACES:
+        assert _first_goto_error(mount, *place) < 0.05
+
+
+def test_a_build_after_a_goto_uses_its_start():
+    mount = FakeMount()
+    _goto_and_solve(mount, 200.0, 45.0)
+    _build(mount)
+    assert _points(mount) == 7
 
 
 def test_the_first_goto_of_a_new_night_gives_no_warning():
