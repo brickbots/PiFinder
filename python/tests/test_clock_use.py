@@ -2,8 +2,8 @@
 
 The system clock jumps when it gets the time from the network or the GPS. A
 timer, an age or a timeout then has a wrong value, so all of them use
-time.monotonic(). This test finds each use of time.time() and permits only the
-ones below."""
+time.monotonic(). Only PiFinder/clock.py calls time.time(), in a function whose
+name says that it is not for timers."""
 
 import ast
 from collections import Counter
@@ -15,20 +15,6 @@ import PiFinder
 from PiFinder import clock
 
 SOURCE = Path(PiFinder.__file__).parent
-
-# file: (number of uses, why the use needs the time of day)
-ALLOWED = {
-    "clock.py": (1, "converts a monotonic time to unix time"),
-    "mount_client/events.py": (1, "unix time of an event in the telemetry"),
-    "panel_photometry.py": (1, "unix time in a measurement record"),
-    "sqm/noise_floor.py": (2, "unix time in the calibration records"),
-    "telemetry.py": (5, "unix time of the telemetry records"),
-    "ui/callbacks.py": (1, "number for the name of a custom object, no timer"),
-    "ui/polar_align.py": (1, "identification number of a rotation, no timer"),
-    "ui/sqm_sweep.py": (1, "compared with the time of a directory on the disk"),
-    "ui_log.py": (1, "unix time of an event in the telemetry"),
-    "upgrade_report.py": (1, "file name that sorts by time"),
-}
 
 WALL = ("time", "time_ns")
 
@@ -55,23 +41,17 @@ def wall_clock_uses(source: str) -> list[int]:
 
 
 @pytest.mark.unit
-def test_timers_use_the_monotonic_clock():
+def test_only_the_clock_module_reads_the_system_clock():
     found = {}
     for path in sorted(SOURCE.rglob("*.py")):
         lines = wall_clock_uses(path.read_text(encoding="utf-8"))
         if lines:
             found[path.relative_to(SOURCE).as_posix()] = lines
-    wrong = {
-        name: lines
-        for name, lines in found.items()
-        if len(lines) != ALLOWED.get(name, (0, ""))[0]
-    }
-    assert not wrong, (
-        f"time.time() at {wrong}: use time.monotonic() for a timer or an age. "
-        "Use PiFinder.clock.unix_time() for a time of day. Only a use that has "
-        "a good reason goes into ALLOWED."
+    assert len(found.pop("clock.py")) == 1
+    assert not found, (
+        f"time.time() at {found}: use time.monotonic() for a timer or an age, "
+        "and PiFinder.clock.unix_time_not_for_timers() for a record or a file."
     )
-    assert not ALLOWED.keys() - found.keys(), "ALLOWED has a file without a use"
 
 
 @pytest.mark.unit

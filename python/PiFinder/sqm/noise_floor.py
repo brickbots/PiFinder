@@ -9,6 +9,8 @@ calibration.
 """
 
 import numpy as np
+
+from PiFinder.clock import unix_time_not_for_timers
 from collections import deque
 from typing import Tuple, Dict, Any
 import time
@@ -223,7 +225,7 @@ class NoiseFloorEstimator:
             {
                 "bias": measured_bias,
                 "read_noise": measured_std,
-                "timestamp": time.time(),
+                "timestamp": unix_time_not_for_timers(),
             }
         )
 
@@ -411,7 +413,7 @@ class NoiseFloorEstimator:
                 "read_noise": read_noise,
                 "dark_current_rate": dark_current_rate,
                 "camera_type": self.camera_type,
-                "timestamp": time.time(),
+                "timestamp": unix_time_not_for_timers(),
             }
 
             # Save to ~/PiFinder_data/sqm_calibration_{camera_type}.json

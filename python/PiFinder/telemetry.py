@@ -32,7 +32,7 @@ except ImportError:
     # The airglow model is an optional part of the SQM stack; on a branch
     # without it there are simply no airglow constants to snapshot.
     airglow = None  # type: ignore[assignment]
-from PiFinder.clock import optional_unix_time, unix_time
+from PiFinder.clock import optional_unix_time, unix_time, unix_time_not_for_timers
 from PiFinder.imu_raw import ACCEL_UNIT, GYRO_UNIT, new_readings
 from PiFinder.mount_client.events import new_events
 from PiFinder.telemetry_remote import RemoteSession, server_address
@@ -317,7 +317,7 @@ class TelemetryRecorder:
             pass
         self._append(
             {
-                "t": time.time(),
+                "t": unix_time_not_for_timers(),
                 "e": "hdr",
                 "dt": dt.isoformat() if dt else None,
                 "cfg": {
@@ -501,7 +501,7 @@ class TelemetryRecorder:
         """
         if not self.enabled or not self.sections["solve"] or solve_result is None:
             return None
-        t = time.time()
+        t = unix_time_not_for_timers()
         success = isinstance(solve_result, SuccessfulSolve)
         record = {
             "t": _rf(t),
@@ -555,7 +555,7 @@ class TelemetryRecorder:
 
         if target is None:
             record = {
-                "t": _rf(time.time()),
+                "t": _rf(unix_time_not_for_timers()),
                 "e": "tgt",
                 "name": None,
                 "ra": None,
@@ -563,7 +563,7 @@ class TelemetryRecorder:
             }
         else:
             record = {
-                "t": _rf(time.time()),
+                "t": _rf(unix_time_not_for_timers()),
                 "e": "tgt",
                 "name": getattr(target, "display_name", None),
                 "ra": _rf(target.ra) if target.ra is not None else None,
@@ -635,7 +635,9 @@ class TelemetryRecorder:
         }
         if changed:
             self._last_mount_info = details
-            self._append({"t": _rf(time.time()), "e": MOUNT_INFO, **changed})
+            self._append(
+                {"t": _rf(unix_time_not_for_timers()), "e": MOUNT_INFO, **changed}
+            )
 
     def _outputs(self):
         return [output for output in (self._file, self._remote) if output]

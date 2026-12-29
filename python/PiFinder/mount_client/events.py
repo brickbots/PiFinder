@@ -10,9 +10,10 @@ An event has no altitude, azimuth or site: with the time they give the position
 of the observer. All positions are RA and Dec of date, in degrees.
 """
 
-import time
 from collections import deque
 from typing import Any, Optional
+
+from PiFinder.clock import unix_time_not_for_timers
 
 # The events that the shared state keeps. A recording starts with them, so it
 # also has the syncs from before its start.
@@ -35,7 +36,7 @@ class MountEvents:
 
     def add(self, kind: str, **values: Any) -> None:
         self.count += 1
-        event = {"n": self.count, "t": round(time.time(), 3), "k": kind}
+        event = {"n": self.count, "t": round(unix_time_not_for_timers(), 3), "k": kind}
         event.update((k, _compact(v)) for k, v in values.items() if v is not None)
         self._last.append(event)
         self._shared_state.set_mount_events(list(self._last))

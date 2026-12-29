@@ -503,7 +503,7 @@ class UIPolarAlign(UIModule):
             self.state = PAState.AIM
             return
         assert self._rotation_step is not None
-        self._rotation_id = time.time_ns() // 1_000_000
+        self._rotation_id = time.monotonic_ns() // 1_000_000
         self.command_queues["mountcontrol"].put(
             {
                 "type": "rotate_ra",

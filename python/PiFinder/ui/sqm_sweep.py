@@ -17,6 +17,7 @@ import numpy as np
 
 from PiFinder.i18n import N_
 from PiFinder import utils
+from PiFinder.clock import unix_time_not_for_timers
 from PiFinder.ui.base import UIModule
 
 logger = logging.getLogger("PiFinder.SQMSweep")
@@ -180,7 +181,7 @@ class UISQMSweep(UIModule):
         if not self.sweep_started:
             # Start sweep
             self.sweep_started = True
-            self.start_time = time.time()
+            self.start_time = unix_time_not_for_timers()
             self.start_mono = time.monotonic()
             captures_dir = Path(utils.data_dir) / "captures"
             self._existing_sweep_dirs = (

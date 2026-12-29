@@ -19,10 +19,20 @@ _OFFSET_TOLERANCE_S = 0.01
 _offset = float("-inf")
 
 
+def unix_time_not_for_timers() -> float:
+    """The unix time now, for a value that leaves the PiFinder processes: a
+    record, a file name, or a comparison with the time of a file.
+
+    This is the only time.time() in PiFinder (tests/test_clock_use.py). It
+    jumps, so never subtract it from another time to get an age. Use
+    time.monotonic() for that."""
+    return time.time()
+
+
 def unix_time(mono: float) -> float:
     """The unix time at which time.monotonic() was ``mono``."""
     global _offset
-    offset = time.time() - time.monotonic()
+    offset = unix_time_not_for_timers() - time.monotonic()
     if abs(offset - _offset) > _OFFSET_TOLERANCE_S:
         _offset = offset
     return mono + _offset
