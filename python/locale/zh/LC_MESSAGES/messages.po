@@ -9355,6 +9355,16 @@ msgstr "高度限制是 {low} 到 {high} 的整数"
 msgid "Max altitude"
 msgstr "最高高度"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "正在清理"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "旧版本"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

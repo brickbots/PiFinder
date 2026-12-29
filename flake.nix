@@ -593,6 +593,9 @@
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
     # VM test of the full app with fake hardware. No workflow runs it.
+    checks.x86_64-linux.update-cleanup =
+      appVmTest ./nixos/tests/update-cleanup/test.nix;
+
     checks.x86_64-linux.app-smoke = appVmTest ./nixos/tests/app-smoke/test.nix;
     # VM test of the card health verdict on a real btrfs file system (ADR 0058).
     checks.x86_64-linux.card-health =

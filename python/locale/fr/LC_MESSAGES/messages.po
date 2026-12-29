@@ -9496,6 +9496,16 @@ msgstr "Une limite d'altitude est un nombre entier de {low} à {high}"
 msgid "Max altitude"
 msgstr "Altitude max."
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "Nettoyage"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "Anciennes versions"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 

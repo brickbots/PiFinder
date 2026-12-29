@@ -9345,6 +9345,16 @@ msgstr "Eine Höhengrenze ist eine ganze Zahl von {low} bis {high}"
 msgid "Max altitude"
 msgstr "Max. Höhe"
 
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "Räume auf"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "Alte Versionen"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 

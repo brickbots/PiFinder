@@ -36,6 +36,7 @@ sudo and about 40 GB of free space.
 | [delta-e2e](delta-e2e/) | An upgrade from one system to another with deltas, in a test store. | depends on the download |
 | [migration-e2e](migration-e2e/) | The full move from a Pi OS 2.6.x card to NixOS, under QEMU raspi4b. | about 3 hours |
 | [sd-image-e2e](sd-image-e2e/) | The first boot of a NixOS SD image, under QEMU raspi4b. | about 15 minutes |
+| [update-cleanup](update-cleanup/) | `update-cleanup` | The clean-up of old versions at the end of an update, with its progress. |
 
 ## Run the full app in a VM
 
