@@ -78,7 +78,7 @@ class Config:
         self._config_dict = {}
         if self._file_stamp is not None:
             logger.info("Loading config from %s", self.config_file_path)
-            self._config_dict = self._read_config_file() or {}
+            self._use_settings(self._read_config_file() or {})
 
         # open default default_config
         with open(self.default_file_path, "r") as config_file:
@@ -205,7 +205,7 @@ class Config:
                     del on_disk[key]
             on_disk.update(changes)
             self._write_config_file(on_disk)
-            self._config_dict = on_disk
+            self._use_settings(on_disk)
             self._file_stamp = self._read_file_stamp()
 
     def _read_file_stamp(self) -> Optional[tuple[int, int, int]]:
@@ -216,6 +216,18 @@ class Config:
         except OSError:
             return None
         return info.st_mtime_ns, info.st_ino, info.st_size
+
+    def _use_settings(self, on_disk: dict) -> None:
+        """Take the settings of the file.
+
+        Configs written before the rev4 build variants were renamed (v4_* ->
+        rev4_*) still hold the old values; unknown values crash
+        ImuDeadReckoning. The file keeps the old value: a save changes only
+        its own keys."""
+        legacy_direction = on_disk.get("screen_direction")
+        if legacy_direction in _LEGACY_SCREEN_DIRECTIONS:
+            on_disk["screen_direction"] = _LEGACY_SCREEN_DIRECTIONS[legacy_direction]
+        self._config_dict = on_disk
 
     def _follow_file(self) -> None:
         """Read the settings again after another process saved one.
@@ -231,7 +243,7 @@ class Config:
         # next call.
         self._file_stamp = stamp
         if on_disk is not None:
-            self._config_dict = on_disk
+            self._use_settings(on_disk)
 
     def _read_config_file(self) -> Optional[dict]:
         """The settings currently on disk, or None if there are none."""
@@ -246,12 +258,6 @@ class Config:
         if not isinstance(on_disk, dict):
             logger.warning("%s is not a JSON object", self.config_file_path)
             return None
-        # Configs written before the rev4 build variants were renamed
-        # (v4_* -> rev4_*) still hold the old values; unknown values crash
-        # ImuDeadReckoning, so normalize on every read.
-        legacy_direction = on_disk.get("screen_direction")
-        if legacy_direction in _LEGACY_SCREEN_DIRECTIONS:
-            on_disk["screen_direction"] = _LEGACY_SCREEN_DIRECTIONS[legacy_direction]
         return on_disk
 
     def _write_config_file(self, settings: dict) -> None:
