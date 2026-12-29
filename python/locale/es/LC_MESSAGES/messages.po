@@ -2987,6 +2987,26 @@ msgid "E"
 msgstr "E"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NE"
+msgstr "NE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SE"
+msgstr "SE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SW"
+msgstr "SO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NW"
+msgstr "NO"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/mount_page.py:120 views/mount.html:12
 msgid "Unpark"
 msgstr "Desaparcar"

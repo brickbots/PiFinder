@@ -3040,6 +3040,26 @@ msgid "E"
 msgstr "东"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NE"
+msgstr "东北"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SE"
+msgstr "东南"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SW"
+msgstr "西南"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NW"
+msgstr "西北"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/mount_page.py:120 views/mount.html:12
 msgid "Unpark"
 msgstr "解除归位"

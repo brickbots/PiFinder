@@ -26,6 +26,39 @@ def test_compass_is_north_up_east_left():
     assert letters == {8: "N", 2: "S", 4: "E", 6: "W"}
 
 
+@pytest.mark.parametrize(
+    "angle, letter",
+    [
+        (0, "N"),
+        (22, "N"),
+        (23, "NE"),
+        (44, "NE"),
+        (46, "NE"),
+        (67, "NE"),
+        (68, "E"),
+        (135, "SE"),
+        (180, "S"),
+        (225, "SW"),
+        (270, "W"),
+        (315, "NW"),
+        (337, "NW"),
+        (338, "N"),
+        (359, "N"),
+    ],
+)
+def test_a_direction_has_the_nearest_of_eight_compass_points(angle, letter):
+    north, east = math.cos(math.radians(angle)), math.sin(math.radians(angle))
+    assert compass_letter(north, east) == letter
+
+
+def test_a_small_turn_of_the_view_keeps_the_letter_of_a_diagonal_key():
+    letters = {
+        compass_letter(*sky_directions("eyepiece", roll, False, True)[8])
+        for roll in (133.5, 134.9, 135.1, 138.0)
+    }
+    assert len(letters) == 1
+
+
 def test_eyepiece_without_a_solve_falls_back_to_compass():
     assert sky_directions("eyepiece", None, False, False) == sky_directions(
         "compass", None, False, False

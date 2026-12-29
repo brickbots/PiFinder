@@ -201,7 +201,7 @@ Directions
    telescope's image settings (flip and flop), the same way it turns the object
    images.  Before the first plate solve, and with the **Arrows** setting at
    **Compass**, the keys use north up and east left.  The mount page shows which
-   compass direction each key moves to now, for example **↑ S**.
+   compass direction each key moves to now, for example **↑ S** or **↑ NE**.
 
 The mount page
    A goto (**5**), Next (**1**) and a park (**7**) open the mount page.  You can also
