@@ -178,6 +178,16 @@ class UITextMenu(ListWrap):
         room = self.display_class.resX - 2 - self._mark_width(mark) - 3
         return left + font.font.getlength(text) <= room
 
+    def _mark_beside(self, text: str, mark: menu_marks.Mark) -> menu_marks.Mark:
+        """The mark, or the select icon for a value that does not fit beside
+        the text. The smallest font decides, so that a line has the same mark
+        with and without the focus."""
+        if mark.kind is menu_marks.Kind.VALUE and not (
+            menu_marks.is_short(mark) and self._fits(text, self.fonts.base, mark)
+        ):
+            return menu_marks.SELECT
+        return mark
+
     def _font_beside(self, text: str, row, mark: menu_marks.Mark):
         """The font of the row, or a smaller one when the text would run into
         the mark."""
@@ -223,10 +233,7 @@ class UITextMenu(ListWrap):
                 row = replace(row, brightness=row.brightness // 2)
             font = row.font
             if mark is not None:
-                if mark.kind is menu_marks.Kind.VALUE and (
-                    not menu_marks.is_short(mark) or not self._fits(text, font, mark)
-                ):
-                    mark = menu_marks.SELECT
+                mark = self._mark_beside(text, mark)
                 font = self._font_beside(text, row, mark)
             self._draw_item_text(
                 (layout.text_x, row.y + (row.font.height - font.height) // 2),
