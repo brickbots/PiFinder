@@ -2,11 +2,15 @@ from PiFinder.ui.base import UIModule
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder import utils
 from PiFinder.ui.ui_utils import TextLayouter
-from PiFinder.image_util import gamma_correct_med, subtract_background
+from PiFinder.image_util import (
+    gamma_correct_med,
+    stretch_above_noise,
+    subtract_background,
+)
 import time
 from pathlib import Path
 from typing import Any, TYPE_CHECKING
-from PIL import Image, ImageDraw, ImageChops, ImageOps
+from PIL import Image, ImageDraw, ImageChops
 
 if TYPE_CHECKING:
 
@@ -57,9 +61,11 @@ class UISQM(UIModule):
         image_obj = self.camera_image.copy()
         image_obj = image_obj.resize((self.display_class.resX, self.display_class.resY))
         image_obj = subtract_background(image_obj, percent=0.5)
+        # The stretch keeps noise dark, so the background does not change
+        # between frames with and without a bright star.
+        image_obj = stretch_above_noise(image_obj)
         image_obj = image_obj.convert("RGB")
         image_obj = ImageChops.multiply(image_obj, self.colors.red_image)
-        image_obj = ImageOps.autocontrast(image_obj)
         image_obj = Image.eval(image_obj, gamma_correct_med)
         self.screen.paste(image_obj)
 
@@ -92,7 +98,7 @@ class UISQM(UIModule):
         ncal_x = round(resX * 98 / 128)
 
         # Get SQM from shared state
-        sqm_state = self.shared_state.sqm()
+        sqm_state = self.snapshot.sqm()
 
         if sqm_state.last_update is None:
             self.draw.text(
@@ -178,7 +184,7 @@ class UISQM(UIModule):
                     )
 
                 # Show star count and exposure time (right side)
-                sqm_details = self.shared_state.sqm_details()
+                sqm_details = self.snapshot.sqm_details()
                 if sqm_details:
                     n_stars = sqm_details.get("n_matched_stars", 0)
                     self.draw.text(
@@ -188,7 +194,7 @@ class UISQM(UIModule):
                         fill=self.colors.get(64),
                     )
 
-                image_metadata = self.shared_state.last_image_metadata()
+                image_metadata = self.snapshot.last_image_metadata()
                 if image_metadata and "exposure_time" in image_metadata:
                     exp_ms = image_metadata["exposure_time"] / 1000  # Convert µs to ms
                     if exp_ms >= 1000:
@@ -281,7 +287,7 @@ class UISQM(UIModule):
 
     def _is_calibrated(self) -> bool:
         """Check if SQM calibration file exists for current camera."""
-        camera_type = self.shared_state.camera_type()
+        camera_type = self.snapshot.camera_type()
         calibration_file = (
             Path.home() / "PiFinder_data" / f"sqm_calibration_{camera_type}.json"
         )

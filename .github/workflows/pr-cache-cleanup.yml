@@ -1,0 +1,35 @@
+name: PR cache cleanup
+# A cache that a pull request run saves belongs to the ref of that pull
+# request: only a later run of the same pull request can read it. After the
+# pull request closes, the cache still counts toward the cache limit of the
+# repository until GitHub removes it, 7 days after the last use. One dev
+# shell cache is about 1.3 GB of the 10 GB limit. This workflow deletes the
+# caches of a pull request when it closes.
+on:
+  pull_request:
+    types: [closed]
+permissions:
+  actions: write
+jobs:
+  delete-caches:
+    # The token of a pull request from a fork cannot delete a cache.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Delete the caches of the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REF: refs/pull/${{ github.event.pull_request.number }}/merge
+        run: |
+          ids=$(gh cache list --ref "$REF" --limit 100 --json id --jq '.[].id')
+          count=0
+          for id in $ids; do
+              if gh cache delete "$id"; then
+                  count=$((count + 1))
+              else
+                  echo "::warning::The cache $id of $REF is not deleted."
+              fi
+          done
+          echo "Deleted $count caches of $REF."

@@ -211,8 +211,6 @@ class TestPicklability:
             timestamp=12345.6789,
             status=3,
             moving=True,
-            gyro=(0.01, 0.02, 0.03),
-            accel=(0.1, 0.2, 0.3),
         )
         roundtripped = pickle.loads(pickle.dumps(original))
         assert roundtripped == original

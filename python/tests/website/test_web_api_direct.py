@@ -13,8 +13,6 @@ Covers:
 - Auth guard: protected endpoints redirect unauthenticated callers
 """
 
-import io
-import zipfile
 import pytest
 import requests
 from selenium.webdriver.common.by import By
@@ -39,14 +37,6 @@ def _authenticated_cookies(driver):
     except Exception:
         pass  # Already logged in
     return {c["name"]: c["value"] for c in driver.get_cookies()}
-
-
-def _make_minimal_zip() -> bytes:
-    """Return a minimal in-memory zip with the directory structure expected by restore_userdata."""
-    buf = io.BytesIO()
-    with zipfile.ZipFile(buf, "w") as zf:
-        zf.writestr("home/pifinder/PiFinder_data/.keep", "")
-    return buf.getvalue()
 
 
 # ── /key_callback – one test per named button ─────────────────────────────────
@@ -249,7 +239,11 @@ def test_logs_upload_config_rejects_missing_file(driver):
 def test_tools_restore_renders_restart_page(driver):
     """POSTing a valid backup zip to /tools/restore must render restart_pifinder.html."""
     cookies = _authenticated_cookies(driver)
-    zip_bytes = _make_minimal_zip()
+    # A backup of this PiFinder. The fake restore accepts only a backup with
+    # the same files and content as the data dir.
+    backup = requests.get(f"{get_homepage_url()}/tools/backup", cookies=cookies)
+    assert backup.status_code == 200, f"Backup failed: {backup.status_code}"
+    zip_bytes = backup.content
     response = requests.post(
         f"{get_homepage_url()}/tools/restore",
         files={"backup_file": ("PiFinder_backup.zip", zip_bytes, "application/zip")},

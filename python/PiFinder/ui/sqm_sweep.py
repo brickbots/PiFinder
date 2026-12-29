@@ -15,6 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
+from PiFinder.i18n import N_
 from PiFinder import utils
 from PiFinder.ui.base import UIModule
 
@@ -41,7 +42,7 @@ class UISQMSweep(UIModule):
     4. Save full metadata (SQM details, solve, noise floor estimator)
     """
 
-    __title__ = "SQM SWEEP"
+    __title__ = N_("SQM SWEEP")
     __help_name__ = ""
 
     def __init__(self, *args, **kwargs):

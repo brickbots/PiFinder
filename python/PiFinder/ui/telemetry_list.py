@@ -7,6 +7,7 @@ Selecting a file triggers replay via the integrator command queue.
 
 import logging
 
+from PiFinder.i18n import N_
 from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.telemetry import TELEMETRY_DIR
 
@@ -24,7 +25,7 @@ logger = logging.getLogger("UI.TelemetryList")
 class UITelemetryList(UITextMenu):
     """File picker for telemetry sessions."""
 
-    __title__ = "Telemetry"
+    __title__ = N_("Telemetry")
 
     def __init__(self, *args, **kwargs):
         self._sessions = self._scan_sessions()

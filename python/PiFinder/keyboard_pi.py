@@ -8,7 +8,7 @@ and adds keys to the provided queue
 
 from time import sleep, time
 import libinput
-from PiFinder import keypad
+from PiFinder import keypad, stop_request
 from PiFinder.keyboard_interface import KeyboardInterface
 import RPi.GPIO as GPIO
 import logging
@@ -154,6 +154,7 @@ class KeyboardPi(KeyboardInterface):
                     self.power_press_time = time()
                 else:
                     if time() - self.power_press_time > 1 and not self.power_sent:
+                        stop_request.note("power button pressed (GPIO15 low)")
                         self.q.put(self.POWER_BTN)
                         self.power_sent = True
             else:

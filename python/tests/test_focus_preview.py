@@ -9,6 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageDraw
 
+from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.ui import preview as preview_module
 from PiFinder.displays import (
     DisplayBase,
@@ -104,7 +105,7 @@ def test_solved_hip_ids_restore_stars_to_their_existing_slots():
         matched_centroids=[(300.0, 400.0), (80.0, 100.0)],
         matched_catID=[71683, 32349],
     )
-    preview.shared_state = SimpleNamespace(solution=lambda: solution)
+    preview.snapshot = StateSnapshot({"solution": solution})
 
     preview._adopt_solved_catalog_ids(42.0)
 
@@ -622,8 +623,8 @@ def _hold_preview(*, camera_exp="auto", exposure_time=437_000):
     preview._saved_camera_exp = None
     preview._held_exposure_us = None
     preview.config_object = SimpleNamespace(get_option=lambda _name: camera_exp)
-    preview.shared_state = SimpleNamespace(
-        last_image_metadata=lambda: {"exposure_time": exposure_time}
+    preview.snapshot = StateSnapshot(
+        {"last_image_metadata": {"exposure_time": exposure_time}}
     )
     preview.camera_commands = []
     preview.command_queues = {
@@ -715,7 +716,7 @@ def test_entering_focus_without_a_known_exposure_falls_back_to_the_default():
 
 @pytest.mark.unit
 def test_leaving_focus_hands_auto_exposure_back_exactly_once():
-    """MenuManager calls inactive() twice on a LEFT back-out."""
+    """A screen can get inactive() more than once."""
     preview = _hold_preview(camera_exp="auto")
     preview._begin_exposure_hold()
     preview.camera_commands.clear()
@@ -928,5 +929,12 @@ def test_focus_screen_offers_no_exposure_jump_but_keeps_its_help():
     jumps = [option.menu_jump for option in (menu.left, menu.down, menu.right, menu.up)]
     assert jumps == [None, None, None, None]
     # up defaults to HELP, and this screen has help pages to show.
-    assert menu.up.label == "HELP"
+    assert menu.up.is_help
     assert UIPreview.__help_name__ == "camera"
+
+
+@pytest.mark.unit
+def test_focus_screen_keeps_the_pifinder_awake():
+    # A still telescope gives no IMU motion, and in sleep the camera takes
+    # one frame in 30 s.
+    assert UIPreview.keep_awake is True

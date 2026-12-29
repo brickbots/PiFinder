@@ -3,7 +3,8 @@ UI module for browsing and loading
 observing lists from ~/PiFinder_data/obslists/
 
 Supports all formats handled by obslist_formats:
-SkySafari, CSV, Stellarium, Autostar, Argo Navis, NexTour, EQMOD, plain text.
+SkySafari, CSV, Stellarium, Autostar, Argo Navis, NexTour, EQMOD, AstroPlanner,
+plain text.
 """
 
 import os
@@ -16,6 +17,7 @@ if TYPE_CHECKING:
         return a
 
 
+from PiFinder.i18n import N_
 from PiFinder.ui.text_menu import UITextMenu
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.ui_utils import TextLayouterScroll
@@ -27,7 +29,7 @@ logger = logging.getLogger("UI.ObsList")
 class UIObsList(UITextMenu):
     """Lists available .skylist files and folders, supports subfolder navigation."""
 
-    __title__ = "Obs Lists"
+    __title__ = N_("Obs Lists")
 
     def __init__(self, *args, **kwargs):
         incoming = kwargs.get("item_definition", {})

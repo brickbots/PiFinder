@@ -6,13 +6,15 @@ guard that keeps a wedged V4L2 capture from freezing the camera process
 without ever overlapping two captures on a non-thread-safe camera.
 """
 
+import queue
 import threading
-from typing import Optional
+from typing import Callable, List, Optional
 
 import pytest
 from PIL import Image
 
 from PiFinder.camera_interface import CameraInterface
+from PiFinder.state import SharedStateObj
 
 
 class _ScriptedCamera(CameraInterface):
@@ -122,6 +124,96 @@ class TestCaptureWithTimeout:
         assert cam._capture_thread is None
 
 
+class _StopLoop(BaseException):
+    """Stops get_image_loop. The loop catches Exception, not BaseException."""
+
+
+class _FrameSteps:
+    """A command queue that runs one step after each frame of the camera loop.
+
+    The loop reads the queue once per frame when no command waits. Each read
+    runs the next step and reports an empty queue. When no steps remain, the
+    read stops the loop.
+    """
+
+    def __init__(self, steps: List[Callable[[], None]]):
+        self._steps = list(steps)
+
+    def get(self, block=True, timeout=None):
+        if not self._steps:
+            raise _StopLoop
+        self._steps.pop(0)()
+        raise queue.Empty
+
+
+class _NoOptionsConfig:
+    """A config with no options set."""
+
+    def get_option(self, option, default=None):
+        return default
+
+    def set_option(self, option, value):
+        pass
+
+
+@pytest.mark.unit
+class TestTestModeFollowsSharedState:
+    """The camera loop republishes the optical train when Test Mode changes.
+
+    Test Mode is a shared-state value (shared_state.test_mode()). The UI
+    process sets it, and the camera loop reads it on each frame. The test
+    image is about 10.2 deg wide. On an imx296 no lens gives a FOV gate that
+    includes 10.2 deg, so the train must be unknown while Test Mode is on
+    (issue #712).
+    """
+
+    def _run_loop(self, state, steps):
+        cam = _ScriptedCamera()
+        cam._camera_started = True
+        cam.exposure_time = 400000
+        cam.gain = 20
+        camera_image = Image.new("L", (512, 512))
+        with pytest.raises(_StopLoop):
+            cam.get_image_loop(
+                state,
+                camera_image,
+                _FrameSteps(steps),
+                queue.Queue(),
+                _NoOptionsConfig(),
+            )
+
+    def test_test_mode_on_at_start_makes_the_train_unknown(self):
+        state = SharedStateObj()
+        state.set_test_mode(True)
+        seen: List[bool] = []
+
+        self._run_loop(state, [lambda: seen.append(state.optical_train_known())])
+
+        assert seen == [False]
+
+    def test_train_follows_test_mode_toggles(self):
+        state = SharedStateObj()
+        seen: List[bool] = []
+
+        def record_then_set_test_mode(on):
+            def step():
+                seen.append(state.optical_train_known())
+                state.set_test_mode(on)
+
+            return step
+
+        self._run_loop(
+            state,
+            [
+                record_then_set_test_mode(True),
+                record_then_set_test_mode(False),
+                lambda: seen.append(state.optical_train_known()),
+            ],
+        )
+
+        assert seen == [True, False, True]
+
+
 @pytest.mark.unit
 class TestOpticalTrainKnown:
     """Which cameras are entitled to a derived FOV gate.
@@ -163,3 +255,122 @@ class TestOpticalTrainKnown:
         from PiFinder.state import SharedStateObj
 
         assert SharedStateObj().optical_train_known() is True
+
+
+@pytest.mark.unit
+class TestTestModeOpticalTrain:
+    """Test Mode makes the optical train unknown while it is on (issue #712).
+
+    Test Mode replaces live frames with the bundled test image, which is about
+    10.2 deg wide. On an imx296 no lens gives a FOV gate that includes 10.2
+    deg, so with the live train still published Test Mode could never solve.
+    """
+
+    def _state(self):
+        from PiFinder.state import SharedStateObj
+
+        return SharedStateObj()
+
+    def test_test_mode_on_makes_a_live_camera_train_unknown(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+
+        assert state.optical_train_known() is False
+
+    def test_test_mode_off_restores_a_live_camera_train(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+        cam._set_test_mode(state, False)
+
+        assert state.optical_train_known() is True
+
+    def test_test_mode_off_keeps_the_debug_camera_train_unknown(self):
+        """Turning Test Mode off goes back to the camera's own answer."""
+        from PiFinder.camera_debug import CameraDebug
+
+        cam = CameraDebug(exposure_time=400000)
+        state = self._state()
+
+        cam._set_test_mode(state, True)
+        assert state.optical_train_known() is False
+        cam._set_test_mode(state, False)
+        assert state.optical_train_known() is False
+
+    def test_test_mode_is_off_until_toggled(self):
+        cam = _ScriptedCamera()
+        state = self._state()
+
+        assert cam._publish_optical_train_known(state) is True
+        assert state.optical_train_known() is True
+
+
+class _Commands:
+    """A command queue with fixed commands. It stops the loop at the end."""
+
+    def __init__(self, commands: List[str]):
+        self._commands = list(commands)
+
+    def get(self, block=True, timeout=None):
+        if not self._commands:
+            raise _StopLoop
+        return self._commands.pop(0)
+
+
+class _NativeCamera(_ScriptedCamera):
+    """A camera with a driver auto-exposure that records its settings."""
+
+    def __init__(self):
+        super().__init__()
+        self._camera_started = True
+        self.exposure_time = 400000
+        self.gain = 20
+        self.settings: List[tuple] = []
+
+    def set_native_ae(self, enabled: bool) -> bool:
+        self.settings.append(("native", enabled))
+        return True
+
+    def set_camera_config(self, exposure_time, gain):
+        self.settings.append((exposure_time, gain))
+        return exposure_time, gain
+
+
+@pytest.mark.unit
+class TestLeaveNativeExposure:
+    """Start > Align (Day) uses the exposure of the camera driver."""
+
+    def _after(self, commands):
+        cam = _NativeCamera()
+        with pytest.raises(_StopLoop):
+            cam.get_image_loop(
+                SharedStateObj(),
+                Image.new("L", (512, 512)),
+                _Commands(commands),
+                queue.Queue(),
+                _NoOptionsConfig(),
+            )
+        return cam
+
+    def test_auto_takes_the_exposure_back_from_the_driver_at_once(self):
+        cam = self._after(["set_exp:native", "set_exp:auto"])
+
+        assert cam.settings == [("native", True), (400000, 20)]
+        assert cam.exposure_mode() == "pid"
+
+    def test_auto_without_native_keeps_the_exposure(self):
+        assert self._after(["set_exp:auto"]).settings == []
+
+    @pytest.mark.parametrize(
+        "commands, mode",
+        [
+            (["set_exp:native"], "native"),
+            (["set_exp:native", "set_exp:300000"], "manual"),
+            (["set_exp:auto", "set_ae_mode:snr"], "snr"),
+        ],
+    )
+    def test_exposure_mode(self, commands, mode):
+        assert self._after(commands).exposure_mode() == mode

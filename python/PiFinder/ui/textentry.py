@@ -83,6 +83,10 @@ class KeyPad:
 
 
 class UITextEntry(UIModule):
+    # Help is reached from the marking menu, which only search mode has.
+    __help_name__ = "search"
+    typed_input = True
+
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
 
@@ -397,13 +401,12 @@ class UITextEntry(UIModule):
             print("didn't find key", number_key)
 
     def active(self):
-        """Clear any entry typed with a different input method"""
+        """Clear any entry typed with a different input method, and search
+        again: inactive() stops a search that still runs."""
         if not self.text_entry_mode:
-            if (
-                self.current_text
-                and self.search_input_method != self._text_input_method
-            ):
-                self.current_text = ""
+            if self.current_text:
+                if self.search_input_method != self._text_input_method:
+                    self.current_text = ""
                 self.update_search_results()
             self._text_input_method = self.search_input_method
 
@@ -423,7 +426,7 @@ class UITextEntry(UIModule):
 
         # Set title based on mode (will be drawn by screen_update())
         if self.text_entry_mode:
-            self.title = _("Enter Location Name:")
+            self.title = self.item_definition.get("title", _("Enter Location Name:"))
         else:
             self.title = _("Search")
             self.draw_search_result_len()

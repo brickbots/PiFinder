@@ -8,8 +8,8 @@ do **not** block navigation at the menu layer.
 
 The motivating case is manual **Set Time/Date** (`UITimeEntry`, chaining to
 `UIDateEntry`). Entry is interpreted in the observer's **local timezone**, which
-we only derive from a **location fix** — `callbacks.set_time` / `set_datetime`
-read `shared_state.location().timezone`. Without a fix the entered time would be
+we only derive from a **location fix** — `callbacks.set_datetime`
+reads `shared_state.location().timezone`. Without a fix the entered time would be
 localised against a bogus UTC zone (the bug behind [ADR-0018](./0018-civil-datetime-stored-utc-aware.md)).
 So the screen requires a location. This ADR fixes *where* that requirement is
 enforced: inside the screen, not at the menu item that opens it.
@@ -53,10 +53,12 @@ it.
   (already gated) time screen, so it cannot be entered without a fix today; it
   still carries the same guard so it stays correct if it is ever surfaced
   directly (e.g. relocated in the menu tree).
-- **The exit callback must be suppressed when gated.** A module fires its
-  `custom_callback` (`set_time` / `set_datetime`) from `inactive()` on the way
-  out; a gated screen early-returns there so it never runs the callback against
-  the bogus UTC zone the gate exists to prevent.
+- **The exit callback must be suppressed when gated.** `UIDateEntry` fires its
+  `custom_callback` (`set_datetime`) from `inactive()` on the way out, after
+  the user confirms; a gated screen early-returns there so it never runs the
+  callback against the bogus UTC zone the gate exists to prevent. `UITimeEntry`
+  sets nothing itself: a confirmed time goes to `UIDateEntry`, and a time that
+  is not confirmed is dropped.
 - **Rendering is shared, the precondition is not.** A reusable
   `UIModule.draw_gate_message()` draws the centred notice + a Cancel hint; the
   precondition predicate stays local to each screen, so the base owns the generic

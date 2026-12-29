@@ -1,0 +1,270 @@
+"""Unit tests for the NetworkManager parts of PiFinder.sys_utils.
+
+The test environment has no gi or dbus module. The fixture puts stub modules
+in sys.modules, imports sys_utils against them, and removes the import after
+the test. The tests use a fake NM.Client with a fake GLib main context.
+"""
+
+import importlib
+import sys
+import types
+from unittest.mock import MagicMock
+
+import pytest
+
+import PiFinder
+
+AP = "PiFinder-AP"
+
+
+class FakeContext:
+    """A GLib main context that runs one queued event per iteration."""
+
+    def __init__(self):
+        self.pending = []
+        self.iterations = 0
+
+    def iteration(self, may_block):
+        assert may_block is False
+        self.iterations += 1
+        if not self.pending:
+            return False
+        self.pending.pop(0)()
+        return True
+
+
+class FakeActiveConnection:
+    def __init__(self, conn_id):
+        self._id = conn_id
+
+    def get_id(self):
+        return self._id
+
+
+class FakeDevice:
+    def __init__(self, device_type, active=None):
+        self._type = device_type
+        self._active = active
+
+    def get_device_type(self):
+        return self._type
+
+    def get_active_connection(self):
+        return self._active
+
+
+class FakeConnection:
+    def __init__(self, conn_id):
+        self._id = conn_id
+
+    def get_id(self):
+        return self._id
+
+    def get_setting_wireless(self):
+        return None
+
+
+class FakeClient:
+    """The cached state of an NM.Client. Tests change it directly."""
+
+    def __init__(self):
+        self.context = FakeContext()
+        self.active = []
+        self.devices = []
+        self.connections = [FakeConnection(AP)]
+        self.wlan0 = object()
+
+    def get_main_context(self):
+        return self.context
+
+    def get_active_connections(self):
+        return list(self.active)
+
+    def get_devices(self):
+        return list(self.devices)
+
+    def get_connections(self):
+        return list(self.connections)
+
+    def get_device_by_iface(self, iface):
+        return self.wlan0 if iface == "wlan0" else None
+
+    def add_connection_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
+
+    def activate_connection_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
+
+    def deactivate_connection_async(self, *args):
+        raise AssertionError("tests call this through _nm_run_async")
+
+
+@pytest.fixture
+def sys_utils(monkeypatch):
+    """Import PiFinder.sys_utils with stub gi, dbus and pam modules."""
+    gi = types.ModuleType("gi")
+    gi.require_version = lambda *_args: None
+    repository = types.ModuleType("gi.repository")
+    repository.GLib = MagicMock(name="GLib")
+    repository.NM = MagicMock(name="NM")
+    gi.repository = repository
+    monkeypatch.setitem(sys.modules, "gi", gi)
+    monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.setitem(sys.modules, "dbus", MagicMock(name="dbus"))
+    monkeypatch.setitem(sys.modules, "pam", MagicMock(name="pam"))
+
+    had_attr = hasattr(PiFinder, "sys_utils")
+    old_attr = getattr(PiFinder, "sys_utils", None)
+    old_module = sys.modules.pop("PiFinder.sys_utils", None)
+    try:
+        yield importlib.import_module("PiFinder.sys_utils")
+    finally:
+        sys.modules.pop("PiFinder.sys_utils", None)
+        if old_module is not None:
+            sys.modules["PiFinder.sys_utils"] = old_module
+        if had_attr:
+            PiFinder.sys_utils = old_attr
+        elif hasattr(PiFinder, "sys_utils"):
+            del PiFinder.sys_utils
+
+
+@pytest.fixture
+def client():
+    return FakeClient()
+
+
+@pytest.fixture
+def calls(sys_utils, client, monkeypatch):
+    """Record each _nm_run_async call as (method name, args)."""
+    recorded = []
+    added = FakeConnection("new")
+
+    def fake_run(async_fn, *args):
+        name = async_fn.__name__
+        recorded.append((name, args))
+        if name == "add_connection_async":
+            return added
+        if name == "deactivate_connection_async":
+            client.active.remove(args[0])
+        if name == "activate_connection_async":
+            client.active.append(FakeActiveConnection(args[0].get_id()))
+        return None
+
+    monkeypatch.setattr(sys_utils, "_nm_run_async", fake_run)
+    return recorded
+
+
+@pytest.fixture
+def net(sys_utils, client, monkeypatch, tmp_path):
+    monkeypatch.setenv("PIFINDER_DATA", str(tmp_path))
+    monkeypatch.setattr(sys_utils, "_nm_client", lambda: client)
+    return sys_utils.Network()
+
+
+def _names(calls):
+    return [name for name, _args in calls]
+
+
+def _ap_comes_up_later(client):
+    """Queue the D-Bus signal that the net_policy AP fallback causes."""
+    client.context.pending.append(
+        lambda: client.active.append(FakeActiveConnection(AP))
+    )
+
+
+@pytest.mark.unit
+class TestCacheRefresh:
+    def test_wifi_mode_applies_pending_signals(self, net, client):
+        assert net.wifi_mode() == "Client"
+        _ap_comes_up_later(client)
+        assert net.wifi_mode() == "AP"
+
+    def test_refresh_does_not_iterate_when_nothing_is_pending(self, net, client):
+        client.context.iterations = 0
+        net.wifi_mode()
+        assert client.context.iterations == 1
+
+    def test_refresh_has_an_iteration_limit(self, sys_utils, client):
+        calls = []
+        client.get_main_context = lambda: types.SimpleNamespace(
+            iteration=lambda may_block: calls.append(may_block) or True
+        )
+        sys_utils._nm_refresh(client)
+        assert len(calls) == sys_utils.NM_REFRESH_MAX_ITERATIONS
+        assert set(calls) == {False}
+
+    def test_is_wired_connected_applies_pending_signals(self, sys_utils, net, client):
+        assert net.is_wired_connected() is False
+        ethernet = FakeDevice(sys_utils.NM.DeviceType.ETHERNET, object())
+        client.context.pending.append(lambda: client.devices.append(ethernet))
+        assert net.is_wired_connected() is True
+
+
+@pytest.mark.unit
+class TestLocalIp:
+    def test_uses_the_live_mode_not_the_stored_field(self, net, client):
+        net._wifi_mode = "Client"
+        _ap_comes_up_later(client)
+        assert net.local_ip() == "10.10.10.1"
+
+
+@pytest.mark.unit
+class TestSetWifiMode:
+    def test_client_after_ap_fallback_stops_the_ap(self, net, client, calls):
+        _ap_comes_up_later(client)
+        assert net._wifi_mode == "Client"
+        net.set_wifi_mode("Client")
+        assert _names(calls) == ["deactivate_connection_async"]
+        assert net.wifi_mode() == "Client"
+
+    def test_client_writes_the_mode_file(self, net, calls, tmp_path):
+        net.set_wifi_mode("Client")
+        assert (tmp_path / "wifi_mode").read_text() == "Client"
+        assert calls == []
+
+    def test_ap_when_ap_is_already_active_keeps_it_up(
+        self, net, client, calls, tmp_path
+    ):
+        client.active.append(FakeActiveConnection(AP))
+        net.set_wifi_mode("AP")
+        assert calls == []
+        assert (tmp_path / "wifi_mode").read_text() == "AP"
+
+    def test_ap_from_client_activates_the_ap(self, net, client, calls, tmp_path):
+        net.set_wifi_mode("AP")
+        assert _names(calls) == ["activate_connection_async"]
+        assert calls[0][1][0].get_id() == AP
+        assert (tmp_path / "wifi_mode").read_text() == "AP"
+        assert net.wifi_mode() == "AP"
+
+
+@pytest.mark.unit
+class TestAddWifiNetwork:
+    def test_ap_mode_only_saves_the_profile(self, net, client, calls):
+        client.active.append(FakeActiveConnection(AP))
+        net.add_wifi_network("Home", "WPA-PSK", "password123")
+        assert _names(calls) == ["add_connection_async"]
+        assert net.wifi_mode() == "AP"
+
+    def test_ap_fallback_after_init_only_saves_the_profile(self, net, client, calls):
+        _ap_comes_up_later(client)
+        net.add_wifi_network("Home", "WPA-PSK", "password123")
+        assert _names(calls) == ["add_connection_async"]
+
+    def test_client_mode_saves_and_activates(self, net, client, calls):
+        net.add_wifi_network("Home", "WPA-PSK", "password123")
+        assert _names(calls) == ["add_connection_async", "activate_connection_async"]
+        conn, device = calls[1][1][0], calls[1][1][1]
+        assert conn.get_id() == "new"
+        assert device is client.wlan0
+
+    def test_failed_save_does_not_activate(self, sys_utils, net, monkeypatch):
+        names = []
+
+        def failing_run(async_fn, *args):
+            names.append(async_fn.__name__)
+            raise RuntimeError("no NetworkManager")
+
+        monkeypatch.setattr(sys_utils, "_nm_run_async", failing_run)
+        net.add_wifi_network("Home", "WPA-PSK", "password123")
+        assert names == ["add_connection_async"]

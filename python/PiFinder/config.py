@@ -4,6 +4,7 @@
 This module handles non-volatile config options
 """
 
+import copy
 import fcntl
 import json
 import os
@@ -20,6 +21,10 @@ _LEGACY_SCREEN_DIRECTIONS = {
     "v4_right": "rev4_right",
     "v4_straight": "rev4_straight",
 }
+
+# The screen_direction of a new rev4 PiFinder, which ships in the Right
+# position. The other boards use the value in default_config.json.
+REV4_SCREEN_DIRECTION = "rev4_right"
 
 
 # The target pixel lives in the square native camera frame the solver works
@@ -70,9 +75,24 @@ class Config:
         if not os.path.exists(self.config_file_path):
             self._config_dict = {}
         else:
-            with open(self.config_file_path, "r") as config_file:
-                logger.info("Loading config from %s", self.config_file_path)
-                self._config_dict = json.load(config_file)
+            try:
+                with open(self.config_file_path, "r") as config_file:
+                    logger.info("Loading config from %s", self.config_file_path)
+                    loaded = json.load(config_file)
+                if isinstance(loaded, dict):
+                    self._config_dict = loaded
+                else:
+                    logger.warning(
+                        "Config file %s is not a JSON object; using defaults",
+                        self.config_file_path,
+                    )
+                    self._config_dict = {}
+            except (OSError, ValueError):
+                logger.exception(
+                    "Could not load config from %s; falling back to defaults",
+                    self.config_file_path,
+                )
+                self._config_dict = {}
 
         # Configs written before the rev4 build variants were renamed
         # (v4_* -> rev4_*) still hold the old values; unknown values crash
@@ -155,7 +175,13 @@ class Config:
         if loc_config is None:
             self.locations = locations.Locations(locations=[])
         else:
-            self.locations = locations.Locations.from_dict(loc_config)
+            try:
+                self.locations = locations.Locations.from_dict(loc_config)
+            except (ValueError, TypeError, KeyError):
+                logger.exception(
+                    "Could not load saved locations; falling back to empty list"
+                )
+                self.locations = locations.Locations(locations=[])
 
     def save_equipment(self):
         """
@@ -272,9 +298,27 @@ class Config:
             if option == "default":
                 return self.locations.default_location
         else:
-            return self._config_dict.get(
-                option, self._default_config_dict.get(option, default)
-            )
+            if option in self._config_dict:
+                return self._config_dict[option]
+            # A copy: a caller that edits a list in place must not change
+            # the defaults that reset_filters goes back to.
+            return copy.deepcopy(self._default_config_dict.get(option, default))
+
+    def save_board_screen_direction(self, is_rev4: bool) -> None:
+        """Save the screen direction of a rev4 board that has none saved.
+
+        The IMU is on the other side of a rev4 board, so the default of the
+        older boards is never correct for it. The value goes into config.json
+        because the camera and the integrator read their own Config. A saved
+        value stays. A board that is not a rev4 saves nothing, so a missed
+        detection has no effect on the next start.
+        """
+        if not is_rev4 or "screen_direction" in self._config_dict:
+            return
+        try:
+            self.set_option("screen_direction", REV4_SCREEN_DIRECTION)
+        except OSError:
+            logger.exception("Could not save the rev4 screen direction")
 
     def active_target_pixel(self) -> tuple[float, float]:
         """The alignment point the solver should use now, as (Y, X).

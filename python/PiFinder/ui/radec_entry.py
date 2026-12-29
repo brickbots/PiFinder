@@ -600,6 +600,7 @@ class LayoutConfig:
 
 class UIRADecEntry(UIModule):
     __title__ = _("RA/DEC Entry")
+    typed_input = True
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -1000,5 +1001,5 @@ class UIRADecEntry(UIModule):
         self.draw_bottom_bar()
 
         if self.shared_state:
-            self.shared_state.set_screen(self.screen)
+            self.publish_screen(self.shared_state, self.screen)
         return self.screen_update()

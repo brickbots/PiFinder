@@ -99,3 +99,59 @@ def test_the_write_keeps_the_file_mode_and_leaves_no_temp_file(config_dir):
     assert mode == 0o644
     leftovers = [p.name for p in config_dir.iterdir() if p.suffix == ".tmp"]
     assert leftovers == []
+
+
+@pytest.mark.unit
+def test_reset_filters_restores_an_item_removed_from_a_default_list(config_dir):
+    """A multi-select menu edits the list from get_option in place."""
+    write_config(config_dir, {})
+    cfg = config.Config()
+
+    selected = cfg.get_option("filter.object_types")
+    assert "Gx" in selected
+    selected.remove("Gx")
+    cfg.set_option("filter.object_types", selected)
+
+    cfg.reset_filters()
+
+    assert "Gx" in cfg.get_option("filter.object_types")
+    assert "filter.object_types" not in read_config(config_dir)
+
+
+@pytest.mark.unit
+def test_a_new_rev4_saves_its_own_screen_direction(config_dir):
+    config.Config().save_board_screen_direction(is_rev4=True)
+
+    assert read_config(config_dir) == {"screen_direction": "rev4_right"}
+    # The camera and the integrator read their own Config.
+    assert config.Config().get_option("screen_direction") == "rev4_right"
+
+
+@pytest.mark.unit
+def test_an_older_board_keeps_the_default_screen_direction(config_dir):
+    cfg = config.Config()
+    cfg.save_board_screen_direction(is_rev4=False)
+
+    assert cfg.get_option("screen_direction") == "right"
+    assert not (config_dir / "config.json").exists()
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("saved", ["right", "rev4_left", "v4_straight", "as_bloom"])
+def test_a_saved_screen_direction_stays_on_a_rev4(config_dir, saved):
+    write_config(config_dir, {"screen_direction": saved})
+    config.Config().save_board_screen_direction(is_rev4=True)
+
+    assert read_config(config_dir) == {"screen_direction": saved}
+
+
+@pytest.mark.unit
+def test_a_card_that_cannot_be_written_does_not_stop_the_start(config_dir, monkeypatch):
+    def no_space(*args, **kwargs):
+        raise OSError("No space left on device")
+
+    cfg = config.Config()
+    monkeypatch.setattr(cfg, "_persist", no_space)
+    cfg.save_board_screen_direction(is_rev4=True)
+
+    assert cfg.get_option("screen_direction") == "rev4_right"

@@ -1,6 +1,9 @@
 import functools
+import logging
 import math
 from collections import namedtuple
+from pathlib import Path
+from typing import Any, Optional
 
 import numpy as np
 from PIL import Image
@@ -15,6 +18,12 @@ from PiFinder.ssd1333_device import ssd1333
 
 from PiFinder.ui.fonts import Fonts
 
+try:
+    from PiFinder import demo_display
+except ImportError:  # pygame is a dev dependency; the Pi image has none
+    demo_display = None  # type: ignore[assignment]
+
+logger = logging.getLogger("Display")
 
 ColorMask = namedtuple("ColorMask", ["mask", "mode"])
 RED_RGB: ColorMask = ColorMask(np.array([1, 0, 0]), "RGB")
@@ -44,6 +53,8 @@ class DisplayBase:
     small_font_size = 8
     large_font_size = 15
     huge_font_size = 35
+    # The key labels on a help screen (ui/help/render.py).
+    help_key_font_size = 20
     # Number of carousel rows a UITextMenu shows at once. Must be ODD so the
     # selected item sits on the symmetric center (focus) line.
     menu_visible_items = 7
@@ -71,6 +82,23 @@ class DisplayBase:
     def set_brightness(self, brightness: int) -> None:
         return None
 
+    # Hooks for the demo display (DisplayDemo). The main loop calls them
+    # for every display, and they do nothing on the others.
+    def show_key(self, keycode: int) -> None:
+        return None
+
+    def keycode_for_event(self, event: Any) -> Optional[int]:
+        return None
+
+    def tick(self) -> None:
+        return None
+
+    def start_recording(self, path: Path, audio: bool = False) -> None:
+        raise ValueError("--record needs --display pg_demo or pg_demo_176")
+
+    def stop_recording(self) -> None:
+        return None
+
 
 class DisplayPygame_128(DisplayBase):
     resolution = (128, 128)
@@ -78,7 +106,6 @@ class DisplayPygame_128(DisplayBase):
     def __init__(self):
         from luma.emulator.device import pygame
 
-        # init display  (SPI hardware)
         pygame = pygame(
             width=128,
             height=128,
@@ -107,6 +134,7 @@ class Layout320:
     small_font_size = 13
     large_font_size = 24
     huge_font_size = 70
+    help_key_font_size = 32
 
 
 class DisplayPygame_320(Layout320, DisplayBase):
@@ -184,6 +212,7 @@ class Layout176:
     small_font_size = 10
     large_font_size = 18
     huge_font_size = 42
+    help_key_font_size = 24
     menu_visible_items = 9
 
 
@@ -551,6 +580,43 @@ class DisplayHeadless320(Layout320, DisplayHeadless):
     """
 
 
+class DisplayDemo(DisplayBase):
+    """Pygame window with the UI inside a photo of the PiFinder.
+
+    Pressed buttons glow, a click on a button presses it, and --record
+    writes the window to an MP4 file. For instruction videos. Select with
+    --display pg_demo. See docs/adr/0044-demo-display-in-process.md.
+    """
+
+    resolution = (128, 128)
+
+    def __init__(self):
+        if demo_display is None:
+            raise RuntimeError("The demo display needs pygame (uv dev group)")
+        self.device = demo_display.DemoDevice(self.resolution)
+        super().__init__()
+
+    def show_key(self, keycode: int) -> None:
+        self.device.show_key(keycode)
+
+    def keycode_for_event(self, event: Any) -> Optional[int]:
+        return self.device.keycode_for_event(event)
+
+    def tick(self) -> None:
+        self.device.tick()
+
+    def start_recording(self, path: Path, audio: bool = False) -> None:
+        self.device.start_recording(path, audio)
+
+    def stop_recording(self) -> None:
+        self.device.cleanup()
+
+
+class DisplayDemo176(Layout176, DisplayDemo):
+    """The demo display with the 176x176 SSD1333 layout profile. Select
+    with --display pg_demo_176."""
+
+
 def get_display(display_hardware: str) -> DisplayBase:
     if display_hardware == "headless":
         return DisplayHeadless()
@@ -569,6 +635,12 @@ def get_display(display_hardware: str) -> DisplayBase:
 
     if display_hardware == "pg_320":
         return DisplayPygame_320()
+
+    if display_hardware == "pg_demo":
+        return DisplayDemo()
+
+    if display_hardware == "pg_demo_176":
+        return DisplayDemo176()
 
     if display_hardware == "ssd1351":
         return DisplaySSD1351()
