@@ -6512,12 +6512,18 @@ msgid "Maximum altitude in degrees (empty: Off)"
 msgstr "Altitude maximale en degrés (vide : non)"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount at this altitude, also when the mount tracks an object."
-msgstr "PiFinder refuse un goto au-dessus de l'altitude maximale. Il arrête la monture à cette altitude, aussi quand la monture suit un objet."
+msgid ""
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
+msgstr ""
+"PiFinder refuse un goto au-dessus de l'altitude maximale. Il arrête la "
+"monture à cette altitude, aussi quand la monture suit un objet."
 
 # AI-TRANSLATED (claude): needs human review
 msgid "A held arrow slows down near an altitude limit and stops before it."
-msgstr "Une flèche maintenue ralentit près d'une limite d'altitude et s'arrête avant."
+msgstr ""
+"Une flèche maintenue ralentit près d'une limite d'altitude et s'arrête "
+"avant."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
@@ -7810,6 +7816,16 @@ msgstr "4 GB"
 #: PiFinder/ui/menu_structure.py:1079
 msgid "8 GB"
 msgstr "8 GB"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "Nettoyage"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "Anciennes versions"
 
 #~ msgid "Integrator"
 #~ msgstr ""

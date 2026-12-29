@@ -6501,7 +6501,9 @@ msgid "Maximum altitude in degrees (empty: Off)"
 msgstr "最高高度（度，留空：关闭）"
 
 # AI-TRANSLATED (claude): needs human review
-msgid "PiFinder refuses a goto above the maximum altitude. It stops the mount at this altitude, also when the mount tracks an object."
+msgid ""
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
 msgstr "PiFinder 拒绝高于最高高度的 GoTo。它会在该高度停止赤道仪，跟踪天体时也是如此。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -7755,6 +7757,16 @@ msgstr "4 GB"
 #: PiFinder/ui/menu_structure.py:1079
 msgid "8 GB"
 msgstr "8 GB"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "正在清理"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "旧版本"
 
 #~ msgid "Integrator"
 #~ msgstr ""

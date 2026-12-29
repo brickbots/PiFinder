@@ -1329,6 +1329,8 @@ class UISoftware(UIModule):
             label = _("Rebooting...")
         elif phase == "activating":
             label = _("Activating...")
+        elif phase == "cleaning":
+            label = _("Cleaning up")
         elif phase == "checking" and total > 0:
             label = _("Checking paths")
         elif phase == "checking":
@@ -1367,9 +1369,19 @@ class UISoftware(UIModule):
             fill=self.colors.get(48),
             outline=self.colors.get(128),
         )
-        if phase == "starting" or (phase == "checking" and total <= 0):
-            # No measurable progress here (the dry run reports none), so a
-            # block moves back and forth to show the device is working.
+        if phase == "cleaning":
+            # "Cleaning up old versions" is wider than the 128 px panel.
+            self.draw.text(
+                (4, y + bar_h + 6),
+                _("Old versions"),
+                font=self.fonts.base.font,
+                fill=self.colors.get(192),
+            )
+        if phase in ("starting", "activating") or (
+            phase in ("checking", "freeing", "cleaning") and total <= 0
+        ):
+            # No measurable progress here, so a block moves back and forth to
+            # show the device is working.
             block_w = 24
             span = bar_w - block_w - 2
             pos = int(time.monotonic() * 40) % (2 * span)
