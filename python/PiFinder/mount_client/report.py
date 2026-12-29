@@ -210,6 +210,22 @@ def model_name(choice: str) -> str:
     return _("Point model")
 
 
+def model_state_text(info: MountInfo) -> str:
+    """The state of the point model. Each page that shows the state uses this
+    text, and MountInfo.model_state is the only source of it."""
+    states = {
+        MODEL_READY: _("Ready"),
+        MODEL_NONE: _("Not built"),
+        MODEL_LEARNING: _("Learning"),
+        MODEL_OPEN: _("Not complete"),
+        MODEL_NO_LOCATION: _("No location"),
+        MODEL_NO_TIME: _("No time"),
+        MODEL_UNKNOWN: _("Not known"),
+        MODEL_UNSUPPORTED: _("Mount has none"),
+    }
+    return states.get(info.model_state, _("Off"))
+
+
 def _build_rows(build: Optional[ModelBuild], tz) -> list[Row]:
     """The end of the last build of a point model."""
     if build is None or build.state == BUILD_RUNNING:
@@ -238,22 +254,12 @@ def _pointing_model(
     build = status.build
     mount = info.mount_model
     running = build is not None and build.state == BUILD_RUNNING
-    states = {
-        MODEL_READY: _("Ready"),
-        MODEL_NONE: _("Not built"),
-        MODEL_LEARNING: _("Learning"),
-        MODEL_NO_LOCATION: _("No location"),
-        MODEL_NO_TIME: _("No time"),
-        MODEL_UNKNOWN: _("Not known"),
-        MODEL_UNSUPPORTED: _("Mount has none"),
-    }
-    summary = states.get(info.model_state, _("Off"))
+    summary = model_state_text(info)
     rows: list[Row] = []
     if running and build is not None:
         summary = f"{build.point}/{build.total}" if build.point else _("Starting")
         rows.append((_("Building"), summary))
     elif info.model_state == MODEL_OPEN and mount is not None:
-        summary = _("Not complete")
         rows.append((_("State"), summary))
         rows.append((_("Waits for"), f"{mount.point}/{mount.total}"))
     else:

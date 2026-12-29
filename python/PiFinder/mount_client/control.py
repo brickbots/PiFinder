@@ -891,10 +891,17 @@ class MountControlBase:
         # MountInfo.first_slew_deg.
         self._first_slew_deg: Optional[float] = None
         # MountInfo.moved_at and moved_deg, and True until the model has a point
-        # after the connect.
+        # after the first goto of this connection.
         self._moved_at: Optional[float] = None
         self._moved_deg: Optional[float] = None
         self._first_point = True
+        # True after the first goto of this connection. A solve before it is a
+        # temporary point: a goto takes up the play of the gears, and a mount
+        # that did not move yet can be 1° off in altitude. The temporary point
+        # gives the zero points for the first goto. _base_learner is the
+        # learner without it, and learns from the next point.
+        self._goto_sent = False
+        self._base_learner: Optional[learning_model.ModelLearner] = None
         self._build_point_number = 0
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
@@ -1457,7 +1464,8 @@ class MountControlBase:
         point = self._model_point(frame, ra_deg, dec_deg)
         # A build learns from all its points at its end.
         if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
-            self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
+            if self._goto_sent:
+                self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
         else:
             learner = self._usable_learner(frame)
             learner.moved_deg = None
@@ -1465,10 +1473,17 @@ class MountControlBase:
                 logger.info("Pointing model: no point from this manual move")
                 self.events.add("point_refused")
                 return
+            if learner.can_learn(point):
+                if self._base_learner is not None:
+                    learner, self._base_learner = self._base_learner, None
+                    self._learner = learner
+                    learner.lat, learner.moved_deg = frame.lat, None
+                if not self._goto_sent:
+                    self._base_learner = learner.copy()
             before = learner.model.residual_deg(point) if learner.points else None
             if learner.stale(dt.timestamp()):
                 self._kinds.clear()
-            if learner.learn(point, dt.timestamp()):
+            if learner.learn(point, dt.timestamp()) and self._goto_sent:
                 self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
                 self._warn_mount_moved(learner.moved_deg)
                 measured = self._measured_learner(learner)
@@ -1477,7 +1492,7 @@ class MountControlBase:
                     # The same solve in the frame of the other kind.
                     frame = dataclasses.replace(frame, altaz=learner.altaz)
                     point = self._model_point(frame, ra_deg, dec_deg)
-                self.model_store.save(self.model_key(), learner)
+                self._save_model()
                 logger.info(
                     "Pointing model: point %d, %s off before, expected error %.3f°",
                     learner.points,
@@ -1490,10 +1505,17 @@ class MountControlBase:
             if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
                 self._sync_zero_points(model, frame, point)
 
+    def _save_model(self) -> None:
+        """Store the model, without a temporary point."""
+        learner = self._base_learner or self._learner
+        assert learner is not None
+        self.model_store.save(self.model_key(), learner)
+
     def _warn_mount_moved(self, moved_deg: Optional[float]) -> None:
         """Tell the user when a point shows that the mount moved by this
-        angle. The first point after a connect gives no warning, because the
-        zero points of a mount change with a restart."""
+        angle. The first point after a connect, and the one after the first
+        goto, give no warning: the zero points of a mount change with a
+        restart."""
         first, self._first_point = self._first_point, False
         if moved_deg is None or first or moved_deg < MOVED_WARN_DEG:
             return
@@ -1563,10 +1585,11 @@ class MountControlBase:
             logger.warning("Pointing model: the mount did not take the sync")
             return
         self._zeros_after_sync = (0.0, 0.0)
-        assert self._learner is not None
-        self._learner.shift_zero_points(*shift)
+        for learner in (self._learner, self._base_learner):
+            if learner is not None:
+                learner.shift_zero_points(*shift)
         self._kinds.shift(shift, (new[0] - old[0], new[1] - old[1]))
-        self.model_store.save(self.model_key(), self._learner)
+        self._save_model()
         logger.info("Pointing model: zero points synced, %.2f° %.2f° off", *off)
 
     def _usable_learner(
@@ -1648,6 +1671,8 @@ class MountControlBase:
     def _load_model(self) -> None:
         """Use the stored model of this mount after a connect."""
         self._first_point = True
+        self._goto_sent = False
+        self._base_learner = None
         self._moved_at = self._moved_deg = None
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
@@ -1664,6 +1689,8 @@ class MountControlBase:
         if self._learner is None:
             return
         logger.info("Pointing model: new setup")
+        self._learner = self._base_learner or self._learner
+        self._base_learner = None
         self._learner.new_setup()
         self.model_store.save(self.model_key(), self._learner)
 
@@ -1850,6 +1877,9 @@ class MountControlBase:
             self.state = MountControlPhases.MOUNT_TRACKING
             return
         known = self._usable_learner(frame)
+        if self._base_learner is not None:
+            known = self._base_learner
+        temporary = not self._goto_sent
         self._kinds.clear()
         self.align(*first)
         points = [self._model_point(frame, *first)]
@@ -1857,13 +1887,17 @@ class MountControlBase:
         start = horizon.from_radec(*first)
         low, high = self._build_altitudes()
         german = self.mount_type() == "EQ_GEM"
-        places = pointing_model.Places(start, frame, low, high, german)
+        places = pointing_model.Places(
+            start, frame, low, high, german, start_counts=not temporary
+        )
         while (place := places.next()) is not None:
             solve = yield from self._build_place(places, place, points)
             now = self._mount_frame()
             if solve is not None and now is not None:
                 self.align(*solve)
                 points.append(self._model_point(now, *solve))
+        if temporary and len(points) > pointing_model.MIN_POINTS:
+            points = points[1:]
         self._learner = learner = self._measured_learner(known)
         if learner is not known:
             # The same solves in the frame of the other kind.
@@ -1893,12 +1927,13 @@ class MountControlBase:
             self.warn(_("Model failed"))
             return
         self._learner = learning_model.learner_of(used, learner, dt.timestamp())
+        self._base_learner = None
         self._model_shift = (0.0, 0.0)
         self._zeros_after_sync = None
         self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE
         self.state = MountControlPhases.MOUNT_TRACKING
-        self.notify(_("Model ready"))
+        self.notify(_("Model built"))
 
     def sync_setting_changed(self) -> None:
         """Apply a new sync setting at once. The pointing offset goes back
@@ -1936,6 +1971,7 @@ class MountControlBase:
         """Move the mount to ``position``, its own position (to_mount) for the
         sky position ``target``."""
         sent = self.move_mount_to_target(*position)
+        self._goto_sent = self._goto_sent or sent
         self.events.add(
             "goto",
             ra=target[0],

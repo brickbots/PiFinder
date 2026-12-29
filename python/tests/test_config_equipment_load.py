@@ -91,7 +91,7 @@ def test_corrupt_config_json_falls_back_to_defaults(config_dir, caplog):
     cfg = config.Config()
 
     assert cfg.get_option("display_brightness") is not None
-    assert "Could not load config" in caplog.text
+    assert "Could not read" in caplog.text
 
 
 @pytest.mark.unit
