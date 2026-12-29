@@ -598,6 +598,9 @@
     # VM test of the data packs on the device (ADR 0040).
     checks.x86_64-linux.packs =
       appVmTest ./nixos/tests/packs/test.nix;
+    # VM test of the cleanup of old generations after an upgrade.
+    checks.x86_64-linux.generation-cleanup =
+      appVmTest ./nixos/tests/generation-cleanup/test.nix;
     # VM test of the camera switch scripts with fake systems.
     checks.x86_64-linux.camera-switch =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/camera-switch/test.nix;
