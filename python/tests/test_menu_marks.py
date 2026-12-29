@@ -208,6 +208,7 @@ def test_the_mark_is_the_same_with_and_without_the_focus(hardware, lang, monkeyp
     menu.screen = Image.new("RGB", (display.resX, display.resY))
     menu.draw = ImageDraw.Draw(menu.screen)
     menu._selected_values = []
+    menu._menu_type = "single"
     menu.screen_update = lambda: None
     drawn = []
     menu._draw_mark = lambda mark, middle, brightness: drawn.append(mark)
