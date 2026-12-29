@@ -88,7 +88,7 @@ class Imu:
             logger.warning("IMU: Failed to get sensor values")
             return
 
-        self.last_read_time = time.time()
+        self.last_read_time = time.monotonic()
 
         _quat_diff = []
         for i in range(4):

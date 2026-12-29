@@ -7,6 +7,7 @@ tries them one after the other, and the INDI driver checks the reply.
 """
 
 import logging
+import math
 import os
 import re
 import select
@@ -93,12 +94,15 @@ def listen(port: str, check: Callable[[], None] = lambda: None) -> str:
         logger.info("Cannot listen on %s: %s", port, e)
         return BUSY
     try:
+        # Not select(): it fails for a file number of 1024 or more.
+        poll = select.poll()
+        poll.register(fd, select.POLLIN)
         for index, baud in enumerate(BAUDS):
             _set_speed(fd, baud)
             data = b""
             end = time.monotonic() + (SILENT_S if index == 0 else BAUD_S)
             while (left := end - time.monotonic()) > 0:
-                if select.select([fd], [], [], min(SLICE_S, left))[0]:
+                if poll.poll(math.ceil(min(SLICE_S, left) * 1000)):
                     block = os.read(fd, 4096)
                     if not block:
                         return BUSY

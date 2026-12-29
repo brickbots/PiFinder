@@ -188,7 +188,7 @@ class CameraPI(CameraInterface):
                 self.profile,
                 radiometer_exposure,
                 sequence=self._radiometer_sequence,
-                captured_at=time.time(),
+                captured_at=time.monotonic(),
                 optical_black_pedestal=self._frame_optical_black,
                 analogue_gain=metadata.get("AnalogueGain"),
             )

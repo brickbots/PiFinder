@@ -150,9 +150,9 @@ class GaiaChartGenerator:
         logger.info(">>> Creating GaiaStarCatalog instance...")
         import time
 
-        t0 = time.time()
+        t0 = time.monotonic()
         self.catalog = GaiaStarCatalog(str(catalog_path))
-        t_init = (time.time() - t0) * 1000
+        t_init = (time.monotonic() - t0) * 1000
         logger.info(f">>> GaiaStarCatalog.__init__() took {t_init:.1f}ms")
         logger.info(
             f">>> Catalog initialized: {catalog_path}, state: {self.catalog.state}"
@@ -265,7 +265,7 @@ class GaiaChartGenerator:
         # This is a generator that yields partial results as each magnitude band loads
         import time
 
-        t0 = time.time()
+        t0 = time.monotonic()
 
         logger.info(
             f"Chart for {catalog_object.catalog_code}{catalog_object.sequence}: "
@@ -302,7 +302,7 @@ class GaiaChartGenerator:
             logger.info(
                 f">>> Star generator iteration {iteration_count}: got {len(stars)} stars, complete={is_complete}"
             )
-            t_render_start = time.time()
+            t_render_start = time.monotonic()
 
             # Render ALL stars from scratch (base image without overlays)
             base_image = self.render_chart(
@@ -350,7 +350,7 @@ class GaiaChartGenerator:
                     limiting_magnitude=mag_limit_calculated,  # Pass uncapped value for display
                 )
 
-            t_render_end = time.time()
+            t_render_end = time.monotonic()
             logger.info(
                 f"PROGRESSIVE: Total render time {(t_render_end - t_render_start) * 1000:.1f}ms "
                 f"(complete={is_complete}, total_stars={len(stars)})"
@@ -362,7 +362,7 @@ class GaiaChartGenerator:
             # If complete, will yield final image after loop
 
         # Final yield with complete image
-        t1 = time.time()
+        t1 = time.monotonic()
         logger.info(
             f">>> Star generator loop complete: {iteration_count} iterations, {(t1 - t0) * 1000:.1f}ms total"
         )
@@ -459,7 +459,7 @@ class GaiaChartGenerator:
         """
         import time
 
-        t_start = time.time()
+        t_start = time.monotonic()
 
         width, height = resolution
         # Use NumPy array for fast pixel operations
@@ -476,7 +476,7 @@ class GaiaChartGenerator:
         ra_arr = stars_array[:, 0]
         dec_arr = stars_array[:, 1]
         mag_arr = stars_array[:, 2]
-        t2 = time.time()
+        t2 = time.monotonic()
         # logger.debug(f"  Array conversion: {(t2-t1)*1000:.1f}ms")
 
         # Fast stereographic projection (vectorized)
@@ -593,10 +593,10 @@ class GaiaChartGenerator:
             intensities = np.clip(intensities, 50, 255).astype(int)
 
         # Render stars: crosses for bright ones, single pixels for faint
-        t3 = time.time()
+        t3 = time.monotonic()
         ix = np.round(x_visible).astype(int)
         iy = np.round(y_visible).astype(int)
-        t4 = time.time()
+        t4 = time.monotonic()
         logger.debug(f"  Star projection: {(t3 - t2) * 1000:.1f}ms")
 
         for i in range(len(ix)):
@@ -610,12 +610,12 @@ class GaiaChartGenerator:
                 image_array[py, px, 0] = max(image_array[py, px, 0], intensity)
 
         np.clip(image_array[:, :, 0], 0, 255, out=image_array[:, :, 0])
-        t5 = time.time()
+        t5 = time.monotonic()
         logger.debug(f"  Star drawing loop: {(t5 - t4) * 1000:.1f}ms ({len(ix)} stars)")
 
         # Convert NumPy array back to PIL Image
         image = Image.fromarray(image_array, mode="RGB")
-        t6 = time.time()
+        t6 = time.monotonic()
         logger.debug(f"  Image conversion: {(t6 - t5) * 1000:.1f}ms")
 
         # Apply telescope flip/flop transformations
@@ -630,7 +630,7 @@ class GaiaChartGenerator:
         # Note: Pulsating crosshair added separately via add_pulsating_crosshair()
         # so base chart can be cached
 
-        t_end = time.time()
+        t_end = time.monotonic()
         logger.debug(f"  Total render time: {(t_end - t_start) * 1000:.1f}ms")
 
         # Tag image as a Gaia chart (not a loading placeholder)
@@ -675,7 +675,7 @@ class GaiaChartGenerator:
         """
         import time
 
-        t_start = time.time()
+        t_start = time.monotonic()
 
         width, height = resolution
 
@@ -791,7 +791,7 @@ class GaiaChartGenerator:
         # Tag as Gaia chart
         image.is_loading_placeholder = False  # type: ignore[attr-defined]
 
-        t_end = time.time()
+        t_end = time.monotonic()
         logger.debug(f"  Incremental render time: {(t_end - t_start) * 1000:.1f}ms")
 
         return image

@@ -6,7 +6,7 @@ and adds keys to the provided queue
 
 """
 
-from time import sleep, time
+from time import monotonic, sleep
 import libinput
 from PiFinder import keypad, stop_request
 from PiFinder.keyboard_interface import KeyboardInterface
@@ -108,7 +108,7 @@ class KeyboardPi(KeyboardInterface):
                 self.q.put(keyboard_key)
 
             sleep(1 / scan_freq)
-            for code in self.holds.tick(time()):
+            for code in self.holds.tick(monotonic()):
                 self.q.put(code)
             if len(pressed) > 0:
                 hold_counter += 1
@@ -139,7 +139,7 @@ class KeyboardPi(KeyboardInterface):
                     if newval and keycode not in pressed:
                         # initial press
                         pressed.add(keycode)
-                        self.holds.press(keycode, time())
+                        self.holds.press(keycode, monotonic())
                     elif not newval:
                         if keycode in pressed:
                             # release
@@ -165,9 +165,9 @@ class KeyboardPi(KeyboardInterface):
             # and goes LOW when pressed
             if not GPIO.input(self.power_gpio):
                 if self.power_press_time == 0:
-                    self.power_press_time = time()
+                    self.power_press_time = monotonic()
                 else:
-                    if time() - self.power_press_time > 1 and not self.power_sent:
+                    if monotonic() - self.power_press_time > 1 and not self.power_sent:
                         stop_request.note("power button pressed (GPIO15 low)")
                         self.q.put(self.POWER_BTN)
                         self.power_sent = True

@@ -9,8 +9,12 @@ can never silently reach the astronomy/ephemeris path. See ADR-0018.
 Pick by intent:
 - civil / astronomical time (epoch for RA/Dec, ephemerides) -> utc_now,
   utc_from_timestamp, utc
-- local bookkeeping (filenames, log stamps, elapsed-time timers) -> local_now
+- local bookkeeping (filenames, log stamps) -> local_now
 - parsing a string whose zone the caller attaches afterwards -> parse, naive
+
+None of these is for a timer or an age: the system clock jumps when it gets the
+time from the network or the GPS. Use time.monotonic() for that (ADR-0067). No
+other module reads the time with now() (tests/test_clock_use.py).
 """
 
 import datetime
@@ -26,7 +30,7 @@ def utc_now() -> datetime.datetime:
 def local_now() -> datetime.datetime:
     """Current instant as a naive datetime in the host's local timezone.
 
-    Local bookkeeping only — filenames, log stamps, elapsed-time timers. Never
+    Local bookkeeping only — filenames and log stamps, never a timer. Never
     feed this to astronomy/ephemeris math; use utc_now().
     """
     return datetime.datetime.now()

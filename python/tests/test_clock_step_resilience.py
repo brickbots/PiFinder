@@ -165,7 +165,7 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
                 camera=PointingAxis(solve=p0, estimate=p0),
                 aligned=PointingAxis(solve=p0, estimate=p0),
             ),
-            last_solve_success=clock.wall - 1.0,
+            last_solve_success=clock.mono - 1.0,
         )
     ]
     pa.snapshot = SimpleNamespace(
@@ -183,7 +183,7 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     assert len(pa.solves) == 0
 
     # A solve from before the press that arrives after it must NOT be captured.
-    current_sol[0].last_solve_success = clock.wall - 0.5
+    current_sol[0].last_solve_success = clock.mono - 0.5
     pa._try_capture()
     assert len(pa.solves) == 0
 
@@ -191,7 +191,7 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     clock.wall += wall_step_s + 2.0
     clock.mono += 2.0
     current_dt[0] += datetime.timedelta(seconds=2)
-    # The old solve has no correct age now.
+    # The old solve is still from before the press.
     pa._try_capture()
     assert len(pa.solves) == 0
     p1 = Pointing(RA=12.0, Dec=45.0, Roll=1.0)
@@ -200,17 +200,17 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
             camera=PointingAxis(solve=p1, estimate=p1),
             aligned=PointingAxis(solve=p1, estimate=p1),
         ),
-        last_solve_success=clock.wall,
+        last_solve_success=clock.mono,
     )
 
     pa._try_capture()
     assert len(pa.solves) == 1
     assert pa.state == polar_align_mod.PAState.AIM
 
-    # Another wall-clock jump 30s later: _mono_datetime must still recover the
+    # Another wall-clock jump 30s later: _solve_datetime must still recover the
     # exact UTC instant of the captured solve (30s ago), not +-10 days.
     clock.wall += wall_step_s + 30.0
     clock.mono += 30.0
     current_dt[0] += datetime.timedelta(seconds=30)
-    recovered = pa._mono_datetime(pa.solves[0][3])
+    recovered = pa._solve_datetime(pa.solves[0][3])
     assert recovered == datetime.datetime(2026, 12, 7, 22, 0, 2, tzinfo=UTC)

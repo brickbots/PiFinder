@@ -952,7 +952,7 @@ class UIObjectDetails(ListWrap):
             self.config_object.get_option("obj_chart_crosshair_speed", "2.0")
         )
 
-        t = time.time() % pulse_period
+        t = time.monotonic() % pulse_period
         # Sine wave for smooth pulsation (0.0 to 1.0 range)
         pulse_factor = 0.5 + 0.5 * np.sin(2 * np.pi * t / pulse_period)
 
@@ -978,7 +978,7 @@ class UIObjectDetails(ListWrap):
             self.config_object.get_option("obj_chart_crosshair_speed", "2.0")
         )
 
-        t = time.time() % fade_period
+        t = time.monotonic() % fade_period
         # Sine wave for smooth fading (0.0 to 1.0 range)
         fade_factor = 0.5 + 0.5 * np.sin(2 * np.pi * t / fade_period)
 
@@ -1377,7 +1377,7 @@ class UIObjectDetails(ListWrap):
         its position now, so the pointing arrows follow it."""
         if not satellite_catalog.is_satellite(self.object):
             return
-        now = time.time()
+        now = time.monotonic()
         if now - self._satellite_update_time < SATELLITE_UPDATE_SECONDS:
             return
         self._satellite_update_time = now

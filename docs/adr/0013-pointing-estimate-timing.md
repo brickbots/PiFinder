@@ -1,5 +1,7 @@
 # `PointingEstimate` timing is the measurement epoch, not the publish time
 
+> The clock is now `time.monotonic()`, see [ADR-0067](./0067-measure-with-the-monotonic-clock.md).
+
 The published pointing carries one timing field, `estimate_time`, defined as the **measurement epoch** of the data behind the current estimate — the camera frame's `exposure_end` for a plate-solve, the IMU sample's `timestamp` for an IMU-progressed estimate — both on the same `time.time()` wall clock. It replaces the old `solve_time`, which was a *publish* timestamp (`time.time()` at the moment the integrator produced the value) and was also misnamed: it updated on IMU advances, where no plate-solve occurred.
 
 ## Context

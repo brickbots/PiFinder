@@ -148,7 +148,9 @@ class UIStatus(UIModule):
 
             # Time since last solve
             if solution.last_solve_success:
-                time_since_solve = f"{time.time() - solution.last_solve_success:.1f}"
+                time_since_solve = (
+                    f"{time.monotonic() - solution.last_solve_success:.1f}"
+                )
             else:
                 time_since_solve = "--"
             # Number of matched stars

@@ -19,6 +19,7 @@ from typing import Callable, Optional
 
 from skyfield.api import wgs84
 
+from PiFinder import timez
 import PiFinder.satellites as satellites
 from PiFinder.observing_nights import zone_for
 from PiFinder.satellite_groups import wait_minutes
@@ -86,7 +87,7 @@ def group_status(now: datetime.datetime, directory: Path = satellite_data_dir) -
     """
     selection = satellites.load_selection(directory)
     status = satellites.load_download_status(directory)
-    system_now = datetime.datetime.now(datetime.timezone.utc)
+    system_now = timez.utc_now()
     rows = []
     for group in satellites.AVAILABLE_GROUPS:
         path = satellites.group_file(group.name, directory)

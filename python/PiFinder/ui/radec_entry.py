@@ -1,5 +1,5 @@
 from PiFinder.ui.base import UIModule
-from PiFinder import calc_utils
+from PiFinder import calc_utils, timez
 import time
 from typing import Any, TYPE_CHECKING, List, Dict
 from dataclasses import dataclass, replace
@@ -166,11 +166,7 @@ class CoordinateConverter:
 
         if current_epoch == 1:  # JNOW
             # Convert from current epoch to J2000
-            from datetime import datetime
-            import pytz
-
-            # Get current Julian Date
-            now = datetime.now(pytz.UTC)
+            now = UIModule.snapshot.datetime() or timez.utc_now()
             jd_now = calc_utils.sf_utils.ts.from_datetime(now).tt
 
             # Convert JNOW coordinates to J2000

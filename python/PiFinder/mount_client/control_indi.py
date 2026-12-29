@@ -243,7 +243,7 @@ class AxisMotion:
     # The directions of the axes: -1, 0 or 1.
     alt: int
     az: int
-    # The time.time() from which a position report shows this move only.
+    # The time.monotonic() from which a position report shows this move only.
     settled: float
     # The position and the time at the start of the measurement.
     start: Optional[tuple[tuple[float, float], float]] = None
@@ -718,7 +718,7 @@ class MountControlIndi(MountControlBase):
     ) -> None:
         self.current_ra = ra_deg
         self.current_dec = dec_deg
-        self.current_time = time.time()
+        self.current_time = time.monotonic()
         self.mount_current_position(ra_deg, dec_deg)
         if not self._slewing or self._slew_failed is not None:
             return
@@ -1465,7 +1465,7 @@ class MountControlIndi(MountControlBase):
         # Back to a zero offset: each goto gives the position of the sky.
         self._pointing_offset = (0.0, 0.0)
         self.notify(_("Going home"))
-        self._last_motion = time.time()
+        self._last_motion = time.monotonic()
         if not adapter.go_home() or not (
             yield from self._wait_step(adapter.at_home, HOME_TIMEOUT_S)
         ):
@@ -1514,7 +1514,7 @@ class MountControlIndi(MountControlBase):
         if filled < total:
             yield from self._build_visit(*horizon.from_radec(*last_place))
         while filled < total:
-            self._refine_after = time.time()
+            self._refine_after = time.monotonic()
             solve = yield from self._wait_build_solve()
             if solve is None:
                 return self._build_fault(_("No solve"))
@@ -2196,8 +2196,8 @@ class MountControlIndi(MountControlBase):
             # position while RA and Dec stay the same, as with sidereal
             # tracking: an old report is the position now.
             start = self.current_time
-            if time.time() - start > RATE_SAMPLE_MAX_AGE_S:
-                start = time.time()
+            if time.monotonic() - start > RATE_SAMPLE_MAX_AGE_S:
+                start = time.monotonic()
             self._rate_sample = (
                 start,
                 self.current_ra,
@@ -2287,7 +2287,7 @@ class MountControlIndi(MountControlBase):
         ):
             return False
         self._body_custom_rate = rate
-        self._body_rate_time = time.time()
+        self._body_rate_time = time.monotonic()
         logger.info("%s rate as custom track rates: %s", rate, values)
         return True
 
@@ -2316,7 +2316,7 @@ class MountControlIndi(MountControlBase):
             return
         new_side = self._check_pier_side()
         if not new_side and (
-            time.time() - self._body_rate_time < track_rates.RATE_STEP_S
+            time.monotonic() - self._body_rate_time < track_rates.RATE_STEP_S
         ):
             return
         values = self._body_rate_values(self._body_custom_rate)
@@ -2327,7 +2327,7 @@ class MountControlIndi(MountControlBase):
             )
             is not None
         ):
-            self._body_rate_time = time.time()
+            self._body_rate_time = time.monotonic()
 
     def _body_rate_values(self, rate: str) -> Optional[dict[str, float]]:
         """TELESCOPE_TRACK_RATE values for the Moon or the Sun, or None."""
@@ -2601,7 +2601,7 @@ class MountControlIndi(MountControlBase):
         alt, az = axis_directions(frame, position, target)
         if not alt and not az:
             return None
-        now = time.time()
+        now = time.monotonic()
         settled = self._last_motion + MOTION_SETTLE_S
         start = (position, now) if now >= settled else None
         return AxisMotion(north, east, rate, alt, az, settled, start)

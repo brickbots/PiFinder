@@ -359,7 +359,7 @@ each object.
 Filtering is the hot path — every menu redraw asks for filtered objects.
 The cache is per catalog, keyed against `dirty_time`:
 
-- Every setter calls `mark_dirty()`, bumping `dirty_time = time.time()`.
+- Every setter calls `mark_dirty()`, bumping `dirty_time = time.monotonic()`.
 - `Catalog.filter_objects()` returns its cached `filtered_objects`
   outright while `catalog.last_filtered > dirty_time`. For a plain
   `Catalog`, any object-set mutation (`add_object`, `add_objects`,

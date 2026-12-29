@@ -273,7 +273,7 @@ def test_left_release_at_long_press_tick_still_sends_hold_end(
     gpio.setup = setup
     gpio.input = read_pin
     monkeypatch.setattr(keyboard_pi_module, "sleep", fake_sleep)
-    monkeypatch.setattr(keyboard_pi_module, "time", lambda: tick[0] / 60.0)
+    monkeypatch.setattr(keyboard_pi_module, "monotonic", lambda: tick[0] / 60.0)
     monkeypatch.setattr(
         keyboard_pi_module.MultiprocLogging, "configurer", lambda _q: None
     )
@@ -344,7 +344,7 @@ def _scan_key(keyboard_pi_module, monkeypatch, key, release_tick):
     gpio.setup = setup
     gpio.input = read_pin
     monkeypatch.setattr(keyboard_pi_module, "sleep", fake_sleep)
-    monkeypatch.setattr(keyboard_pi_module, "time", lambda: tick[0] / 60.0)
+    monkeypatch.setattr(keyboard_pi_module, "monotonic", lambda: tick[0] / 60.0)
     monkeypatch.setattr(
         keyboard_pi_module.MultiprocLogging, "configurer", lambda _q: None
     )

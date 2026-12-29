@@ -25,11 +25,10 @@ import subprocess
 import time
 import zipfile
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import IO, Any, List, Optional, Sequence, Tuple
 
-from PiFinder import diagnostics, generations, stop_request, utils
+from PiFinder import diagnostics, generations, stop_request, timez, utils
 from PiFinder.mount_client import indi_drivers
 from PiFinder.sys_utils_base import AP_CONNECTION_NAME, WIFI_COUNTRY_FILE
 
@@ -348,7 +347,7 @@ def _system_lines() -> List[str]:
     if temperature.isdigit():
         temperature = f"{int(temperature) / 1000:.1f} C"
     return [
-        f"Time (UTC): {datetime.now(timezone.utc):%Y-%m-%d %H:%M:%S}",
+        f"Time (UTC): {timez.utc_now():%Y-%m-%d %H:%M:%S}",
         f"Version: {utils.get_version()}",
         f"System: {current}" + ("" if current == booted else f" (booted {booted})"),
         f"Recovery mode: {'yes' if generations.recovery_mode_active() else 'no'}",
@@ -612,4 +611,4 @@ def write_bundle(f: IO[bytes], shared_state: Any = None) -> None:
 
 
 def bundle_name() -> str:
-    return f"pifinder-diagnostics-{datetime.now(timezone.utc):%Y%m%d-%H%M%S}.zip"
+    return f"pifinder-diagnostics-{timez.utc_now():%Y%m%d-%H%M%S}.zip"

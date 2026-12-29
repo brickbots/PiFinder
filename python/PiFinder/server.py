@@ -9,7 +9,6 @@ import threading
 import sys
 import zipfile
 import multiprocessing
-import datetime
 from datetime import timezone
 
 import pydeepskylog as pds
@@ -1427,7 +1426,7 @@ class Server:
             """The time, and True when it comes from the GPS."""
             now = self.shared_state.datetime()
             if now is None:
-                return datetime.datetime.now(timezone.utc), False
+                return timez.utc_now(), False
             if now.tzinfo is None:
                 return now.replace(tzinfo=timezone.utc), True
             return now, True
@@ -1544,7 +1543,7 @@ class Server:
             # The file times come from the system clock, so the check of the
             # last download uses the system clock too.
             result = satellite_data.refresh_groups(
-                datetime.datetime.now(timezone.utc), force=True, groups=groups
+                timez.utc_now(), force=True, groups=groups
             )
             return _satellites_redirect(*web_satellites.refresh_message(result))
 
@@ -1567,9 +1566,7 @@ class Server:
             message = _("Enabled {name}").format(name=name)
             error = ""
             if kind == "group":
-                result = web_satellites.download_if_missing(
-                    name, datetime.datetime.now(timezone.utc)
-                )
+                result = web_satellites.download_if_missing(name, timez.utc_now())
                 if result is not None:
                     downloaded, error = web_satellites.refresh_message(result)
                     if downloaded:
@@ -2172,7 +2169,7 @@ class Server:
             self.gps_queue.put(msg)
             log_position(logger, logging.DEBUG, "Location from the web", msg[1])
 
-        def time_lock(time=timez.local_now()):
+        def time_lock(time):
             msg = ("time", time)
             self.gps_queue.put(msg)
             logger.debug("Time from the web: %s", time)

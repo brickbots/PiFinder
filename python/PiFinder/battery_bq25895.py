@@ -455,7 +455,7 @@ class BQ25895:
         reg0f = self.read_reg(REG0F)
         reg11 = self.read_reg(REG11)
         reg12 = self.read_reg(REG12)
-        return decode_registers(reg0b, reg0e, reg0f, reg11, reg12, time.time())
+        return decode_registers(reg0b, reg0e, reg0f, reg11, reg12, time.monotonic())
 
 
 def battery_monitor(shared_state, console_queue, ui_queue, log_queue):

@@ -179,6 +179,8 @@ class SQM:
     value: float = 20.15  # mag/arcsec² - default typical dark sky value
     source: str = "None"  # "None", "Radiometer", "Manual", legacy "Calculated"
     last_update: Optional[str] = None  # ISO timestamp of last update
+    # The time.monotonic() of the last update, for its age.
+    updated_at: Optional[float] = None
 
     def __str__(self):
         return (
@@ -188,8 +190,10 @@ class SQM:
         )
 
     def to_dict(self):
-        """Convert the SQM object to a dictionary."""
-        return asdict(self)
+        """The value for the web API, without the internal ``updated_at``."""
+        values = asdict(self)
+        del values["updated_at"]
+        return values
 
     def to_json(self):
         """Convert the SQM object to a JSON string."""

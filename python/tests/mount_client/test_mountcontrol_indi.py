@@ -120,7 +120,7 @@ def _child_pids(pid: int) -> list[int]:
 def _fifo_write(fifo: Path, text: str) -> None:
     """Write to the indiserver FIFO. indiserver opens the FIFO again after
     each writer closes it, so for a moment it can have no reader."""
-    deadline = time.time() + 5
+    deadline = time.monotonic() + 5
     while True:
         try:
             fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
@@ -130,7 +130,7 @@ def _fifo_write(fifo: Path, text: str) -> None:
                 os.close(fd)
             return
         except OSError:
-            if time.time() > deadline:
+            if time.monotonic() > deadline:
                 raise
             time.sleep(0.02)
 
@@ -165,8 +165,8 @@ def indi_server(tmp_path_factory) -> Iterator[tuple[int, subprocess.Popen, Path]
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        deadline = time.time() + 10
-        while time.time() < deadline:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
                 break
@@ -187,8 +187,8 @@ def indi(indi_server: tuple[int, subprocess.Popen, Path]) -> Iterator[int]:
     port, proc, home = indi_server
     fifo = indi_drivers.fifo_path()
     _fifo_write(fifo, "".join(f"stop {driver}\n" for driver in TEST_DRIVERS))
-    deadline = time.time() + 10
-    while _child_pids(proc.pid) and time.time() < deadline:
+    deadline = time.monotonic() + 10
+    while _child_pids(proc.pid) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not _child_pids(proc.pid), "a driver did not stop"
     # The drivers save their config (the location, for example) in HOME.
@@ -201,8 +201,8 @@ def indi(indi_server: tuple[int, subprocess.Popen, Path]) -> Iterator[int]:
 # sidereal time from the system clock and ignores TIME_UTC, so its pier side
 # matches the hour angle that PiFinder computes only with this clock. The
 # tests set the hour angles from the sidereal time of the run.
-TEST_START = time.time()
-TEST_DT = datetime.datetime.fromtimestamp(TEST_START, datetime.timezone.utc)
+TEST_START = time.monotonic()
+TEST_DT = datetime.datetime.now(datetime.timezone.utc)
 # The polar alignment test moves its site in longitude, so that the local
 # sidereal time at the start of the run is the one of this date at the
 # given longitude. The RA of each hour angle, and with it the roll error of
@@ -221,7 +221,7 @@ TRUE_LOCATION = Location(lat=50.85, lon=-4.35, altitude=60.0, lock=True)
 
 
 def _test_now() -> datetime.datetime:
-    return TEST_DT + datetime.timedelta(seconds=time.time() - TEST_START)
+    return TEST_DT + datetime.timedelta(seconds=time.monotonic() - TEST_START)
 
 
 def _shared_state(
@@ -237,8 +237,8 @@ def _shared_state(
 
 
 def _wait(predicate, timeout: float) -> bool:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if predicate():
             return True
         time.sleep(0.05)
@@ -422,7 +422,7 @@ def test_the_mount_info_of_the_simulator_comes_from_the_cache(indi: int) -> None
     try:
         assert mount.init_mount()
         mount.state = MountControlPhases.MOUNT_TRACKING
-        mount._connected_at = time.time()
+        mount._connected_at = time.monotonic()
         assert _wait(
             lambda: mount.client.get_value(
                 mount.device or "", "TELESCOPE_TRACK_STATE", "TRACK_ON"
@@ -442,7 +442,7 @@ def test_the_mount_info_of_the_simulator_comes_from_the_cache(indi: int) -> None
         assert info.firmware_name == ""
         assert info.pier_side in ("", "PIER_EAST", "PIER_WEST")
         status = MountStatus(
-            "MOUNT_TRACKING", "Tracking", None, 1.0, mount.model_label, time.time()
+            "MOUNT_TRACKING", "Tracking", None, 1.0, mount.model_label, time.monotonic()
         )
         rows = [
             label
@@ -907,8 +907,8 @@ def _second_start(mount: MountControlIndi, indi: int) -> MountControlIndi:
 
 def test_a_skywatcher_reports_at_the_normal_rate_after_the_release(near_limit) -> None:
     mount, _fake = near_limit
-    end = time.time() + 1.5
-    while time.time() < end:
+    end = time.monotonic() + 1.5
+    while time.monotonic() < end:
         _check_limits(mount)
         time.sleep(0.05)
     assert _reports(mount, 1.0) >= 3
@@ -1080,8 +1080,8 @@ def test_status_follows_a_goto(indi: int) -> None:
         ):
             pass
         distances = []
-        deadline = time.time() + 60
-        while time.time() < deadline and not mount.target_reached:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and not mount.target_reached:
             status = mount.mount_status()
             assert status.model == indi_drivers.SIMULATOR
             if status.distance_deg is not None:
@@ -1099,7 +1099,13 @@ def test_status_follows_a_goto(indi: int) -> None:
 
 
 POINTING_ERROR = (1.5, -0.8)
-CLOSED_LOOP_TARGET = (80.0, 25.0)
+# Three hours before the meridian at each time of the day. At the meridian the
+# simulator can turn the mount to its other side during a refine round. It then
+# reports the old position for a moment, which looks like one more sync.
+CLOSED_LOOP_TARGET = (
+    (local_sidereal_deg(TEST_DT, TRUE_LOCATION.lon) + 45.0) % 360.0,
+    25.0,
+)
 
 
 def _closed_loop_goto(
@@ -1173,8 +1179,8 @@ def _closed_loop_goto(
             "dec": CLOSED_LOOP_TARGET[1],
         }
     )
-    deadline = time.time() + 180
-    while time.time() < deadline:
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
         if each_step is not None:
             each_step(mount)
         message = sim.next_message()
@@ -1417,14 +1423,14 @@ def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
 def _follow_rates(mount, ra_rate: float, dec_rate: float, seconds: float):
     """Set the rates once a second, as the target follow does, and return
     the rates measured in the last two seconds."""
-    end = time.time() + seconds
-    while time.time() < end - 2.0:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end - 2.0:
         assert mount.set_track_rates(ra_rate, dec_rate)
         time.sleep(1.0)
-    start = (time.time(), mount.current_ra, mount.current_dec)
+    start = (time.monotonic(), mount.current_ra, mount.current_dec)
     assert mount.set_track_rates(ra_rate, dec_rate)
     time.sleep(2.0)
-    elapsed = time.time() - start[0]
+    elapsed = time.monotonic() - start[0]
     return (
         ((mount.current_ra - start[1] + 540) % 360 - 180) / elapsed,
         (mount.current_dec - start[2]) / elapsed,
@@ -1536,7 +1542,7 @@ def test_satellite_track_rates_move_the_mount_at_those_rates(indi: int) -> None:
 def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
     """The target follow with the simulator: aim ahead, wait, then track a
     target that moves 0.03°/s in RA and 0.01°/s in Dec."""
-    t0 = time.time()
+    t0 = time.monotonic()
 
     def point(_self, unix_time: float) -> FollowPoint:
         seconds = unix_time - t0
@@ -1553,7 +1559,7 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
     try:
         assert mount.init_mount()
         mount.state = MountControlPhases.MOUNT_TRACKING
-        mount.clock = time.time
+        mount.clock = time.monotonic
         element = satellites.parse_elements(
             (
                 Path(__file__).parents[1] / "data" / "satellites" / "25544.3le"
@@ -1572,12 +1578,12 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
         assert mount.state == MountControlPhases.MOUNT_TARGET_FOLLOW
         follow = mount._follow
         tracking_since = None
-        deadline = time.time() + 120
-        while time.time() < deadline:
-            mount._follow_step(time.time())
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            mount._follow_step(time.monotonic())
             if follow.stage == FollowStage.TRACK and tracking_since is None:
-                tracking_since = time.time()
-            if tracking_since and time.time() - tracking_since > 20:
+                tracking_since = time.monotonic()
+            if tracking_since and time.monotonic() - tracking_since > 20:
                 break
             time.sleep(0.1)
         assert tracking_since is not None, follow.stage
@@ -1774,8 +1780,8 @@ def test_the_model_rates_for_the_moon_replace_the_lunar_mode(indi: int) -> None:
         signs = (-1.0, -1.0 if mount.pier_side() == PIER_WEST else 1.0)
         mount.rate_signs.ra.sign = -signs[0]
         mount.rate_signs.dec.sign = -signs[1]
-        end = time.time() + 50.0
-        while time.time() < end:
+        end = time.monotonic() + 50.0
+        while time.monotonic() < end:
             mount._track_with_model()
             mount.refresh_track_rate()
             time.sleep(0.1)
@@ -1886,8 +1892,8 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
     runner.start()
 
     def feed(seconds: float) -> None:
-        end = time.time() + seconds
-        while time.time() < end:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
             message = sim.next_message()
             if isinstance(message, SuccessfulSolve):
                 latest.append(message)
@@ -1897,9 +1903,9 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
         assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 30)
         feed(1.0)
         mount.mount_queue.put({"type": "goto_target", "ra": 80.0, "dec": 25.0})
-        deadline = time.time() + 120
+        deadline = time.monotonic() + 120
         while (
-            time.time() < deadline
+            time.monotonic() < deadline
             and mount.state != MountControlPhases.MOUNT_DRIFT_COMPENSATION
         ):
             feed(0.2)
@@ -1922,10 +1928,10 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
         mount.drift_compensation_window = 4.0
         # The compensation runs until the drift of the last residual_s is
         # below the limit, for at most run_s.
-        end = time.time() + run_s
+        end = time.monotonic() + run_s
         feed(residual_s)
         after = _solve_drift(latest, residual_s)
-        while time.time() < end and not (
+        while time.monotonic() < end and not (
             abs(after[0]) < limit and abs(after[1]) < limit
         ):
             feed(1.0)
@@ -2178,8 +2184,8 @@ def test_mount_polar_alignment_finds_the_polar_error(
     sim.next_message()
 
     def solve_after(start: float) -> SuccessfulSolve:
-        deadline = time.time() + 30
-        while time.time() < deadline:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             message = sim.next_message()
             if isinstance(message, SuccessfulSolve) and (
                 message.last_solve_success > start
@@ -2199,7 +2205,7 @@ def test_mount_polar_alignment_finds_the_polar_error(
         for point in range(3):
             if point:
                 assert _rotate(mount, step, point) == ROTATION_DONE
-            solve = solve_after(time.time() + 1.0)
+            solve = solve_after(time.monotonic() + 1.0)
             solves.append(
                 (
                     solve.camera.RA,
@@ -2374,8 +2380,8 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
     runner.start()
 
     def until(done: Callable[[], bool], timeout: float) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             message = sim.next_message()
             if isinstance(message, SuccessfulSolve):
                 latest.append(message)

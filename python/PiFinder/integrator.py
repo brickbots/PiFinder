@@ -599,7 +599,7 @@ def _advance_with_sim_imu(
         return False
     estimate.pointing.aligned.estimate = pointing
     estimate.pointing.camera.estimate = pointing
-    estimate.estimate_time = time.time()
+    estimate.estimate_time = time.monotonic()
     estimate.solve_source = SolveSource.IMU
     return True
 

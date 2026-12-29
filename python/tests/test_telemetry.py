@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import quaternion as quaternion_module
 
+from PiFinder.clock import unix_time
 from PiFinder import telemetry as telemetry_module
 from PiFinder.keyboard_interface import KeyboardInterface
 from PiFinder.mount_client.events import MountEvents
@@ -567,7 +568,7 @@ class TestTelemetryRecorder:
             try:
                 rec.record_imu(_make_imu_sample(moving=True, timestamp=1234.5))
                 line = json.loads(rec._buffer[-1])
-                assert line["t"] == 1234.5
+                assert line["t"] == pytest.approx(unix_time(1234.5), abs=0.1)
             finally:
                 rec.stop()
 
@@ -664,8 +665,8 @@ class TestTelemetryRecorder:
                 assert line["pred_ra"] == 179.5
                 assert line["cam_ra"] == 180.1
                 assert line["iq"] == [1.0, 0.0, 0.0, 0.0]
-                assert line["lsa"] == 1000.4
-                assert line["lss"] == 1000.5
+                assert line["lsa"] == pytest.approx(unix_time(1000.4), abs=0.1)
+                assert line["lss"] == pytest.approx(unix_time(1000.5), abs=0.1)
                 assert line["src"] == "CAM"
             finally:
                 rec.stop()
@@ -711,7 +712,7 @@ class TestTelemetryRecorder:
                 assert line["cam_ra"] is None
                 assert line["iq"] is None
                 assert line["matches"] == 0
-                assert line["lsa"] == 1000.4
+                assert line["lsa"] == pytest.approx(unix_time(1000.4), abs=0.1)
                 assert line["src"] == "CAM_FAILED"
             finally:
                 rec.stop()
@@ -1312,7 +1313,7 @@ class TestTelemetryManager:
             }
             ss.sqm_radiometer_sample.return_value = sample
             try:
-                with patch("PiFinder.telemetry.time.time") as now:
+                with patch("PiFinder.telemetry.time.monotonic") as now:
                     for step in range(30):
                         now.return_value = 1000.0 + step / 30
                         mgr.record_radio()
@@ -1770,8 +1771,12 @@ class TestRecordReplayRoundTrip:
             assert replayed.aligned.Dec == original.aligned.Dec
             assert replayed.camera.RA == original.camera.RA
             assert replayed.imu_anchor == original.imu_anchor
-            assert replayed.last_solve_attempt == original.last_solve_attempt
-            assert replayed.last_solve_success == original.last_solve_success
+            assert replayed.last_solve_attempt == pytest.approx(
+                unix_time(original.last_solve_attempt), abs=0.1
+            )
+            assert replayed.last_solve_success == pytest.approx(
+                unix_time(original.last_solve_success), abs=0.1
+            )
             assert replayed.diagnostics.Matches == original.diagnostics.Matches
 
     def test_recorded_imu_replays_as_equivalent_sample(self, tmp_path):

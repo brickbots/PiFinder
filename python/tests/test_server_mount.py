@@ -30,7 +30,13 @@ def mount_client(monkeypatch, tmp_path):
 
 def _status(parked: bool) -> MountStatus:
     return MountStatus(
-        "MOUNT_STOPPED", "Stopped", None, 0.25, "SAL-33", time.time(), parked=parked
+        "MOUNT_STOPPED",
+        "Stopped",
+        None,
+        0.25,
+        "SAL-33",
+        time.monotonic(),
+        parked=parked,
     )
 
 
@@ -108,7 +114,7 @@ def test_the_status_table_says_when_mount_control_is_off(mount_client):
 def test_the_status_table_shows_the_report(mount_client):
     server, client = mount_client
     config.Config().set_option("mount_control", True)
-    now = time.time()
+    now = time.monotonic()
     server.shared_state.mount_status = lambda: MountStatus(
         "MOUNT_TRACKING",
         "Tracking",

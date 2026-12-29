@@ -29,6 +29,7 @@ from flask import request, session, Response
 from PIL import Image
 
 from PiFinder import utils
+from PiFinder.clock import optional_unix_time
 from PiFinder.optics import OpticalTrainResolver
 
 logger = logging.getLogger("PiFinderAPI")
@@ -153,12 +154,12 @@ def _solution_to_dict(sol) -> dict:
         "Alt": float(sol.Alt) if sol.Alt is not None else None,
         "Az": float(sol.Az) if sol.Az is not None else None,
         "solve_source": sol.solve_source.value if sol.solve_source else None,
-        "solve_time": sol.estimate_time,
+        "solve_time": optional_unix_time(sol.estimate_time),
         # cam_solve_time was dropped from the dataclass (value-identical to
         # last_solve_success under epoch semantics); keep the key for clients.
-        "cam_solve_time": sol.last_solve_success,
-        "last_solve_attempt": sol.last_solve_attempt,
-        "last_solve_success": sol.last_solve_success,
+        "cam_solve_time": optional_unix_time(sol.last_solve_success),
+        "last_solve_attempt": optional_unix_time(sol.last_solve_attempt),
+        "last_solve_success": optional_unix_time(sol.last_solve_success),
         "constellation": sol.constellation,
         "FOV": diag.FOV,
         "Matches": diag.Matches,

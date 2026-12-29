@@ -831,11 +831,11 @@ def _bar_preview(display_class, display_mode, camera_exp=400_000):
 def test_status_bar_persists_on_the_star_views(monkeypatch):
     """The bar is standing, not a flash: it must not time out."""
     preview = _bar_preview(DisplayBase(), DISPLAY_STARS)
-    monkeypatch.setattr(preview_module.time, "time", lambda: 100.0)
+    monkeypatch.setattr(preview_module.time, "monotonic", lambda: 100.0)
     preview._begin_exposure_hold()
 
     def rendered(now: float) -> int:
-        monkeypatch.setattr(preview_module.time, "time", lambda: now)
+        monkeypatch.setattr(preview_module.time, "monotonic", lambda: now)
         preview.screen = Image.new("RGB", preview.display_class.resolution)
         preview.draw = ImageDraw.Draw(preview.screen, mode="RGBA")
         preview._draw_status_bar()
@@ -849,7 +849,7 @@ def test_status_bar_persists_on_the_star_views(monkeypatch):
 @pytest.mark.unit
 def test_status_bar_carries_the_held_exposure_and_the_keys(monkeypatch):
     preview = _bar_preview(DisplayBase(), DISPLAY_STARS)
-    monkeypatch.setattr(preview_module.time, "time", lambda: 100.0)
+    monkeypatch.setattr(preview_module.time, "monotonic", lambda: 100.0)
     preview._begin_exposure_hold()
 
     drawn = []
@@ -877,7 +877,7 @@ def test_status_bar_drops_zoom_on_the_image_view_where_it_does_nothing():
 @pytest.mark.unit
 def test_status_bar_stays_off_the_stats_view_which_already_shows_it(monkeypatch):
     preview = _bar_preview(DisplayBase(), DISPLAY_STATS)
-    monkeypatch.setattr(preview_module.time, "time", lambda: 100.0)
+    monkeypatch.setattr(preview_module.time, "monotonic", lambda: 100.0)
     preview._begin_exposure_hold()
 
     preview._draw_status_bar()

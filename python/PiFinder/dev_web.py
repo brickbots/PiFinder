@@ -15,7 +15,7 @@ from typing import Callable, Optional
 
 from flask import Flask, jsonify, request
 
-from PiFinder import calc_utils, sky_sim, utils
+from PiFinder import calc_utils, sky_sim, timez, utils
 from PiFinder.types.mount import is_connected
 
 logger = logging.getLogger("Server.Dev")
@@ -92,7 +92,7 @@ def sky_chart() -> dict:
     """The sky map data in J2000 degrees: stars [RA, Dec, mag], lines
     [RA1, Dec1, RA2, Dec2], named stars and Messier objects [RA, Dec,
     name]. It reads the files once per web server process."""
-    start = time.time()
+    start = time.monotonic()
     pairs = _hip_lines()
     hip = _hip_stars({n for pair in pairs for n in pair})
     lines = [
@@ -111,7 +111,7 @@ def sky_chart() -> dict:
         "named": _named_stars(),
         "messier": _messier(),
     }
-    logger.info("Sky map data built in %.1f s", time.time() - start)
+    logger.info("Sky map data built in %.1f s", time.monotonic() - start)
     return chart
 
 
@@ -171,7 +171,7 @@ def sky_sim_state(shared_state, last_start: Optional[dict] = None) -> dict:
         where = {"lat": location.lat, "lon": location.lon}
     now = shared_state.datetime()
     if now is None:
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = timez.utc_now()
     sim = shared_state.sky_sim()
     run = None
     if sim is not None:
@@ -188,7 +188,7 @@ def sky_sim_state(shared_state, last_start: Optional[dict] = None) -> dict:
         "mount": _mount(shared_state, now),
         "location": where,
         "utc": now.isoformat(),
-        "now": time.time(),
+        "now": time.monotonic(),
     }
 
 

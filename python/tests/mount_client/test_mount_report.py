@@ -45,6 +45,13 @@ from PiFinder.ui.mount_status import row_lines
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _unix_clock(monkeypatch):
+    """The times of these tests are also the unix times of the report."""
+    monkeypatch.setattr("PiFinder.mount_client.report.unix_time", lambda mono: mono)
+
+
 NOW = 1_000_000.0
 ON = MountSettings(enabled=True, model="LX200 OnStep", min_alt=10)
 
@@ -245,7 +252,9 @@ def test_the_info_is_read_once_a_second_and_written_when_it_changes():
 def test_the_fault_time_is_the_time_the_fault_came(monkeypatch):
     mount = _base()
     clock = [500.0]
-    monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: clock[0])
+    monkeypatch.setattr(
+        "PiFinder.mount_client.control.time.monotonic", lambda: clock[0]
+    )
     mount.publish_status()
     assert mount.mount_info().fault_at is None
     mount.warn("Mount not found")

@@ -15,6 +15,7 @@ import json
 
 import pytest
 
+from PiFinder.clock import unix_time
 from PiFinder.api_extensions import _pointing_to_dict, _solution_to_dict
 from PiFinder.types.positioning import (
     Pointing,
@@ -93,6 +94,7 @@ def test_diagnostics_and_timing_keys_preserved():
     assert d["Matches"] == 12
     assert d["solve_source"] == "CAM"
     # solve_time keeps the old key name (estimate_time under the hood)
-    assert d["solve_time"] == 1234.5
-    assert d["cam_solve_time"] == 1234.5
+    # and is unix time for the clients.
+    assert d["solve_time"] == pytest.approx(unix_time(1234.5), abs=0.1)
+    assert d["cam_solve_time"] == d["solve_time"]
     json.dumps(d, default=str)  # full payload is JSON-serializable
