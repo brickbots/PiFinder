@@ -203,6 +203,16 @@ def test_an_old_screen_direction_from_another_process_gets_its_new_name(config_d
 
 
 @pytest.mark.unit
+def test_a_save_keeps_an_old_screen_direction_in_the_file(config_dir):
+    write_config(config_dir, {"screen_direction": "v4_left"})
+    cfg = config.Config()
+    cfg.set_option("language", "de")
+
+    assert read_config(config_dir) == {"screen_direction": "v4_left", "language": "de"}
+    assert cfg.get_option("screen_direction") == "rev4_left"
+
+
+@pytest.mark.unit
 def test_the_file_is_read_again_only_after_a_change(config_dir, monkeypatch):
     write_config(config_dir, {"language": "de"})
     cfg = config.Config()
