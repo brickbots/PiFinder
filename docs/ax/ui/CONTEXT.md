@@ -53,6 +53,10 @@ The sign at the right of a menu item (`ui/menu_marks.py`): a checkbox for an on/
 The centre-magnified scrolling list a `UITextMenu` draws: the focus line (the selected item) sits at the vertical centre in the large font at full brightness, and neighbouring rows shrink and dim with distance (a "fisheye" falloff). `UIObjectList` uses a uniform-row variant (every row in the base font, the focus row in bold). Row geometry — count, positions, fonts, the focus selection box — is computed by `ui/layout.py` (`carousel_layout` / `list_layout`) from the display instance's `resolution`, `titlebar_height`, font metrics and the `menu_visible_items` knob, so the same code lays out on the 128 and 176 panels.
 _Avoid_: fisheye menu (in code/glossary — describe it as the carousel), spinner, wheel.
 
+**End hint**:
+What a list shows for two seconds after a press at its first or last line (`ui/list_wrap.py`): a divider with "End of list" or "Start of list" in the free space beside the selected line, then the first two lines of the other end. A second press while it shows goes to the other end. A held arrow only stops. `UIObjectDetails` has no list on the screen, so it shows a message with the same meaning.
+_Avoid_: wrap popup.
+
 **display_class**:
 The constructor argument carrying a `DisplayBase` **instance** (not a class, despite the name) — the source of `device`, `colors`, `fonts`, and `resolution`. `DisplayHeadless` is the no-hardware variant.
 _Avoid_: display, screen driver (in code-arg context).
