@@ -14,8 +14,9 @@ from PiFinder.ui import list_wrap
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.fonts import Fonts
 from PiFinder.ui.list_wrap import END_HINT_S, ListWrap
-from PiFinder.ui.popup import PopupBox, popup_text_width
+from PiFinder.ui.layout import carousel_layout, list_layout
 from PiFinder.ui.text_menu import UITextMenu
+from PiFinder.ui.ui_utils import draw_text_cached
 
 pytestmark = pytest.mark.unit
 
@@ -108,11 +109,13 @@ def test_text_menu_keys(clock):
     assert menu._current_item_index == 2
 
 
+@pytest.mark.parametrize("make_layout", [carousel_layout, list_layout])
 @pytest.mark.parametrize("display", ["headless", "headless_176", "headless_320"])
 @pytest.mark.parametrize("lang", ["en", "de", "es", "fr", "zh"])
-@pytest.mark.parametrize("end, direction", [(4, DOWN), (0, UP)])
-def test_the_hint_is_a_box_with_a_border(
-    screen, monkeypatch, display, lang, end, direction
+@pytest.mark.parametrize("count", [2, 3, 5])
+@pytest.mark.parametrize("direction", [DOWN, UP])
+def test_the_hint_shows_the_other_end(
+    screen, monkeypatch, make_layout, display, lang, count, direction
 ):
     if lang != "en":
         translation = gettext.translation("messages", str(LOCALE), [lang])
@@ -129,27 +132,42 @@ def test_the_hint_is_a_box_with_a_border(
         d.resX,
         lang=lang,
     )
-    screen.screen = Image.new("RGB", (d.resX, d.resY))
+    # Every pixel has a colour that the hint does not use.
+    other = (0, 0, 9)
+    screen.screen = Image.new("RGB", (d.resX, d.resY), other)
     screen.draw = ImageDraw.Draw(screen.screen)
-    boxes = []
-    real_draw = PopupBox.draw
-    monkeypatch.setattr(
-        PopupBox, "draw", lambda self, *args: boxes.append(real_draw(self, *args))
-    )
+    layout = make_layout(d)
+    drawn = []
 
-    screen.draw_end_hint(end)
-    assert boxes == []  # No press at the end yet.
+    def draw_text(image, xy, text, font, fill):
+        drawn.append((text, xy, xy[1] + font.getbbox("Mg")[3], font.getlength(text)))
+        draw_text_cached(image, xy, text, font, fill)
 
-    screen.step_index(end, direction, 5)
-    screen.draw_end_hint(end)
-    ((x0, y0, x1, y1),) = boxes
-    border = d.colors.get(128)
-    for corner in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
-        assert screen.screen.getpixel(corner) == border
-    assert d.titlebar_height < y0 and y1 < d.resY
-    lines = PopupBox(*screen.end_hint_lines(direction)).lines(
-        screen.draw, screen.fonts, popup_text_width(d)
-    )
-    # A long translation takes more lines, and the box grows to hold them.
-    text_h = sum(font.height for _text, font in lines)
-    assert text_h < y1 - y0, lines
+    monkeypatch.setattr(list_wrap, "draw_text_cached", draw_text)
+    end = count - 1 if direction == DOWN else 0
+
+    screen.draw_end_hint(end, count, layout, "line {}".format)
+    assert drawn == []  # No press at the end yet.
+
+    screen.step_index(end, direction, count)
+    screen.draw_end_hint(end, count, layout, "line {}".format)
+    order = list(range(count)) if direction == DOWN else list(range(count))[::-1]
+    shown = [f"line {i}" for i in order if i != end][:2]
+    assert [text for text, *_rest in drawn] == [
+        screen.end_hint_lines(direction)[0],
+        *shown,
+    ]
+
+    # The text is on the screen, the lines do not overlap, and the selected
+    # line and the title bar stay as they are.
+    _x0, box_top, _x1, box_bottom = layout.selection_box
+    top, bottom = box_bottom + 1, d.resY
+    if direction == UP:
+        top, bottom = d.titlebar_height + 1, box_top
+    rows = sorted((y, y1) for _text, (_x, y), y1, _w in drawn)
+    assert top <= rows[0][0] and rows[-1][1] <= bottom, rows
+    assert all(a[1] <= b[0] for a, b in zip(rows, rows[1:])), rows
+    assert all(x >= 0 and x + w <= d.resX for _text, (x, _y), _y1, w in drawn)
+    for y in range(d.resY):
+        if not top <= y < bottom:
+            assert screen.screen.getpixel((d.resX // 2, y)) == other, y
