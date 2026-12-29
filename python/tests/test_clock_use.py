@@ -17,6 +17,8 @@ from PiFinder import clock
 SOURCE = Path(PiFinder.__file__).parent
 
 WALL = ("time", "time_ns")
+# datetime.now(), date.today(), and now() of the skyfield timescale.
+NOW = ("now", "utcnow", "today")
 
 
 def wall_clock_uses(source: str) -> list[int]:
@@ -51,6 +53,30 @@ def test_only_the_clock_module_reads_the_system_clock():
     assert not found, (
         f"time.time() at {found}: use time.monotonic() for a timer or an age, "
         "and PiFinder.clock.unix_time_not_for_timers() for a record or a file."
+    )
+
+
+def now_calls(source: str) -> list[int]:
+    return [
+        node.lineno
+        for node in ast.walk(ast.parse(source))
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr in NOW
+    ]
+
+
+@pytest.mark.unit
+def test_only_timez_makes_a_datetime_of_now():
+    found = {
+        path.relative_to(SOURCE).as_posix(): lines
+        for path in sorted(SOURCE.rglob("*.py"))
+        if (lines := now_calls(path.read_text(encoding="utf-8")))
+    }
+    assert len(found.pop("timez.py")) == 2
+    assert not found, (
+        f"now() at {found}: use time.monotonic() for a timer or an age, and "
+        "PiFinder.timez.utc_now() or local_now() for a time of day."
     )
 
 

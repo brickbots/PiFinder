@@ -15,7 +15,7 @@ from typing import Callable, Optional
 
 from flask import Flask, jsonify, request
 
-from PiFinder import calc_utils, sky_sim, utils
+from PiFinder import calc_utils, sky_sim, timez, utils
 from PiFinder.types.mount import is_connected
 
 logger = logging.getLogger("Server.Dev")
@@ -171,7 +171,7 @@ def sky_sim_state(shared_state, last_start: Optional[dict] = None) -> dict:
         where = {"lat": location.lat, "lon": location.lon}
     now = shared_state.datetime()
     if now is None:
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = timez.utc_now()
     sim = shared_state.sky_sim()
     run = None
     if sim is not None:

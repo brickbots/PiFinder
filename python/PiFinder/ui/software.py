@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 
 
 from PiFinder.i18n import N_
-from PiFinder import diagnostics, utils
+from PiFinder import diagnostics, timez, utils
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.ui_utils import TextLayouter, TextLayouterScroll
 
@@ -227,7 +227,7 @@ def _format_age(built_at: Optional[str]) -> Optional[str]:
         return None
     if built.tzinfo is None:
         built = built.replace(tzinfo=timezone.utc)
-    minutes = max(0, int((datetime.now(timezone.utc) - built).total_seconds() // 60))
+    minutes = max(0, int((timez.utc_now() - built).total_seconds() // 60))
     if minutes < 60:
         return _("{minutes}m ago").format(minutes=minutes)
     hours = minutes // 60

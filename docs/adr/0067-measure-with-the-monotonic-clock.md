@@ -12,6 +12,7 @@ A PiFinder has no battery for its clock. The system clock jumps when it gets the
 - A time that leaves the processes is unix time: the telemetry, the web API and a time of day on a page. `PiFinder.clock.unix_time()` converts it at that point.
 - The replay of a recording moves its times to the monotonic clock of the replay.
 - `time.time()` is in one function only, `PiFinder.clock.unix_time_not_for_timers()`. A record, a file name or a comparison with the time of a file calls it. `tests/test_clock_use.py` fails on any other `time.time()`.
+- `PiFinder/timez.py` has the only `datetime.now()`, for a time of day. The same test checks this.
 - The civil datetime ([ADR-0018](./0018-civil-datetime-stored-utc-aware.md)) does not change.
 
 ## Consequences

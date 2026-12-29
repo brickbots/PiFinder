@@ -6,10 +6,9 @@ Add this to your sweep capture code.
 import json
 import logging
 from pathlib import Path
-from datetime import datetime
 from typing import Optional, Dict, Any
-import pytz
 
+from PiFinder import timez
 from PiFinder.optics import optical_train_for_profile
 
 from .sqm import SQM
@@ -64,9 +63,7 @@ def save_sweep_metadata(
         notes: Any additional notes
     """
     metadata: Dict[str, Any] = {
-        "timestamp": gps_datetime
-        if gps_datetime
-        else datetime.now(pytz.timezone("Europe/Brussels")).isoformat(),
+        "timestamp": gps_datetime if gps_datetime else timez.utc_now().isoformat(),
         "observer": {
             "latitude_deg": observer_lat,
             "longitude_deg": observer_lon,
