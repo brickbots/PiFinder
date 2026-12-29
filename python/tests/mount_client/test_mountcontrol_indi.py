@@ -67,6 +67,7 @@ from PiFinder.types.mount import (
 )
 
 from tests.mount_client import onstep_fake
+from tests.mount_client.servocat_fake import FakeServoCat, STOP_GOTO
 from tests.mount_client.skywatcher_fake import FakeSkyWatcher
 
 pytestmark = [
@@ -98,6 +99,7 @@ TEST_DRIVERS = (
     "indi_simulator_telescope",
     "indi_lx200_OnStep",
     "indi_skywatcherAltAzMount",
+    "indi_servocat_telescope",
 )
 
 
@@ -1111,8 +1113,9 @@ def _closed_loop_goto(
     mounts: list,
     each_step: Optional[Callable[[MountControlIndi], None]] = None,
     on_sync: Optional[Callable[[], None]] = None,
+    settings: MountSettings = SIMULATOR_SETTINGS,
 ) -> tuple[MountControlIndi, SkySimulator]:
-    """Run the mount process with the INDI simulator and the sky simulator
+    """Run the mount process with the mount of ``settings`` and the sky simulator
     (pointing error POINTING_ERROR, telescope at TRUE_LOCATION). Goto
     CLOSED_LOOP_TARGET and wait for drift compensation. ``each_step`` runs
     in each step of the wait, ``on_sync`` after each sync of the mount. The
@@ -1135,7 +1138,7 @@ def _closed_loop_goto(
         Queue(),
         shared_state,
         None,
-        SIMULATOR_SETTINGS,
+        settings,
         indi_port=indi,
     )
     if on_sync is not None:
@@ -1240,6 +1243,171 @@ def test_closed_loop_goto_refines_onto_the_target(indi: int) -> None:
             assert min(abs(ra_jump), abs(ra_jump - POINTING_ERROR[0])) < 0.1
     finally:
         _stop_closed_loop(mounts)
+
+
+def _servocat_settings(fake: FakeServoCat) -> MountSettings:
+    return MountSettings(
+        enabled=True,
+        model="ServoCat",
+        connection="wifi" if fake.address else "usb",
+        address=fake.address,
+        port=fake.port,
+        min_alt=MIN_ALT_OFF,
+    )
+
+
+@pytest.fixture(params=["usb", "wifi"])
+def servocat(indi: int, request) -> Iterator[tuple[MountControlIndi, FakeServoCat]]:
+    fake = FakeServoCat(tcp=request.param == "wifi")
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        _shared_state(),
+        None,
+        _servocat_settings(fake),
+        indi_port=indi,
+    )
+    try:
+        assert mount.init_mount(10.0, 10.0)
+        assert _wait(lambda: mount.current_ra is not None, 10)
+        yield mount, fake
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+        fake.close()
+
+
+def _servocat_sent(fake: FakeServoCat, start: bytes) -> bool:
+    return _wait(lambda: any(c.startswith(start) for c in fake.commands), 5)
+
+
+def test_servocat_goto_and_stop(servocat) -> None:
+    """A goto goes to the ServoCat in J2000, and its position comes back in
+    JNow. A bad checksum in a reply does not disturb the goto. The driver has
+    no sync, so PiFinder uses its pointing offset."""
+    mount, fake = servocat
+    assert not mount.sync_enabled()
+    assert mount.mount_type() == "ALTAZ"
+
+    target = calc_utils.j2000_to_jnow(100.0, -5.0, _test_now())
+    fake.bad_replies = 1
+    assert mount.move_mount_to_target(*target)
+    assert _wait(mount.is_mount_moving, 5)
+    assert _wait(lambda: mount.target_reached, 30)
+    # The driver also corrects the aberration of the light, about 0.006°.
+    assert (fake.ra, fake.dec) == pytest.approx((100.0, -5.0), abs=0.01)
+    assert (mount.current_ra, mount.current_dec) == pytest.approx(target, abs=0.01)
+    assert _tracks(mount)
+
+    assert mount.move_mount_to_target(280.0, 60.0)
+    assert _wait(lambda: fake.target is not None, 5)
+    assert mount.stop_mount()
+    assert _servocat_sent(fake, STOP_GOTO)
+    assert _wait(lambda: fake.target is None, 5)
+    assert abs(fake.dec - 60.0) > 1.0
+
+
+def test_servocat_arrows_park_and_tracking(servocat) -> None:
+    mount, fake = servocat
+    client, device = mount.client, mount.device
+    assert client.set_switch(device, "TELESCOPE_SLEW_RATE", "4x")
+    dec = fake.dec
+    assert client.set_switch(device, "TELESCOPE_MOTION_NS", "MOTION_NORTH")
+    assert _servocat_sent(fake, b"MN4")
+    assert _wait(lambda: fake.dec > dec + 1.0, 5)
+    assert client.set_switch_off(device, "TELESCOPE_MOTION_NS")
+    assert _servocat_sent(fake, b"MN0")
+    # The stop command also stops an arrow.
+    assert client.set_switch(device, "TELESCOPE_MOTION_WE", "MOTION_WEST")
+    assert _servocat_sent(fake, b"MW4")
+    assert mount.stop_mount()
+    assert _servocat_sent(fake, b"MW0")
+
+    assert _wait(lambda: _tracks(mount), 5)
+    assert mount.set_tracking(False)
+    assert _servocat_sent(fake, b"RF")
+    assert _wait(lambda: not _tracks(mount), 5)
+
+    def park_state() -> str:
+        return client.get_property(device, "TELESCOPE_PARK").state
+
+    assert mount.park_mount()
+    assert _servocat_sent(fake, b"P")
+    assert _wait(lambda: mount.mount_parked() and park_state() == "Ok", 10)
+    assert mount.unpark_mount()
+    assert _servocat_sent(fake, b"p")
+    assert _wait(lambda: not mount.mount_parked() and _tracks(mount), 10)
+
+
+def test_servocat_without_its_dsc_gives_no_position(indi: int) -> None:
+    """The ServoCat then sends zeros. PiFinder must not use them."""
+    fake = FakeServoCat()
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        _shared_state(),
+        None,
+        _servocat_settings(fake),
+        indi_port=indi,
+    )
+    try:
+        assert mount.init_mount()
+        position = (mount.current_ra, mount.current_dec)
+        fake.dsc = False
+        assert _wait(
+            lambda: any(
+                "No position from the ServoCat" in m
+                for m in mount.client.messages(mount.device)
+            ),
+            15,
+        )
+        assert (mount.current_ra, mount.current_dec) == pytest.approx(
+            position, abs=0.01
+        )
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+        fake.close()
+
+
+@pytest.mark.parametrize("firmware", [None, "60.B"])
+def test_an_old_servocat_does_not_connect(indi: int, firmware) -> None:
+    fake = FakeServoCat(firmware=firmware)
+    mount = MountControlIndi(
+        Queue(),
+        Queue(),
+        _shared_state(),
+        None,
+        _servocat_settings(fake),
+        indi_port=indi,
+    )
+    try:
+        assert not mount.init_mount()
+        assert not any(c.startswith((b"G", b"M")) for c in fake.commands)
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+        fake.close()
+
+
+def test_servocat_goto_refines_onto_the_target_without_a_sync(indi: int) -> None:
+    """The alignment of the DSC has an error of 1.5°. The plate solves remove
+    it with the pointing offset."""
+    fake = FakeServoCat()
+    mounts: list = []
+    try:
+        mount, sim = _closed_loop_goto(
+            indi, _shared_state(), mounts, settings=_servocat_settings(fake)
+        )
+        assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        solve = mount.latest_solve()
+        assert solve is not None
+        assert angular_distance(*solve[:2], *CLOSED_LOOP_TARGET) <= 0.05
+        assert not sim.source.sync_jumps
+        assert mount._pointing_offset != (0.0, 0.0)
+    finally:
+        _stop_closed_loop(mounts)
+        fake.close()
 
 
 @pytest.mark.parametrize("case", ["gps_lock_during_slew", "better_fix_after_sync"])

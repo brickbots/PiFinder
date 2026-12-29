@@ -64,6 +64,33 @@ WiFi, mount in station mode
    its address.
 
 
+ServoCat
+~~~~~~~~
+
+The **ServoCat** driver is new.  We tested it only with a simulated ServoCat.  Stay near
+the telescope, and send the logs if it does not work (see :doc:`troubleshooting`).
+
+The ServoCat needs firmware 6.1 or later, and a digital setting circle on its **DSC**
+port, for example a Nexus DSC.  The ServoCat moves the motors, and the Nexus tells it
+where the telescope points.  So do the star alignment on the Nexus first.  It does not
+have to be exact: the PiFinder plate solves after each goto and removes the error.
+
+USB
+   Connect the **PC** port of the ServoCat to the PiFinder, at 9600 baud.  A ServoCat
+   without a USB port needs a USB-serial cable.  If the Nexus used the PC port, it cannot
+   send a goto any more.  Send the gotos of SkySafari through the PiFinder.
+
+WiFi, through the Nexus
+   The Nexus stays on both ports of the ServoCat.  On the Nexus, set the WiFi protocol to
+   **ServoCAT**.  Join its network from the PiFinder, and use the address
+   ``10.0.0.1:4060``.
+
+Turn off **AstroLock** on the Nexus for the first test, because it also changes the
+tracking.  The ServoCat has no sync and no custom track rates.  The PiFinder keeps an
+offset, as with **Mount sync** Off.  It cannot follow a satellite.  When an object
+drifts away, turn on **Keep centred**.
+
+
 Set up the mount
 ----------------
 
