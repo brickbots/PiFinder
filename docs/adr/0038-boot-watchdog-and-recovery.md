@@ -4,6 +4,8 @@
 
 The watchdog never rolls back a confirmed generation. A cold night or a slow SD read must not downgrade a Pi that worked. If a confirmed generation's app fails, the watchdog only shows an advisory that names the recovery hold.
 
+**Cleanup (`pifinder-generation-cleanup.service`).** An upgrade does not delete old generations before the reboot. A garbage collection reads the metadata of each file in `/nix/store/.links`. On 2026-12-29 a Pi 4 with 149,000 files there showed "Activating" for about 2 minutes during the collection. The upgrade writes `/var/lib/pifinder/cleanup-pending` with the new system. After the watchdog confirms that system, the service keeps the three newest generations and collects the garbage at low priority. If the device went back to an older system, it deletes nothing. An upgrade stops the service.
+
 **Recovery mode (in use, `pifinder-recovery-hold.service`).** Holding SQUARE at power-on starts a stripped app with only the update screen: display and keypad, no camera, solver or positioning.
 
 - `pifinder-recovery-hold` runs once per boot, early in `sysinit.target`, before `pifinder.service`. It scans the keypad matrix ten times in 0.5 s with the pins and the scheme of `keyboard_pi` (`PiFinder/recovery_hold.py`). The scheme is the same on rev3 and rev4. Rev4 has a second SQUARE at matrix position (4,4).
@@ -13,7 +15,7 @@ The watchdog never rolls back a confirmed generation. A cold night or a slow SD 
 - With the flag, `pifinder.service` starts `PiFinder.recovery` in place of `PiFinder.main`. The recovery app runs the display and `UISoftware` in one process and the keypad scanner in a second process. On rev4 a thread reads the battery charger, so on battery Install needs 20% charge, as in the normal app. It starts no camera, solver, IMU, GPS, integrator, web server or sound process. `cedar-detect` and `pifinder-uboot-update` do not start in recovery mode.
 - `UISoftware` shows the local generations first (the Rollback channel), with a check mark on the confirmed ones, then the internet channels. Without a WiFi client connection it shows the Rollback channel alone, because a rollback needs no internet.
 - A pick, a generation or an internet build, installs through the normal upgrade (`PiFinder.nixos_upgrade`). The upgrade sets the system profile to the pick, so the pick becomes the boot default. A pick that is not confirmed faces a normal trial.
-- In recovery mode the running system can be the one whose app fails. So the trial marker and the U-Boot boot counter name the newest confirmed generation as the fallback, not the running system. The upgrade then also deletes no old generations, so that confirmed generation stays.
+- In recovery mode the running system can be the one whose app fails. So the trial marker and the U-Boot boot counter name the newest confirmed generation as the fallback, not the running system. After such an upgrade, no old generation is deleted, so that confirmed generation stays.
 - The recovery app sends READY=1 after its first frame. The watchdog checks its health like the health of the normal app, but a recovery boot never confirms a trial and never rolls one back. When the recovery app fails its health check, the watchdog does a blind rollback to the newest confirmed generation that is not the running one. With none, it shows a failure message and stays up for rescue.
 
 ## Considered options

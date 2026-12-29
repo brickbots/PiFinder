@@ -80,7 +80,7 @@ The one text file that each failure of the device writes through `pifinder-diagn
 _Avoid_: "evidence", "crash log", "failure log" (one record type for all failures).
 
 **Generation rollback**:
-The instance-local revert to an earlier NixOS generation. Triggered automatically by the **watchdog** when a **trial** fails, or manually. Bounded — local generations are pruned to three (the running one plus two rollback targets, surfaced in the Software screen's Rollback channel).
+The instance-local revert to an earlier NixOS generation. Triggered automatically by the **watchdog** when a **trial** fails, or manually. Bounded — local generations are pruned to three after the watchdog confirms an upgrade (the running one plus two rollback targets, surfaced in the Software screen's Rollback channel).
 
 **Reinstall an older build**:
 The durable rollback path: pick a prior version and install it — the device substitutes its prebuilt closure (it never compiles; the upgrade is `nix build … --max-jobs 0`), so the only requirement is that the closure still lives in a reachable cache. For **stable** that is guaranteed (its closures live in the never-GC'd `pifinder-release` cache), so any past stable release reinstalls forever; **beta** and **unstable** closures may be GC'd from the short-retention cache, at which point that exact build is un-installable until CI rebuilds and re-pushes it. Survives generation pruning and covers boots-but-misbehaves bugs the watchdog cannot catch.

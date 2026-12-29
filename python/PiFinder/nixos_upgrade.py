@@ -68,6 +68,14 @@ BTRFS_TIDY_UNIT = "pifinder-btrfs-tidy.service"
 # Data pack downloads compete with an OS upgrade for disk space, bandwidth and
 # GC locks (ADR 0040). An upgrade stops it; it runs again after the reboot.
 PACK_SERVICE_UNIT = "pifinder-packs.service"
+# Deletes the old generations after the reboot. An upgrade stops it: the new
+# upgrade asks for its own cleanup.
+CLEANUP_UNIT = "pifinder-generation-cleanup.service"
+BACKGROUND_UNITS = (BTRFS_TIDY_UNIT, PACK_SERVICE_UNIT, CLEANUP_UNIT)
+# The upgrade writes the store path of the new system here. CLEANUP_UNIT runs
+# while this file is there.
+CLEANUP_MARKER_FILE = Path("/var/lib/pifinder/cleanup-pending")
+CURRENT_SYSTEM = Path("/run/current-system")
 
 RELEASE_CACHE = "https://cache.pifinder.io/pifinder-release"
 DEV_CACHE = "https://cache.pifinder.io/pifinder"
@@ -933,30 +941,18 @@ def snapshot_user_data(
     return str(target)
 
 
-def stop_btrfs_tidy() -> None:
-    """Stop the one-time balance: it must not compete with the download and
-    the switch. The stop cancels the balance; it runs again at the next boot."""
-    try:
-        command(
-            ["systemctl", "stop", "--no-ask-password", BTRFS_TIDY_UNIT],
-            check=False,
-            timeout=120,
-        )
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        logger.warning("cannot stop %s: %s", BTRFS_TIDY_UNIT, exc)
-
-
-def stop_pack_service() -> None:
-    """Stop any running data-pack download so it does not compete with an OS
-    upgrade for disk space, bandwidth or nix-store locks."""
-    try:
-        command(
-            ["systemctl", "stop", "--no-ask-password", PACK_SERVICE_UNIT],
-            check=False,
-            timeout=120,
-        )
-    except (subprocess.TimeoutExpired, OSError) as exc:
-        logger.warning("cannot stop %s: %s", PACK_SERVICE_UNIT, exc)
+def stop_background_work() -> None:
+    """Stop the services that use the card, the network or the locks of the
+    Nix store. Each starts again at the next boot when its work is not done."""
+    for unit in BACKGROUND_UNITS:
+        try:
+            command(
+                ["systemctl", "stop", "--no-ask-password", unit],
+                check=False,
+                timeout=120,
+            )
+        except (subprocess.TimeoutExpired, OSError) as exc:
+            logger.warning("cannot stop %s: %s", unit, exc)
 
 
 def selected_camera(default_camera: str) -> str:
@@ -1236,19 +1232,61 @@ def write_diagnostics(
         logger.warning("cannot write the diagnostics record: %s", exc_write)
 
 
-def cleanup_old_generations() -> None:
-    # Keep the 3 newest generations: current + 2 rollback targets (surfaced in
-    # the Software screen's Rollback channel). Recovery mode deletes none: the
-    # newest confirmed generation can be older than the 3 newest, and a failed
-    # trial goes back to it (fallback_system).
-    if generations.recovery_mode_active():
-        logger.info("recovery mode: old generations stay")
+def request_cleanup(store_path: str, marker: Path = CLEANUP_MARKER_FILE) -> None:
+    """Ask for a cleanup of the old generations after the reboot.
+
+    A garbage collection reads the metadata of each file in /nix/store/.links,
+    also when there is little to delete. One took about 2 minutes on a Pi 4,
+    so the user must not wait for it before the reboot.
+
+    Recovery mode asks for none: the newest confirmed generation can be older
+    than the 3 newest, and a failed trial goes back to it (fallback_system).
+    """
+    try:
+        if generations.recovery_mode_active():
+            logger.info("recovery mode: old generations stay")
+            marker.unlink(missing_ok=True)
+            return
+        marker.write_text(store_path + "\n")
+    except OSError as exc:
+        logger.warning("cannot ask for the cleanup of old generations: %s", exc)
+
+
+def cleanup_old_generations(
+    marker: Path = CLEANUP_MARKER_FILE,
+    running: Path = CURRENT_SYSTEM,
+    ledger: Path = generations.CONFIRMED_LEDGER,
+) -> None:
+    """Keep the 3 newest generations: the running one and 2 rollback targets
+    (the Rollback channel of the Software screen). Delete the store paths that
+    no generation uses.
+
+    It runs after the boot of the system in ``marker``, when the watchdog
+    confirmed that system. A stop leaves the marker, so the next boot does the
+    cleanup again.
+    """
+    try:
+        target = marker.read_text().strip()
+    except OSError as exc:
+        logger.info("no cleanup: %s", exc)
+        return
+    system = os.path.realpath(running)
+    if system not in generations.bootable_systems(Path(target)):
+        # The device went back to an older system. Keep each generation; the
+        # next upgrade asks for a cleanup again.
+        logger.info("%s does not run; old generations stay", target)
+        marker.unlink(missing_ok=True)
+        return
+    if system not in generations.read_ledger(ledger):
+        logger.info("%s is not confirmed yet; cleanup at a later boot", system)
         return
     command(
-        ["nix-env", "--delete-generations", "+3", "-p", "/nix/var/nix/profiles/system"],
-        check=False,
+        ["nix-env", "--delete-generations", "+3", "-p", SYSTEM_PROFILE], check=False
     )
-    command(["nix-collect-garbage"], check=False)
+    result = command(["nix-collect-garbage"], check=False)
+    if result.returncode != 0:
+        logger.warning("nix-collect-garbage failed: %s", result.stderr.strip()[-500:])
+    marker.unlink(missing_ok=True)
 
 
 def run_upgrade(ref_file: Path, default_camera: str) -> int:
@@ -1258,8 +1296,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
     report = upgrade_report.UpgradeReport()
     try:
         write_status("starting")
-        stop_btrfs_tidy()
-        stop_pack_service()
+        stop_background_work()
         store_path = ref_file.read_text().strip()
         if not valid_store_path(store_path):
             raise UpgradeError(f"invalid store path: {store_path!r}")
@@ -1343,7 +1380,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         activate_system(store_path, default_camera)
         arm_boot_counter(boot_target=store_path)
         persist_current_build(store_path, selection)
-        cleanup_old_generations()
+        request_cleanup(store_path)
         report.step(upgrade_report.STEP_REBOOT)
         write_status("rebooting")
         command(["systemctl", "reboot"])
@@ -1380,8 +1417,16 @@ def main(argv: Iterable[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--ref-file", type=Path, default=UPGRADE_REF_FILE)
     parser.add_argument("--default-camera", default="imx462")
+    parser.add_argument(
+        "--cleanup",
+        action="store_true",
+        help="delete the old generations after the boot of an upgrade",
+    )
     args = parser.parse_args(list(argv) if argv is not None else None)
     logging.basicConfig(level=logging.INFO)
+    if args.cleanup:
+        cleanup_old_generations()
+        return 0
     identify_requests()
     return run_upgrade(args.ref_file, args.default_camera)
 
