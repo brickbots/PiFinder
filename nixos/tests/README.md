@@ -15,7 +15,6 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | [camera-switch](camera-switch/) | `camera-switch` | The camera switch selects the correct boot entry for each camera. |
 | [card-health](card-health/) | `card-health` | The card health verdict on a real btrfs file system: full, a damaged data block, read-only. |
 | [diagnostics](diagnostics/) | `diagnostics` | Diagnostics records go to the device, the FAT partition and the data folder. |
-| [generation-cleanup](generation-cleanup/) | `generation-cleanup` | After an upgrade and a restart, the 3 newest generations stay and the older ones go. |
 | [migration-init](migration-init/) | `migration-init` | The Pi OS initramfs script that converts a card: each fault before the conversion starts Pi OS again, and a power loss at each later step continues to a correct card. |
 | [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random`, `migration-wifi-sources` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
 | [packs](packs/) | `packs` | Data packs: download, adoption of kept files, update and delete. |
@@ -32,6 +31,7 @@ sudo and about 40 GB of free space.
 | [delta-e2e](delta-e2e/) | An upgrade from one system to another with deltas, in a test store. | depends on the download |
 | [migration-e2e](migration-e2e/) | The full move from a Pi OS 2.6.x card to NixOS, under QEMU raspi4b. | about 3 hours |
 | [sd-image-e2e](sd-image-e2e/) | The first boot of a NixOS SD image, under QEMU raspi4b. | about 15 minutes |
+| [update-cleanup](update-cleanup/) | `update-cleanup` | The clean-up of old versions at the end of an update, with its progress. |
 
 ## Run the full app in a VM
 
