@@ -60,18 +60,10 @@ class TestGetCameraLens:
     def test_an_unknown_sensor_still_honours_a_configured_lens(self):
         assert callbacks.get_camera_lens(_ui_module("none", "12mm")) == ["12mm"]
 
-    def test_shows_the_self_healed_lens_not_this_process_stale_config(self):
-        """The regression guard, and the reason this reads shared state.
-
-        Self-heal writes ``camera_lens`` from the integrator. The UI process
-        loaded its ``Config`` at boot and reloads it only on an explicit
-        ``reload_config``, so ``config_object`` still reports the *assumed*
-        16mm on a rev4 that has just measured itself as a 12mm. Showing that
-        would put the wrong lens on the one screen that says which lens is
-        fitted -- and ``text_menu`` writes the highlighted entry on select, so
-        confirming it would state a lens the device measured itself out of and
-        stop solving for good.
-        """
+    def test_shows_the_lens_that_the_solver_uses(self):
+        """The shared state decides, not the config. ``text_menu`` writes the
+        highlighted entry on select, so a wrong entry would state a lens that
+        is not fitted and stop solving for good."""
         healed = _ui_module("imx462", "12mm", config_lens=None)
 
         assert callbacks.get_camera_lens(healed) == ["12mm"]
