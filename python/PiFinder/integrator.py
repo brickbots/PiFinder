@@ -302,7 +302,7 @@ def integrator(
                     # Back to the camera: forget the simulated sky.
                     estimate = PointingEstimate()
                     idr.reset()
-                    last_published_time = time.time()
+                    last_published_time = time.monotonic()
             elif command is not None:
                 telemetry.handle_command(*command)
 
@@ -342,7 +342,7 @@ def integrator(
                         )
                         estimate = PointingEstimate()
                         idr.reset()
-                        last_published_time = time.time()
+                        last_published_time = time.monotonic()
                         solve_result = None
                 if simulator is not None and simulator.poll_target():
                     # The PiFinder selects the next object at once.
@@ -599,7 +599,7 @@ def _advance_with_sim_imu(
         return False
     estimate.pointing.aligned.estimate = pointing
     estimate.pointing.camera.estimate = pointing
-    estimate.estimate_time = time.time()
+    estimate.estimate_time = time.monotonic()
     estimate.solve_source = SolveSource.IMU
     return True
 

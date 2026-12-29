@@ -82,7 +82,7 @@ class TestUpdateSqmWiring:
             lambda raw, prof: np.full((300, 300), 250.0, dtype=np.float64),
         )
         shared_state = MagicMock()
-        shared_state.sqm.return_value = SimpleNamespace(last_update=None, value=18.6)
+        shared_state.sqm.return_value = SimpleNamespace(updated_at=None, value=18.6)
         shared_state.sqm_details.return_value = {}
         shared_state.cam_raw.return_value = np.zeros((600, 600))
         shared_state.solve_image_rotation.return_value = None
@@ -214,7 +214,7 @@ class TestUpdateSqmWiring:
 
     def _radiometer_harness(self, calibrated=False, pedestal=237.5, cloudy=False):
         shared_state = MagicMock()
-        shared_state.sqm.return_value = SimpleNamespace(last_update=None, value=18.6)
+        shared_state.sqm.return_value = SimpleNamespace(updated_at=None, value=18.6)
         shared_state.sqm_details.return_value = {"cloud_flag": True} if cloudy else {}
 
         calc = MagicMock()

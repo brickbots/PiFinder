@@ -370,7 +370,7 @@ class UIModule:
 
     def clear_message(self) -> None:
         """End the message popup, so that the next frame shows."""
-        if time.time() < UIModule.message_until:
+        if time.monotonic() < UIModule.message_until:
             UIModule.message_until = 0.0
             self.ui_state.set_message_timeout(0)
 
@@ -548,7 +548,7 @@ class UIModule:
                     self._unmoved = True if cam_active else self._unmoved
                     if self._unmoved:
                         time_since_cam_solve = max(
-                            0.0, time.time() - (solution.last_solve_success or 0.0)
+                            0.0, time.monotonic() - (solution.last_solve_success or 0.0)
                         )
                         var_fg = min(64, int(time_since_cam_solve / 3 * 64))
                     # self.draw.rectangle([115, 2, 125, 14], fill=bg)

@@ -163,7 +163,7 @@ _Avoid_: last_ok.
 ### Timing
 
 **`estimate_time`**:
-The measurement **epoch** of the data behind the *current* `estimate` — i.e. *when the reading this value is based on was captured*, not when the integrator computed or published it. For a camera estimate it is the frame's `exposure_end`; for an IMU-progressed estimate it is the IMU sample's `timestamp`. Both sit on the same `time.time()` wall clock, so `time.time() - estimate_time` is a true "age of the fix" regardless of source. Updated on **every** estimate — each plate-solve and each IMU advance. Right after a solve `estimate_time == last_solve_success`; between solves the IMU advances `estimate_time` to each sample's epoch while `last_solve_success` stays anchored.
+The measurement **epoch** of the data behind the *current* `estimate` — i.e. *when the reading this value is based on was captured*, not when the integrator computed or published it. For a camera estimate it is the frame's `exposure_end`; for an IMU-progressed estimate it is the IMU sample's `timestamp`. Both sit on the same `time.monotonic()` clock ([ADR-0067](../../adr/0067-measure-with-the-monotonic-clock.md)), so `time.monotonic() - estimate_time` is a true "age of the fix" regardless of source. Updated on **every** estimate — each plate-solve and each IMU advance. Right after a solve `estimate_time == last_solve_success`; between solves the IMU advances `estimate_time` to each sample's epoch while `last_solve_success` stays anchored.
 _Avoid_: solve_time (legacy name — "solve" is reserved for plate-solve; this value is an *estimate*, often IMU-derived), cam_solve_time (removed), publish time, integration time. Whether the current estimate is the raw plate-solve or IMU-progressed is told by `solve_source` (`is_camera_solve()`), **not** by comparing timestamps.
 
 ### Civil time (date & clock)
@@ -219,7 +219,7 @@ A single IMU orientation reading carried on `shared_state` (via `set_imu()` / `i
 _Avoid_: imu dict (the legacy `{"quat", "status", "moving", ...}` form it replaces), the unused `move_start` / `move_end` keys (dropped).
 
 **`timestamp`** (on `ImuSample`):
-The wall-clock (`time.time()`) instant at which the IMU process sampled this orientation. The IMU-side input to `estimate_time` when the integrator dead-reckons from this sample. Distinct from the moment the integrator *reads* the sample (which lags it by the IMU → `shared_state` → integrator latency).
+The `time.monotonic()` at which the IMU process sampled this orientation. The IMU-side input to `estimate_time` when the integrator dead-reckons from this sample. Distinct from the moment the integrator *reads* the sample (which lags it by the IMU → `shared_state` → integrator latency).
 _Avoid_: read time, integration time.
 
 **IMU quaternion** (`imu_quat`, `q_x2imu`):
@@ -310,7 +310,7 @@ _Avoid_: align queue (singular — there are two).
 - **Legacy `solved` dict** — historical name for the pre-dataclass position record. Code now uses `PointingEstimate`; the term may appear in old commits and PR descriptions but should not appear in current code or prose.
 - **"Solve" means plate-solve — always** — a "solve" is a camera plate-solve event or its resulting value (the `solve` state, `last_solve_attempt`, `last_solve_success`). It is **never** an IMU-derived value. The current value (which the IMU may have progressed) is the **estimate**, and its epoch is **`estimate_time`**, never "solve_time".
 - **Removed legacy timing names** — `solve_time` was renamed to `estimate_time` (it is an estimate, not a solve, and is often IMU-derived). `cam_solve_time` was removed: under epoch semantics it was value-identical to `last_solve_success`, and the "is the live value still the raw camera solve?" question is answered by `solve_source` / `is_camera_solve()` rather than a `solve_time == cam_solve_time` timestamp comparison.
-- **"Time"** — disambiguate **civil datetime** (the UTC calendar/clock epoch from GPS or manual entry, read via `utc_datetime()` / `local_datetime()`; the astronomical "now") from **measurement epoch** (`time.time()` instants like `estimate_time`; the "age of a fix" clock). Different clocks — never compare or assign across them. See [ADR-0018](../../adr/0018-civil-datetime-stored-utc-aware.md).
+- **"Time"** — disambiguate **civil datetime** (the UTC calendar/clock epoch from GPS or manual entry, read via `utc_datetime()` / `local_datetime()`; the astronomical "now") from **measurement epoch** (`time.monotonic()` instants like `estimate_time`; the "age of a fix" clock). Different clocks — never compare or assign across them. See [ADR-0018](../../adr/0018-civil-datetime-stored-utc-aware.md).
 - **"GPS LST"** — removed: it read as Local Sidereal Time but meant *last GPS lock time*. The status field is now **GPS LKT** (lock-time). "LST", if it ever reappears, is Local Sidereal Time only.
 
 ## Example dialogue

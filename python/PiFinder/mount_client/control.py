@@ -821,7 +821,7 @@ class MountControlBase:
         # Set by init_mount when a new attempt cannot help: the connect
         # then fails with no more attempts.
         self.init_final = False
-        # The time.time() of the last good init while the first sync after
+        # The time.monotonic() of the last good init while the first sync after
         # it waits, else None. The first plate solve after this time syncs
         # the mount.
         self._sync_after_init: Optional[float] = None
@@ -849,7 +849,7 @@ class MountControlBase:
         self._slowed_from: Optional[tuple[float, float]] = None
         # True while a held arrow is near an altitude limit.
         self._near_limit = False
-        # The time.time() at which the mount last moved: a goto, a step or
+        # The time.monotonic() at which the mount last moved: a goto, a step or
         # a continuous move.
         self._last_motion: float = 0.0
         # The time of the last new location or time of the mount, which changes
@@ -863,7 +863,7 @@ class MountControlBase:
         self._status_position: tuple = (None, None)
         self._status_target: tuple = (None, None)
         self._status_written: float = 0.0
-        # The time.time() of the last good connect, of the last sync, and of
+        # The time.monotonic() of the last good connect, of the last sync, and of
         # the last fault (_fault_text) for MountInfo.
         self._connected_at: Optional[float] = None
         self._synced_at: Optional[float] = None
@@ -957,7 +957,7 @@ class MountControlBase:
         self._build_solved = 0
         # The RMS distance of the points of the last build from its model.
         self._build_rms: Optional[float] = None
-        # Why the last build failed, and the time.time() of its end (0: not
+        # Why the last build failed, and the time.monotonic() of its end (0: not
         # ended).
         self._build_reason = ""
         self._build_ended = 0.0
@@ -1411,7 +1411,7 @@ class MountControlBase:
             return
         for axis, position in enumerate((self.current_ra, self.current_dec)):
             if self._direction_checks[axis] is None:
-                self._direction_checks[axis] = (time.time(), position, rates[axis])
+                self._direction_checks[axis] = (time.monotonic(), position, rates[axis])
 
     def _check_directions(self) -> bool:
         """Compare the motion of each axis with its rate. True when an axis
@@ -1571,7 +1571,7 @@ class MountControlBase:
         first, self._first_point = self._first_point, False
         if moved_deg is None or first or moved_deg < MOVED_WARN_DEG:
             return
-        self._moved_at, self._moved_deg = time.time(), moved_deg
+        self._moved_at, self._moved_deg = time.monotonic(), moved_deg
         self.events.add("mount_moved", deg=moved_deg)
         # TRANSLATORS: two lines, at most 18 characters each (128 px).
         # {angle} is for example 5.2°.
@@ -1772,7 +1772,7 @@ class MountControlBase:
         if (
             latest is None
             or self.current_ra is None
-            or time.time() - latest[2] > GOTO_SYNC_MAX_AGE_S
+            or time.monotonic() - latest[2] > GOTO_SYNC_MAX_AGE_S
         ):
             # The first goto needs a solve: the zero points of the mount can
             # be wrong by any angle.
@@ -1785,7 +1785,7 @@ class MountControlBase:
         self._set_track_rate(track_rates.SIDEREAL)
         self._build_point_number = 0
         self._build_point_count = 0
-        self._build_started = time.time()
+        self._build_started = time.monotonic()
         self._build_ends_at = (
             self._build_started + pointing_model.PLAN_POINTS * pointing_model.PLACE_SECS
         )
@@ -1798,7 +1798,7 @@ class MountControlBase:
         self.events.add("build", state=BUILD_RUNNING)
         # The first point uses a solve from after a new location or time of
         # the mount.
-        self._refine_after = time.time()
+        self._refine_after = time.monotonic()
         self.state = MountControlPhases.MOUNT_MODEL_BUILD
         self.notify(_("Building model"))
 
@@ -1850,7 +1850,7 @@ class MountControlBase:
         self.target_reached = False
         if not self._send_goto((self.target_ra, self.target_dec), target):
             return None
-        self._last_motion = time.time()
+        self._last_motion = time.monotonic()
         while not self.target_reached and self.is_mount_moving():
             if self._build_goto_failed:
                 return None
@@ -1858,7 +1858,7 @@ class MountControlBase:
         if self._build_goto_failed:
             return None
         self.target_reached = False
-        self._refine_after = time.time() + self.refine_settle_s
+        self._refine_after = time.monotonic() + self.refine_settle_s
         return (yield from self._wait_build_solve())
 
     def _build_place(
@@ -1893,7 +1893,7 @@ class MountControlBase:
         number, total = places.visited, places.total()
         self._build_point_number, self._build_point_count = number, total
         # The places up to now tell how long the next ones take.
-        now = time.time()
+        now = time.monotonic()
         place_s = pointing_model.PLACE_SECS
         if number == 1:
             self._build_started = now
@@ -1985,7 +1985,7 @@ class MountControlBase:
             MountControlPhases.MOUNT_UNKNOWN,
             MountControlPhases.MOUNT_INIT_TELESCOPE,
         ):
-            self._sync_after_init = time.time()
+            self._sync_after_init = time.monotonic()
         logger.info("Sync %s", "on" if self.sync_enabled() else "off")
 
     def stop_mount(self) -> bool:
@@ -2511,7 +2511,7 @@ class MountControlBase:
     def note_motion(self, now: Optional[float] = None) -> None:
         """Keep the time of the last move. The main loop calls this."""
         if self.slew_active() or self._motion_started is not None:
-            self._last_motion = time.time() if now is None else now
+            self._last_motion = time.monotonic() if now is None else now
 
     def _settled_at(self) -> float:
         """A solve with an exposure that ended after this time belongs to the
@@ -2992,7 +2992,7 @@ class MountControlBase:
         if self.state != MountControlPhases.MOUNT_TRACKING:
             logger.debug("Phase: -> MOUNT_TRACKING due to manual movement")
         self.state = MountControlPhases.MOUNT_TRACKING
-        self._last_motion = time.time()
+        self._last_motion = time.monotonic()
         self._moved_manually = True
 
     def move_mount_manual(
@@ -3063,7 +3063,7 @@ class MountControlBase:
     def mount_synced(self) -> None:
         """Notification that a sync of the mount succeeded. The mount
         status page shows its time."""
-        self._synced_at = time.time()
+        self._synced_at = time.monotonic()
         self._pause_climb_check()
 
     def mount_stopped(self) -> None:
@@ -3094,7 +3094,7 @@ class MountControlBase:
         """
         if shift_deg <= SITE_SHIFT_RESTART_DEG:
             return
-        self._site_changed = time.time()
+        self._site_changed = time.monotonic()
         self.events.add("site", shift=shift_deg)
         if self.state not in (
             MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE,
@@ -3105,7 +3105,9 @@ class MountControlBase:
         logger.info("Mount site changed during a goto: refine starts again")
         self._refine_count = 0
         self._sync_stale = True
-        self._refine_after = max(self._refine_after, time.time() + self.refine_settle_s)
+        self._refine_after = max(
+            self._refine_after, time.monotonic() + self.refine_settle_s
+        )
 
     #
     # Helper methods for drift compensation
@@ -3174,7 +3176,9 @@ class MountControlBase:
         if self.drift_solve_times:
             self._drift_used_until = self.drift_solve_times[-1]
         if changed:
-            self._drift_used_until = max(self._drift_used_until or 0.0, time.time())
+            self._drift_used_until = max(
+                self._drift_used_until or 0.0, time.monotonic()
+            )
         self._reset_drift_compensation_data()
 
     #
@@ -3261,7 +3265,7 @@ class MountControlBase:
         return self.reported_track_rate() or self.track_rate
 
     def mount_status(self, now: Optional[float] = None) -> MountStatus:
-        now = time.time() if now is None else now
+        now = time.monotonic() if now is None else now
         distance = None
         pointing = self.pointing()
         if (
@@ -3350,7 +3354,7 @@ class MountControlBase:
     def publish_status(self) -> None:
         """Write the status to the shared state when it changed (see
         STATUS_DISTANCE_PERIOD_S and STATUS_HEARTBEAT_S)."""
-        now = time.time()
+        now = time.monotonic()
         if (
             self._build_result
             and not self._build_ended
@@ -3553,7 +3557,7 @@ class MountControlBase:
             # REFINE syncs during the goto: no sync of the first solve after
             # the init.
             self._sync_after_init = None
-            self._last_motion = time.time()
+            self._last_motion = time.monotonic()
             self.target_reached = False
             self._refine_count = 0
             self._refine_rounds = None
@@ -3655,7 +3659,7 @@ class MountControlBase:
             mount_ra, mount_dec = self.to_mount(point.ra, point.dec)
             d_ra, d_dec = wrap180(mount_ra - point.ra), mount_dec - point.dec
         self._follow_offset = (-d_ra, -d_dec)
-        self._follow_solve_time = time.time()
+        self._follow_solve_time = time.monotonic()
         self._follow_motion = None
         # The follow controls the tracking. Custom track rates need tracking
         # on, also with the tracking setting off. The end of the follow
@@ -3724,7 +3728,7 @@ class MountControlBase:
         self._follow_motion = None
         # The follow moved the mount: a plate solve from before this time
         # can show another position.
-        self._last_motion = time.time()
+        self._last_motion = time.monotonic()
         self.restore_sidereal_tracking()
         if self._follow_tracking_off or self.tracking_off():
             # Back to the tracking setting. Tracking on uses the stored
@@ -3747,7 +3751,7 @@ class MountControlBase:
         """The follow time of the last mount position report."""
         if not self.current_time:
             return now
-        age = time.time() - self.current_time
+        age = time.monotonic() - self.current_time
         return now - age if 0.0 <= age <= POSITION_MAX_AGE_S else now
 
     def _learn_follow_offset(self) -> None:
@@ -3758,7 +3762,7 @@ class MountControlBase:
         are streaks and no solve arrives: the last offset stays.
         """
         quiet_since = self._follow_quiet_since
-        system_now = time.time()
+        system_now = time.monotonic()
         if quiet_since is None or self.current_ra is None or self.current_dec is None:
             return
         if system_now - self._follow_offset_check < OFFSET_CHECK_S:
@@ -3788,7 +3792,7 @@ class MountControlBase:
         if math.hypot(ra_rate, dec_rate) > OFFSET_LEARN_MAX_DEG_S:
             self._follow_quiet_since = None
         elif self._follow_quiet_since is None:
-            self._follow_quiet_since = time.time()
+            self._follow_quiet_since = time.monotonic()
         return True
 
     def _follow_pass(self, point: target_follow.FollowPoint) -> None:
@@ -3839,7 +3843,7 @@ class MountControlBase:
             if self.target_reached or not self.is_mount_moving():
                 self.target_reached = False
                 follow.slew_done(now)
-                self._follow_quiet_since = time.time()
+                self._follow_quiet_since = time.monotonic()
                 if (
                     follow.late(now)
                     and follow.aim_ra is not None
@@ -4293,7 +4297,7 @@ class MountControlBase:
         if solve_time <= self._settled_at():
             logger.debug("No sync before the goto: the solve is before the last move")
             return
-        age = time.time() - solve_time
+        age = time.monotonic() - solve_time
         if age > GOTO_SYNC_MAX_AGE_S:
             logger.debug("No sync before the goto: the solve is %.1f s old", age)
             return
@@ -4689,7 +4693,7 @@ class MountControlBase:
             elif self.unpark_mount():
                 logger.info("Mount unparked")
                 self._parked = False
-                self._last_motion = time.time()
+                self._last_motion = time.monotonic()
                 self.state = MountControlPhases.MOUNT_TRACKING
                 self.notify(_("Unparked"))
             else:
@@ -4809,10 +4813,10 @@ class MountControlBase:
             logger.debug("Phase: -> MOUNT_TRACKING")
             self._last_error = ""
             self._refine_stop = None
-            self._connected_at = time.time()
+            self._connected_at = time.monotonic()
             self.events.add("connect", model=self.status_model())
             # The first plate solve after this time syncs the mount.
-            self._sync_after_init = time.time()
+            self._sync_after_init = time.monotonic()
             self._end_recenter()
             self.notify(_("Mount connected"))
             return
@@ -4848,7 +4852,7 @@ class MountControlBase:
             if self.target_reached:
                 logger.debug("Phase: -> MOUNT_TARGET_ACQUISITION_REFINE")
                 self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                self._refine_after = time.time() + self.refine_settle_s
+                self._refine_after = time.monotonic() + self.refine_settle_s
                 self.target_reached = False
                 self.notify(_("Target reached"))
                 return
@@ -4859,7 +4863,7 @@ class MountControlBase:
                     "Phase: Mount is not moving but has not reached target, assuming Refinement needed."
                 )
                 self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
-                self._refine_after = time.time() + self.refine_settle_s
+                self._refine_after = time.monotonic() + self.refine_settle_s
                 return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE:

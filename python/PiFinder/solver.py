@@ -197,9 +197,7 @@ def update_radiometric_sqm(
     field_width_degrees=None,
 ):
     """Collect every frame and publish a solve-independent value at cadence."""
-    from datetime import datetime
-
-    current_time = time.time() if now is None else float(now)
+    current_time = time.monotonic() if now is None else float(now)
 
     noise = sqm_calculator.noise_floor_estimator
 
@@ -259,13 +257,11 @@ def update_radiometric_sqm(
         )
 
     current_sqm = shared_state.sqm()
-    if current_sqm.last_update is not None:
-        try:
-            last_update = datetime.fromisoformat(current_sqm.last_update).timestamp()
-            if current_time - last_update < calculation_interval_seconds:
-                return False
-        except (ValueError, AttributeError):
-            logger.warning("Failed to parse SQM timestamp, recalculating")
+    if (
+        current_sqm.updated_at is not None
+        and current_time - current_sqm.updated_at < calculation_interval_seconds
+    ):
+        return False
 
     sqm_value, details = accumulator.estimate(
         sqm_calculator.profile,
@@ -315,6 +311,7 @@ def update_radiometric_sqm(
             value=sqm_value,
             source="Radiometer",
             last_update=timez.local_now().isoformat(),
+            updated_at=current_time,
         )
     )
     logger.info("Radiometric SQM updated: %.2f mag/arcsec²", sqm_value)
@@ -359,26 +356,16 @@ def update_sqm(
     Returns:
         bool: True if SQM was calculated and updated, False otherwise
     """
-    from datetime import datetime
-
     # Get current SQM state from shared state
     current_sqm = shared_state.sqm()
-    current_time = time.time()
+    current_time = time.monotonic()
 
     # Check if we should calculate SQM
-    should_calculate = not publish or current_sqm.last_update is None
-
-    if publish and current_sqm.last_update is not None:
-        try:
-            last_update_time = datetime.fromisoformat(
-                current_sqm.last_update
-            ).timestamp()
-            should_calculate = (
-                current_time - last_update_time
-            ) >= calculation_interval_seconds
-        except (ValueError, AttributeError):
-            logger.warning("Failed to parse SQM timestamp, recalculating")
-            should_calculate = True
+    should_calculate = (
+        not publish
+        or current_sqm.updated_at is None
+        or current_time - current_sqm.updated_at >= calculation_interval_seconds
+    )
 
     if not should_calculate:
         return False
@@ -527,7 +514,7 @@ def update_sqm(
                 and cloud_flag is False
                 and cloud_estimator.conditioned()
             )
-            details["transmission_diagnostic_at"] = time.time()
+            details["transmission_diagnostic_at"] = time.monotonic()
             primary_value = shared_state.sqm().value
             if details["optics_attenuation_candidate"]:
                 details["sqm_optics_compensated"] = primary_value - cloud_deficit
@@ -574,6 +561,7 @@ def update_sqm(
                 value=sqm_value,
                 source="Calculated",
                 last_update=timez.local_now().isoformat(),
+                updated_at=current_time,
             )
             shared_state.set_sqm(new_sqm_state)
             logger.info(f"SQM updated: {sqm_value:.2f} mag/arcsec²")
@@ -932,7 +920,7 @@ def solver(
     sqm_black_level = None
     sqm_airglow = None
     sqm_radiometer = RadiometerAccumulator()
-    last_stellar_diagnostic = 0.0
+    last_stellar_diagnostic = float("-inf")
 
     # The optical train is resolved per frame rather than here, for the same
     # reason the SQM calculator is: at solver startup shared_state.camera_type()
@@ -985,7 +973,7 @@ def solver(
                         sqm_black_level = None
                         sqm_airglow = None
                         sqm_radiometer.reset()
-                        last_stellar_diagnostic = 0.0
+                        last_stellar_diagnostic = float("-inf")
                     else:
                         logger.warning(
                             "Unknown solver command (type=%s): %r",
@@ -1189,7 +1177,7 @@ def solver(
                         # optional comparison diagnostic stays absent.
                         altitude_for_sqm = None
 
-                        diagnostic_now = time.time()
+                        diagnostic_now = time.monotonic()
                         if (
                             diagnostic_now - last_stellar_diagnostic
                             >= SQM_STELLAR_DIAGNOSTIC_INTERVAL_SECONDS

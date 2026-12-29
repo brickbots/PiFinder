@@ -135,12 +135,12 @@ class TestMountControl:
         )
 
         # Execute the generator, simulating time passage
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
             while True:
                 next(command_generator)
                 # Simulate time passage to avoid infinite waiting
-                if time.time() - start_time > LOOP_TIMEOUT_S:
+                if time.monotonic() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -168,12 +168,12 @@ class TestMountControl:
         )
 
         # Execute the generator
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
             while True:
                 next(command_generator)
                 # Simulate time passage
-                if time.time() - start_time > LOOP_TIMEOUT_S:
+                if time.monotonic() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -257,11 +257,11 @@ class TestMountControl:
             command, retry_count=1, delay=0.01
         )
 
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > LOOP_TIMEOUT_S:
+                if time.monotonic() - start_time > LOOP_TIMEOUT_S:
                     break
         except StopIteration:
             pass
@@ -297,11 +297,11 @@ class TestMountControl:
             command, retry_count=3, delay=0.01
         )
 
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > LOOP_TIMEOUT_S:
+                if time.monotonic() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -344,11 +344,11 @@ class TestMountControl:
             command, retry_count=3, delay=0.01
         )
 
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > LOOP_TIMEOUT_S:
+                if time.monotonic() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -392,11 +392,11 @@ class TestMountControl:
             command, retry_count=2, delay=0.01
         )
 
-        start_time = time.time()
+        start_time = time.monotonic()
         try:
             while True:
                 next(command_generator)
-                if time.time() - start_time > LOOP_TIMEOUT_S:
+                if time.monotonic() - start_time > LOOP_TIMEOUT_S:
                     assert False, "Test timed out"
         except StopIteration:
             pass
@@ -762,7 +762,7 @@ def test_failed_goto_retries_the_stop():
     mount.move_mount_to_target = Mock(return_value=False)
     mount.stop_mount = Mock(return_value=False)
     mount.state = MountControlPhases.MOUNT_TRACKING
-    start = time.time()
+    start = time.monotonic()
     for _step in mount._process_command(
         {"type": "goto_target", "ra": 1.0, "dec": 2.0}, 2, 0.05
     ):
@@ -770,7 +770,7 @@ def test_failed_goto_retries_the_stop():
     assert mount.move_mount_to_target.call_count == 2
     assert mount.stop_mount.call_count == 2
     # Two goto waits and two stop waits.
-    assert time.time() - start >= 0.15
+    assert time.monotonic() - start >= 0.15
 
 
 class TestUrgentCommandsAndShutdown:

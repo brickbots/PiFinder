@@ -32,11 +32,11 @@ class Axis:
         self.func, self.direction = "1", 1
         self.period = TIMER_FREQ
         self.target = float(ZERO)
-        self.updated_at = time.time()
+        self.updated_at = time.monotonic()
 
     def move(self) -> None:
         """Move the axis to its position at this time."""
-        now = time.time()
+        now = time.monotonic()
         seconds, self.updated_at = now - self.updated_at, now
         if not self.running:
             return

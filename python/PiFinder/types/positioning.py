@@ -68,6 +68,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import TYPE_CHECKING, List, Optional, Tuple, Union
 
+from PiFinder.clock import optional_unix_time
 from PiFinder.lazy_import import lazy_module
 
 if TYPE_CHECKING:
@@ -316,8 +317,8 @@ class PointingEstimate:
     the current estimate — *when the reading this value is based on was
     captured*, not when the integrator produced it. Camera estimate →
     the frame's ``exposure_end``; IMU-progressed estimate → the IMU
-    sample's ``timestamp``. Both ride the same ``time.time()`` clock, so
-    ``time.time() - estimate_time`` is a true "age of the fix" regardless
+    sample's ``timestamp``. Both are ``time.monotonic()``, which no clock change moves, so
+    ``time.monotonic() - estimate_time`` is a true "age of the fix" regardless
     of source. ``last_solve_attempt`` / ``last_solve_success`` are the
     camera frame's ``exposure_end`` (so the solver can dedupe stale
     frames precisely); "solve" there means plate-solve, never IMU.
@@ -501,9 +502,9 @@ class ImuSample:
     IMU loop publishes this sample across the proxy every cycle; keep those
     hooks.
 
-    ``timestamp`` is the wall-clock (``time.time()``) instant the IMU
+    ``timestamp`` is the ``time.monotonic()`` at which the IMU
     process sampled this orientation — the IMU-side input to
-    :attr:`PointingEstimate.estimate_time`. It is the sample epoch, not
+    :attr:`PointingEstimate.estimate_time`. It is the time of the sample, not
     the (later) moment a consumer reads the sample.
     """
 
@@ -517,10 +518,10 @@ class ImuSample:
 
     def to_dict(self) -> dict:
         """JSON-friendly form for the web API. ``quat`` becomes a
-        scalar-first ``[w, x, y, z]`` list."""
+        scalar-first ``[w, x, y, z]`` list, ``timestamp`` unix time."""
         return {
             "quat": quaternion.as_float_array(self.quat).tolist(),
-            "timestamp": self.timestamp,
+            "timestamp": optional_unix_time(self.timestamp),
             "status": self.status,
             "moving": self.moving,
         }

@@ -8,6 +8,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from PiFinder.clock import unix_time
 from PiFinder.imu_raw import (
     BATCH_LEN,
     PUBLISH_EVERY,
@@ -132,7 +133,7 @@ def manager(tmp_path):
 
 def test_overlapping_batches_give_each_reading_once(manager):
     manager, _options, state = manager
-    t = time.time() + 1.0
+    t = time.monotonic() + 1.0
     readings = [(t + n / 100, n, 0, 981, 1, 2, 3) for n in range(100)]
     for end in (20, 40, 40, 80, 100):
         state.imu_raw.return_value = readings[max(0, end - BATCH_LEN) : end]
@@ -144,7 +145,7 @@ def test_overlapping_batches_give_each_reading_once(manager):
     raw = [event for event in events if event["e"] == "imur"]
     assert [r[1] for event in raw for r in event["s"]] == list(range(100))
     times = [event["t"] + r[0] / 1000 for event in raw for r in event["s"]]
-    assert times == pytest.approx([r[0] for r in readings], abs=2e-4)
+    assert times == pytest.approx([unix_time(r[0]) for r in readings], abs=2e-4)
     assert events[0]["cfg"]["imu_raw_units"] == {
         "accel_m_s2": 0.01,
         "gyro_deg_s": 0.0625,

@@ -15,7 +15,7 @@ import pytest
 
 import PiFinder.auto_exposure as auto_exposure_mod
 import PiFinder.battery_bq25895 as battery_mod
-import PiFinder.main as main_mod
+import PiFinder.app.power as power_mod
 import PiFinder.ui.base as ui_base_mod
 import PiFinder.ui.polar_align as polar_align_mod
 from PiFinder.types.positioning import (
@@ -43,10 +43,8 @@ class _FakeClock:
 @pytest.mark.unit
 def test_power_manager_ignores_forward_wall_clock_step(monkeypatch):
     clock = _FakeClock()
-    monkeypatch.setattr(main_mod.time, "time", clock.time)
-    monkeypatch.setattr(main_mod.time, "monotonic", clock.monotonic)
-    monkeypatch.setattr(main_mod, "set_brightness", lambda *a, **kw: None)
-    monkeypatch.setattr(main_mod, "set_keypad_brightness", lambda *a, **kw: None)
+    monkeypatch.setattr(power_mod.time, "time", clock.time)
+    monkeypatch.setattr(power_mod.time, "monotonic", clock.monotonic)
 
     cfg = MagicMock()
     cfg.get_option.side_effect = lambda key, *a, **kw: {
@@ -55,9 +53,8 @@ def test_power_manager_ignores_forward_wall_clock_step(monkeypatch):
         "display_brightness": 128,
     }[key]
     shared_state = MagicMock()
-    display_device = MagicMock()
 
-    pm = main_mod.PowerManager(cfg, shared_state, display_device)
+    pm = power_mod.PowerManager(cfg, shared_state, MagicMock(), lambda: None)
     assert pm.power_state == 1
 
     # Wall clock steps forward by 10 days after 5s of real time: must stay awake.
@@ -73,11 +70,7 @@ def test_power_manager_ignores_forward_wall_clock_step(monkeypatch):
     assert pm.power_state == 0
 
     # Another huge wall-clock jump while asleep must not blank the screen early.
-    monkeypatch.setattr(
-        main_mod.UIModule,
-        "snapshot",
-        SimpleNamespace(imu=lambda: None),
-    )
+    monkeypatch.setattr(power_mod.time, "sleep", lambda _s: None)
     clock.wall += 10 * 86400 + 10.0
     clock.mono += 10.0
     pm.update()
@@ -157,8 +150,11 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     pa = object.__new__(polar_align_mod.UIPolarAlign)
     pa.state = polar_align_mod.PAState.AIM
     pa.solves = []
+    pa._use_mount = False
+    pa._mount_ras = []
+    pa._mount_has = []
+    pa._rotation_pending = False
     pa.capture_request_time = 0.0
-    pa._capture_prev_solve_time = None
     pa.result = None
     pa.target_altaz = None
 
@@ -170,7 +166,7 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
                 camera=PointingAxis(solve=p0, estimate=p0),
                 aligned=PointingAxis(solve=p0, estimate=p0),
             ),
-            last_solve_success=clock.wall - 1.0,
+            last_solve_success=clock.mono - 1.0,
         )
     ]
     pa.snapshot = SimpleNamespace(
@@ -179,9 +175,8 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
         altaz_ready=lambda: True,
     )
 
-    # Press square while an old solve exists -> enters WAIT_SOLVE with prev stamp.
+    # Press square while an old solve exists -> enters WAIT_SOLVE.
     pa.capture_request_time = clock.monotonic()
-    _, pa._capture_prev_solve_time = pa._camera_solve()
     pa.state = polar_align_mod.PAState.WAIT_SOLVE
 
     # Same old solve must NOT be captured.
@@ -198,17 +193,17 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
             camera=PointingAxis(solve=p1, estimate=p1),
             aligned=PointingAxis(solve=p1, estimate=p1),
         ),
-        last_solve_success=clock.wall,
+        last_solve_success=clock.mono,
     )
 
     pa._try_capture()
     assert len(pa.solves) == 1
     assert pa.state == polar_align_mod.PAState.AIM
 
-    # Another wall-clock jump 30s later: _mono_datetime must still recover the
+    # Another wall-clock jump 30s later: _solve_datetime must still recover the
     # exact UTC instant of the captured solve (30s ago), not +-10 days.
     clock.wall += wall_step_s + 30.0
     clock.mono += 30.0
     current_dt[0] += datetime.timedelta(seconds=30)
-    recovered = pa._mono_datetime(pa.solves[0][3])
+    recovered = pa._solve_datetime(pa.solves[0][3])
     assert recovered == datetime.datetime(2026, 12, 7, 22, 0, 2, tzinfo=UTC)

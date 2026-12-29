@@ -62,7 +62,7 @@ class NoiseFloorEstimator:
 
         # Zero-second sampling config
         self.enable_zero_sec = enable_zero_sec_sampling
-        self.last_zero_sec_time = 0.0
+        self.last_zero_sec_time = float("-inf")
         self.zero_sec_interval = zero_sec_interval
 
         # Statistics
@@ -196,7 +196,7 @@ class NoiseFloorEstimator:
 
         Returns True if it's been longer than zero_sec_interval since the last sample.
         """
-        now = time.time()
+        now = time.monotonic()
         if now - self.last_zero_sec_time > self.zero_sec_interval:
             self.last_zero_sec_time = now
             return True
@@ -446,5 +446,5 @@ class NoiseFloorEstimator:
         self.dark_pixel_history.clear()
         self.zero_sec_history.clear()
         self.n_estimates = 0
-        self.last_zero_sec_time = 0.0
+        self.last_zero_sec_time = float("-inf")
         logger.info("Noise floor estimator reset")

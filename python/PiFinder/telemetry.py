@@ -32,6 +32,7 @@ except ImportError:
     # The airglow model is an optional part of the SQM stack; on a branch
     # without it there are simply no airglow constants to snapshot.
     airglow = None  # type: ignore[assignment]
+from PiFinder.clock import optional_unix_time, unix_time
 from PiFinder.imu_raw import ACCEL_UNIT, GYRO_UNIT, new_readings
 from PiFinder.mount_client.events import new_events
 from PiFinder.telemetry_remote import RemoteSession, server_address
@@ -221,12 +222,12 @@ class TelemetryRecorder:
             return
         self.enabled = True
         self.apply_sections(cfg)
-        self._last_flush = time.time()
+        self._last_flush = time.monotonic()
 
         # Reset per-session state
         self._imu_skip_count = 0
         self._last_imu_timestamp = None
-        self._last_raw_time = time.time()
+        self._last_raw_time = time.monotonic()
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
@@ -369,7 +370,7 @@ class TelemetryRecorder:
     def record_imu(self, imu):
         """Record an :class:`ImuSample`. No-op if disabled.
 
-        Stamps the record with the sample's own epoch (``imu.timestamp``)
+        Stamps the record with the sample's own time (``imu.timestamp``)
         and dedupes on it: the integrator loop polls faster than the IMU
         updates, so the same sample is seen multiple times.
 
@@ -390,7 +391,7 @@ class TelemetryRecorder:
         else:
             self._imu_skip_count = 0
         record = {
-            "t": _rf(imu.timestamp),
+            "t": _rf(unix_time(imu.timestamp)),
             "e": "imu",
             "q": _serialize_quat(imu.quat),
             "mv": moving,
@@ -414,10 +415,10 @@ class TelemetryRecorder:
         if not readings:
             return
         self._last_raw_time = readings[-1][0]
-        start = _rf(readings[0][0])
+        start = readings[0][0]
         self._append(
             {
-                "t": start,
+                "t": _rf(unix_time(start)),
                 "e": "imur",
                 "s": [[round((r[0] - start) * 1000, 1), *r[1:]] for r in readings],
             }
@@ -471,7 +472,7 @@ class TelemetryRecorder:
         self._last_radio_time = t
         self._append(
             {
-                "t": _rf(t),
+                "t": _rf(unix_time(t)),
                 "e": "radio",
                 "seq": int(seq),
                 "exp": sample.get("exposure_sec"),
@@ -518,8 +519,8 @@ class TelemetryRecorder:
             "rmse": _rf(solve_result.diagnostics.RMSE)
             if solve_result.diagnostics.RMSE is not None
             else None,
-            "lsa": solve_result.last_solve_attempt,
-            "lss": solve_result.last_solve_success,
+            "lsa": optional_unix_time(solve_result.last_solve_attempt),
+            "lss": optional_unix_time(solve_result.last_solve_success),
             "src": "CAM" if success else "CAM_FAILED",
         }
         self._append(record)
@@ -598,7 +599,7 @@ class TelemetryRecorder:
         self._last_mount_time = status.updated
         self._append(
             {
-                "t": _rf(status.updated),
+                "t": _rf(unix_time(status.updated)),
                 "e": MOUNT_STATE,
                 "ra": position[0],
                 "dec": position[1],
@@ -705,7 +706,7 @@ class TelemetryRecorder:
         """Time-gated flush - only actually flushes every 5 seconds."""
         if not self.enabled:
             return
-        now = time.time()
+        now = time.monotonic()
         if now - self._last_flush >= 5.0:
             self._do_flush()
             self._last_flush = now
@@ -819,11 +820,11 @@ class TelemetryPlayer:
             return None, True
 
         if self._replay_start is None:
-            self._replay_start = time.time()
+            self._replay_start = time.monotonic()
 
         event = self.events[self._index]
         event_offset = event["t"] - self._base_time
-        elapsed = time.time() - self._replay_start
+        elapsed = time.monotonic() - self._replay_start
 
         if elapsed >= event_offset:
             self._index += 1
@@ -846,15 +847,22 @@ class TelemetryPlayer:
     def current_index(self):
         return self._index
 
+    @property
+    def shift(self):
+        """From a time in the recording to the time.monotonic() of its replay."""
+        return (self._replay_start or 0.0) - (self._base_time or 0.0)
+
     @staticmethod
-    def event_to_solve_result(event):
+    def event_to_solve_result(event, shift=0.0):
         """Convert a recorded solve event back into a SolveResult message.
 
         A recorded ``ra`` of None means the original attempt failed —
         rebuild it as a :class:`FailedSolve`; otherwise as a
-        :class:`SuccessfulSolve`.
+        :class:`SuccessfulSolve`. ``shift`` is added to its times.
         """
         t = event["t"]
+        attempt = (event.get("lsa") or t) + shift
+        success = event.get("lss")
         diagnostics = SolveDiagnostics(
             Matches=event.get("matches") or 0,
             RMSE=event.get("rmse"),
@@ -863,8 +871,8 @@ class TelemetryPlayer:
         if event.get("ra") is None:
             return FailedSolve(
                 diagnostics=diagnostics,
-                last_solve_attempt=event.get("lsa") or t,
-                last_solve_success=event.get("lss"),
+                last_solve_attempt=attempt,
+                last_solve_success=success + shift if success else None,
             )
 
         aligned = Pointing(
@@ -891,20 +899,21 @@ class TelemetryPlayer:
             camera=camera,
             aligned=aligned,
             imu_anchor=imu_anchor,
-            last_solve_attempt=event.get("lsa") or t,
-            last_solve_success=event.get("lss") or t,
+            last_solve_attempt=attempt,
+            last_solve_success=(success or t) + shift,
             diagnostics=diagnostics,
         )
 
     @staticmethod
-    def event_to_imu_sample(event):
-        """Convert a recorded IMU event into an ImuSample, or None if no quat."""
+    def event_to_imu_sample(event, shift=0.0):
+        """Convert a recorded IMU event into an ImuSample, or None if no quat.
+        ``shift`` is added to its time."""
         q = event.get("q")
         if not q:
             return None
         return ImuSample(
             quat=quaternion_module.quaternion(q[0], q[1], q[2], q[3]),
-            timestamp=event["t"],
+            timestamp=event["t"] + shift,
             status=event.get("st", 0),
             moving=event.get("mv", False),
         )
@@ -1018,9 +1027,9 @@ class TelemetryManager:
         event_type = event.get("e")
         try:
             if event_type == "imu":
-                return TelemetryPlayer.event_to_imu_sample(event)
+                return TelemetryPlayer.event_to_imu_sample(event, self._player.shift)
             elif event_type == "solve":
-                return TelemetryPlayer.event_to_solve_result(event)
+                return TelemetryPlayer.event_to_solve_result(event, self._player.shift)
         except (KeyError, IndexError, TypeError) as e:
             # A malformed event must not kill the integrator mid-replay.
             logger.warning("Skipping malformed replay event: %s", e)
@@ -1037,7 +1046,7 @@ class TelemetryManager:
         shared state is a call to another process. So nothing is read until a
         sample is due, and the SQM values only for a sample to record.
         """
-        if self.replaying or not self._recorder.radio_due(time.time()):
+        if self.replaying or not self._recorder.radio_due(time.monotonic()):
             return
         sample = self._shared_state.sqm_radiometer_sample()
         if not self._recorder.is_new_radio(sample):

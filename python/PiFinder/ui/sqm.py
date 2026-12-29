@@ -109,16 +109,6 @@ class UISQM(UIModule):
             )
         else:
             sqm = sqm_state.value
-            # Parse timestamp from ISO format to unix timestamp
-            try:
-                from datetime import datetime
-
-                sqm_timestamp = datetime.fromisoformat(
-                    sqm_state.last_update
-                ).timestamp()
-            except (ValueError, AttributeError):
-                sqm_timestamp = None
-
             details = self.get_sky_details(sqm)
 
             # If no details found, show SQM value only
@@ -170,8 +160,8 @@ class UISQM(UIModule):
             else:
                 # Main SQM view
                 # Last calculation time
-                if sqm_timestamp:
-                    elapsed = int(time.time() - sqm_timestamp)
+                if sqm_state.updated_at is not None:
+                    elapsed = int(time.monotonic() - sqm_state.updated_at)
                     if elapsed < 60:
                         time_str = _("{s}s ago").format(s=elapsed)
                     else:

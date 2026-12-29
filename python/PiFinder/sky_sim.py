@@ -615,7 +615,7 @@ class MountSource:
         settings: SkySimSettings,
         client: Optional[IndiClient],
         location: Optional[LocationFn] = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
     ):
         # The true location of the telescope. Without one, or without a
         # lock, the location of the mount counts as true.
@@ -994,7 +994,7 @@ class SkySimulator:
         settings: SkySimSettings,
         now_utc: Callable[[], Optional[datetime.datetime]],
         client: Optional[IndiClient] = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
         location: Optional[LocationFn] = None,
         name: str = "default",
     ):
