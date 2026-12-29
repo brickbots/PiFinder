@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from PiFinder.i18n import N_
 from PiFinder.mount_client import pointing_model
-from PiFinder.mount_client.report import model_name
+from PiFinder.mount_client.report import model_name, model_state_text
 from PiFinder.mount_client.settings import MountSettings
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
     BUILD_RUNNING,
+    MODEL_LEARNING,
     ModelBuild,
     MountStatus,
     format_distance,
@@ -153,10 +154,14 @@ class UIPointModel(UIModule):
         name = model_name(MountSettings.from_config(self.config_object).pointing_model)
         if build.state == BUILD_DONE:
             info = self.snapshot.mount_info()
-            model = None if info is None else info.pointing_model
-            lines = [_("Ready")]
-            if model is not None:
-                lines += [_("Error") + f" {model.rms_deg:.2f}°"]
+            lines = [_("Solved: {n}").format(n=build.solved)]
+            if info is not None:
+                lines.insert(0, model_state_text(info))
+                if info.pointing_model is not None:
+                    lines.append(_("Error") + f" {info.pointing_model.rms_deg:.2f}°")
+                if info.model_state == MODEL_LEARNING:
+                    # The model learns from each goto.
+                    lines.append(_("Do more gotos"))
             self._lines(name, lines)
         elif build.state == BUILD_FAILED:
             lines = [_("Failed"), _("Solved: {n}").format(n=build.solved)]
