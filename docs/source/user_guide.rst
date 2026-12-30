@@ -1564,7 +1564,7 @@ The Status Screen is the central place to check the PiFinder's current state and
 Some of the key information shown:
 
 - The current solver state, as LAST SLV on the top line.  It shows the seconds since the
-  last plate solve, the solve type (i for IMU or C for camera), and, for a camera solve,
+  last plate solve, the solve type (I for IMU, M for the movement of the mount or C for camera), and, for a camera solve,
   the number of stars matched.
 - WiFi information a bit further down, including the current WiFi mode, network name, and
   IP address.

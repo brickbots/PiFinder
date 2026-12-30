@@ -13,7 +13,7 @@ The canonical "where are we pointing?" record. Owned by the integrator and publi
 _Avoid_: solved dict, pointing dict, solution record.
 
 **`solve_source`** / **`SolveSource`**:
-Tag on the record recording who produced the current pointing. New `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU`. Enum inherits `str` so legacy string equality still works.
+Tag on the record recording who produced the current pointing. New `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU`, `MOUNT` (the estimate moved along with the mount). Enum inherits `str` so legacy string equality still works.
 _Avoid_: origin, source.
 
 **`solve_state`**:
@@ -205,6 +205,10 @@ _Avoid_: last_image_solve (legacy name), last_solve (this is the *state* name on
 **Dead reckoning** (`ImuDeadReckoning`):
 A **single** instance handles both axes. `solve(camera, aligned, q_x2imu)` captures, at each successful plate-solve, both the drifting reference frame `q_eq2x` (from the camera pointing + IMU sample) and the static `q_cam2aligned` rotation (from the camera↔aligned pair). `predict(q_x2imu)` then dead-reckons the camera pointing forward from the latest IMU sample and composes it with `q_cam2aligned`, returning **both** `(camera, aligned)` as `RaDecRoll`. A math primitive — `RaDecRoll` in, `RaDecRoll` out; it never imports `PointingEstimate`. Lives in `PiFinder/pointing_model/imu_dead_reckoning.py`.
 _Avoid_: IMU tracking, prediction, two IDR instances (the old `idr_camera` / `idr_aligned` split was collapsed into one dual-axis instance).
+
+**Mount dead reckoning** (`MountDeadReckoning`):
+The position while a motor turns the telescope: the last estimate plus the movement that the mount reports, as a turn around the axes of the mount. It is in use while the mount turns and for 5 s after the stop. The IMU then starts again from the estimate at that moment. Lives in `PiFinder/pointing_model/mount_dead_reckoning.py`. See [ADR 0068](../../adr/0068-mount-position-during-a-goto.md).
+_Avoid_: mount position (that is the absolute position that the mount reports), mount tracking.
 
 **`q_cam2aligned`**:
 The static rotation from the camera optical axis to the aligned (eyepiece) axis, captured by `ImuDeadReckoning.solve()` from the (camera, aligned) pair on each successful plate-solve and reapplied in `predict()`. Identity when no alignment offset is calibrated (target pixel at image centre). Replaced — not accumulated — on every solve.
