@@ -371,7 +371,7 @@ class MenuManager:
                 self._published_ui_state = ui_state
             self.ui_log.page(self.page_name())
 
-        if time.time() < UIModule.message_until:
+        if time.monotonic() < UIModule.message_until:
             return None
 
         self.display_class.device.display(screen_to_display)

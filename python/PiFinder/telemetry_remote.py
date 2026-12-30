@@ -24,9 +24,10 @@ import sys
 import tempfile
 import time
 from collections import deque
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Iterable, Optional
+
+from PiFinder import timez
 
 logger = logging.getLogger("Telemetry")
 
@@ -225,7 +226,7 @@ class RemoteSession:
 
     def _message(self, kind: str, line: str) -> bytes:
         """One syslog message (RFC 5424). The process id field has the session."""
-        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        now = timez.utc_now().isoformat(timespec="milliseconds")
         return (
             f"<{PRIORITY}>1 {now} {self._device} {APP_NAME} {self._session} {kind} - "
             f"{line}"

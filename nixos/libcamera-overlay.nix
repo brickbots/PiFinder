@@ -19,5 +19,11 @@ final: prev: {
     patches = (old.patches or []) ++ [
       ./patches/libcamera-imx290-optical-black.patch
     ];
+    # picamera2 uses the Python bindings. The GStreamer plugin has no user
+    # and brings audio and video libraries to the device.
+    mesonFlags = (old.mesonFlags or []) ++ [ "-Dgstreamer=disabled" ];
+    buildInputs = builtins.filter
+      (input: !(builtins.elem input (with final.gst_all_1; [ gstreamer gst-plugins-base ])))
+      (old.buildInputs or []);
   });
 }

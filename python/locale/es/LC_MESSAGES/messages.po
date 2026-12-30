@@ -1323,6 +1323,10 @@ msgid "Min alt"
 msgstr "Alt. mín."
 
 # AI-TRANSLATED (claude): needs human review
+msgid "Max alt"
+msgstr "Alt. máx."
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:176
 msgid "Mount limit"
 msgstr "Límite mont."
@@ -1402,8 +1406,13 @@ msgstr "Baudios desconocidos"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/settings.py:335
-msgid "Unknown altitude limit"
-msgstr "Límite de altitud desconocido"
+msgid "Min altitude must be below max altitude"
+msgstr "La altitud mín. debe ser menor que la máx."
+
+# AI-TRANSLATED (claude): needs human review
+#, python-brace-format
+msgid "An altitude limit is a whole number from {low} to {high}"
+msgstr "Un límite de altitud es un número entero de {low} a {high}"
 
 #: PiFinder/ui/align.py:52
 msgid "Align Timeout"
@@ -2040,6 +2049,20 @@ msgstr "Lon:   {longitude:.5f}"
 #, python-brace-format
 msgid "Alt:   {altitude:.1f} m"
 msgstr "Alt:   {altitude:.1f} m"
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "Cuadro completo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1081
+msgid "Solver"
+msgstr "Resolutor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1028
+msgid "Screen Off"
+msgstr "Apagar pantalla"
 
 #: PiFinder/ui/gpsstatus.py:309
 #, python-brace-format
@@ -2338,6 +2361,10 @@ msgstr "Reconectar"
 #: PiFinder/ui/menu_structure.py:210
 msgid "Min altitude"
 msgstr "Altitud mín."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Max altitude"
+msgstr "Altitud máx."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:222
@@ -2867,11 +2894,6 @@ msgid "Show FPS"
 msgstr "Mostrar FPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1261
-msgid "Screen Off"
-msgstr "Apagar pantalla"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:1274 PiFinder/ui/telemetry_list.py:28
 msgid "Telemetry"
 msgstr "Telemetría"
@@ -2972,6 +2994,26 @@ msgstr "O"
 #: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:287
 msgid "E"
 msgstr "E"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NE"
+msgstr "NE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SE"
+msgstr "SE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SW"
+msgstr "SO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NW"
+msgstr "NO"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/mount_page.py:120 views/mount.html:12
@@ -6423,8 +6465,26 @@ msgstr ""
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:118
-msgid "Minimum altitude"
-msgstr "Altitud mínima"
+msgid "Minimum altitude in degrees (empty: Off)"
+msgstr "Altitud mínima en grados (vacío: No)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid "Maximum altitude in degrees (empty: Off)"
+msgstr "Altitud máxima en grados (vacío: No)"
+
+# AI-TRANSLATED (claude): needs human review
+msgid ""
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
+msgstr ""
+"PiFinder rechaza un goto por encima de la altitud máxima. Detiene la "
+"montura a esta altitud, también cuando la montura sigue un objeto."
+
+# AI-TRANSLATED (claude): needs human review
+msgid "A held arrow slows down near an altitude limit and stops before it."
+msgstr ""
+"Una flecha mantenida reduce la velocidad cerca de un límite de altitud y "
+"se detiene antes."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
@@ -7720,6 +7780,16 @@ msgstr "4 GB"
 #: PiFinder/ui/menu_structure.py:1079
 msgid "8 GB"
 msgstr "8 GB"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Cleaning up"
+msgstr "Limpiando"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/software.py:1339
+msgid "Old versions"
+msgstr "Versiones antiguas"
 
 #~ msgid "Integrator"
 #~ msgstr ""

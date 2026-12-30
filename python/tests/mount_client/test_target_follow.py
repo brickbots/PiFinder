@@ -200,8 +200,8 @@ def test_follow_computes_one_point_a_second_in_wait_and_track(monkeypatch):
     mount.current_ra, mount.current_dec = point.ra, point.dec
     mount.phase()
     assert follow.stage == FollowStage.TRACK
-    reported = time.time()
-    monkeypatch.setattr(time, "time", lambda: reported + 0.4)
+    reported = time.monotonic()
+    monkeypatch.setattr(time, "monotonic", lambda: reported + 0.4)
     mount.current_time = reported
     calls.clear()
     for _step in range(10):
@@ -286,6 +286,29 @@ def test_follow_ends_below_the_altitude_limit():
     low = low_time(limit)
     assert follow.point(low).alt > target_follow.MIN_ALT_DEG
     mount.now = low
+    mount.phase()
+    assert mount._follow is None
+    mount.stop_mount.assert_called()
+    assert ["WARNING", "Altitude limit"] in console_messages(mount)
+
+
+def test_follow_goto_above_the_maximum_altitude_is_refused():
+    mount = FakeMount()
+    mount.max_altitude = Mock(return_value=1.0)
+    mount.now = FAST_T0
+    mount.command(follow_command())
+    assert mount._follow is None
+    mount.move_mount_to_target.assert_not_called()
+    assert ["WARNING", "Target too high"] in console_messages(mount)
+
+
+def test_follow_ends_above_the_maximum_altitude():
+    mount = FakeMount()
+    mount.now = FAST_T0
+    mount.command(follow_command())
+    follow = mount._follow
+    assert follow is not None
+    mount.max_altitude = Mock(return_value=follow.point(FAST_T0).alt - 1.0)
     mount.phase()
     assert mount._follow is None
     mount.stop_mount.assert_called()
@@ -550,9 +573,9 @@ def test_plate_solve_before_the_pass_gives_a_pointing_offset(monkeypatch):
     assert follow.stage == FollowStage.WAIT
     # The camera solves 0.2 degrees north of the mount position, after the
     # mount came to rest.
-    solved = time.time() + 2.0
+    solved = time.monotonic() + 2.0
     mount.latest_solve = Mock(return_value=(aim_ra, aim_dec + 0.2, solved))
-    monkeypatch.setattr(time, "time", lambda: solved + 0.5)
+    monkeypatch.setattr(time, "monotonic", lambda: solved + 0.5)
     mount.phase()
     assert mount._follow_offset == pytest.approx((0.0, 0.2))
     assert mount._follow_pointing() == pytest.approx((aim_ra, aim_dec + 0.2))

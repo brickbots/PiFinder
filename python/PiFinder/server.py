@@ -15,7 +15,7 @@ from PiFinder import data_browser
 from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.report import report_sections
-from PiFinder import diagnostics
+from PiFinder import diagnostics, stop_request
 from PiFinder import telemetry_remote
 from PiFinder.types.mount import is_connected, status_lines
 from PiFinder import timez
@@ -803,6 +803,7 @@ class Server:
             """
             Restarts the RPI system
             """
+            stop_request.note("restart from the web page")
             sys_utils.restart_system()
             return "restarting"
 
@@ -1293,8 +1294,9 @@ class Server:
                 manufacturers=manufacturers,
                 usb_ports=mount_settings.usb_port_choices(),
                 baud_rates=mount_settings.BAUD_RATES,
-                min_alt_choices=mount_settings.MIN_ALT_CHOICES,
+                alt_range=mount_settings.ALT_RANGE,
                 min_alt_off=mount_settings.MIN_ALT_OFF,
+                max_alt_off=mount_settings.MAX_ALT_OFF,
                 pointing_models=mount_settings.MODEL_CHOICES,
                 presets=mount_settings.presets(cfg),
                 clients=mount_settings.wifi_clients(),
@@ -1475,10 +1477,12 @@ class Server:
                         if LOG_FILE_RE.match(filename):
                             file_path = os.path.join(log_dir, filename)
                             zipf.write(file_path, filename)
-                    # The diagnostics records (ADR 0038) and the rollback
-                    # notice.
+                    # The diagnostics records (ADR 0038), the stop records and
+                    # the rollback notice.
                     for record in diagnostics.records():
                         zipf.write(record.path, f"diagnostics/{record.path.name}")
+                    for path in stop_request.records():
+                        zipf.write(path, f"stop-logs/{path.name}")
                     notice = os.path.join(log_dir, "upgrade_failed.json")
                     if os.path.isfile(notice):
                         zipf.write(notice, "upgrade_failed.json")
@@ -1788,7 +1792,7 @@ class Server:
             self.gps_queue.put(msg)
             log_position(logger, logging.DEBUG, "Location from the web", msg[1])
 
-        def time_lock(time=timez.local_now()):
+        def time_lock(time):
             msg = ("time", time)
             self.gps_queue.put(msg)
             logger.debug("Time from the web: %s", time)

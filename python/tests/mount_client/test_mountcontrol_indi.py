@@ -24,12 +24,17 @@ from PiFinder.mount_client.settings import MODEL_PIFINDER
 from PiFinder.mount_client import control_indi as mountcontrol_indi
 from PiFinder.mount_client import indi_drivers, pointing_model, track_rates
 from PiFinder.calc_utils import FastAltAz
+from PiFinder.mount_client.motion_signs import axis_offset
 from PiFinder.mount_client.rate_signs import RateSignStore
 from PiFinder.mount_client.report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
 from PiFinder.polar_alignment.polar_alignment import axis_to_altaz_error
 from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
-from PiFinder.mount_client.control_indi import POSITION, MountControlIndi
+from PiFinder.mount_client.control_indi import (
+    FAST_PERIOD_MS,
+    POSITION,
+    MountControlIndi,
+)
 from PiFinder.mount_client.control import (
     RA_ROTATION_OVERSHOOT_DEG,
     MountControlPhases,
@@ -113,7 +118,7 @@ def _child_pids(pid: int) -> list[int]:
 def _fifo_write(fifo: Path, text: str) -> None:
     """Write to the indiserver FIFO. indiserver opens the FIFO again after
     each writer closes it, so for a moment it can have no reader."""
-    deadline = time.time() + 5
+    deadline = time.monotonic() + 5
     while True:
         try:
             fd = os.open(fifo, os.O_WRONLY | os.O_NONBLOCK)
@@ -123,7 +128,7 @@ def _fifo_write(fifo: Path, text: str) -> None:
                 os.close(fd)
             return
         except OSError:
-            if time.time() > deadline:
+            if time.monotonic() > deadline:
                 raise
             time.sleep(0.02)
 
@@ -158,8 +163,8 @@ def indi_server(tmp_path_factory) -> Iterator[tuple[int, subprocess.Popen, Path]
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
-        deadline = time.time() + 10
-        while time.time() < deadline:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
             try:
                 socket.create_connection(("127.0.0.1", port), timeout=0.5).close()
                 break
@@ -180,8 +185,8 @@ def indi(indi_server: tuple[int, subprocess.Popen, Path]) -> Iterator[int]:
     port, proc, home = indi_server
     fifo = indi_drivers.fifo_path()
     _fifo_write(fifo, "".join(f"stop {driver}\n" for driver in TEST_DRIVERS))
-    deadline = time.time() + 10
-    while _child_pids(proc.pid) and time.time() < deadline:
+    deadline = time.monotonic() + 10
+    while _child_pids(proc.pid) and time.monotonic() < deadline:
         time.sleep(0.02)
     assert not _child_pids(proc.pid), "a driver did not stop"
     # The drivers save their config (the location, for example) in HOME.
@@ -194,8 +199,8 @@ def indi(indi_server: tuple[int, subprocess.Popen, Path]) -> Iterator[int]:
 # sidereal time from the system clock and ignores TIME_UTC, so its pier side
 # matches the hour angle that PiFinder computes only with this clock. The
 # tests set the hour angles from the sidereal time of the run.
-TEST_START = time.time()
-TEST_DT = datetime.datetime.fromtimestamp(TEST_START, datetime.timezone.utc)
+TEST_START = time.monotonic()
+TEST_DT = datetime.datetime.now(datetime.timezone.utc)
 # The polar alignment test moves its site in longitude, so that the local
 # sidereal time at the start of the run is the one of this date at the
 # given longitude. The RA of each hour angle, and with it the roll error of
@@ -214,7 +219,7 @@ TRUE_LOCATION = Location(lat=50.85, lon=-4.35, altitude=60.0, lock=True)
 
 
 def _test_now() -> datetime.datetime:
-    return TEST_DT + datetime.timedelta(seconds=time.time() - TEST_START)
+    return TEST_DT + datetime.timedelta(seconds=time.monotonic() - TEST_START)
 
 
 def _shared_state(
@@ -230,8 +235,8 @@ def _shared_state(
 
 
 def _wait(predicate, timeout: float) -> bool:
-    deadline = time.time() + timeout
-    while time.time() < deadline:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if predicate():
             return True
         time.sleep(0.05)
@@ -415,7 +420,7 @@ def test_the_mount_info_of_the_simulator_comes_from_the_cache(indi: int) -> None
     try:
         assert mount.init_mount()
         mount.state = MountControlPhases.MOUNT_TRACKING
-        mount._connected_at = time.time()
+        mount._connected_at = time.monotonic()
         assert _wait(
             lambda: mount.client.get_value(
                 mount.device or "", "TELESCOPE_TRACK_STATE", "TRACK_ON"
@@ -435,7 +440,7 @@ def test_the_mount_info_of_the_simulator_comes_from_the_cache(indi: int) -> None
         assert info.firmware_name == ""
         assert info.pier_side in ("", "PIER_EAST", "PIER_WEST")
         status = MountStatus(
-            "MOUNT_TRACKING", "Tracking", None, 1.0, mount.model_label, time.time()
+            "MOUNT_TRACKING", "Tracking", None, 1.0, mount.model_label, time.monotonic()
         )
         rows = [
             label
@@ -790,6 +795,240 @@ def test_a_skywatcher_tracks_the_sky_after_the_sync(skywatcher) -> None:
     assert angular_distance(*before, *_sky(mount, fake, 25.0, 40.0)) < 0.012
 
 
+def _hold(mount: MountControlIndi, north: float, rate: float) -> None:
+    """Hold the arrow to the north or to the south."""
+    for _step in mount._process_command(
+        {"type": "motion_start", "north": north, "east": 0.0, "rate": rate}
+    ):
+        pass
+    assert mount._motion_started is not None
+
+
+@pytest.mark.parametrize("az, alt", [(215.0, 35.0), (100.0, 50.0)])
+def test_a_held_arrow_of_a_skywatcher_goes_close_to_its_direction(
+    skywatcher, az, alt
+) -> None:
+    """The driver starts each motor with its own rate."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.motion_signs.alt.set(1.0)
+    mount.motion_signs.az.set(1.0)
+    _goto_altaz(mount, az, alt)
+    assert _tracks(mount)
+    slower = 0
+    for north, east in ((1.0, 0.0), (0.0, 1.0), (-0.9, -0.44)):
+        frame = mount._mount_frame()
+        assert frame is not None
+        end = mount.step_target(north, east, 0.02)
+        assert end is not None
+        want_alt, want_az = axis_offset(
+            frame, (mount.current_ra, mount.current_dec), end
+        )
+        for _step in mount._process_command(
+            {"type": "motion_start", "north": north, "east": east, "rate": 6 / 9}
+        ):
+            pass
+        assert mount._axis_motion is not None
+        slower += abs(mount._axis_motion.alt) != abs(mount._axis_motion.az)
+        # Both motors turn after this time.
+        time.sleep(1.5)
+        before = fake.position()
+        time.sleep(3.0)
+        after = fake.position()
+        for _step in mount._process_command({"type": "motion_stop"}):
+            pass
+        cos_alt = math.cos(math.radians(before[1]))
+        moved_alt = after[1] - before[1]
+        moved_az = wrap180(after[0] - before[0]) * cos_alt
+        error = wrap180(
+            math.degrees(
+                math.atan2(moved_az, moved_alt) - math.atan2(want_az, want_alt)
+            )
+        )
+        print(f"N {north} E {east}: {error:+.1f}° off")
+        assert abs(error) < 12.0
+        assert _wait(lambda: mount.mount_tracks(), 10)
+        time.sleep(2.0)
+    assert slower
+
+
+def _check_limits(mount: MountControlIndi) -> None:
+    """What the main loop does for the altitude limits in each pass."""
+    mount.check_motion_direction()
+    mount.check_altitude_ahead()
+    mount.check_report_period()
+
+
+def _report_period(mount: MountControlIndi) -> float:
+    return _numbers(mount, "POLLING_PERIOD")["PERIOD_MS"]
+
+
+def _reports(mount: MountControlIndi, seconds: float) -> int:
+    """The number of position reports in this time."""
+    before = mount._updates(POSITION)
+    time.sleep(seconds)
+    return mount._updates(POSITION) - before
+
+
+def test_a_skywatcher_stops_at_the_altitude_limits(skywatcher) -> None:
+    """The driver has no altitude limit. The mount stops in a move up, and also
+    when it tracks an object that rises."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+
+    def stop_at_the_limit(timeout: float) -> float:
+        """The altitude of the mount after its stop at the limit."""
+
+        def stopped() -> bool:
+            _check_limits(mount)
+            return bool(mount._pending) or (held and mount._motion_started is None)
+
+        held = mount._motion_started is not None
+        assert _wait(stopped, timeout)
+        if not held:
+            for _step in mount._process_command(mount._take_urgent()):
+                time.sleep(0.05)
+        assert _wait(lambda: mount.mount_tracks() == held, 10)
+        time.sleep(3.0)
+        at_rest = fake.position()
+        time.sleep(5.0)
+        assert fake.position() == pytest.approx(at_rest, abs=0.05)
+        assert mount.mount_tracks() == held
+        return at_rest[1]
+
+    # An object in the east rises.
+    _goto_altaz(mount, 90.0, 50.0)
+    assert _tracks(mount)
+    mount.settings = replace(mount.settings, max_alt=50)
+    assert stop_at_the_limit(90) < 50.5
+
+    # A held arrow stops before the limit. In the south, north goes up.
+    mount.settings = replace(mount.settings, min_alt=20)
+    for start, north, rate in (
+        (35.0, 1.0, 1.0),
+        (48.0, 1.0, 1.0),
+        (49.0, 1.0, 0.6),
+        (35.0, -1.0, 1.0),
+        (21.5, -1.0, 1.0),
+    ):
+        _goto_altaz(mount, 180.0, start)
+        assert _tracks(mount)
+        _hold(mount, north, rate)
+        altitude = stop_at_the_limit(60)
+        print(f"from {start}, north {north}, rate {rate}: stopped at {altitude:.2f}°")
+        room = 50.0 - altitude if north > 0 else altitude - 20.0
+        assert 0.0 < room < 0.4
+        _check_limits(mount)
+        assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+
+
+@pytest.fixture
+def near_limit(skywatcher) -> tuple[MountControlIndi, FakeSkyWatcher]:
+    """A held arrow of a SkyWatcher mount near the maximum altitude: the
+    driver reports the position more often."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.settings = replace(mount.settings, max_alt=70)
+    _goto_altaz(mount, 180.0, 40.0)
+    assert _tracks(mount)
+    assert _report_period(mount) == 1000.0
+    assert _reports(mount, 4.0) <= 5
+    _hold(mount, 1.0, 1.0)
+
+    def reports_faster() -> bool:
+        _check_limits(mount)
+        return _report_period(mount) == FAST_PERIOD_MS
+
+    assert _wait(reports_faster, 30)
+    assert mount._motion_started is not None
+    return mount, fake
+
+
+def _second_start(mount: MountControlIndi, indi: int) -> MountControlIndi:
+    """A new PiFinder at the same indiserver."""
+    return MountControlIndi(
+        Queue(), Queue(), _shared_state(), None, mount.settings, indi_port=indi
+    )
+
+
+def test_a_skywatcher_reports_at_the_normal_rate_after_the_release(near_limit) -> None:
+    mount, _fake = near_limit
+    end = time.monotonic() + 1.5
+    while time.monotonic() < end:
+        _check_limits(mount)
+        time.sleep(0.05)
+    assert _reports(mount, 1.0) >= 3
+    for _step in mount._process_command({"type": "motion_stop"}):
+        pass
+    _check_limits(mount)
+    assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+    time.sleep(1.0)
+    assert _reports(mount, 4.0) <= 5
+
+
+def test_a_crash_near_the_limit_does_not_leave_the_fast_reports(
+    near_limit, indi
+) -> None:
+    """A crash closes only the connection to indiserver. The driver goes on
+    with the fast period and with the move, until PiFinder starts again."""
+    crashed, fake = near_limit
+    crashed.client.disconnect()
+    mount = _second_start(crashed, indi)
+    try:
+        # The driver still has the fast period.
+        assert mount.client.connect()
+        mount.device = crashed.device
+        assert _wait(lambda: mount._has("POLLING_PERIOD"), 5)
+        assert _report_period(mount) == FAST_PERIOD_MS
+
+        assert mount.init_mount()
+        assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+        time.sleep(2.0)
+        assert _reports(mount, 4.0) <= 5
+        at_rest = fake.position()
+        time.sleep(2.0)
+        assert fake.position() == pytest.approx(at_rest, abs=0.05)
+    finally:
+        mount.disconnect_mount()
+
+
+def test_a_fast_period_in_the_driver_config_does_not_stay(
+    near_limit, indi, indi_server
+) -> None:
+    """INDI can write the period to the config file of the driver. The driver
+    then starts with it."""
+    crashed, _fake = near_limit
+    _port, _proc, home = indi_server
+    assert crashed._set_switch("CONFIG_PROCESS", "CONFIG_SAVE")
+
+    def saved() -> bool:
+        files = (home / ".indi").glob("*_config.xml")
+        return any("\n      251\n" in file.read_text() for file in files)
+
+    assert _wait(saved, 5), [f.read_text() for f in (home / ".indi").iterdir()]
+    crashed.client.disconnect()
+    indi_drivers.stop_driver()
+    mount = _second_start(crashed, indi)
+    periods = []
+    set_number = mount.client.set_number
+
+    def record(device, name, values):
+        if name == "POLLING_PERIOD":
+            periods.append((_report_period(mount), values["PERIOD_MS"]))
+        return set_number(device, name, values)
+
+    mount.client.set_number = record
+    try:
+        assert mount.init_mount()
+        assert _wait(lambda: _report_period(mount) == 1000.0, 5)
+        # The driver started with the fast period.
+        assert periods == [(FAST_PERIOD_MS, 1000.0)]
+        time.sleep(2.0)
+        assert _reports(mount, 4.0) <= 5
+    finally:
+        mount.disconnect_mount()
+
+
 def test_a_refused_park_leaves_the_skywatcher_as_it_was(skywatcher) -> None:
     mount, _fake = skywatcher
     _goto_altaz(mount, 20.0, 40.0)
@@ -887,8 +1126,8 @@ def test_status_follows_a_goto(indi: int) -> None:
         ):
             pass
         distances = []
-        deadline = time.time() + 60
-        while time.time() < deadline and not mount.target_reached:
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and not mount.target_reached:
             status = mount.mount_status()
             assert status.model == indi_drivers.SIMULATOR
             if status.distance_deg is not None:
@@ -906,7 +1145,13 @@ def test_status_follows_a_goto(indi: int) -> None:
 
 
 POINTING_ERROR = (1.5, -0.8)
-CLOSED_LOOP_TARGET = (80.0, 25.0)
+# Three hours before the meridian at each time of the day. At the meridian the
+# simulator can turn the mount to its other side during a refine round. It then
+# reports the old position for a moment, which looks like one more sync.
+CLOSED_LOOP_TARGET = (
+    (local_sidereal_deg(TEST_DT, TRUE_LOCATION.lon) + 45.0) % 360.0,
+    25.0,
+)
 
 
 def _closed_loop_goto(
@@ -980,8 +1225,8 @@ def _closed_loop_goto(
             "dec": CLOSED_LOOP_TARGET[1],
         }
     )
-    deadline = time.time() + 180
-    while time.time() < deadline:
+    deadline = time.monotonic() + 180
+    while time.monotonic() < deadline:
         if each_step is not None:
             each_step(mount)
         message = sim.next_message()
@@ -1224,14 +1469,14 @@ def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
 def _follow_rates(mount, ra_rate: float, dec_rate: float, seconds: float):
     """Set the rates once a second, as the target follow does, and return
     the rates measured in the last two seconds."""
-    end = time.time() + seconds
-    while time.time() < end - 2.0:
+    end = time.monotonic() + seconds
+    while time.monotonic() < end - 2.0:
         assert mount.set_track_rates(ra_rate, dec_rate)
         time.sleep(1.0)
-    start = (time.time(), mount.current_ra, mount.current_dec)
+    start = (time.monotonic(), mount.current_ra, mount.current_dec)
     assert mount.set_track_rates(ra_rate, dec_rate)
     time.sleep(2.0)
-    elapsed = time.time() - start[0]
+    elapsed = time.monotonic() - start[0]
     return (
         ((mount.current_ra - start[1] + 540) % 360 - 180) / elapsed,
         (mount.current_dec - start[2]) / elapsed,
@@ -1343,7 +1588,7 @@ def test_custom_track_rates_move_the_mount_at_those_rates(indi: int) -> None:
 def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
     """The target follow with the simulator: aim ahead, wait, then track a
     target that moves 0.03°/s in RA and 0.01°/s in Dec."""
-    t0 = time.time()
+    t0 = time.monotonic()
 
     def point(_self, unix_time: float) -> FollowPoint:
         seconds = unix_time - t0
@@ -1360,7 +1605,7 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
     try:
         assert mount.init_mount()
         mount.state = MountControlPhases.MOUNT_TRACKING
-        mount.clock = time.time
+        mount.clock = time.monotonic
         for _step in mount._process_command(
             {
                 "type": "follow_target",
@@ -1373,12 +1618,12 @@ def test_follow_a_moving_target_end_to_end(indi: int, monkeypatch) -> None:
         assert mount.state == MountControlPhases.MOUNT_TARGET_FOLLOW
         follow = mount._follow
         tracking_since = None
-        deadline = time.time() + 120
-        while time.time() < deadline:
-            mount._follow_step(time.time())
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            mount._follow_step(time.monotonic())
             if follow.stage == FollowStage.TRACK and tracking_since is None:
-                tracking_since = time.time()
-            if tracking_since and time.time() - tracking_since > 20:
+                tracking_since = time.monotonic()
+            if tracking_since and time.monotonic() - tracking_since > 20:
                 break
             time.sleep(0.1)
         assert tracking_since is not None, follow.stage
@@ -1474,8 +1719,8 @@ def test_the_model_rates_for_the_moon_replace_the_lunar_mode(indi: int) -> None:
         signs = (-1.0, -1.0 if mount.pier_side() == PIER_WEST else 1.0)
         mount.rate_signs.ra.sign = -signs[0]
         mount.rate_signs.dec.sign = -signs[1]
-        end = time.time() + 50.0
-        while time.time() < end:
+        end = time.monotonic() + 50.0
+        while time.monotonic() < end:
             mount._track_with_model()
             mount.refresh_track_rate()
             time.sleep(0.1)
@@ -1586,8 +1831,8 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
     runner.start()
 
     def feed(seconds: float) -> None:
-        end = time.time() + seconds
-        while time.time() < end:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
             message = sim.next_message()
             if isinstance(message, SuccessfulSolve):
                 latest.append(message)
@@ -1597,9 +1842,9 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
         assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 30)
         feed(1.0)
         mount.mount_queue.put({"type": "goto_target", "ra": 80.0, "dec": 25.0})
-        deadline = time.time() + 120
+        deadline = time.monotonic() + 120
         while (
-            time.time() < deadline
+            time.monotonic() < deadline
             and mount.state != MountControlPhases.MOUNT_DRIFT_COMPENSATION
         ):
             feed(0.2)
@@ -1622,10 +1867,10 @@ def test_drift_compensation_removes_a_drift(indi: int, case: str) -> None:
         mount.drift_compensation_window = 4.0
         # The compensation runs until the drift of the last residual_s is
         # below the limit, for at most run_s.
-        end = time.time() + run_s
+        end = time.monotonic() + run_s
         feed(residual_s)
         after = _solve_drift(latest, residual_s)
-        while time.time() < end and not (
+        while time.monotonic() < end and not (
             abs(after[0]) < limit and abs(after[1]) < limit
         ):
             feed(1.0)
@@ -1878,8 +2123,8 @@ def test_mount_polar_alignment_finds_the_polar_error(
     sim.next_message()
 
     def solve_after(start: float) -> SuccessfulSolve:
-        deadline = time.time() + 30
-        while time.time() < deadline:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
             message = sim.next_message()
             if isinstance(message, SuccessfulSolve) and (
                 message.last_solve_success > start
@@ -1899,7 +2144,7 @@ def test_mount_polar_alignment_finds_the_polar_error(
         for point in range(3):
             if point:
                 assert _rotate(mount, step, point) == ROTATION_DONE
-            solve = solve_after(time.time() + 1.0)
+            solve = solve_after(time.monotonic() + 1.0)
             solves.append(
                 (
                     solve.camera.RA,
@@ -2074,8 +2319,8 @@ def test_a_model_build_makes_the_first_goto_close(indi: int) -> None:
     runner.start()
 
     def until(done: Callable[[], bool], timeout: float) -> bool:
-        deadline = time.time() + timeout
-        while time.time() < deadline:
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
             message = sim.next_message()
             if isinstance(message, SuccessfulSolve):
                 latest.append(message)

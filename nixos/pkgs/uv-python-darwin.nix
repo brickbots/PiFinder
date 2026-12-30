@@ -12,6 +12,8 @@ let
   # gated behind sys_platform == 'linux' in pyproject.toml so they are never
   # resolved for this platform and need no override here.
   pyprojectOverrides = final: prev: {
+    tetra3rs = import ./tetra3rs-database.nix { inherit pkgs final prev; };
+
     # cedar-solve (the tetra3 plate-solver) is installed from git source and
     # uses setup.py but doesn't declare setuptools as a build dependency.
     # The source has a hash, so an evaluation does not fetch it from GitHub.

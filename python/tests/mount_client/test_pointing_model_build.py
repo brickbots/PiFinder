@@ -62,7 +62,7 @@ class FakeMount(MountControlBase):
         self.clouds = lambda az, alt: False
         self.gotos: list = []
         self.sky_places: list = []
-        self._clock = time.time() + 3600.0
+        self._clock = time.monotonic() + 3600.0
         self.side = 1
         self.state = PHASES.MOUNT_TRACKING
         frame = self._true_frame()
@@ -332,7 +332,7 @@ def test_no_solves_end_the_build_early():
     assert _warnings(mount) == ["Model failed"]
     assert mount._known_model() is None
     assert mount.state == PHASES.MOUNT_TRACKING
-    build = mount.mount_status(time.time()).build
+    build = mount.mount_status(time.monotonic()).build
     assert build == ModelBuild(BUILD_FAILED, solved=0, reason="Too few solves")
     # Three places of the plan and three of the search, not twelve.
     assert mount._build_point_number == 6
@@ -357,7 +357,7 @@ def test_an_old_solve_is_not_a_point():
         if len(mount.gotos) < 2:
             last[:] = [solve()]
             return last[0]
-        return last[0][0], last[0][1], time.time() - 1.0
+        return last[0][0], last[0][1], time.monotonic() - 1.0
 
     mount.latest_solve = stuck
     _build(mount)
@@ -935,23 +935,27 @@ def test_the_menu_opens_the_page_that_asks():
 def test_the_status_tells_the_place_and_the_time_left():
     assert len(pm._PLAN) == pm.PLAN_POINTS
     mount = FakeMount()
-    assert mount.mount_status(time.time()).build is None
+    assert mount.mount_status(time.monotonic()).build is None
     seen = []
     show = mount._show_build_point
 
     def record(places):
         show(places)
-        seen.append(mount.mount_status(time.time()).build)
+        seen.append(mount.mount_status(time.monotonic()).build)
 
     mount._show_build_point = record
     _build(mount)
     assert [(b.state, b.point, b.total) for b in seen] == [
         (BUILD_RUNNING, n, 6) for n in range(1, 7)
     ]
-    assert seen[0].ends_at - time.time() == pytest.approx(6 * pm.PLACE_SECS, abs=20)
+    assert seen[0].ends_at - time.monotonic() == pytest.approx(
+        6 * pm.PLACE_SECS, abs=20
+    )
     # The places so far were quick, so the time left becomes short.
     assert seen[-1].ends_at < seen[0].ends_at
-    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_DONE, solved=6)
+    assert mount.mount_status(time.monotonic()).build == ModelBuild(
+        BUILD_DONE, solved=6
+    )
 
 
 def test_a_stopped_build_is_not_a_failed_one():
@@ -959,10 +963,10 @@ def test_a_stopped_build_is_not_a_failed_one():
     # As the INDI driver does: a stop that was sent calls mount_stopped().
     mount.stop_mount = Mock(side_effect=lambda: mount.mount_stopped() or True)
     _run(mount._process_command({"type": "build_model"}))
-    assert mount.mount_status(time.time()).build.state == BUILD_RUNNING
+    assert mount.mount_status(time.monotonic()).build.state == BUILD_RUNNING
     _run(mount._process_command({"type": "stop_movement"}))
     mount.stop_mount.assert_called()
-    assert mount.mount_status(time.time()).build == ModelBuild(BUILD_STOPPED)
+    assert mount.mount_status(time.monotonic()).build == ModelBuild(BUILD_STOPPED)
 
 
 def test_the_status_page_shows_the_model():
@@ -972,7 +976,7 @@ def test_the_status_page_shows_the_model():
     )
 
     def rows():
-        now = time.time()
+        now = time.monotonic()
         return {
             section.header: dict(section.rows)
             for section in report_sections(
@@ -1239,7 +1243,7 @@ def test_the_moon_turns_an_axis_with_a_wrong_direction(monkeypatch, wrong):
     _build(mount)
     _on_target(mount, 120.0, 40.0)
     clock = Mock(return_value=1000.0)
-    monkeypatch.setattr("PiFinder.mount_client.control.time.time", clock)
+    monkeypatch.setattr("PiFinder.mount_client.control.time.monotonic", clock)
     mount.track_rate = "lunar"
     wanted = (2.0 / 3600.0, -0.5 / 3600.0)
     mount._target_motion = lambda: (0.0, 0.0)

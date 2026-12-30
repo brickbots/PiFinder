@@ -49,13 +49,15 @@ class ObjectsDatabase(Database):
                 return
 
             logging.info("Building catalog_objects indexes (one time)...")
-            start = time.time()
+            start = time.monotonic()
             # Another process may be building them right now; wait rather than
             # failing outright.
             self.cursor.execute("PRAGMA busy_timeout = 30000;")
             self.create_catalog_object_indexes()
             self.conn.commit()
-            logging.info("Built catalog_objects indexes in %.1fs", time.time() - start)
+            logging.info(
+                "Built catalog_objects indexes in %.1fs", time.monotonic() - start
+            )
         except Exception:
             logging.warning(
                 "Could not build catalog_objects indexes; "
@@ -268,29 +270,29 @@ class ObjectsDatabase(Database):
         Returns a dictionary of object_id: [common_name, common_name, ...]
         duplicates are removed.
         """
-        start_time = time.time()
+        start_time = time.monotonic()
         logging.info("Starting get_object_id_to_names query...")
 
-        query_start = time.time()
+        query_start = time.monotonic()
         self.cursor.execute("SELECT object_id, common_name FROM names ORDER BY rowid;")
         results = self.cursor.fetchall()
-        query_time = time.time() - query_start
+        query_time = time.monotonic() - query_start
         logging.info(
             f"Database query took {query_time:.2f}s, returned {len(results)} rows"
         )
 
-        process_start = time.time()
+        process_start = time.monotonic()
         name_dict = defaultdict(list)
         for object_id, common_name in results:
             name_dict[object_id].append(common_name.strip())
         for object_id in name_dict:
             name_dict[object_id] = list(dict.fromkeys(name_dict[object_id]))
-        process_time = time.time() - process_start
+        process_time = time.monotonic() - process_start
         logging.info(
             f"Processing took {process_time:.2f}s, created {len(name_dict)} object entries"
         )
 
-        total_time = time.time() - start_time
+        total_time = time.monotonic() - start_time
         logging.info(f"get_object_id_to_names total time: {total_time:.2f}s")
         return name_dict
 
@@ -427,13 +429,13 @@ class ObjectsDatabase(Database):
         return self.cursor.fetchall()
 
     def get_catalog_objects(self):
-        start_time = time.time()
+        start_time = time.monotonic()
         logging.info("Starting get_catalog_objects query...")
 
         self.cursor.execute("SELECT * FROM catalog_objects;")
         results = self.cursor.fetchall()
 
-        total_time = time.time() - start_time
+        total_time = time.monotonic() - start_time
         logging.info(
             f"get_catalog_objects took {total_time:.2f}s, returned {len(results)} rows"
         )
@@ -441,7 +443,7 @@ class ObjectsDatabase(Database):
 
     def get_priority_catalog_joined(self, priority_codes=("NGC", "IC", "M")):
         """Combined JOIN query: catalog_objects + objects for priority catalogs only."""
-        start_time = time.time()
+        start_time = time.monotonic()
         placeholders = ",".join("?" * len(priority_codes))
         self.cursor.execute(
             f"""
@@ -454,7 +456,7 @@ class ObjectsDatabase(Database):
             priority_codes,
         )
         rows = self.cursor.fetchall()
-        elapsed = time.time() - start_time
+        elapsed = time.monotonic() - start_time
         logging.info(
             f"get_priority_catalog_joined took {elapsed:.2f}s, returned {len(rows)} rows"
         )
@@ -462,7 +464,7 @@ class ObjectsDatabase(Database):
 
     def get_priority_names(self, priority_codes=("NGC", "IC", "M")):
         """Get names only for objects in priority catalogs (much smaller than full names table)."""
-        start_time = time.time()
+        start_time = time.monotonic()
         placeholders = ",".join("?" * len(priority_codes))
         self.cursor.execute(
             f"""
@@ -480,7 +482,7 @@ class ObjectsDatabase(Database):
             name_dict[object_id].append(common_name.strip())
         for object_id in name_dict:
             name_dict[object_id] = list(set(name_dict[object_id]))
-        elapsed = time.time() - start_time
+        elapsed = time.monotonic() - start_time
         logging.info(
             f"get_priority_names took {elapsed:.2f}s, {len(results)} rows for {len(name_dict)} objects"
         )

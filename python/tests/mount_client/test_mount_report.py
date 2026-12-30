@@ -45,6 +45,13 @@ from PiFinder.ui.mount_status import row_lines
 
 pytestmark = pytest.mark.unit
 
+
+@pytest.fixture(autouse=True)
+def _unix_clock(monkeypatch):
+    """The times of these tests are also the unix times of the report."""
+    monkeypatch.setattr("PiFinder.mount_client.report.unix_time", lambda mono: mono)
+
+
 NOW = 1_000_000.0
 ON = MountSettings(enabled=True, model="LX200 OnStep", min_alt=10)
 
@@ -245,7 +252,9 @@ def test_the_info_is_read_once_a_second_and_written_when_it_changes():
 def test_the_fault_time_is_the_time_the_fault_came(monkeypatch):
     mount = _base()
     clock = [500.0]
-    monkeypatch.setattr("PiFinder.mount_client.control.time.time", lambda: clock[0])
+    monkeypatch.setattr(
+        "PiFinder.mount_client.control.time.monotonic", lambda: clock[0]
+    )
     mount.publish_status()
     assert mount.mount_info().fault_at is None
     mount.warn("Mount not found")
@@ -341,6 +350,7 @@ def test_the_report_of_a_full_driver():
     ).strftime("%H:%M:%S")
     assert rows["Settings"] == {
         "Min alt": "10°",
+        "Max alt": "Off",
         "Mount limit": "Off",
         "Keep centred": "Off",
         "Mount sync": "On",
@@ -407,9 +417,20 @@ def test_the_report_without_a_current_status():
 
 
 def test_the_min_alt_off():
-    settings = MountSettings(enabled=True, min_alt=MIN_ALT_OFF, limit_override=True)
+    settings = MountSettings(enabled=True, min_alt=MIN_ALT_OFF)
     rows = _rows(report_sections(_status(), None, settings, now=NOW))
     assert rows["Settings"]["Min alt"] == "Off"
+
+
+def test_the_max_alt():
+    settings = MountSettings(enabled=True, max_alt=70)
+    rows = _rows(report_sections(_status(), None, settings, now=NOW))
+    assert rows["Settings"]["Max alt"] == "70°"
+
+
+def test_the_mount_limit_on():
+    settings = MountSettings(enabled=True, limit_override=True)
+    rows = _rows(report_sections(_status(), None, settings, now=NOW))
     assert rows["Settings"]["Mount limit"] == "On"
 
 

@@ -13,6 +13,7 @@ let
     fileset = pkgs.lib.fileset.unions [
       ../../python/PiFinder/__init__.py
       ../../python/PiFinder/catalog_arrays.py
+      ../../python/PiFinder/clock.py
       ../../python/PiFinder/composite_object.py
       ../../python/PiFinder/utils.py
     ];

@@ -116,7 +116,7 @@ def comet_data_download(
         file_mtime is the file's modification time as a timestamp (for caching)
     """
     try:
-        now = datetime.now(timezone.utc)
+        now = timez.utc_now()
 
         logger.debug("Downloading comet data...")
         response = requests.get(url, stream=True)

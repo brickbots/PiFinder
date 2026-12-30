@@ -32,6 +32,7 @@ except ImportError:
     # The airglow model is an optional part of the SQM stack; on a branch
     # without it there are simply no airglow constants to snapshot.
     airglow = None  # type: ignore[assignment]
+from PiFinder.clock import optional_unix_time, unix_time, unix_time_not_for_timers
 from PiFinder.imu_raw import ACCEL_UNIT, GYRO_UNIT, new_readings
 from PiFinder.mount_client.events import new_events
 from PiFinder.telemetry_remote import RemoteSession, server_address
@@ -68,12 +69,16 @@ _STATIONARY_DECIMATION = 10
 # "images" ships OFF by default: one 512x512 PNG is written per solve, so at a
 # typical ~1 solve/s it costs ~300 MB/hour against a few MB/hour for every
 # other section combined. Turn it on deliberately, for short diagnostic runs.
-SECTION_NAMES = ("imu", "imu_raw", "sqm", "solve", "target", "images")
+#
+# "images_full" ships OFF by default too: it saves the frame of the full sensor
+# in place of the 512x512 one, when the solve used it. One PNG is about 1 MB, so
+# at 1 solve/s it costs ~3.6 GB/hour. It does not need "images".
+SECTION_NAMES = ("imu", "imu_raw", "sqm", "solve", "target", "images", "images_full")
 SECTION_CONFIG_OPTION = "telemetry_sections"
 
 # Session size cap (MB, 0 = unlimited). Frames are written by the camera
 # process, so the recorder measures the session directory rather than counting
-# its own writes. On reaching the cap the Images section is suspended — that is
+# its own writes. On reaching the cap no more frames are saved — they are
 # the only unbounded consumer; the event log keeps running at a few MB/hour so
 # a capped session stays useful instead of going dark.
 MAX_SESSION_MB_OPTION = "telemetry_max_session_mb"
@@ -221,12 +226,12 @@ class TelemetryRecorder:
             return
         self.enabled = True
         self.apply_sections(cfg)
-        self._last_flush = time.time()
+        self._last_flush = time.monotonic()
 
         # Reset per-session state
         self._imu_skip_count = 0
         self._last_imu_timestamp = None
-        self._last_raw_time = time.time()
+        self._last_raw_time = time.monotonic()
         self._last_radio_sequence = None
         self._last_radio_time = 0.0
         self._last_target_id = None
@@ -246,6 +251,9 @@ class TelemetryRecorder:
         self._header_cfg = {
             "screen_direction": cfg.get_option("screen_direction"),
             "mount_type": cfg.get_option("mount_type"),
+            # The setting only. Each solve record says which frame it used.
+            "solver_full_frame": cfg.get_option("solver_full_frame"),
+            "solver_choice": cfg.get_option("solver_choice"),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
             # The solves are J2000. The mount records are not.
             "mount_epoch": "JNow",
@@ -316,7 +324,7 @@ class TelemetryRecorder:
             pass
         self._append(
             {
-                "t": time.time(),
+                "t": unix_time_not_for_timers(),
                 "e": "hdr",
                 "dt": dt.isoformat() if dt else None,
                 "cfg": {
@@ -369,7 +377,7 @@ class TelemetryRecorder:
     def record_imu(self, imu):
         """Record an :class:`ImuSample`. No-op if disabled.
 
-        Stamps the record with the sample's own epoch (``imu.timestamp``)
+        Stamps the record with the sample's own time (``imu.timestamp``)
         and dedupes on it: the integrator loop polls faster than the IMU
         updates, so the same sample is seen multiple times.
 
@@ -390,7 +398,7 @@ class TelemetryRecorder:
         else:
             self._imu_skip_count = 0
         record = {
-            "t": _rf(imu.timestamp),
+            "t": _rf(unix_time(imu.timestamp)),
             "e": "imu",
             "q": _serialize_quat(imu.quat),
             "mv": moving,
@@ -414,10 +422,10 @@ class TelemetryRecorder:
         if not readings:
             return
         self._last_raw_time = readings[-1][0]
-        start = _rf(readings[0][0])
+        start = readings[0][0]
         self._append(
             {
-                "t": start,
+                "t": _rf(unix_time(start)),
                 "e": "imur",
                 "s": [[round((r[0] - start) * 1000, 1), *r[1:]] for r in readings],
             }
@@ -471,7 +479,7 @@ class TelemetryRecorder:
         self._last_radio_time = t
         self._append(
             {
-                "t": _rf(t),
+                "t": _rf(unix_time(t)),
                 "e": "radio",
                 "seq": int(seq),
                 "exp": sample.get("exposure_sec"),
@@ -500,8 +508,9 @@ class TelemetryRecorder:
         """
         if not self.enabled or not self.sections["solve"] or solve_result is None:
             return None
-        t = time.time()
+        t = unix_time_not_for_timers()
         success = isinstance(solve_result, SuccessfulSolve)
+        diagnostics = solve_result.diagnostics
         record = {
             "t": _rf(t),
             "e": "solve",
@@ -514,12 +523,20 @@ class TelemetryRecorder:
             "cam_dec": _rf(solve_result.camera.Dec) if success else None,
             "cam_roll": _rf(solve_result.camera.Roll) if success else None,
             "iq": _serialize_quat(solve_result.imu_anchor) if success else None,
-            "matches": solve_result.diagnostics.Matches,
-            "rmse": _rf(solve_result.diagnostics.RMSE)
-            if solve_result.diagnostics.RMSE is not None
-            else None,
-            "lsa": solve_result.last_solve_attempt,
-            "lss": solve_result.last_solve_success,
+            "matches": diagnostics.Matches,
+            "rmse": _rfn(diagnostics.RMSE),
+            # A full frame has more stars than the display frame, so the star
+            # counts and times of the two frames cannot be compared.
+            "full": diagnostics.FullFrame,
+            "stars": diagnostics.Centroids,
+            "solver": diagnostics.Solver,
+            "sigma": diagnostics.Sigma,
+            "hinted": diagnostics.Hinted,
+            "fov": _rfn(diagnostics.FOV),
+            "ms_extract": _rfn(diagnostics.T_extract),
+            "ms_solve": _rfn(diagnostics.T_solve),
+            "lsa": optional_unix_time(solve_result.last_solve_attempt),
+            "lss": optional_unix_time(solve_result.last_solve_success),
             "src": "CAM" if success else "CAM_FAILED",
         }
         self._append(record)
@@ -554,7 +571,7 @@ class TelemetryRecorder:
 
         if target is None:
             record = {
-                "t": _rf(time.time()),
+                "t": _rf(unix_time_not_for_timers()),
                 "e": "tgt",
                 "name": None,
                 "ra": None,
@@ -562,7 +579,7 @@ class TelemetryRecorder:
             }
         else:
             record = {
-                "t": _rf(time.time()),
+                "t": _rf(unix_time_not_for_timers()),
                 "e": "tgt",
                 "name": getattr(target, "display_name", None),
                 "ra": _rf(target.ra) if target.ra is not None else None,
@@ -598,7 +615,7 @@ class TelemetryRecorder:
         self._last_mount_time = status.updated
         self._append(
             {
-                "t": _rf(status.updated),
+                "t": _rf(unix_time(status.updated)),
                 "e": MOUNT_STATE,
                 "ra": position[0],
                 "dec": position[1],
@@ -634,7 +651,9 @@ class TelemetryRecorder:
         }
         if changed:
             self._last_mount_info = details
-            self._append({"t": _rf(time.time()), "e": MOUNT_INFO, **changed})
+            self._append(
+                {"t": _rf(unix_time_not_for_timers()), "e": MOUNT_INFO, **changed}
+            )
 
     def _outputs(self):
         return [output for output in (self._file, self._remote) if output]
@@ -705,7 +724,7 @@ class TelemetryRecorder:
         """Time-gated flush - only actually flushes every 5 seconds."""
         if not self.enabled:
             return
-        now = time.time()
+        now = time.monotonic()
         if now - self._last_flush >= 5.0:
             self._do_flush()
             self._last_flush = now
@@ -819,11 +838,11 @@ class TelemetryPlayer:
             return None, True
 
         if self._replay_start is None:
-            self._replay_start = time.time()
+            self._replay_start = time.monotonic()
 
         event = self.events[self._index]
         event_offset = event["t"] - self._base_time
-        elapsed = time.time() - self._replay_start
+        elapsed = time.monotonic() - self._replay_start
 
         if elapsed >= event_offset:
             self._index += 1
@@ -846,15 +865,22 @@ class TelemetryPlayer:
     def current_index(self):
         return self._index
 
+    @property
+    def shift(self):
+        """From a time in the recording to the time.monotonic() of its replay."""
+        return (self._replay_start or 0.0) - (self._base_time or 0.0)
+
     @staticmethod
-    def event_to_solve_result(event):
+    def event_to_solve_result(event, shift=0.0):
         """Convert a recorded solve event back into a SolveResult message.
 
         A recorded ``ra`` of None means the original attempt failed —
         rebuild it as a :class:`FailedSolve`; otherwise as a
-        :class:`SuccessfulSolve`.
+        :class:`SuccessfulSolve`. ``shift`` is added to its times.
         """
         t = event["t"]
+        attempt = (event.get("lsa") or t) + shift
+        success = event.get("lss")
         diagnostics = SolveDiagnostics(
             Matches=event.get("matches") or 0,
             RMSE=event.get("rmse"),
@@ -863,8 +889,8 @@ class TelemetryPlayer:
         if event.get("ra") is None:
             return FailedSolve(
                 diagnostics=diagnostics,
-                last_solve_attempt=event.get("lsa") or t,
-                last_solve_success=event.get("lss"),
+                last_solve_attempt=attempt,
+                last_solve_success=success + shift if success else None,
             )
 
         aligned = Pointing(
@@ -891,20 +917,21 @@ class TelemetryPlayer:
             camera=camera,
             aligned=aligned,
             imu_anchor=imu_anchor,
-            last_solve_attempt=event.get("lsa") or t,
-            last_solve_success=event.get("lss") or t,
+            last_solve_attempt=attempt,
+            last_solve_success=(success or t) + shift,
             diagnostics=diagnostics,
         )
 
     @staticmethod
-    def event_to_imu_sample(event):
-        """Convert a recorded IMU event into an ImuSample, or None if no quat."""
+    def event_to_imu_sample(event, shift=0.0):
+        """Convert a recorded IMU event into an ImuSample, or None if no quat.
+        ``shift`` is added to its time."""
         q = event.get("q")
         if not q:
             return None
         return ImuSample(
             quat=quaternion_module.quaternion(q[0], q[1], q[2], q[3]),
-            timestamp=event["t"],
+            timestamp=event["t"] + shift,
             status=event.get("st", 0),
             moving=event.get("mv", False),
         )
@@ -1018,9 +1045,9 @@ class TelemetryManager:
         event_type = event.get("e")
         try:
             if event_type == "imu":
-                return TelemetryPlayer.event_to_imu_sample(event)
+                return TelemetryPlayer.event_to_imu_sample(event, self._player.shift)
             elif event_type == "solve":
-                return TelemetryPlayer.event_to_solve_result(event)
+                return TelemetryPlayer.event_to_solve_result(event, self._player.shift)
         except (KeyError, IndexError, TypeError) as e:
             # A malformed event must not kill the integrator mid-replay.
             logger.warning("Skipping malformed replay event: %s", e)
@@ -1037,7 +1064,7 @@ class TelemetryManager:
         shared state is a call to another process. So nothing is read until a
         sample is due, and the SQM values only for a sample to record.
         """
-        if self.replaying or not self._recorder.radio_due(time.time()):
+        if self.replaying or not self._recorder.radio_due(time.monotonic()):
             return
         sample = self._shared_state.sqm_radiometer_sample()
         if not self._recorder.is_new_radio(sample):
@@ -1057,11 +1084,11 @@ class TelemetryManager:
         self._recorder.record_radio(sample, sqm=sqm_value, floor=floor)
 
     def record_solve(self, solve_result, predicted=None):
-        """Record a solve event and save the frame if both sections are on.
+        """Record a solve event and save the frame if its section is on.
 
         ``record_solve`` returns a timestamp only when the Solves section is
         enabled, so image saving is naturally gated on solves as well as the
-        Images section.
+        Images and Full Frame sections. Each solve has one image at most.
         """
         if self.replaying:
             return
@@ -1071,14 +1098,16 @@ class TelemetryManager:
                 self._cap_announced = True
                 self._console_queue.put("Telemetry: Size cap, frames off")
             return
+        full = self._recorder.sections.get("images_full")
         if (
             t is not None
-            and self._recorder.sections.get("images")
+            and (full or self._recorder.sections.get("images"))
             and self._camera_command_queue is not None
         ):
             path = self._recorder.image_path(t)
             if path:
-                self._camera_command_queue.put(f"save_image:{path}")
+                command = "save_full_image" if full else "save_image"
+                self._camera_command_queue.put(f"{command}:{path}")
 
     def record_imu(self, imu):
         if self.replaying:

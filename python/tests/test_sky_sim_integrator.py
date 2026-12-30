@@ -36,9 +36,9 @@ def test_integrator_publishes_the_simulated_pointing(monkeypatch):
     )
     runner.start()
     try:
-        deadline = time.time() + 15
+        deadline = time.monotonic() + 15
         pointing = None
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             solution = shared_state.solution()
             if solution is not None and solution.pointing.aligned.estimate is not None:
                 pointing = solution.pointing.aligned.estimate

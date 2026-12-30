@@ -1,10 +1,12 @@
 """The search for the USB port of the mount (mount_client/port_search.py).
 A pseudo terminal is the USB serial device."""
 
+import fcntl
+import os
+import resource
 import subprocess
 import sys
 from pathlib import Path
-import os
 import threading
 
 import pytest
@@ -75,6 +77,28 @@ def test_listen_finds_a_gps(serial):
 
 def test_listen_finds_a_device_that_is_not_a_gps(serial):
     assert _listen_with(serial, b"boot\r\n") == OTHER
+
+
+def test_listen_works_with_a_high_file_number(serial, monkeypatch):
+    """A process with more than 1024 open files gets such a file number."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard <= 1100:
+        pytest.skip("the system permits too few open files")
+    real_open = os.open
+
+    def open_high(*args):
+        low = real_open(*args)
+        try:
+            return fcntl.fcntl(low, fcntl.F_DUPFD_CLOEXEC, 1024)
+        finally:
+            os.close(low)
+
+    resource.setrlimit(resource.RLIMIT_NOFILE, (max(soft, 1100), hard))
+    try:
+        monkeypatch.setattr(port_search.os, "open", open_high)
+        assert _listen_with(serial, NMEA) == GPS
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, (soft, hard))
 
 
 def test_listen_sends_nothing(serial):

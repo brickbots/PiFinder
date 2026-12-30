@@ -13,8 +13,9 @@ from typing import TYPE_CHECKING, Any, NamedTuple, Optional
 
 import PiFinder.i18n  # noqa: F401
 from PiFinder import calc_utils
+from PiFinder.clock import unix_time
 from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_PIFINDER
-from PiFinder.mount_client.settings import MIN_ALT_OFF, MountSettings
+from PiFinder.mount_client.settings import MAX_ALT_OFF, MIN_ALT_OFF, MountSettings
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
@@ -85,8 +86,10 @@ def format_dec(dec_deg: float) -> str:
 
 
 def _clock(timestamp: float, tz: Optional[datetime.tzinfo]) -> str:
-    """The time of day of a time.time() value, in tz (UTC without one)."""
-    moment = datetime.datetime.fromtimestamp(timestamp, tz or datetime.timezone.utc)
+    """The time of day of a time.monotonic() value, in tz (UTC without one)."""
+    moment = datetime.datetime.fromtimestamp(
+        unix_time(timestamp), tz or datetime.timezone.utc
+    )
     return moment.strftime("%H:%M:%S")
 
 
@@ -298,8 +301,10 @@ def _pointing_model(
 
 def _settings(status: Optional[MountStatus], settings: MountSettings) -> Section:
     min_alt = _("Off") if settings.min_alt == MIN_ALT_OFF else f"{settings.min_alt}°"
+    max_alt = _("Off") if settings.max_alt == MAX_ALT_OFF else f"{settings.max_alt}°"
     rows: list[Row] = [
         (_("Min alt"), min_alt),
+        (_("Max alt"), max_alt),
         (_("Mount limit"), _on_off(settings.limit_override)),
         (_("Keep centred"), _on_off(settings.recenter)),
         (
@@ -343,11 +348,11 @@ def report_sections(
 
     ``location`` and ``utc_now`` give the altitude and the azimuth (no rows
     without a location lock or a time). ``tz`` is the zone of the times of
-    day, UTC without one. ``now`` is time.time().
+    day, UTC without one. ``now`` is time.monotonic().
     """
     if not settings.enabled:
         return [Section("", "", [(_("Mount control off"), "")])]
-    now = time.time() if now is None else now
+    now = time.monotonic() if now is None else now
     if status is None or status.is_stale(now):
         return [
             Section("", "", [(_("No mount status"), "")]),

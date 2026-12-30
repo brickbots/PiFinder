@@ -43,7 +43,7 @@ def read_block(sensor: Any) -> Reading:
     with sensor.i2c_device as i2c:
         i2c.write_then_readinto(bytes([_FIRST_REGISTER]), values)
     ax, ay, az, _mx, _my, _mz, gx, gy, gz = _BLOCK.unpack(values)
-    return (time.time(), ax, ay, az, gx, gy, gz)
+    return (time.monotonic(), ax, ay, az, gx, gy, gz)
 
 
 def new_readings(batch: Optional[list], after: float) -> list:

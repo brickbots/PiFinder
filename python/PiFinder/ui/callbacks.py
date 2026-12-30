@@ -18,8 +18,12 @@ from typing import Any, Callable, TYPE_CHECKING
 from PiFinder.mount_client import track_rates
 from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
-from PiFinder.mount_client.settings import MountSettings
-from PiFinder import timez
+from PiFinder.mount_client.settings import (
+    OPTIONS,
+    MountSettings,
+    altitude_limits_fault,
+)
+from PiFinder import stop_request, timez
 from PiFinder.location_log import log_position
 from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
@@ -30,6 +34,7 @@ from PiFinder.ui.software import UIReleaseNotes
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
 from PiFinder.telemetry_remote import server_address
+from PiFinder.types.positioning import SelectSolver
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 
 if TYPE_CHECKING:
@@ -113,6 +118,25 @@ def apply_show_fps(ui_module: UIModule) -> None:
     show_fps = ui_module.config_object.get_option("show_fps", False)
     UIModule.frame_rate.visible = show_fps
     ui_module.ui_state.set_show_fps(show_fps)
+
+
+def apply_solver_full_frame(ui_module: UIModule) -> None:
+    """Tell the camera to solve on the whole sensor or on the square crop.
+
+    The camera process reads the option once at start, so the change goes to
+    it as a command. It takes effect from the next frame.
+    """
+    full_frame = ui_module.config_object.get_option("solver_full_frame", True)
+    ui_module.command_queues["camera"].put(
+        "solver_full_frame:" + ("on" if full_frame else "off")
+    )
+
+
+def apply_solver_choice(ui_module: UIModule) -> None:
+    """Tell the solver process which plate solver to use from the next frame."""
+    ui_module.command_queues["align_command"].put(
+        SelectSolver(ui_module.config_object.get_option("solver_choice"))
+    )
 
 
 def apply_sound_volume(ui_module: UIModule) -> None:
@@ -200,6 +224,7 @@ def shutdown(ui_module: UIModule) -> None:
     main-loop handler plays the cue, waits, then triggers the shutdown — with
     or without a buzzer. See ADR 0008 and the Sound handoff §6.
     """
+    stop_request.note("shutdown confirmed in the menu")
     ui_module.message(_("Shutting Down"), 10)
     ui_module.command_queues["ui_queue"].put("play_shutdown_sound")
 
@@ -209,6 +234,14 @@ def mount_settings_changed(ui_module: UIModule) -> None:
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None:
         mount_queue.put({"type": "reload_config"})
+
+
+def mount_altitude_fault(ui_module: UIModule, option: str, value: int) -> str:
+    """Why the mount cannot use the new altitude limit, or ""."""
+    settings = MountSettings.from_config(ui_module.config_object)
+    if option == OPTIONS["min_alt"]:
+        return altitude_limits_fault(value, settings.max_alt)
+    return altitude_limits_fault(settings.min_alt, value)
 
 
 def mount_sync_not_used(ui_module: UIModule) -> str:
@@ -268,6 +301,7 @@ def restart_system(ui_module: UIModule) -> None:
     """
     Restarts the system
     """
+    stop_request.note("restart from the menu, a camera or a WiFi change")
     ui_module.message(_("Restarting..."), 2)
     sys_utils.restart_system()
 
@@ -519,8 +553,8 @@ def create_custom_object_from_coords(
     """
     # Generate unique sequence number for custom objects
     # Use negative numbers to distinguish from regular catalog objects
-    current_time_ms = int(time.time() * 1000)
-    unique_id = -(current_time_ms % 1000000)  # Negative ID for custom objects
+    now_ms = time.monotonic_ns() // 1_000_000
+    unique_id = -(now_ms % 1000000)  # Negative ID for custom objects
 
     # Generate automatic name and get the sequence number from it
     custom_name = generate_custom_object_name(ui_module)

@@ -351,7 +351,7 @@ class UISQMCalibration(UIModule):
         if label == "SKY":
             # Show timeout countdown if waiting for solve
             if self.sky_capture_start_time is not None and current == 0:
-                elapsed = time.time() - self.sky_capture_start_time
+                elapsed = time.monotonic() - self.sky_capture_start_time
                 remaining = int(self.sky_capture_timeout - elapsed)
                 if remaining > 0:
                     self.draw.text(
@@ -539,12 +539,12 @@ class UISQMCalibration(UIModule):
         tolerance_us = max(1000, int(exposure_us * 0.05))
         # Room for a few stale full-length frames before the change lands.
         timeout = max(8.0, 4 * exposure_us / 1_000_000.0 + 2.0)
-        deadline = time.time() + timeout
+        deadline = time.monotonic() + timeout
         frame_seen = False
-        while time.time() < deadline:
+        while time.monotonic() < deadline:
             metadata = self.shared_state.last_image_metadata() or {}
             exposure_end = float(metadata.get("exposure_end", 0.0))
-            if exposure_end > previous_end:
+            if exposure_end > 0.0 and exposure_end != previous_end:
                 frame_seen = True
                 actual = metadata.get("actual_exposure_us")
                 delivered = int(actual if actual else metadata.get("exposure_time", 0))
@@ -720,11 +720,11 @@ class UISQMCalibration(UIModule):
             self.sky_solutions = []
             # Start timeout timer
             if self.sky_capture_start_time is None:
-                self.sky_capture_start_time = time.time()
+                self.sky_capture_start_time = time.monotonic()
 
         # Check for timeout - if no solve after timeout, skip sky frames
         if self.sky_capture_start_time is not None:
-            elapsed = time.time() - self.sky_capture_start_time
+            elapsed = time.monotonic() - self.sky_capture_start_time
             if elapsed > self.sky_capture_timeout and self.current_frame == 0:
                 logger.warning(
                     f"Sky frame capture timed out after {self.sky_capture_timeout}s - skipping to analysis"
@@ -758,7 +758,7 @@ class UISQMCalibration(UIModule):
             self._pending_sky_frame = (
                 exposure_end,
                 None if raw_array is None else raw_array.copy(),
-                time.time() + self.sky_capture_timeout,
+                time.monotonic() + self.sky_capture_timeout,
             )
 
         # The solve comes from the solver process. Each update() looks for it
@@ -766,7 +766,7 @@ class UISQMCalibration(UIModule):
         exposure_end, raw_array, deadline = self._pending_sky_frame
         solution = self._solution_at(exposure_end)
         if solution is None:
-            if time.time() < deadline:
+            if time.monotonic() < deadline:
                 return
             logger.warning("Timed out waiting for matching sky-frame solution")
             self._pending_sky_frame = None

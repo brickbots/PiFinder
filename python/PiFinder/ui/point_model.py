@@ -79,7 +79,7 @@ class UIPointModel(UIModule):
             self._sent = None
             self._refusal = status.error
             return False
-        return time.time() - self._sent < ANSWER_SECS
+        return time.monotonic() - self._sent < ANSWER_SECS
 
     def _lines(self, title: str, lines: list[str]) -> int:
         """Draw a bold title and lines below it. Return the y below them."""
@@ -132,7 +132,7 @@ class UIPointModel(UIModule):
             action = _("Moving {angle}").format(angle=format_distance(distance))
         else:
             action = _("Plate solve")
-        left = minutes_left(build.ends_at - time.time())
+        left = minutes_left(build.ends_at - time.monotonic())
         lines = [
             action,
             _("{n} min left").format(n=left),
@@ -213,7 +213,7 @@ class UIPointModel(UIModule):
             self.message(_("Not connected"), 2)
             return
         self._refusal = ""
-        self._sent = time.time()
+        self._sent = time.monotonic()
         self._sent_faults = status.error_count
         self._send("build_model")
         self.update(force=True)

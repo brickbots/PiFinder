@@ -58,9 +58,9 @@ def _shared_state(solution):
 
 
 def _run(gen, timeout=1.0):
-    start = time.time()
+    start = time.monotonic()
     try:
-        while time.time() - start < timeout:
+        while time.monotonic() - start < timeout:
             next(gen)
     except StopIteration:
         pass
@@ -163,10 +163,10 @@ def test_a_loop_pass_without_a_location_or_a_time():
 
 def test_refine_ignores_a_solve_from_before_the_move():
     # The only solve is older than the move, so REFINE times out.
-    mount = _Mount(_shared_state(_estimate(10.0, 10.0, time.time() - 60)))
+    mount = _Mount(_shared_state(_estimate(10.0, 10.0, time.monotonic() - 60)))
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
     mount.target_ra, mount.target_dec = 10.0, 10.0
-    mount._refine_after = time.time()
+    mount._refine_after = time.monotonic()
     _run(mount._process_phase())
     assert mount.state == MountControlPhases.MOUNT_TRACKING
     mount.sync_mount.assert_not_called()
@@ -174,7 +174,7 @@ def test_refine_ignores_a_solve_from_before_the_move():
 
 
 def test_refine_syncs_to_jnow_solve_and_moves_again():
-    mount = _Mount(_shared_state(_estimate(10.5, 10.0, time.time() + 1)))
+    mount = _Mount(_shared_state(_estimate(10.5, 10.0, time.monotonic() + 1)))
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
     mount.target_ra, mount.target_dec = 10.0, 10.0
     _run(mount._process_phase())
@@ -189,7 +189,7 @@ def test_refine_syncs_to_jnow_solve_and_moves_again():
 
 
 def test_refine_stops_after_max_iterations():
-    mount = _Mount(_shared_state(_estimate(10.5, 10.0, time.time() + 1)))
+    mount = _Mount(_shared_state(_estimate(10.5, 10.0, time.monotonic() + 1)))
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
     mount.target_ra, mount.target_dec = 10.0, 10.0
     mount._refine_count = mount.refine_max_iterations
@@ -201,7 +201,7 @@ def test_refine_stops_after_max_iterations():
 def test_refine_handles_ra_wrap():
     # Target at RA 359.999, solve at JNow RA just past 0: within tolerance.
     solve = calc_utils.jnow_to_j2000(0.004, 10.0, NOW)
-    mount = _Mount(_shared_state(_estimate(solve[0], solve[1], time.time() + 1)))
+    mount = _Mount(_shared_state(_estimate(solve[0], solve[1], time.monotonic() + 1)))
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
     mount.target_ra, mount.target_dec = 359.999, 10.0
     _run(mount._process_phase())

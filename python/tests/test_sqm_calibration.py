@@ -118,7 +118,7 @@ class _FastClock:
     def __init__(self):
         self.now = 0.0
 
-    def time(self):
+    def monotonic(self):
         return self.now
 
     def sleep(self, seconds):

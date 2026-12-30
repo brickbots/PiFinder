@@ -16,6 +16,7 @@ import logging
 import re
 from multiprocessing import Queue
 from typing import List, Optional, Tuple, Union
+from PiFinder import timez
 from PiFinder.calc_utils import ra_to_deg, dec_to_deg, dec_to_dms_exact, sf_utils
 from PiFinder.multiproclogging import MultiprocLogging
 from skyfield.positionlib import position_of_radec
@@ -221,7 +222,11 @@ def handle_goto_command(shared_state, ra_parsed, dec_parsed):
         comp_ra, comp_dec = ra, dec
     else:
         logger.debug("handle_goto_command: ra,dec in deg, JNOW: %s, %s", ra, dec)
-        _p = position_of_radec(ra_hours=ra / 15, dec_degrees=dec, epoch=ts.now())
+        # The same time as for the position that PiFinder sends to the app.
+        now = shared_state.datetime() or timez.utc_now()
+        _p = position_of_radec(
+            ra_hours=ra / 15, dec_degrees=dec, epoch=ts.from_datetime(now)
+        )
         ra_h, dec_d, _ = _p.radec(epoch=ts.J2000)
         comp_ra = float(ra_h._degrees)
         comp_dec = float(dec_d.degrees)

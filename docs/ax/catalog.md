@@ -353,7 +353,7 @@ each object.
 Filtering is the hot path — every menu redraw asks for filtered objects.
 The cache is per catalog, keyed against `dirty_time`:
 
-- Every setter calls `mark_dirty()`, bumping `dirty_time = time.time()`.
+- Every setter calls `mark_dirty()`, bumping `dirty_time = time.monotonic()`.
 - `Catalog.filter_objects()` returns its cached `filtered_objects`
   outright while `catalog.last_filtered > dirty_time`. For a plain
   `Catalog`, any object-set mutation (`add_object`, `add_objects`,
@@ -511,7 +511,7 @@ process. Typical consumer patterns:
   position of the selected object with `ObjectSequence.index`.
 - **Nearby** (`nearby.py`) de-duplicates on columns: one listing per
   sky object, M before NGC before the rest, the earliest listing among
-  equal ranks, in order of first appearance. It builds the BallTree
+  equal ranks, in order of first appearance. It builds the k-d tree
   from the `ra`/`dec` columns. `get_closest_objects` returns an
   `ObjectSequence`, so only the results on screen become objects.
 - **CatalogDesignator** (`catalogs.py`, near the bottom) holds the
