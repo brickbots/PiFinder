@@ -13,7 +13,7 @@ The canonical "where are we pointing?" record. Owned by the integrator and publi
 _Avoid_: solved dict, pointing dict, solution record.
 
 **`solve_source`** / **`SolveSource`**:
-Tag on the record recording who produced the current pointing. New `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU`. Enum inherits `str` so legacy string equality still works.
+Tag on the record recording who produced the current pointing. New `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU`, `MOUNT` (the estimate moved along with the mount). Enum inherits `str` so legacy string equality still works.
 _Avoid_: origin, source.
 
 **`solve_state`**:
@@ -33,6 +33,13 @@ The positioning system tracks **two axes** (the camera optical axis, and the ali
 **Camera axis** (`camera`):
 The pointing at the camera's optical centre. The IMU dead-reckoning anchor is `pointing.camera.solve` paired with `last_solve_imu`. Never `aligned.*` — the IMU is rigidly attached to the camera, not the eyepiece.
 _Avoid_: camera_center (legacy field name), optical axis pointing, image center.
+
+**IMU to camera rotation** (`q_imu2cam`):
+The rotation that turns an IMU sample into a camera direction. The fixed rotation comes from `screen_direction`. `ImuCameraAngle` learns the correction for this device from plate solves before and after a push of the telescope, and the integrator uses it only when it predicted the last pushes better. The setting is the truth: above 10° there is no correction, only the message **Camera angle … off, Check PiFinder Type** ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
+_Avoid_: IMU alignment (alignment is the camera to the eyepiece).
+
+**Tilt correction** (`tilt`):
+The turn that `GravityReference` gives to `ImuDeadReckoning` when the direction "up" of the last solve disagrees with the solves at other places. It grows with the size of the push ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
 
 **Aligned axis** (`aligned`):
 The pointing at the calibrated eyepiece centre — i.e. RA/Dec at the **target pixel** (see below). What every downstream consumer ultimately reads.
@@ -159,7 +166,7 @@ _Avoid_: last_ok.
 ### Timing
 
 **`estimate_time`**:
-The measurement **epoch** of the data behind the *current* `estimate` — i.e. *when the reading this value is based on was captured*, not when the integrator computed or published it. For a camera estimate it is the frame's `exposure_end`; for an IMU-progressed estimate it is the IMU sample's `timestamp`. Both sit on the same `time.time()` wall clock, so `time.time() - estimate_time` is a true "age of the fix" regardless of source. Updated on **every** estimate — each plate-solve and each IMU advance. Right after a solve `estimate_time == last_solve_success`; between solves the IMU advances `estimate_time` to each sample's epoch while `last_solve_success` stays anchored.
+The measurement **epoch** of the data behind the *current* `estimate` — i.e. *when the reading this value is based on was captured*, not when the integrator computed or published it. For a camera estimate it is the frame's `exposure_end`; for an IMU-progressed estimate it is the IMU sample's `timestamp`. Both sit on the same `time.monotonic()` clock ([ADR-0067](../../adr/0067-measure-with-the-monotonic-clock.md)), so `time.monotonic() - estimate_time` is a true "age of the fix" regardless of source. Updated on **every** estimate — each plate-solve and each IMU advance. Right after a solve `estimate_time == last_solve_success`; between solves the IMU advances `estimate_time` to each sample's epoch while `last_solve_success` stays anchored.
 _Avoid_: solve_time (legacy name — "solve" is reserved for plate-solve; this value is an *estimate*, often IMU-derived), cam_solve_time (removed), publish time, integration time. Whether the current estimate is the raw plate-solve or IMU-progressed is told by `solve_source` (`is_camera_solve()`), **not** by comparing timestamps.
 
 ### Civil time (date & clock)
@@ -178,6 +185,22 @@ _Avoid_: reading bare `datetime()` for display (it returns UTC after normalisati
 The process that fuses fresh plate-solves with IMU samples and publishes the result. Single owner of the `solve`-state values (`pointing.camera.solve`, `pointing.aligned.solve`) and the `ImuDeadReckoning` instance.
 _Avoid_: fuser, merger.
 
+**Sky simulator**:
+`sky_sim.SkySimulator`, started with `--sky-sim FILE|NAME|default` or from the web page **Dev > Sky simulator**. A solve source in the integrator: it replaces the solver output with solves made from a **pointing source** (`mount`, `fixed_radec`, `fixed_altaz`, `path`) plus a **pointing error**, noise, failures and scenario events in time. For tests and demos with no sky (see [ADR 0056](../../adr/0056-sky-simulator-is-a-solve-source.md)).
+_Avoid_: camera simulator (it makes no frames), replay (that is a telemetry recording).
+
+**Tour** (sky simulator):
+A `.pifinder` observing list with objects, that the sky simulator visits in list order, with a stop time on each object and a slew speed between them, from its `sky_sim` object or the web page. It runs as a `path` source (see [ADR 0057](../../adr/0057-sky-simulator-tours-are-observing-lists.md)).
+_Avoid_: path (that is the pointing source), trajectory (that is the clicked points on the web page).
+
+**Scenario** (sky simulator):
+A `.pifinder` observing list with no objects, and the sky simulator settings in its `sky_sim` object: the pointing source, the pointing error, noise, failures and events. For what has no objects, such as the `mount` source or a fixed alt/az.
+_Avoid_: tour (that is an observing list).
+
+**Pointing source**:
+The part of the sky simulator that tells where the telescope points, as a JNow position and whether it moves. Scenario files select it with `"source"`.
+_Avoid_: target (that is the object a user selects).
+
 **Anchor**:
 The IMU dead-reckoning reference: the pair of `pointing.camera.solve` (camera-axis truth from the latest plate-solve) and `imu_anchor` (the IMU quaternion sampled on the same frame). Owned by the integrator. Updated only on successful plate-solves; preserved across failed solves so dead-reckoning continues.
 _Avoid_: last_image_solve (legacy name), last_solve (this is the *state* name on a `PointingAxis`, not a field), last_solution.
@@ -185,6 +208,10 @@ _Avoid_: last_image_solve (legacy name), last_solve (this is the *state* name on
 **Dead reckoning** (`ImuDeadReckoning`):
 A **single** instance handles both axes. `solve(camera, aligned, q_x2imu)` captures, at each successful plate-solve, both the drifting reference frame `q_eq2x` (from the camera pointing + IMU sample) and the static `q_cam2aligned` rotation (from the camera↔aligned pair). `predict(q_x2imu)` then dead-reckons the camera pointing forward from the latest IMU sample and composes it with `q_cam2aligned`, returning **both** `(camera, aligned)` as `RaDecRoll`. A math primitive — `RaDecRoll` in, `RaDecRoll` out; it never imports `PointingEstimate`. Lives in `PiFinder/pointing_model/imu_dead_reckoning.py`.
 _Avoid_: IMU tracking, prediction, two IDR instances (the old `idr_camera` / `idr_aligned` split was collapsed into one dual-axis instance).
+
+**Mount dead reckoning** (`MountDeadReckoning`):
+The position while a motor turns the telescope: the last estimate plus the movement that the mount reports, as a turn around the axes of the mount. It is in use while the mount turns and for 5 s after the stop. The IMU then starts again from the estimate at that moment. Lives in `PiFinder/pointing_model/mount_dead_reckoning.py`. See [ADR 0068](../../adr/0068-mount-position-during-a-goto.md).
+_Avoid_: mount position (that is the absolute position that the mount reports), mount tracking.
 
 **`q_cam2aligned`**:
 The static rotation from the camera optical axis to the aligned (eyepiece) axis, captured by `ImuDeadReckoning.solve()` from the (camera, aligned) pair on each successful plate-solve and reapplied in `predict()`. Identity when no alignment offset is calibrated (target pixel at image centre). Replaced — not accumulated — on every solve.
@@ -199,7 +226,7 @@ A single IMU orientation reading carried on `shared_state` (via `set_imu()` / `i
 _Avoid_: imu dict (the legacy `{"quat", "status", "moving", ...}` form it replaces), the unused `move_start` / `move_end` keys (dropped).
 
 **`timestamp`** (on `ImuSample`):
-The wall-clock (`time.time()`) instant at which the IMU process sampled this orientation. The IMU-side input to `estimate_time` when the integrator dead-reckons from this sample. Distinct from the moment the integrator *reads* the sample (which lags it by the IMU → `shared_state` → integrator latency).
+The `time.monotonic()` at which the IMU process sampled this orientation. The IMU-side input to `estimate_time` when the integrator dead-reckons from this sample. Distinct from the moment the integrator *reads* the sample (which lags it by the IMU → `shared_state` → integrator latency).
 _Avoid_: read time, integration time.
 
 **IMU quaternion** (`imu_quat`, `q_x2imu`):
@@ -231,7 +258,7 @@ The checked-in visual derivation tool (`pointing_model/docs/imu2cam_tool.html`) 
 _Avoid_: orientation tool.
 
 **Screen direction** (`screen_direction`):
-Configuration field that tells `ImuDeadReckoning` how the display/IMU is physically mounted relative to the optical axis. Used to bake in axis conventions on initialisation. Surfaced to users as the **PiFinder Type** setting (Settings → Advanced); the user docs call the physical build variants *configurations* (Left/Right/Straight/Flat). The setting's value list is wider than any one product generation — it includes legacy variants (Flat v2), Analog Sky device builds (AS Bloom, AS Heart), and rev4 PiFinder builds (Rev4 Left/Right/Straight) — so user docs must scope claims like "there are N configurations" to a generation (DIY v2.5 builds: Left/Right/Flat; assembled v3 units: Left/Right/Straight/Flat).
+Configuration field that tells `ImuDeadReckoning` how the display/IMU is physically mounted relative to the optical axis. Used to bake in axis conventions on initialisation. Surfaced to users as the **PiFinder Type** setting (Settings → Advanced); the user docs call the physical build variants *configurations* (Left/Right/Straight/Flat). The setting's value list is wider than any one product generation — it includes legacy variants (Flat v2), Analog Sky device builds (AS Bloom, AS Heart), and rev4 PiFinder builds (Rev4 Left/Right/Straight) — so user docs must scope claims like "there are N configurations" to a generation (DIY v2.5 builds: Left/Right/Flat; assembled v3 units: Left/Right/Straight/Flat). The default is `right`. A rev4 board with no saved value saves `rev4_right` at the start of the main process (`Config.save_board_screen_direction`).
 _Avoid_: orientation, mount direction.
 
 ### Alignment
@@ -290,7 +317,7 @@ _Avoid_: align queue (singular — there are two).
 - **Legacy `solved` dict** — historical name for the pre-dataclass position record. Code now uses `PointingEstimate`; the term may appear in old commits and PR descriptions but should not appear in current code or prose.
 - **"Solve" means plate-solve — always** — a "solve" is a camera plate-solve event or its resulting value (the `solve` state, `last_solve_attempt`, `last_solve_success`). It is **never** an IMU-derived value. The current value (which the IMU may have progressed) is the **estimate**, and its epoch is **`estimate_time`**, never "solve_time".
 - **Removed legacy timing names** — `solve_time` was renamed to `estimate_time` (it is an estimate, not a solve, and is often IMU-derived). `cam_solve_time` was removed: under epoch semantics it was value-identical to `last_solve_success`, and the "is the live value still the raw camera solve?" question is answered by `solve_source` / `is_camera_solve()` rather than a `solve_time == cam_solve_time` timestamp comparison.
-- **"Time"** — disambiguate **civil datetime** (the UTC calendar/clock epoch from GPS or manual entry, read via `utc_datetime()` / `local_datetime()`; the astronomical "now") from **measurement epoch** (`time.time()` instants like `estimate_time`; the "age of a fix" clock). Different clocks — never compare or assign across them. See [ADR-0018](../../adr/0018-civil-datetime-stored-utc-aware.md).
+- **"Time"** — disambiguate **civil datetime** (the UTC calendar/clock epoch from GPS or manual entry, read via `utc_datetime()` / `local_datetime()`; the astronomical "now") from **measurement epoch** (`time.monotonic()` instants like `estimate_time`; the "age of a fix" clock). Different clocks — never compare or assign across them. See [ADR-0018](../../adr/0018-civil-datetime-stored-utc-aware.md).
 - **"GPS LST"** — removed: it read as Local Sidereal Time but meant *last GPS lock time*. The status field is now **GPS LKT** (lock-time). "LST", if it ever reappears, is Local Sidereal Time only.
 
 ## Example dialogue

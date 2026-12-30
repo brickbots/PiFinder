@@ -28,6 +28,12 @@ from PiFinder.auto_exposure import (
     ExposureSNRController,
     generate_exposure_sweep,
 )
+from PiFinder.solve_geometry import (
+    DISPLAY_FRAME_SIZE,
+    SolveGeometry,
+    build_geometry,
+    identity_geometry,
+)
 
 logger = logging.getLogger("Camera.Interface")
 
@@ -145,6 +151,28 @@ SCREEN_ROTATE_AMOUNTS = {
 }
 
 
+# Quarter-turn transposes for the solve frame, keyed by PIL CCW degrees.
+_SOLVE_FRAME_TRANSPOSE = {
+    90: Image.Transpose.ROTATE_90,
+    180: Image.Transpose.ROTATE_180,
+    270: Image.Transpose.ROTATE_270,
+}
+
+
+def rotate_solve_frame(solve_frame: Image.Image, rotation: int) -> Image.Image:
+    """Turn the solve frame by ``rotation`` degrees CCW, a quarter-turn multiple.
+
+    The display frame is square, so ``Image.rotate`` turns it without loss.
+    The solve frame is not square: ``Image.rotate`` would clip its corners,
+    so it is turned by a transpose. For a square frame the two give the same
+    pixels, which is what makes the two frames share one orientation.
+    """
+    method = _SOLVE_FRAME_TRANSPOSE.get(rotation % 360)
+    if method is None:
+        return solve_frame
+    return solve_frame.transpose(method)
+
+
 class CameraInterface:
     """The CameraInterface interface."""
 
@@ -163,6 +191,19 @@ class CameraInterface:
     # frame decline to start a second, concurrent capture on a camera that is
     # not thread-safe.
     _capture_thread: Optional[threading.Thread] = None
+    # Test Mode (Tools > Test Mode) feeds the solver a bundled image instead of
+    # live frames. The camera loop follows shared_state.test_mode() on each
+    # frame; see _set_test_mode.
+    _test_mode_on = False
+
+    def exposure_mode(self) -> str:
+        """What sets the exposure now: "native" (the driver), "manual", or
+        the solver-driven controller ("pid" or "snr")."""
+        if self._native_ae_enabled:
+            return "native"
+        if self._auto_exposure_enabled:
+            return self._auto_exposure_mode
+        return "manual"
 
     def set_native_ae(self, enabled: bool) -> bool:
         """Enable/disable the camera's native (driver) auto-exposure.
@@ -178,6 +219,15 @@ class CameraInterface:
 
     def capture(self) -> Image.Image:
         return Image.Image()
+
+    def capture_pair(self) -> Tuple[Image.Image, Image.Image]:
+        """Return ``(display_frame, solve_frame)`` from a single exposure.
+
+        Backends with no separate full-sensor readout solve the display frame,
+        so both halves are the same image.
+        """
+        image = self.capture()
+        return image, image
 
     def capture_file(self, filename) -> None:
         pass
@@ -222,6 +272,12 @@ class CameraInterface:
         """
         return Image.new("L", (512, 512), 0)  # Black 512x512 image
 
+    def _capture_pair_with_timeout(
+        self, timeout=10
+    ) -> Optional[Tuple[Image.Image, Image.Image]]:
+        """:meth:`capture_pair` under the same guard as :meth:`_capture_with_timeout`."""
+        return self._run_capture_with_timeout(self.capture_pair, timeout)
+
     def _capture_with_timeout(self, timeout=10) -> Optional[Image.Image]:
         """Run capture() with a timeout, never overlapping two captures.
 
@@ -238,6 +294,10 @@ class CameraInterface:
         second capture while it is still alive. At most one capture is ever
         running; the caller just gets blank frames until the stuck one clears.
         """
+        return self._run_capture_with_timeout(self.capture, timeout)
+
+    def _run_capture_with_timeout(self, capture_fn, timeout=10):
+        """Shared timeout/overlap guard behind the capture wrappers."""
         # A previous capture is still wedged in the driver -- don't start a
         # second one. Returning None lets the caller fall back to a blank frame
         # while we wait for the stuck capture to clear.
@@ -249,7 +309,7 @@ class CameraInterface:
 
         def _do_capture():
             try:
-                result[0] = self.capture()
+                result[0] = capture_fn()
             except Exception as e:  # propagate to the caller's thread
                 exc[0] = e
 
@@ -269,6 +329,26 @@ class CameraInterface:
         if exc[0]:
             raise exc[0]
         return result[0]
+
+    def raw_full_frame(self) -> Optional[np.ndarray]:
+        """The uncropped 16-bit sensor frame of the last capture.
+
+        None for a camera with no sensor behind it (debug, none). Only the Pi
+        camera overrides this.
+        """
+        return None
+
+    def _serve_raw_full(self, shared_state, captured: bool) -> None:
+        """Answer a waiting full-sensor frame request (/api/camera/rawfull).
+
+        captured is False when this cycle has no live frame (Test Mode). A
+        capture that timed out does not call this, so the request waits for
+        the next one.
+        """
+        request_id = shared_state.cam_raw_full_pending()
+        if request_id:
+            frame = self.raw_full_frame() if captured else None
+            shared_state.set_cam_raw_full(request_id, frame)
 
     def capture_bias(self):
         """
@@ -303,14 +383,79 @@ class CameraInterface:
         """
         return True
 
+    def _publish_optical_train_known(self, shared_state) -> bool:
+        """Publish whether the frames now in use came through this device's optics.
+
+        Test Mode overrides the camera's own answer. Its frames are the bundled
+        test image, shot through another optical train (about 10.2 deg wide).
+        Under the live train's FOV gate it cannot solve: on an imx296 no lens
+        gives a gate that includes 10.2 deg (issue #712). Lens self-heal must
+        also not read the test image's fitted FOV as a measurement of this
+        device's lens.
+        """
+        train_known = self.optical_train_known() and not self._test_mode_on
+        shared_state.set_optical_train_known(train_known)
+        return train_known
+
+    def _set_test_mode(self, shared_state, on: bool) -> None:
+        """Turn Test Mode on or off, and republish the optical train with it."""
+        self._test_mode_on = on
+        train_known = self._publish_optical_train_known(shared_state)
+        logger.info(
+            "Test Mode %s; optical train %s",
+            "on" if on else "off",
+            "known" if train_known else "unknown (no FOV gate, no lens self-heal)",
+        )
+
     def start_camera(self) -> None:
         pass
 
     def stop_camera(self) -> None:
         pass
 
+    def _configure_solve_geometry(
+        self, shared_state, full_frame: bool, solve_rotation
+    ) -> SolveGeometry:
+        """Decide whether to solve on the full sensor, and publish the mapping.
+
+        Full frame needs a camera profile describing the sensor, and needs the
+        frame's orientation to be a multiple of 90 degrees -- an arbitrary
+        rotation would clip the corners off a non-square frame, which is
+        exactly the sky area full frame exists to recover.
+
+        The published mapping is None when frames are solved on the display
+        frame. Each frame's metadata says which of the two it used.
+        """
+        profile = getattr(self, "profile", None)
+
+        if full_frame and profile is None:
+            logger.info("Camera has no sensor profile; solving on the display frame")
+            full_frame = False
+        if full_frame and solve_rotation % 90:
+            logger.warning(
+                "Solve rotation %s is not a quarter turn; solving on the display frame",
+                solve_rotation,
+            )
+            full_frame = False
+
+        geometry = build_geometry(profile, solve_rotation, full_frame)
+        shared_state.set_solve_geometry(
+            geometry.as_dict() if geometry.full_frame else None
+        )
+        if geometry.full_frame:
+            logger.info(
+                "Full-frame solving enabled: solve frame %dx%d (display frame %dx%d)",
+                geometry.solve_width,
+                geometry.solve_height,
+                DISPLAY_FRAME_SIZE,
+                DISPLAY_FRAME_SIZE,
+            )
+        else:
+            logger.info("Solving on the %dx%d display frame", *geometry.solve_size)
+        return geometry
+
     def get_image_loop(
-        self, shared_state, camera_image, command_queue, console_queue, cfg
+        self, shared_state, camera_image, solve_image, command_queue, console_queue, cfg
     ):
         try:
             # Store shared_state for access by capture() methods
@@ -327,8 +472,8 @@ class CameraInterface:
             # Published beside the sensor because it qualifies it: the sensor
             # a playback camera declares is the one its *frames* were shot on,
             # which is not the same claim a live camera makes.
-            train_known = self.optical_train_known()
-            shared_state.set_optical_train_known(train_known)
+            self._test_mode_on = False
+            train_known = self._publish_optical_train_known(shared_state)
             if not train_known:
                 logger.info(
                     "Optical train is unknown: these frames did not come "
@@ -359,6 +504,17 @@ class CameraInterface:
                 solve_rotation = SCREEN_ROTATE_AMOUNTS.get(screen_direction, 270)
             shared_state.set_solve_image_rotation(solve_rotation)
 
+            # The full-frame mapping when the option, the sensor and the
+            # rotation allow it; each frame then picks it or the display frame.
+            full_geometry = self._configure_solve_geometry(
+                shared_state,
+                bool(cfg.get_option("solver_full_frame", True)),
+                solve_rotation,
+            )
+            # Test Mode frames are the 512x512 test image: there is no full
+            # sensor frame behind them, so they solve as a display frame.
+            display_geometry = identity_geometry()
+
             # Set path for test mode image
             root_dir = os.path.realpath(
                 os.path.join(os.path.dirname(__file__), "..", "..")
@@ -370,7 +526,6 @@ class CameraInterface:
             # 60 half-second cycles (30 seconds between captures in sleep mode)
             sleep_delay = 60
             was_sleeping = False
-            test_mode_on = False
             while True:
                 sleeping = state_utils.sleep_for_framerate(
                     shared_state, limit_framerate=False
@@ -393,31 +548,53 @@ class CameraInterface:
                     was_sleeping = False
 
                 imu_start = shared_state.imu()
-                image_start_time = time.time()
+                image_start_time = time.monotonic()
                 if self._camera_started:
-                    if not test_mode_on:
-                        base_image = self._capture_with_timeout()
-                        if base_image is None:
+                    # Test mode is owned by shared state (persisted in config
+                    # and toggled from the menu), so it stays in sync with the
+                    # UI and survives restarts. A change republishes the
+                    # optical train before the first frame of the new mode.
+                    test_mode_on = shared_state.test_mode()
+                    if test_mode_on != self._test_mode_on:
+                        self._set_test_mode(shared_state, test_mode_on)
+                    geometry = display_geometry if self._test_mode_on else full_geometry
+                    solve_frame = None
+                    if not self._test_mode_on:
+                        if geometry.full_frame:
+                            captured = self._capture_pair_with_timeout()
+                        else:
+                            image = self._capture_with_timeout()
+                            captured = None if image is None else (image, None)
+                        if captured is None:
                             # Capture hung; fall back to a blank frame so the
                             # loop keeps running and stays responsive to
                             # commands instead of freezing. The blank frame
                             # simply fails to solve.
                             logger.warning("Camera capture timed out; blank frame")
-                            base_image = self._blank_capture()
+                            captured = (self._blank_capture(), None)
+                        else:
+                            self._serve_raw_full(shared_state, captured=True)
+                        base_image, solve_frame = captured
                         base_image = base_image.convert("L")
 
                         base_image = base_image.rotate(solve_rotation)
+
+                        if solve_frame is not None:
+                            solve_frame = rotate_solve_frame(
+                                solve_frame.convert("L"), solve_rotation
+                            )
                     else:
                         # Test Mode: load image from disc and wait
                         # No real raw matrix backs this frame; prevent a recent
                         # hardware radiometer sample from being paired with it.
                         shared_state.set_sqm_radiometer_sample(None)
+                        self._serve_raw_full(shared_state, captured=False)
                         base_image = Image.open(test_image_path)
                         base_image = base_image.convert(
                             "L"
                         )  # Convert to grayscale to match camera output
                         time.sleep(0.2)
-                    image_end_time = time.time()
+                    image_end_time = time.monotonic()
                     # check imu to make sure we're still static
                     imu_end = shared_state.imu()
 
@@ -433,13 +610,27 @@ class CameraInterface:
                         pointing_diff = 0.0
 
                     # Make image available
-                    if test_mode_on and abs(pointing_diff) > 0.01:
+                    if self._test_mode_on and abs(pointing_diff) > 0.01:
                         # Scope moved during the fake exposure: return a blank
                         # image so the solver doesn't report a stale solve
-                        camera_image.paste(self._blank_capture())
-                    else:
-                        camera_image.paste(base_image)
+                        base_image = self._blank_capture()
+                        solve_frame = None
+                    camera_image.paste(base_image)
+                    if geometry.full_frame:
+                        if solve_frame is None:
+                            # The capture timed out. Publish a blank at the
+                            # full solve size, so the previous exposure's
+                            # stars are not solved again.
+                            solve_frame = Image.new("L", geometry.solve_size[::-1], 0)
+                        # Only full solve frames go in this buffer, so it
+                        # never holds a smaller frame with an older one
+                        # around it. A display-frame solve reads camera_image.
+                        solve_image.paste(solve_frame, (0, 0))
                     image_metadata = {
+                        # Which frame the solver must read for this exposure:
+                        # solve_image with the published full-frame mapping,
+                        # or camera_image.
+                        "solve_full_frame": geometry.full_frame,
                         "exposure_start": image_start_time,
                         "exposure_end": image_end_time,
                         "imu": imu_end,
@@ -540,9 +731,6 @@ class CameraInterface:
                         logger.error(f"CameraInterface: Command error: {e}")
 
                     try:
-                        if command == "debug":
-                            test_mode_on = not test_mode_on
-
                         if command.startswith("set_exp"):
                             transient_exposure = command.startswith(
                                 "set_exp_transient:"
@@ -551,7 +739,14 @@ class CameraInterface:
                             if exp_value == "auto":
                                 # Enable auto-exposure mode
                                 self._auto_exposure_enabled = True
-                                self._native_ae_enabled = False
+                                if self._native_ae_enabled:
+                                    # The controller sets the camera only for a
+                                    # new exposure. Until then the driver would
+                                    # keep its own exposure and gain.
+                                    self._native_ae_enabled = False
+                                    self.set_camera_config(
+                                        self.exposure_time, self.gain
+                                    )
                                 self._last_solve_time = None  # Reset solve tracking
                                 if self._auto_exposure_pid is None:
                                     self._auto_exposure_pid = ExposurePIDController()
@@ -622,6 +817,13 @@ class CameraInterface:
                                     f"Unknown auto-exposure mode: {mode} (valid: pid, snr)"
                                 )
 
+                        if command.startswith("solver_full_frame:"):
+                            full_geometry = self._configure_solve_geometry(
+                                shared_state,
+                                command.split(":")[1] == "on",
+                                solve_rotation,
+                            )
+
                         if command == "exp_up" or command == "exp_dn":
                             # Manual exposure adjustments disable auto-exposure
                             # (both solver-driven and native; set_camera_config
@@ -646,12 +848,27 @@ class CameraInterface:
                                 f"Exposure saved and auto-exposure disabled: {self.exposure_time}µs"
                             )
 
-                        if command.startswith("save_image:"):
+                        if command.startswith(("save_image:", "save_full_image:")):
                             # Save current camera frame to specified path
-                            save_path = command.split(":", 1)[1]
+                            kind, save_path = command.split(":", 1)
+                            metadata = shared_state.last_image_metadata() or {}
                             try:
-                                img = camera_image.copy()
-                                img.save(save_path, "PNG", compress_level=6)
+                                if kind == "save_full_image" and metadata.get(
+                                    "solve_full_frame"
+                                ):
+                                    # The buffer is as large as the largest
+                                    # sensor. The frame is in its corner.
+                                    height, width = geometry.solve_size
+                                    img = solve_image.crop((0, 0, width, height))
+                                    # Level 6 takes up to 7 times longer, for
+                                    # a file that is about 15% smaller.
+                                    compress_level = 1
+                                else:
+                                    img = camera_image.copy()
+                                    compress_level = 6
+                                img.save(
+                                    save_path, "PNG", compress_level=compress_level
+                                )
                                 logger.debug("Telemetry image saved: %s", save_path)
                             except Exception as e:
                                 logger.error("Failed to save telemetry image: %s", e)
@@ -669,7 +886,7 @@ class CameraInterface:
                             # this timestamp, preventing it from analysing the
                             # preceding continuously captured frame.
                             capture_imu_start = shared_state.imu()
-                            capture_start = time.time()
+                            capture_start = time.monotonic()
                             captured_image = self.capture().convert("L")
                             captured_image = captured_image.rotate(solve_rotation)
                             captured_raw = None
@@ -678,7 +895,7 @@ class CameraInterface:
                                 if captured_raw is not None:
                                     captured_raw = captured_raw.copy()
                             camera_image.paste(captured_image)
-                            capture_end = time.time()
+                            capture_end = time.monotonic()
                             capture_imu_end = shared_state.imu()
                             if capture_imu_start and capture_imu_end:
                                 capture_pointing_diff = qt.get_quat_angular_diff(
@@ -926,9 +1143,6 @@ class CameraInterface:
 
                                 # Get observer location
                                 location = shared_state.location()
-                                logger.debug(
-                                    f"Location: lat={location.lat}, lon={location.lon}, alt={location.altitude}"
-                                )
 
                                 # Get current solve with RA/Dec/Alt/Az
                                 solve_state = shared_state.solution()
@@ -946,9 +1160,7 @@ class CameraInterface:
                                     dec_deg = aligned.Dec
                                     altitude_deg = solve_state.Alt
                                     azimuth_deg = solve_state.Az
-                                    logger.debug(
-                                        f"Solve: RA={ra_deg}, Dec={dec_deg}, Alt={altitude_deg}, Az={azimuth_deg}"
-                                    )
+                                    logger.debug(f"Solve: RA={ra_deg}, Dec={dec_deg}")
 
                                 # Save metadata
                                 logger.info(
@@ -1010,5 +1222,9 @@ class CameraInterface:
             logger.info(
                 f"CameraInterface: Camera loop exited with command: '{command}'"
             )
-        except (BrokenPipeError, EOFError, FileNotFoundError):
+        except FileNotFoundError:
             logger.exception("Error in Camera Loop")
+        except Exception as e:
+            if not state_utils.is_dead_manager_error(e):
+                raise
+            logger.error("Shared-state manager gone; stopping camera loop: %s", e)

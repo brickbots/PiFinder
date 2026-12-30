@@ -6,9 +6,9 @@ and adds keys to the provided queue
 
 """
 
-from time import sleep, time
+from time import monotonic, sleep
 import libinput
-from PiFinder import keypad
+from PiFinder import keypad, stop_request
 from PiFinder.keyboard_interface import KeyboardInterface
 import RPi.GPIO as GPIO
 import logging
@@ -47,6 +47,8 @@ class KeyboardPi(KeyboardInterface):
         self.repeat_keycodes = {
             i for i, v in enumerate(self.keymap) if v in (self.UP, self.DOWN)
         }
+        # Hold events of the arrows, for moves that last while a key is held.
+        self.holds = keypad.HoldTracker(self.keymap)
 
         # physical keyboard support init
         self.li_kb = libinput.LibInput(context_type=libinput.ContextType.UDEV)
@@ -106,6 +108,8 @@ class KeyboardPi(KeyboardInterface):
                 self.q.put(keyboard_key)
 
             sleep(1 / scan_freq)
+            for code in self.holds.tick(monotonic()):
+                self.q.put(code)
             if len(pressed) > 0:
                 hold_counter += 1
                 if hold_counter > scan_freq:
@@ -118,7 +122,11 @@ class KeyboardPi(KeyboardInterface):
                         if not alt_sent and not hold_sent:
                             keycode = pressed.pop()
                             pressed = set()
-                            self.q.put(self.long_keymap[keycode])
+                            self.q.put(
+                                self.holds.long_press(
+                                    keycode, self.long_keymap[keycode]
+                                )
+                            )
                             hold_counter = 0
                             hold_sent = True
             else:
@@ -131,29 +139,36 @@ class KeyboardPi(KeyboardInterface):
                     if newval and keycode not in pressed:
                         # initial press
                         pressed.add(keycode)
-                    elif not newval and keycode in pressed:
-                        # release
-                        pressed.discard(keycode)
-                        if pressed & self.square_keycodes:
-                            # Released while SQUARE is pressed
-                            alt_sent = True
-                            self.q.put(self.alt_keymap[keycode])
-                        else:
-                            if keycode in self.square_keycodes and alt_sent:
-                                alt_sent = False
-                            elif hold_sent:
-                                hold_sent = False
+                        self.holds.press(keycode, monotonic())
+                    elif not newval:
+                        if keycode in pressed:
+                            # release
+                            pressed.discard(keycode)
+                            if pressed & self.square_keycodes:
+                                # Released while SQUARE is pressed
+                                alt_sent = True
+                                self.q.put(self.alt_keymap[keycode])
                             else:
-                                self.q.put(self.keymap[keycode])
+                                if keycode in self.square_keycodes and alt_sent:
+                                    alt_sent = False
+                                elif hold_sent:
+                                    hold_sent = False
+                                else:
+                                    self.q.put(self.keymap[keycode])
+                        # After the release key (and even if long-press
+                        # cleared pressed), so a held arrow always ends.
+                        for code in self.holds.release(keycode):
+                            self.q.put(code)
                 GPIO.setup(self.rows[i], GPIO.IN)
 
             # Check power button explicitly it is wired directly to a GPIO
             # and goes LOW when pressed
             if not GPIO.input(self.power_gpio):
                 if self.power_press_time == 0:
-                    self.power_press_time = time()
+                    self.power_press_time = monotonic()
                 else:
-                    if time() - self.power_press_time > 1 and not self.power_sent:
+                    if monotonic() - self.power_press_time > 1 and not self.power_sent:
+                        stop_request.note("power button pressed (GPIO15 low)")
                         self.q.put(self.POWER_BTN)
                         self.power_sent = True
             else:

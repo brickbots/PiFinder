@@ -57,8 +57,8 @@ class CameraDebug(CameraInterface):
         ]
         self.images = list(zip(range(1, len(images) + 1), images))
         self.image_cycle = cycle(self.images)
-        self.last_image_time: float = time.time()
-        self.current_image_num, self.last_image = self.images[0]
+        self.last_image_time: float = time.monotonic()
+        self.current_image_num, self.last_image = self.images[1]  # Use darker sky image
 
     def initialize(self) -> None:
         self._camera_started = True
@@ -73,15 +73,14 @@ class CameraDebug(CameraInterface):
         # Sleep for exposure time
         sleep_time = self.exposure_time / 1000000
         time.sleep(sleep_time)
-
-        elapsed = time.time() - self.last_image_time
+        elapsed = time.monotonic() - self.last_image_time
         # Swap every x seconds
         if elapsed > 10:
             self.current_image_num, self.last_image = next(self.image_cycle)
             logger.debug(
                 f"Debug camera switched to test image #{self.current_image_num}"
             )
-            self.last_image_time = time.time()
+            self.last_image_time = time.monotonic()
         return self.last_image
 
     def capture_bias(self):
@@ -122,7 +121,9 @@ class CameraDebug(CameraInterface):
         return False
 
 
-def get_images(shared_state, camera_image, command_queue, console_queue, log_queue):
+def get_images(
+    shared_state, camera_image, solve_image, command_queue, console_queue, log_queue
+):
     """
     Instantiates the camera hardware
     then calls the universal image loop
@@ -137,5 +138,5 @@ def get_images(shared_state, camera_image, command_queue, console_queue, log_que
 
     camera_hardware = CameraDebug(exposure_time)
     camera_hardware.get_image_loop(
-        shared_state, camera_image, command_queue, console_queue, cfg
+        shared_state, camera_image, solve_image, command_queue, console_queue, cfg
     )

@@ -1,0 +1,289 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="row" style="margin-bottom: 0">
+  <div class="col s12">
+    <h5 class="grey-text text-lighten-1">{{ _('Sky simulator') }}</h5>
+  </div>
+</div>
+
+<div class="card grey darken-2 skysim-status">
+  <div class="card-content white-text">
+    <div class="skysim-status-line">
+      <a id="sim-run" class="btn-small disabled skysim-run"></a>
+      <span id="sim-state" class="sim-off">{{ _('Off: solves come from the camera') }}</span>
+    </div>
+    <div class="skysim-status-line skysim-status-small">
+      <span id="sim-pointing"></span>
+      <span id="sim-location"></span>
+      <span id="sim-time"></span>
+      <a class="btn-small grey darken-1" href="/gps">{{ _('Set time and place') }}</a>
+    </div>
+    <div id="sim-error" class="red-text text-lighten-2"></div>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col s12 l8">
+    <div class="skysim-map-wrap">
+      <canvas id="sky-map"></canvas>
+      <div class="skysim-map-tools">
+        <a class="btn-small grey darken-1" id="zoom-in" title={{ _('Zoom in')|tojson }}>+</a>
+        <a class="btn-small grey darken-1" id="zoom-out" title={{ _('Zoom out')|tojson }}>&minus;</a>
+        <a class="btn-small grey darken-1" id="center-scope">{{ _('Scope') }}</a>
+        <a class="btn-small grey darken-1" id="center-zenith">{{ _('Zenith') }}</a>
+        <label class="skysim-follow"><input type="checkbox" id="follow"><span>{{ _('Follow') }}</span></label>
+      </div>
+      <div id="cursor" class="skysim-cursor"></div>
+    </div>
+    <div class="skysim-click">
+      <span class="skysim-click-label">{{ _('Click on the map:') }}</span>
+      <label><input name="click-mode" type="radio" value="none" checked><span>{{ _('Nothing') }}</span></label>
+      <label><input name="click-mode" type="radio" value="point"><span>{{ _('Point the simulator') }}</span></label>
+      <label><input name="click-mode" type="radio" value="waypoint"><span>{{ _('Add a waypoint') }}</span></label>
+      <label><input name="click-mode" type="radio" value="goto"><span>{{ _('GoTo with the mount') }}</span></label>
+    </div>
+    <p class="skysim-hint" id="map-hint"></p>
+    <div id="goto-bar" class="skysim-goto hide">
+      <label><input type="checkbox" id="goto-confirm" checked><span>{{ _('Confirm each GoTo') }}</span></label>
+      <span id="goto-pending"></span>
+      <a class="btn-small hide" id="goto-yes">{{ _('GoTo') }}</a>
+      <a class="btn-small grey darken-1 hide" id="goto-no">{{ _('Cancel') }}</a>
+      <a class="btn-small red darken-2" id="mount-stop">{{ _('Stop the mount') }}</a>
+    </div>
+  </div>
+
+  <div class="col s12 l4">
+    <div class="skysim-timing">
+      <div class="row skysim-form">
+        <div class="input-field col s6">
+          <input id="set-slew" type="number" min="0.1" step="0.5" value="1.5">
+          <label for="set-slew" class="active">{{ _('Slew speed (°/s)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-dwell" type="number" min="0" step="5" value="20">
+          <label for="set-dwell" class="active">{{ _('Stop time (s)') }}</label>
+        </div>
+      </div>
+      <div class="skysim-radios skysim-at-end">
+        <span>{{ _('At the end:') }}</span>
+        <label><input name="at-end" type="radio" value="hold" checked><span>{{ _('Stay on the last object') }}</span></label>
+        <label><input name="at-end" type="radio" value="loop"><span>{{ _('Back to the first object, again') }}</span></label>
+        <label><input name="at-end" type="radio" value="bounce"><span>{{ _('Back through all objects, again') }}</span></label>
+        <label><input name="at-end" type="radio" value="stop"><span>{{ _('Stop the simulator') }}</span></label>
+      </div>
+      <label class="skysim-switch"><input type="checkbox" id="earth-turns"><span>{{ _('Earth turns: the telescope does not track') }}</span></label>
+      <label class="skysim-switch"><input type="checkbox" id="select-objects" checked><span>{{ _('Select each tour object on the PiFinder') }}</span></label>
+    </div>
+    <ul class="tabs tabs-fixed-width grey darken-2" id="skysim-tabs">
+      <li class="tab"><a class="active" href="#tab-tours">{{ _('Tours') }}</a></li>
+      <li class="tab"><a href="#tab-point">{{ _('Point') }}</a></li>
+      <li class="tab"><a href="#tab-path">{{ _('Trajectory') }}</a></li>
+      <li class="tab"><a href="#tab-settings">{{ _('Settings') }}</a></li>
+    </ul>
+
+    <div id="tab-tours" class="skysim-tab">
+      <table class="striped skysim-table">
+        <tbody id="tour-list"></tbody>
+      </table>
+    </div>
+
+    <div id="tab-point" class="skysim-tab">
+      <p>{{ _('A click on the map, or the RA and Dec below, points the simulated telescope. It then tracks.') }}</p>
+      <p class="skysim-radios">
+        <label><input name="point-move" type="radio" value="jump" checked><span>{{ _('Jump') }}</span></label>
+        <label><input name="point-move" type="radio" value="slew"><span>{{ _('Slew at the slew speed') }}</span></label>
+      </p>
+      <div class="row skysim-form">
+        <div class="input-field col s6">
+          <input id="point-ra" type="text" placeholder="05h35m or 83.8">
+          <label for="point-ra" class="active">{{ _('RA (J2000)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="point-dec" type="text" placeholder="-05 23 or -5.39">
+          <label for="point-dec" class="active">{{ _('Dec (J2000)') }}</label>
+        </div>
+      </div>
+      <a class="btn-small" id="point-go">{{ _('Point') }}</a>
+    </div>
+
+    <div id="tab-path" class="skysim-tab">
+      <p>{{ _('Click the map for the start point, the waypoints and the end point.') }}</p>
+      <table class="striped skysim-table">
+        <tbody id="waypoints"></tbody>
+      </table>
+      <div class="row skysim-form">
+        <div class="input-field col s6">
+          <input id="path-duration" type="number" min="1" step="1" value="60">
+          <label for="path-duration" class="active">{{ _('Total duration (s)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="path-dwell" type="number" min="0" step="1" value="0">
+          <label for="path-dwell" class="active">{{ _('Stop at each point (s)') }}</label>
+        </div>
+      </div>
+      <p id="path-info" class="grey-text"></p>
+      <a class="btn-small" id="path-run">{{ _('Load') }}</a>
+      <a class="btn-small grey darken-1" id="path-undo">{{ _('Undo') }}</a>
+      <a class="btn-small grey darken-1" id="path-clear">{{ _('Clear') }}</a>
+      <div class="row skysim-form">
+        <div class="input-field col s8">
+          <input id="path-name" type="text" maxlength="40" placeholder="my_tour">
+          <label for="path-name" class="active">{{ _('Tour name') }}</label>
+        </div>
+        <div class="col s4">
+          <a class="btn-small grey darken-1 skysim-save" id="path-save">{{ _('Save') }}</a>
+        </div>
+      </div>
+    </div>
+
+    <div id="tab-settings" class="skysim-tab">
+      <p>{{ _('Point, Trajectory and the tours use these values. The sky_sim settings of a tour or scenario win over them.') }}</p>
+      <div class="row skysim-form">
+        <div class="input-field col s6">
+          <input id="set-noise" type="number" min="0" step="1" value="10">
+          <label for="set-noise" class="active">{{ _('Noise (arcsec)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-failure" type="number" min="0" max="1" step="0.05" value="0">
+          <label for="set-failure" class="active">{{ _('Failure rate (0-1)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-offset-ra" type="number" step="0.1" value="0">
+          <label for="set-offset-ra" class="active">{{ _('Pointing error RA (°)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-offset-dec" type="number" step="0.1" value="0">
+          <label for="set-offset-dec" class="active">{{ _('Pointing error Dec (°)') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-rate" type="number" min="0.1" max="10" step="0.5" value="2">
+          <label for="set-rate" class="active">{{ _('Solves per second') }}</label>
+        </div>
+        <div class="input-field col s6">
+          <input id="set-blur" type="number" min="0" step="0.5" value="2">
+          <label for="set-blur" class="active">{{ _('Blur above (°/s)') }}</label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<style>
+  /* The status bar with the Run/Stop button stays in view when the page scrolls. */
+  .skysim-status { margin-top: 0; position: sticky; top: 0; z-index: 10; }
+  .skysim-status .card-content { padding: 6px 12px; }
+  .skysim-status-line { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+  .skysim-status-small { font-size: 13px; color: #ccc; margin-top: 2px; }
+  .skysim-status-small .btn-small { height: 24px; line-height: 24px; padding: 0 8px; font-size: 12px; }
+  .skysim-run { min-width: 96px; }
+  .skysim-run.disabled { background-color: #555 !important; color: #999 !important; }
+  .sim-on { color: #ffab91; font-weight: bold; }
+  .sim-off { color: #bdbdbd; }
+  .skysim-map-wrap { position: relative; width: 100%; }
+  #sky-map { width: 100%; height: 70vh; min-height: 320px; display: block; background: #0b0d14;
+             border-radius: 2px; cursor: crosshair; touch-action: none; }
+  .skysim-map-tools { position: absolute; top: 8px; left: 8px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+  .skysim-map-tools .btn-small { padding: 0 10px; }
+  .skysim-follow span { color: #ddd !important; font-size: 13px; }
+  .skysim-cursor { position: absolute; bottom: 6px; left: 8px; color: #aaa; font-size: 12px; pointer-events: none; }
+  .skysim-click { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; margin-top: 8px; color: #ddd; }
+  .skysim-click-label { font-weight: bold; }
+  .skysim-click label span, .skysim-radios label span, .skysim-goto label span { color: #ddd !important; font-size: 14px; }
+  .skysim-click input:disabled + span { color: #777 !important; }
+  .skysim-click [type="radio"]:checked + span:after,
+  .skysim-radios [type="radio"]:checked + span:after { background-color: #ef9a9a; border-color: #ef9a9a; }
+  .skysim-click [type="radio"]:checked + span, .skysim-radios [type="radio"]:checked + span { color: #fff !important; font-weight: bold; }
+  .skysim-radios label { margin-right: 16px; }
+  .skysim-hint { margin: 4px 0; font-size: 13px; color: #e0e0e0; background: #3a3a3a; padding: 6px 10px; border-left: 3px solid #ef9a9a; }
+  .skysim-goto { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; margin-top: 6px; color: #ddd; }
+  #goto-pending { color: #ce93d8; }
+  #skysim-tabs { margin-bottom: 8px; overflow-x: hidden; }
+  #skysim-tabs .tab { padding: 0; min-width: 0; }
+  #skysim-tabs .tab a { color: #ddd; font-size: 12px; padding: 0 6px; }
+  #skysim-tabs .tab a.active { color: #fff; }
+  #skysim-tabs .indicator { background-color: #ef9a9a; }
+  .skysim-tab { color: #ddd; }
+  .skysim-table tr { border-bottom: 1px solid #555; }
+  .skysim-table.striped > tbody > tr:nth-child(odd) { background-color: #383838; }
+  .skysim-table td { padding: 4px 6px; font-size: 13px; color: #ddd; }
+  .skysim-table tr.selected td { background: #5d4037; }
+  .skysim-table .btn-small { padding: 0 8px; height: 26px; line-height: 26px; }
+  .skysim-form { margin-bottom: 0; }
+  .skysim-form input { color: #fff; }
+  .skysim-save { margin-top: 24px; }
+  .skysim-timing { background: #3a3a3a; padding: 4px 10px 8px; margin-bottom: 8px; color: #ddd; }
+  .skysim-switch { display: block; margin-top: 4px; }
+  .skysim-at-end { display: flex; flex-wrap: wrap; gap: 2px 12px; align-items: center; margin: 0 0 4px; font-size: 13px; }
+  .skysim-at-end label span { font-size: 13px; }
+  .skysim-switch span { color: #ddd !important; font-size: 13px; }
+  .tour-desc { color: #aaa; font-size: 12px; }
+  .skysim-table td.skysim-heading { color: #fff; font-weight: bold; background: #2b2b2b; padding-top: 8px; }
+</style>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  var SKYSIM_TEXT = {
+    off: {{ _('Off: solves come from the camera')|tojson }},
+    run: {{ _('Run')|tojson }},
+    runName: {{ _('Run {name}')|tojson }},
+    load: {{ _('Load')|tojson }},
+    loadFirst: {{ _('Load a tour, a scenario or a trajectory first.')|tojson }},
+    stop: {{ _('Stop')|tojson }},
+    del: {{ _('Delete')|tojson }},
+    origins: {
+      sky_sim: {{ _('saved')|tojson }},
+      obslists: {{ _('observing list')|tojson }}
+    },
+    toursHeading: {{ _('Tours: observing lists (.pifinder)')|tojson }},
+    scenariosHeading: {{ _('Scenarios: sky conditions, no objects')|tojson }},
+    simNote: {{ _('Its sky_sim settings win over the page: {values}.')|tojson }},
+    noPointing: {{ _('No pointing')|tojson }},
+    noLocation: {{ _('No location: no horizon, no alt/az tours')|tojson }},
+    helpNone: {{ _('A click does nothing.')|tojson }},
+    helpJump: {{ _('A click starts the simulator with a tracking telescope at that point. It jumps there at once.')|tojson }},
+    helpSlew: {{ _('A click moves the simulated telescope from its pointing to that point at {speed} °/s. Then it tracks.')|tojson }},
+    helpSlewBlur: {{ _('Solves fail during the move: the slew speed is above the blur limit.')|tojson }},
+    helpNoPointing: {{ _('There is no pointing now, so the telescope jumps.')|tojson }},
+    helpReplaces: {{ _('It replaces the run of {name}.')|tojson }},
+    helpWaypoint: {{ _('A click adds waypoint {n} to the trajectory. Run it in the Trajectory tab.')|tojson }},
+    helpGoto: {{ _('A click sends a GoTo to the mount. The mount syncs on the current solve, then slews. It refuses a target below the altitude limit.')|tojson }},
+    helpGotoConfirm: {{ _('You confirm each GoTo before the mount moves.')|tojson }},
+    helpGotoNow: {{ _('The mount moves at once. This can be a real telescope.')|tojson }},
+    helpGotoNoMount: {{ _('No mount is connected. Connect one on the Mount page.')|tojson }},
+    helpGotoParked: {{ _('The mount is parked. Unpark it on the Mount page.')|tojson }},
+    helpGotoNotFollowed: {{ _('The simulator does not follow the mount now. Run a tour with the mount source, for example clouds.')|tojson }},
+    helpGotoCamera: {{ _('The solves come from the camera.')|tojson }},
+    helpMap: {{ _('Drag: move the map. Wheel or pinch: zoom.')|tojson }},
+    cursorPoint: {{ _('click: point here')|tojson }},
+    cursorWaypoint: {{ _('click: add a waypoint')|tojson }},
+    cursorGoto: {{ _('click: GoTo here')|tojson }},
+    gotoAsk: {{ _('GoTo {position}?')|tojson }},
+    mount: {{ _('mount')|tojson }},
+    telescope: {{ _('telescope')|tojson }},
+    starting: {{ _('Starting {name}')|tojson }},
+    running: {{ _('Running {name}')|tojson }},
+    done: {{ _('Done: {name} stays on {object}.')|tojson }},
+    doneTracks: {{ _('It tracks it. Stop gives the solves back to the camera.')|tojson }},
+    doneDrifts: {{ _('It does not track: the sky drifts. Stop gives the solves back to the camera.')|tojson }},
+    atEnd: {
+      hold: {{ _('At the end it stays on the last object.')|tojson }},
+      loop: {{ _('At the end it slews back to the first object and starts again.')|tojson }},
+      bounce: {{ _('At the end it goes back through all objects to the first one and starts again.')|tojson }},
+      stop: {{ _('At the end the simulator stops.')|tojson }}
+    },
+    helpDrift: {{ _('The earth turns: the telescope does not track, and the sky drifts through the view.')|tojson }},
+    at: {{ _('at {name}')|tojson }},
+    to: {{ _('to {name}')|tojson }},
+    listTour: {{ _('Observing list, {n} objects. Run loads it on the PiFinder.')|tojson }},
+    listTourOne: {{ _('Observing list, 1 object. Run loads it on the PiFinder.')|tojson }},
+    tooFast: {{ _('Faster than the blur limit: solves fail while the telescope moves.')|tojson }},
+    tooShort: {{ _('The total duration must be longer than the stops.')|tojson }},
+    needTwo: {{ _('A trajectory needs 2 points or more.')|tojson }},
+    savedOk: {{ _('Tour saved')|tojson }},
+    badCoord: {{ _('Bad RA or Dec')|tojson }},
+    deleteAsk: {{ _('Delete the tour?')|tojson }}
+  };
+</script>
+<script src="/js/skysim.js"></script>
+{% endblock %}

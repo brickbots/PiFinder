@@ -50,22 +50,24 @@ def test_svinfo_field_alignment(parser):
 
 
 @pytest.mark.unit
-def test_svinfo_only_code_locked_counted_as_seen(parser):
-    # Idle channels (e.g. SBAS) and cold-start acquisition candidates
-    # (quality < 4 with an estimated cno) must not inflate the seen count.
+def test_svinfo_seen_needs_acquired_signal(parser):
+    # Search candidates (quality 1, estimated cno) and idle channels must
+    # not inflate the seen count, but satellites being acquired (quality
+    # 2-3) must count so the display climbs instead of flapping to zero
+    # during marginal re-acquisition.
     payload = make_svinfo_payload(
         [
-            (0, 14, 0x0D, 4, 26, 30, 90),
-            (7, 25, 0x00, 2, 9, 0, 0),
-            (11, 120, 0x10, 1, 0, 0, 0),
-            (5, 193, 0x10, 1, 0, 0, 0),
+            (0, 14, 0x0D, 4, 26, 30, 90),  # code locked, used
+            (7, 25, 0x00, 2, 9, 0, 0),  # signal acquired: seen
+            (3, 30, 0x00, 1, 12, 0, 0),  # search candidate: not seen
+            (11, 120, 0x10, 1, 0, 0, 0),  # idle SBAS channel: not seen
         ]
     )
     result = parser._parse_nav_svinfo(payload)
 
-    assert result["nSat"] == 1
+    assert result["nSat"] == 2
     assert result["uSat"] == 1
-    assert result["satellites"][0]["id"] == 14
+    assert [s["id"] for s in result["satellites"]] == [14, 25]
 
 
 @pytest.mark.unit
@@ -105,7 +107,7 @@ def test_nav_sat_used_from_svused_bit(parser):
         [
             (0, 17, 27, 45, 180, 0x0C),  # quality 4, used
             (0, 13, 15, -5, 300, 0x04),  # quality 4, tracked but not used
-            (0, 25, 9, 0, 0, 0x02),  # acquisition candidate: not seen
+            (0, 25, 9, 0, 0, 0x01),  # search candidate: not seen
             (6, 3, 0, 0, 0, 0x01),  # searching, no signal: not seen
         ]
     )
@@ -190,3 +192,43 @@ def test_decodable_frame_still_yields_its_message(registered_parser):
     registered_parser.reader = FakeReader(make_frame(0x01, 0x61, b"\x00" * 4))
 
     assert [msg["class"] for msg in drain(registered_parser)] == ["NAV-EOE"]
+
+
+def make_nav_pvt_payload(t_acc_ns, nano_ns, lon_e7, lat_e7):
+    """Build a 92-byte UBX-NAV-PVT payload with the u-blox field offsets."""
+    payload = bytearray(92)
+    struct.pack_into("<IHBBBBBB", payload, 0, 1000, 2026, 12, 9, 21, 30, 45, 0x07)
+    struct.pack_into("<Ii", payload, 12, t_acc_ns, nano_ns)
+    struct.pack_into("<BBBB", payload, 20, 3, 0x01, 0, 11)
+    struct.pack_into("<iiiiII", payload, 24, lon_e7, lat_e7, 120500, 75250, 3500, 5200)
+    struct.pack_into("<H", payload, 76, 145)
+    return bytes(payload)
+
+
+@pytest.mark.unit
+def test_nav_pvt_field_offsets(parser):
+    # tAcc (U4) is at offset 12 and nano (I4) at 16. Before the fix the
+    # parser read both from offset 24, which holds the longitude.
+    payload = make_nav_pvt_payload(
+        t_acc_ns=25, nano_ns=-123456, lon_e7=43512345, lat_e7=508765432
+    )
+    result = parser._parse_nav_pvt(payload)
+
+    assert result["class"] == "NAV-PVT"
+    assert (result["UTCyear"], result["UTCmonth"], result["UTCday"]) == (2026, 12, 9)
+    assert (result["UTChour"], result["UTCminute"], result["UTCseconds"]) == (
+        21,
+        30,
+        45,
+    )
+    assert result["tAcc"] == pytest.approx(25e-9)
+    assert result["UTCnano"] == pytest.approx(-123456e-9)
+    assert result["mode"] == 3
+    assert result["numSV"] == 11
+    assert result["lon"] == pytest.approx(4.3512345)
+    assert result["lat"] == pytest.approx(50.8765432)
+    assert result["altHAE"] == pytest.approx(120.5)
+    assert result["hMSL"] == pytest.approx(75.25)
+    assert result["hAcc"] == pytest.approx(3.5)
+    assert result["vAcc"] == pytest.approx(5.2)
+    assert result["pDOP"] == pytest.approx(1.45)

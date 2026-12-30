@@ -9,6 +9,8 @@ calibration.
 """
 
 import numpy as np
+
+from PiFinder.clock import unix_time_not_for_timers
 from collections import deque
 from typing import Tuple, Dict, Any
 import time
@@ -62,7 +64,7 @@ class NoiseFloorEstimator:
 
         # Zero-second sampling config
         self.enable_zero_sec = enable_zero_sec_sampling
-        self.last_zero_sec_time = 0.0
+        self.last_zero_sec_time = float("-inf")
         self.zero_sec_interval = zero_sec_interval
 
         # Statistics
@@ -167,7 +169,7 @@ class NoiseFloorEstimator:
             logger.debug("Requesting zero-second calibration sample")
 
         if not is_valid:
-            logger.warning(
+            logger.debug(
                 f"Noise floor estimate may be invalid: {reason} "
                 f"(floor={noise_floor:.1f}, median={np.median(image):.1f})"
             )
@@ -196,7 +198,7 @@ class NoiseFloorEstimator:
 
         Returns True if it's been longer than zero_sec_interval since the last sample.
         """
-        now = time.time()
+        now = time.monotonic()
         if now - self.last_zero_sec_time > self.zero_sec_interval:
             self.last_zero_sec_time = now
             return True
@@ -223,11 +225,11 @@ class NoiseFloorEstimator:
             {
                 "bias": measured_bias,
                 "read_noise": measured_std,
-                "timestamp": time.time(),
+                "timestamp": unix_time_not_for_timers(),
             }
         )
 
-        logger.info(
+        logger.debug(
             f"Zero-sec sample: bias={measured_bias:.1f} ADU, "
             f"read_noise={measured_std:.2f} ADU"
         )
@@ -256,7 +258,7 @@ class NoiseFloorEstimator:
             )
             self.calibration_loaded = True
 
-            logger.info(
+            logger.debug(
                 f"Updated camera profile: "
                 f"bias {old_bias:.1f} → {self.profile.bias_offset:.1f}, "
                 f"read_noise {old_noise:.2f} → {self.profile.read_noise_adu:.2f}"
@@ -411,7 +413,7 @@ class NoiseFloorEstimator:
                 "read_noise": read_noise,
                 "dark_current_rate": dark_current_rate,
                 "camera_type": self.camera_type,
-                "timestamp": time.time(),
+                "timestamp": unix_time_not_for_timers(),
             }
 
             # Save to ~/PiFinder_data/sqm_calibration_{camera_type}.json
@@ -446,5 +448,5 @@ class NoiseFloorEstimator:
         self.dark_pixel_history.clear()
         self.zero_sec_history.clear()
         self.n_estimates = 0
-        self.last_zero_sec_time = 0.0
+        self.last_zero_sec_time = float("-inf")
         logger.info("Noise floor estimator reset")

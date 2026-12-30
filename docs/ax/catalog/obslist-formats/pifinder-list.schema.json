@@ -23,6 +23,10 @@
     "objects": {
       "type": "array",
       "items": { "$ref": "#/$defs/entry" }
+    },
+    "sky_sim": {
+      "type": "object",
+      "description": "PiFinder extension: the settings of the PiFinder sky simulator. Other readers ignore it."
     }
   },
   "$defs": {

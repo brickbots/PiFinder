@@ -6,7 +6,7 @@ Integrator process.
 Owns the long-lived :class:`PointingEstimate`. Applies per-attempt
 :class:`SolveResult` messages from ``solver_queue`` onto the long-lived
 estimate, advances the ``estimate`` cells via IMU dead-reckoning between
-solves, and publishes the result to ``shared_state``.
+solves (via the movement of the mount while a motor turns the telescope), and publishes the result to ``shared_state``.
 
 Responsibility split:
 
@@ -39,14 +39,17 @@ import copy
 import logging
 import queue
 import time
-from typing import Optional
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Optional
 
 import numpy as np
 import quaternion  # numpy-quaternion
 
 import PiFinder.calc_utils as calc_utils
+import PiFinder.i18n  # noqa: F401
 from PiFinder import config
 from PiFinder import state_utils
+from PiFinder import utils
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.optics import (
     OpticalTrain,
@@ -55,8 +58,12 @@ from PiFinder.optics import (
     lens_is_stated,
     resolve_camera_profile,
 )
+from PiFinder.pointing_model.gravity_reference import GravityReference
+from PiFinder.pointing_model.imu_camera_angle import ImuCameraAngle
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
+from PiFinder.pointing_model.mount_dead_reckoning import MountDeadReckoning, Site
 import PiFinder.pointing_model.quaternion_transforms as qt
+from PiFinder.sky_sim import SKY_SIM_COMMANDS, SkySimSettings, SkySimulator
 from PiFinder.telemetry import TelemetryManager
 from PiFinder.types.positioning import (
     FailedSolve,
@@ -69,6 +76,13 @@ from PiFinder.types.positioning import (
     SuccessfulSolve,
 )
 
+# Mypy i8n fix
+if TYPE_CHECKING:
+
+    def _(a) -> Any:
+        return a
+
+
 logger = logging.getLogger("IMU.Integrator")
 
 # Use IMU tracking if the angle moved is above this deadband.
@@ -78,6 +92,12 @@ IMU_MOVED_ANG_THRESHOLD = np.deg2rad(0.06)
 # writes it. A single rogue fit should not be able to state a lens, and three
 # frames is a couple of seconds -- cheap insurance for a once-per-device write.
 LENS_IDENTIFY_CONSECUTIVE = 3
+
+# Seconds between two looks at the mount status.
+MOUNT_POLL_S = 0.2
+
+# The learned IMU to camera rotation, in the data directory.
+IMU_ANGLE_FILE = "imu_camera_angle.json"
 
 
 class LensSelfHeal:
@@ -193,10 +213,6 @@ class LensSelfHeal:
 
     def _write(self, lens_key: str, fitted_fov: float, profile) -> None:
         derived = OpticalTrain(profile, get_lens(lens_key), lens_stated=True)
-        # Reload first so this process's view of the config (loaded at
-        # start-up) includes what the menu has changed since. The write
-        # itself only touches camera_lens.
-        self._cfg.load_config()
         self._cfg.set_option("camera_lens", lens_key)
         self._shared_state.set_camera_lens(lens_key)
         logger.info(
@@ -223,7 +239,11 @@ def integrator(
     is_debug=False,
     command_queue=None,
     camera_command_queue=None,
+    sky_sim: Optional[str] = None,
 ):
+    """``sky_sim``: a sky simulator settings file, a scenario name or
+    "default". The solves then come from the simulator (PiFinder.sky_sim),
+    not from the solver."""
     MultiprocLogging.configurer(log_queue)
     if is_debug:
         logger.setLevel(logging.DEBUG)
@@ -237,12 +257,28 @@ def integrator(
         # Single IMU dead-reckoner handling both axes. Seeded with the
         # (camera, aligned) pair at each successful plate-solve.
         idr = ImuDeadReckoning(screen_direction)
+        # Learns the real IMU to camera rotation of this device.
+        imu_angle = ImuCameraAngle(
+            idr.q_imu2cam,
+            key=str(screen_direction),
+            path=utils.data_dir / IMU_ANGLE_FILE,
+        )
+        imu_angle_warning = ImuAngleWarning(console_queue)
+        # Finds a solve with a wrong tilt of the IMU.
+        gravity = GravityReference()
+
+        # The position while the mount turns: the IMU loses a steady turn.
+        mount = MountDeadReckoning()
+        mount_next_poll = 0.0
+        mount_was_used = False
 
         # Long-lived estimate. `solve` cells == anchor; `estimate` cells
         # are what consumers read. Empty until the first successful solve.
         estimate = PointingEstimate()
         # Epoch of the last estimate we published; gate re-publishing on it.
-        last_published_time = time.time()
+        # Compared with != rather than > so a backward wall-clock step cannot
+        # freeze pointing updates.
+        last_published_time: Optional[float] = None
 
         was_replaying = False
         telemetry = TelemetryManager(
@@ -251,10 +287,33 @@ def integrator(
 
         lens_self_heal = LensSelfHeal(cfg, shared_state)
 
+        simulator = None
+        if sky_sim is not None:
+            simulator = SkySimulator(
+                SkySimSettings.load(sky_sim),
+                shared_state.datetime,
+                location=shared_state.location,
+                name=Path(sky_sim).stem,
+            )
+            shared_state.set_sky_sim(simulator.status())
+            logger.info("Solves come from the sky simulator (%s)", sky_sim)
+
         while True:
             state_utils.sleep_for_framerate(shared_state)
 
-            telemetry.poll_commands(command_queue)
+            command = _next_command(command_queue)
+            if command is not None and command[0] in SKY_SIM_COMMANDS:
+                was_simulating = simulator is not None
+                simulator = _sky_sim_command(
+                    command, simulator, shared_state, console_queue
+                )
+                if was_simulating and simulator is None:
+                    # Back to the camera: forget the simulated sky.
+                    estimate = PointingEstimate()
+                    idr.reset()
+                    last_published_time = None
+            elif command is not None:
+                telemetry.handle_command(*command)
 
             pointing_updated = False
 
@@ -266,9 +325,8 @@ def integrator(
             if telemetry.replaying:
                 if not was_replaying:
                     was_replaying = True
-                    # Recorded epochs are in the past; rewind the publish
-                    # gate so replayed estimates pass the newer-than check.
-                    last_published_time = 0.0
+                    # Clear the publish gate so replayed estimates pass cleanly.
+                    last_published_time = None
                 # The solver keeps running during replay; discard its output.
                 _drain_queue(solver_queue)
                 message = telemetry.next_replay_message()
@@ -276,13 +334,39 @@ def integrator(
                     solve_result = message
                 elif isinstance(message, ImuSample):
                     replay_imu = message
+            elif simulator is not None:
+                # The solver keeps running; the simulator replaces its output.
+                _drain_queue(solver_queue)
+                message = simulator.next_message()
+                if isinstance(message, (SuccessfulSolve, FailedSolve)):
+                    solve_result = message
+                    # The web page shows where the simulated telescope is.
+                    shared_state.set_sky_sim(simulator.status())
+                    if simulator.settings.at_end == "stop" and simulator.done():
+                        simulator = _sky_sim_command(
+                            ("sky_sim_stop", None),
+                            simulator,
+                            shared_state,
+                            console_queue,
+                        )
+                        estimate = PointingEstimate()
+                        idr.reset()
+                        last_published_time = None
+                        solve_result = None
+                if simulator is not None and simulator.poll_target():
+                    # The PiFinder selects the next object at once.
+                    shared_state.set_sky_sim(simulator.status())
+                if simulator is not None and _advance_with_sim_imu(
+                    estimate, simulator.imu_pointing()
+                ):
+                    pointing_updated = True
             else:
                 if was_replaying:
                     # Replay ended — reset to a clean unanchored state.
                     was_replaying = False
                     estimate = PointingEstimate()
                     idr.reset()
-                    last_published_time = time.time()
+                    last_published_time = None
                     logger.info("Replay ended, integrator state reset")
                 try:
                     solve_result = solver_queue.get(block=False)
@@ -297,9 +381,23 @@ def integrator(
                 # measures the optics of whatever device recorded it, and
                 # writing that to this device's config would state a lens
                 # nobody here is looking through.
-                if not telemetry.replaying:
+                # Nor with the sky simulator: its solves have no optics.
+                if not telemetry.replaying and simulator is None:
                     lens_self_heal.observe(solve_result)
+                _update_imu_rotation(
+                    idr,
+                    imu_angle,
+                    gravity,
+                    solve_result,
+                    live=not telemetry.replaying and simulator is None,
+                )
+                imu_angle_warning.check(imu_angle)
                 estimate = _apply_successful_solve(estimate, solve_result, idr)
+                mount.anchor(
+                    solve_result.camera.as_radecroll(),
+                    solve_result.aligned.as_radecroll(),
+                    solve_result.last_solve_success,
+                )
                 pointing_updated = True
             elif isinstance(solve_result, FailedSolve):
                 telemetry.record_solve(
@@ -324,18 +422,40 @@ def integrator(
                 telemetry.record_imu(imu)
 
             # 2b. Record the camera-side radiometer sample (exposure, sky
-            #     background, MAD, quadrant gradient). record_radio dedupes
-            #     on frame sequence, rate-limits to ~1 Hz, and is a no-op
+            #     background, MAD, quadrant gradient). record_radio reads the
+            #     sample itself, at most about once per second, and is a no-op
             #     while replaying or when recording is off.
             try:
-                telemetry.record_radio(shared_state.sqm_radiometer_sample())
+                telemetry.record_radio()
             except (BrokenPipeError, ConnectionResetError, AttributeError):
                 pass
+
+            # 2c. The mount. A replay and the sky simulator do not come from
+            #     this telescope.
+            now = time.monotonic()
+            if telemetry.replaying or simulator is not None:
+                mount.reset()
+                mount_was_used = False
+            elif now >= mount_next_poll:
+                mount_next_poll = now + MOUNT_POLL_S
+                new_position = _read_mount(mount, shared_state, now)
+                if new_position and not mount.in_use(now):
+                    _rest_mount(mount, estimate)
+
+            # While the mount turns, its movement advances the estimate.
+            if mount.in_use(now):
+                mount_was_used = True
+                if not pointing_updated:
+                    pointing_updated = _advance_with_mount(estimate, mount)
+            elif mount_was_used and imu:
+                mount_was_used = False
+                _restart_imu(estimate, idr, imu)
 
             # If we have an anchor and didn't just do a fresh plate-solve,
             # try to advance the estimate via IMU dead-reckoning.
             if (
                 imu
+                and not mount_was_used
                 and not pointing_updated
                 and idr.is_initialized()
                 and estimate.imu_anchor is not None
@@ -343,11 +463,11 @@ def integrator(
                 if _advance_with_imu(estimate, idr, imu):
                     pointing_updated = True
 
-            # 3. Publish if we updated something newer than what we last sent.
+            # 3. Publish if we updated something different from what we last sent.
             if (
                 pointing_updated
                 and estimate.estimate_time is not None
-                and estimate.estimate_time > last_published_time
+                and estimate.estimate_time != last_published_time
                 and estimate.pointing.aligned.estimate is not None
             ):
                 aligned = estimate.pointing.aligned.estimate
@@ -364,11 +484,68 @@ def integrator(
 
             telemetry.flush()
 
-    except EOFError:
-        logger.error("Main no longer running for integrator")
+    except Exception as e:
+        if not state_utils.is_dead_manager_error(e):
+            raise
+        logger.error("Shared-state manager gone; stopping integrator: %s", e)
     finally:
         if telemetry is not None:
             telemetry.stop()
+
+
+def _update_imu_rotation(
+    idr: ImuDeadReckoning,
+    imu_angle: ImuCameraAngle,
+    gravity: GravityReference,
+    result: SuccessfulSolve,
+    live: bool,
+) -> None:
+    """Learn from a solve and give the dead-reckoner the IMU to camera
+    rotation and the tilt correction to use from this solve on.
+
+    Call it before :func:`_apply_successful_solve`: that seeds the
+    dead-reckoner with the rotation, so a new rotation gives no jump of the
+    position. A replay and the sky simulator (``live`` is False) do not come
+    from this device: no learning, and the fixed rotation."""
+    if not live:
+        gravity.reset()
+        idr.q_imu2cam = imu_angle.fixed
+        idr.tilt = np.zeros(3)
+        return
+    sample = (
+        result.camera.as_radecroll(),
+        result.imu_anchor,
+        result.last_solve_success,
+    )
+    imu_angle.observe(*sample)
+    idr.q_imu2cam = imu_angle.rotation()
+    idr.tilt = gravity.tilt(*sample, idr.q_imu2cam)
+
+
+class ImuAngleWarning:
+    """Shows one message for each start of PiFinder when the IMU to camera
+    angle is too far from the angle of the PiFinder Type setting."""
+
+    def __init__(self, console_queue) -> None:
+        self.console_queue = console_queue
+        self.shown = False
+
+    def check(self, imu_angle: ImuCameraAngle) -> None:
+        if self.shown:
+            return
+        error = imu_angle.large_error_deg()
+        if error is None:
+            return
+        self.shown = True
+        logger.warning("The IMU to camera angle is %.0f° off", error)
+        self.console_queue.put(
+            [
+                "SETUP",
+                _("Camera angle {error}° off\nCheck PiFinder Type").format(
+                    error=round(error)
+                ),
+            ]
+        )
 
 
 def _apply_successful_solve(
@@ -483,6 +660,75 @@ def _advance_with_imu(
     return True
 
 
+def _read_mount(mount: MountDeadReckoning, shared_state, now: float) -> bool:
+    """Give the last mount status to the mount dead-reckoner. True for a new
+    position. An alt-az mount needs the location."""
+    status = shared_state.mount_status()
+    utc = shared_state.datetime() if status is not None else None
+    if utc is None:
+        mount.reset()
+        return False
+    site = Site(utc)
+    if status.altaz:
+        location = shared_state.location()
+        if location is None or not location.lock:
+            mount.reset()
+            return False
+        site = Site(utc, location.lat, location.lon)
+    return mount.report(status, site, now)
+
+
+def _rest_mount(mount: MountDeadReckoning, estimate: PointingEstimate) -> None:
+    """The next goto starts from the estimate now."""
+    camera = estimate.pointing.camera.estimate
+    aligned = estimate.pointing.aligned.estimate
+    if camera is not None and aligned is not None:
+        mount.rest(camera.as_radecroll(), aligned.as_radecroll())
+
+
+def _advance_with_mount(estimate: PointingEstimate, mount: MountDeadReckoning) -> bool:
+    """Advance the ``estimate`` cells with the movement of the mount. True for
+    a mount position that is newer than the estimate."""
+    predicted, moment = mount.predict(), mount.time
+    if predicted is None or moment is None:
+        return False
+    if estimate.estimate_time is not None and moment <= estimate.estimate_time:
+        return False
+    camera, aligned = predicted
+    estimate.pointing.camera.estimate = Pointing.from_radecroll(camera)
+    estimate.pointing.aligned.estimate = Pointing.from_radecroll(aligned)
+    estimate.estimate_time = moment
+    estimate.solve_source = SolveSource.MOUNT
+    return True
+
+
+def _restart_imu(
+    estimate: PointingEstimate, idr: ImuDeadReckoning, imu: ImuSample
+) -> None:
+    """Start the IMU again from the estimate now, after the mount turned."""
+    camera = estimate.pointing.camera.estimate
+    aligned = estimate.pointing.aligned.estimate
+    if camera is None or aligned is None:
+        return
+    estimate.imu_anchor = imu.quat
+    idr.solve(camera.as_radecroll(), aligned.as_radecroll(), imu.quat)
+
+
+def _advance_with_sim_imu(
+    estimate: PointingEstimate, pointing: Optional[Pointing]
+) -> bool:
+    """Advance the ``estimate`` cells to the pointing of the simulated IMU
+    of the sky simulator, as _advance_with_imu does with a real IMU. Only
+    after a solve: an IMU knows a move, not where the telescope points."""
+    if pointing is None or estimate.pointing.aligned.solve is None:
+        return False
+    estimate.pointing.aligned.estimate = pointing
+    estimate.pointing.camera.estimate = pointing
+    estimate.estimate_time = time.monotonic()
+    estimate.solve_source = SolveSource.IMU
+    return True
+
+
 def _get_constellation(ra_deg, dec_deg) -> str:
     if ra_deg is None or dec_deg is None:
         return ""
@@ -494,6 +740,56 @@ def _get_alt_az(ra_deg, dec_deg, location, dt) -> tuple[float | None, float | No
         return None, None
     calc_utils.sf_utils.set_location(location.lat, location.lon, location.altitude)
     return calc_utils.sf_utils.radec_to_altaz(ra_deg, dec_deg, dt)
+
+
+def _next_command(command_queue) -> Optional[tuple]:
+    """The next (name, argument) command, or None. Other items are lost."""
+    if command_queue is None:
+        return None
+    try:
+        command = command_queue.get(block=False)
+    except queue.Empty:
+        return None
+    if isinstance(command, tuple) and len(command) == 2:
+        return command
+    return None
+
+
+def _sky_sim_command(
+    command: tuple, simulator: Optional[SkySimulator], shared_state, console_queue
+) -> Optional[SkySimulator]:
+    """Start or stop the sky simulator from the web page. Return the
+    simulator that runs after the command, or None.
+
+    "sky_sim_start" takes {"name": scenario} or {"name": label, "settings":
+    {...}}. A new simulator replaces the one that runs."""
+    name, arg = command
+    if simulator is not None:
+        simulator.stop()
+        simulator = None
+    if name == "sky_sim_stop":
+        shared_state.set_sky_sim(None)
+        console_queue.put(["SIM", _("Sky sim off")])
+        logger.info("Sky simulator stopped, solves come from the camera")
+        return None
+    try:
+        label = str(arg.get("name", "custom"))
+        if "settings" in arg:
+            settings = SkySimSettings.from_dict(arg["settings"])
+        else:
+            settings = SkySimSettings.load(label)
+    except (AttributeError, OSError, TypeError, ValueError) as e:
+        logger.error("Sky simulator not started: %s", e)
+        shared_state.set_sky_sim(None)
+        console_queue.put(["WARNING", _("Sky sim error")])
+        return None
+    simulator = SkySimulator(
+        settings, shared_state.datetime, location=shared_state.location, name=label
+    )
+    shared_state.set_sky_sim(simulator.status())
+    console_queue.put(["SIM", _("Sky sim on")])
+    logger.info("Solves come from the sky simulator (%s)", label)
+    return simulator
 
 
 def _drain_queue(q):

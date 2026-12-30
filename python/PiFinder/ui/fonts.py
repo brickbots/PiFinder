@@ -2,6 +2,8 @@
 # used in the UI
 
 from pathlib import Path
+from typing import Dict, Optional, Tuple
+
 from PIL import ImageFont
 from PiFinder import config, utils
 
@@ -49,12 +51,13 @@ class Fonts:
         large_size=15,
         huge_size=35,
         screen_width=128,
+        lang: Optional[str] = None,
     ):
         font_path = str(Path(utils.pifinder_dir, "fonts"))
 
         # Check for chinese language specifically
-        cfg = config.Config()
-        lang = cfg.get_option("language", "en")
+        if lang is None:
+            lang = config.Config().get_option("language", "en")
         if lang == "zh":
             # Use Chinese font for Chinese language
             chinesettf = str(
@@ -68,6 +71,12 @@ class Fonts:
             boldttf = str(Path(font_path, "RobotoMonoNerdFontMono-Bold.ttf"))
             regularttf = str(Path(font_path, "RobotoMonoNerdFontMono-Regular.ttf"))
             use_layout_engine = True
+
+        self._bold_ttf = boldttf
+        self._regular_ttf = regularttf
+        self._use_layout_engine = use_layout_engine
+        self._screen_width = screen_width
+        self._sized: Dict[Tuple[int, bool], Font] = {}
 
         self.base = Font(
             boldttf, base_size, screen_width, use_layout_engine=use_layout_engine
@@ -91,3 +100,17 @@ class Fonts:
             screen_width,
             use_layout_engine=use_layout_engine,
         )  # 15
+
+    def sized(self, size: int, bold: bool = False) -> Font:
+        """A font of this set at a size that has no attribute of its own,
+        for example a display knob that only one screen reads. Each size is
+        loaded once."""
+        key = (size, bold)
+        if key not in self._sized:
+            self._sized[key] = Font(
+                self._bold_ttf if bold else self._regular_ttf,
+                size,
+                self._screen_width,
+                use_layout_engine=self._use_layout_engine,
+            )
+        return self._sized[key]

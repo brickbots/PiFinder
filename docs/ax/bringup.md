@@ -42,8 +42,8 @@ A run assumes a rev4 board. `--revision rev3` selects both the right set of
 switches and the right panel for a v3 board. Bloom and Heart builds mount
 the screen upside down relative to the others, so they want `--rotate 2`.
 
-The panel is never derived from a hardware probe. `main.py` and `splash.py`
-pick theirs from `hardware_detect`, which probes for the BQ25895 — charger
+The panel is never derived from a hardware probe. The main process
+(`select_hardware` in `PiFinder/app/hardware.py`) and `splash.py` pick theirs from `hardware_detect`, which probes for the BQ25895 — charger
 present means rev4, so use the 176×176 SSD1333. That rule is exactly wrong
 for a board under bring-up, where a dead or unsoldered charger would make a
 perfectly good screen look dead too.
