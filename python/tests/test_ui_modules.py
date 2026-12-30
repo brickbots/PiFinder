@@ -162,6 +162,13 @@ _COVERAGE_SKIP: dict[str, str] = {
         "notes-payload item_definition; not reachable from the menu tree "
         "and needs live update-channel state to construct."
     ),
+    "UIValueScreen": (
+        "Base class without an update(). Its subclass UIWiFiConnect is "
+        "in the menu tree."
+    ),
+    "UIWebLogin": (
+        "Opened with RIGHT on UIWiFiConnect; not a menu entry. See test_web_login.py."
+    ),
     "ListWrap": "The base class of the menus and the object page, not a screen.",
 }
 
@@ -2156,13 +2163,16 @@ class _PolarRig:
             parked=parked,
             pier_side=pier_side,
         )
-        solve_time = now + 0.1 if fresh else now - 10
+        solve_time = now if fresh else now - 10
         UIModule.snapshot = StateSnapshot(
             {
                 "mount_status": status,
                 "solution": _CameraSolve(ra, dec, 10.0, solve_time),
                 "location": self.location,
-                "datetime": (POLAR_DT + datetime.timedelta(seconds=later), now),
+                "datetime": (
+                    POLAR_DT + datetime.timedelta(seconds=later),
+                    time.monotonic(),
+                ),
             }
         )
         self.module.update()

@@ -13,7 +13,7 @@ The canonical "where are we pointing?" record. Owned by the integrator and publi
 _Avoid_: solved dict, pointing dict, solution record.
 
 **`solve_source`** / **`SolveSource`**:
-Tag on the record recording who produced the current pointing. New `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU`. Enum inherits `str` so legacy string equality still works.
+Tag on the record recording who produced the current pointing. New `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU`, `MOUNT` (the estimate moved along with the mount). Enum inherits `str` so legacy string equality still works.
 _Avoid_: origin, source.
 
 **`solve_state`**:
@@ -35,8 +35,11 @@ The pointing at the camera's optical centre. The IMU dead-reckoning anchor is `p
 _Avoid_: camera_center (legacy field name), optical axis pointing, image center.
 
 **IMU to camera rotation** (`q_imu2cam`):
-The rotation that turns an IMU sample into a camera direction. The fixed rotation comes from `screen_direction`. `ImuCameraAngle` learns the correction for this device from plate solves before and after a push of the telescope, and the integrator uses it only when it predicted the last pushes better ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
+The rotation that turns an IMU sample into a camera direction. The fixed rotation comes from `screen_direction`. `ImuCameraAngle` learns the correction for this device from plate solves before and after a push of the telescope, and the integrator uses it only when it predicted the last pushes better. The setting is the truth: above 10° there is no correction, only the message **Camera angle … off, Check PiFinder Type** ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
 _Avoid_: IMU alignment (alignment is the camera to the eyepiece).
+
+**Tilt correction** (`tilt`):
+The turn that `GravityReference` gives to `ImuDeadReckoning` when the direction "up" of the last solve disagrees with the solves at other places. It grows with the size of the push ([ADR 0063](../../adr/0063-learn-the-imu-to-camera-rotation.md)).
 
 **Aligned axis** (`aligned`):
 The pointing at the calibrated eyepiece centre — i.e. RA/Dec at the **target pixel** (see below). What every downstream consumer ultimately reads.
@@ -205,6 +208,10 @@ _Avoid_: last_image_solve (legacy name), last_solve (this is the *state* name on
 **Dead reckoning** (`ImuDeadReckoning`):
 A **single** instance handles both axes. `solve(camera, aligned, q_x2imu)` captures, at each successful plate-solve, both the drifting reference frame `q_eq2x` (from the camera pointing + IMU sample) and the static `q_cam2aligned` rotation (from the camera↔aligned pair). `predict(q_x2imu)` then dead-reckons the camera pointing forward from the latest IMU sample and composes it with `q_cam2aligned`, returning **both** `(camera, aligned)` as `RaDecRoll`. A math primitive — `RaDecRoll` in, `RaDecRoll` out; it never imports `PointingEstimate`. Lives in `PiFinder/pointing_model/imu_dead_reckoning.py`.
 _Avoid_: IMU tracking, prediction, two IDR instances (the old `idr_camera` / `idr_aligned` split was collapsed into one dual-axis instance).
+
+**Mount dead reckoning** (`MountDeadReckoning`):
+The position while a motor turns the telescope: the last estimate plus the movement that the mount reports, as a turn around the axes of the mount. It is in use while the mount turns and for 5 s after the stop. The IMU then starts again from the estimate at that moment. Lives in `PiFinder/pointing_model/mount_dead_reckoning.py`. See [ADR 0068](../../adr/0068-mount-position-during-a-goto.md).
+_Avoid_: mount position (that is the absolute position that the mount reports), mount tracking.
 
 **`q_cam2aligned`**:
 The static rotation from the camera optical axis to the aligned (eyepiece) axis, captured by `ImuDeadReckoning.solve()` from the (camera, aligned) pair on each successful plate-solve and reapplied in `predict()`. Identity when no alignment offset is calibrated (target pixel at image centre). Replaced — not accumulated — on every solve.

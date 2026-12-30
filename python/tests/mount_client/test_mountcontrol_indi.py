@@ -51,6 +51,8 @@ from PiFinder.mount_client.target_follow import (
     wrap_degrees,
 )
 from PiFinder.sky_sim import SkySimSettings, SkySimulator
+from PiFinder.pointing_model.mount_dead_reckoning import MountDeadReckoning, Site
+from PiFinder.types.coordinates import RaDecRoll
 from PiFinder.types.positioning import (
     PointingAxis,
     PointingEstimate,
@@ -693,6 +695,53 @@ def _goto_altaz(mount: MountControlIndi, az: float, alt: float) -> None:
     mount.target_reached = False
     assert mount.move_mount_to_target(*frame.to_radec(az, alt))
     assert _wait(lambda: mount.target_reached, 60)
+
+
+def test_the_mount_status_gives_the_position_during_a_goto(skywatcher) -> None:
+    """The mount dead-reckoning follows a long goto of the real driver from the
+    first position to the last."""
+    mount, _fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    _goto_altaz(mount, 100.0, 30.0)
+    assert _wait(lambda: not mount.slew_active(), 10)
+    reckoning = MountDeadReckoning()
+
+    def read() -> bool:
+        status = mount.mount_status()
+        assert status.altaz
+        site = Site(_test_now(), TRUE_LOCATION.lat, TRUE_LOCATION.lon)
+        return reckoning.report(status, site, time.monotonic())
+
+    def axis() -> RaDecRoll:
+        ra, dec = calc_utils.jnow_to_j2000(
+            mount.current_ra, mount.current_dec, _test_now()
+        )
+        return RaDecRoll(ra, dec, 0.0, deg=True)
+
+    def off_deg() -> float:
+        predicted = reckoning.predict()
+        assert predicted is not None
+        ra, dec = predicted[1].get(deg=True)[:2]
+        here = axis().get(deg=True)
+        return angular_distance(ra, dec, here[0], here[1])
+
+    assert _wait(read, 5)
+    reckoning.rest(axis(), axis())
+    frame = mount._mount_frame()
+    assert frame is not None
+    mount.target_reached = False
+    assert mount.move_mount_to_target(*frame.to_radec(170.0, 60.0))
+    in_use = 0
+    deadline = time.monotonic() + 60
+    while not mount.target_reached and time.monotonic() < deadline:
+        if read() and reckoning.in_use(time.monotonic()):
+            in_use += 1
+        time.sleep(0.05)
+    assert mount.target_reached
+    assert in_use >= 3
+    assert _wait(lambda: not mount.slew_active(), 10)
+    _wait(read, 3)
+    assert off_deg() < 0.1
 
 
 def test_old_sync_points_of_the_skywatcher_driver_are_deleted(skywatcher) -> None:
