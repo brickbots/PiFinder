@@ -127,6 +127,12 @@ SLEW_START_GRACE_S = 3.0
 # A slew that ends further than this from its own target was interrupted
 # (a hand controller, a limit, or a driver that stops on a new location).
 GOTO_END_TOLERANCE_DEG = 1.0
+# Some drivers (LX200 Basic) report Busy until the mount is very near to the
+# target. A mount that stands still for this time, within
+# GOTO_END_TOLERANCE_DEG of its target, ended its slew. A smaller movement than
+# STILL_DEG is an encoder step, or the sky for a mount that does not track.
+STILL_END_S = 6.0
+STILL_DEG = 0.05
 # A slew with no end report counts as ended after this time.
 SLEW_TIMEOUT_S = 300.0
 # A direction part above this (about 22.5° off the axis) moves that axis.
@@ -480,6 +486,16 @@ class MountControlIndi(MountControlBase):
         self._slew_busy_seen = False
         self._slew_start = 0.0
         self._slew_target: Optional[Tuple[float, float]] = None
+        # The position and the time of the last movement in this slew.
+        self._slew_moved: Tuple[Optional[Tuple[float, float]], float] = (None, 0.0)
+        # The slew ended by standing still, and the driver still reports Busy.
+        # A sync does not end this state in the driver, only a new goto does.
+        self._stale_busy = False
+        # The driver aborts its old slew before this goto, and reports Idle.
+        self._abort_before_slew = False
+        # The position in a report that ends either that old slew or this goto.
+        # A Busy after it shows that it was the old slew.
+        self._possible_end: Optional[Tuple[float, float]] = None
         # The warning of a goto that ended without its target, from the
         # reader thread. The mount loop ends that goto (check_slew_end).
         self._slew_failed: Optional[str] = None
@@ -669,6 +685,7 @@ class MountControlIndi(MountControlBase):
             self.disconnect_mount()
         self.device = None
         self._slewing = False
+        self._stale_busy = False
         self._auto_reconnect = False
         self._last_error = ""
         if not new.enabled or new.model != old.model:
@@ -737,14 +754,24 @@ class MountControlIndi(MountControlBase):
             return
         if state == "Busy":
             self._slew_busy_seen = True
+            self._possible_end = None
+            moved_from = self._slew_moved[0]
+            if (
+                moved_from is None
+                or angular_distance(ra_deg, dec_deg, *moved_from) > STILL_DEG
+            ):
+                self._slew_moved = ((ra_deg, dec_deg), self.current_time)
             return
         if (
             state != "Alert"
-            and not self._slew_busy_seen
+            and (not self._slew_busy_seen or self._abort_before_slew)
             and time.monotonic() - self._slew_start < SLEW_START_GRACE_S
         ):
-            # Not this goto's end yet, for example the reply to a sync. An
+            # Not this goto's end yet, for example the reply to a sync, or
+            # the abort of an old slew that the driver did not end. An
             # Alert is the driver's refusal of the goto: it ends at once.
+            if self._abort_before_slew:
+                self._possible_end = (ra_deg, dec_deg)
             return
         if state == "Alert":
             # The driver gives the reason only as a message. ERROR, so that
@@ -758,6 +785,10 @@ class MountControlIndi(MountControlBase):
             reason = goto_refusal(messages)
             self._slew_failed = _(reason) if reason else _("Goto failed!")
             return
+        self._end_slew(ra_deg, dec_deg)
+
+    def _end_slew(self, ra_deg: float, dec_deg: float) -> None:
+        """The slew ended at this position: at its target, or interrupted."""
         if self._slew_target is not None:
             off = angular_distance(ra_deg, dec_deg, *self._slew_target)
             if off > GOTO_END_TOLERANCE_DEG:
@@ -1667,6 +1698,7 @@ class MountControlIndi(MountControlBase):
             logger.error("Failed to send park")
             return False
         self._slewing = False
+        self._stale_busy = False
         return True
 
     def unpark_mount(self) -> bool:
@@ -1793,6 +1825,7 @@ class MountControlIndi(MountControlBase):
         self.warn(_("Mount connection lost"))
         self.device = None
         self._slewing = False
+        self._stale_busy = False
         self._motion_started = None
         self._custom_tracking = False
         self._last_drift = None
@@ -1801,10 +1834,42 @@ class MountControlIndi(MountControlBase):
         self._auto_reconnect = True
         self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
 
+    def _check_silent_end(self) -> None:
+        if not self._slewing or self._slew_failed is not None:
+            return
+        possible_end = self._possible_end
+        if possible_end is not None:
+            if time.monotonic() - self._slew_start >= SLEW_START_GRACE_S:
+                self._possible_end = None
+                self._end_slew(*possible_end)
+            return
+        position, moved_at = self._slew_moved
+        if (
+            position is None
+            or self._slew_target is None
+            or time.monotonic() - moved_at < STILL_END_S
+        ):
+            return
+        off = angular_distance(*position, *self._slew_target)
+        if off > GOTO_END_TOLERANCE_DEG:
+            return
+        logger.warning(
+            "The mount stands still %.2f° from its target and reports Busy: "
+            "the slew ended",
+            off,
+        )
+        self._stale_busy = True
+        self._end_slew(*position)
+
     def check_slew_end(self) -> None:
         """End a goto that failed. The reader thread only stores the
         failure, and the goto stays active until this runs: the phase
-        changes in the thread of the mount loop only."""
+        changes in the thread of the mount loop only.
+
+        Also end a goto whose mount stands still near its target while the
+        driver reports Busy. This check needs the clock: a driver sends no
+        report while the position does not change."""
+        self._check_silent_end()
         warning, self._slew_failed = self._slew_failed, None
         if warning is None or not self._slewing:
             return
@@ -1863,6 +1928,10 @@ class MountControlIndi(MountControlBase):
             return False
         # The reader thread uses these values as soon as _slewing is True.
         self._slew_busy_seen = False
+        self._slew_moved = (None, 0.0)
+        self._abort_before_slew = self._stale_busy
+        self._possible_end = None
+        self._stale_busy = False
         self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
         self._slew_failed = None
@@ -2838,12 +2907,13 @@ class MountControlIndi(MountControlBase):
 
     def slew_active(self) -> bool:
         """True while a goto, a manual step, a continuous move or an RA
-        rotation runs, or the driver reports Busy."""
+        rotation runs, or the driver reports Busy. A Busy that stays after
+        the mount stands still at its target does not count."""
         if self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S:
             return True
         if self._motion_started is not None or self._rotation is not None:
             return True
-        if self.device is not None:
+        if self.device is not None and not self._stale_busy:
             prop = self.client.get_property(self.device, POSITION)
             if prop is not None and prop.state == "Busy":
                 return True

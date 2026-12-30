@@ -1531,8 +1531,8 @@ option that matches it.
 Connectivity
 ==============
 
-The PiFinder hosts its own WiFi network, ``PiFinderAP`` (no password), so your phone or
-tablet can join it anywhere.  It can also join your home network instead.  Switch between
+The PiFinder hosts its own WiFi network, so your phone or tablet can join it anywhere.
+**Start > Connect** shows a QR code to join it.  It can also join your home network instead.  Switch between
 the two modes from the :ref:`user_guide:settings menu`, and check the current mode and
 address on the :ref:`user_guide:status screen`.  From a connected device the PiFinder
 answers at ``http://pifinder.local``.  The :doc:`connectivity` page covers the web
@@ -1564,7 +1564,7 @@ The Status Screen is the central place to check the PiFinder's current state and
 Some of the key information shown:
 
 - The current solver state, as LAST SLV on the top line.  It shows the seconds since the
-  last plate solve, the solve type (i for IMU or C for camera), and, for a camera solve,
+  last plate solve, the solve type (I for IMU, M for the movement of the mount or C for camera), and, for a camera solve,
   the number of stars matched.
 - WiFi information a bit further down, including the current WiFi mode, network name, and
   IP address.

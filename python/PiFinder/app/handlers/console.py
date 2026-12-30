@@ -27,7 +27,7 @@ DEGRADED_MESSAGES = {
 }
 
 # Seconds on screen of a [kind, text] console message, by kind.
-STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5}
+STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5, "SETUP": 5.0}
 
 # Seconds on screen of a DEGRADED_OPS warning. The handler reads no other
 # console message as long, so the next warning or status message does not
@@ -43,8 +43,8 @@ def degraded_message(console_msg: str) -> str:
 
 def show_status_message(menu_manager: Any, console: Any, message: Any) -> None:
     """Show a [kind, text] message from a worker process on the screen,
-    and keep it in the console log. Kinds: "WARNING" (a fault) and
-    "MOUNT" (mount control progress)."""
+    and keep it in the console log. Kinds: "WARNING" (a fault),
+    "SETUP" (a setting to check) and "MOUNT" (mount control progress)."""
     kind, text = str(message[0]), str(message[1])
     # A line of the console log has no line break.
     console.write(f"{kind}: {text}".replace("\n", " "))

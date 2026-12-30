@@ -33,6 +33,9 @@ if TYPE_CHECKING:
 else:
     quaternion = lazy_module("quaternion")
 
+# The turn of the sky (radians for each second).
+SIDEREAL_RAD_S = 2.0 * np.pi / 86164.1
+
 
 def axis_angle2quat(axis, theta: float) -> quaternion.quaternion:
     """

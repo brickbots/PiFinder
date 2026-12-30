@@ -28,6 +28,10 @@ from PiFinder.types.coordinates import RaDecRoll
 import PiFinder.pointing_model.quaternion_transforms as qt
 
 
+# The size of the push at which 63 % of the tilt correction is in use.
+TILT_PUSH_RAD = math.radians(15.0)
+
+
 def _quat_has_nan(q: quaternion.quaternion) -> bool:
     """True if any component of ``q`` is NaN.
 
@@ -52,6 +56,10 @@ class ImuDeadReckoning:
         q_cam2aligned: static rotation from the camera axis to the
             aligned (eyepiece) axis. Initialised to NaN; (re)set by
             solve() and cleared by reset().
+        tilt: turn on the sky (rotation vector, EQ frame) that corrects the
+            tilt of the last solve, from GravityReference. It grows with the
+            size of the push, so the position does not jump when the
+            telescope starts to move.
 
     Math:
         solve:
@@ -61,7 +69,7 @@ class ImuDeadReckoning:
             q_cam2aligned  = q_eq2cam.conj() * q_eq2aligned
 
         predict:
-            q_eq2cam       = q_eq2x * q_x2imu * q_imu2cam
+            q_eq2cam       = part of tilt * q_eq2x * q_x2imu * q_imu2cam
             q_eq2aligned   = q_eq2cam * q_cam2aligned
     """
 
@@ -73,6 +81,8 @@ class ImuDeadReckoning:
         self.q_imu2cam = self._q_imu2cam(screen_direction)
         self.q_eq2x = quaternion.quaternion(np.nan)
         self.q_cam2aligned = quaternion.quaternion(np.nan)
+        self.tilt = np.zeros(3)
+        self._solved_axis = np.zeros(3)
 
     def solve(
         self,
@@ -93,6 +103,7 @@ class ImuDeadReckoning:
         q_eq2aligned = qt.radec2q_eq(aligned.ra, aligned.dec, aligned.roll)
         self.q_eq2x = (q_eq2cam * (q_x2imu * self.q_imu2cam).conj()).normalized()
         self.q_cam2aligned = (q_eq2cam.conj() * q_eq2aligned).normalized()
+        self._solved_axis = quaternion.as_rotation_matrix(q_eq2cam)[:, 2]
 
     def predict(
         self, q_x2imu: quaternion.quaternion
@@ -106,6 +117,11 @@ class ImuDeadReckoning:
         if not self.is_initialized():
             return None
         q_eq2cam = (self.q_eq2x * q_x2imu * self.q_imu2cam).normalized()
+        if np.any(self.tilt):
+            axis = quaternion.as_rotation_matrix(q_eq2cam)[:, 2]
+            moved = math.acos(max(-1.0, min(1.0, float(axis @ self._solved_axis))))
+            part = 1.0 - math.exp(-moved / TILT_PUSH_RAD)
+            q_eq2cam = quaternion.from_rotation_vector(part * self.tilt) * q_eq2cam
         q_eq2aligned = (q_eq2cam * self.q_cam2aligned).normalized()
         return (
             RaDecRoll.from_quaternion(q_eq2cam),
@@ -121,6 +137,7 @@ class ImuDeadReckoning:
     def reset(self) -> None:
         """Clear q_eq2x and q_cam2aligned so the next solve()
         re-establishes both."""
+        self.tilt = np.zeros(3)
         self.q_eq2x = quaternion.quaternion(np.nan)
         self.q_cam2aligned = quaternion.quaternion(np.nan)
 
