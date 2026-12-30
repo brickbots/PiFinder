@@ -150,6 +150,7 @@ datasheets/
 kicad/PiFinder/PiFinder-backups
 .obsidian
 *.ps?
+!/run-dev.ps1
 config.json
 astro_data/comets.txt
 
@@ -164,6 +165,8 @@ case/my_printer
 .direnv/
 **/.claude/*
 !**/.claude/skills/
+.agents/
+.codex/
 .serena/
 astro_data/comets.txt
 
@@ -171,3 +174,7 @@ astro_data/comets.txt
 test_ubx
 test_ubx/*
 python/telemetry_analysis/
+
+# nix build result symlinks
+result
+result-*

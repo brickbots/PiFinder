@@ -66,9 +66,15 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import List, Optional, Tuple, Union
+from typing import TYPE_CHECKING, List, Optional, Tuple, Union
 
-import quaternion
+from PiFinder.clock import optional_unix_time
+from PiFinder.lazy_import import lazy_module
+
+if TYPE_CHECKING:
+    import quaternion
+else:
+    quaternion = lazy_module("quaternion")
 
 from PiFinder.types.coordinates import RaDecRoll
 
@@ -119,6 +125,8 @@ class SolveSource(str, Enum):
     CAMERA = "CAM"
     CAMERA_FAILED = "CAM_FAILED"
     IMU = "IMU"
+    # The last estimate plus the movement that the mount reports.
+    MOUNT = "MOUNT"
 
 
 # =====================================================================
@@ -244,6 +252,11 @@ class SolveDiagnostics:
 
     ``Matches`` defaults to 0 (not ``None``) because auto-exposure reads
     it on every solve, including failures, and expects an int.
+
+    ``Matches`` and ``Centroids`` count stars on the frame the solver read.
+    ``FullFrame`` says which frame that was: the full sensor frame, or the
+    square display frame. It is ``None`` when no frame was read. ``FOV`` is
+    always the field of the display frame.
     """
 
     Matches: int = 0
@@ -252,6 +265,14 @@ class SolveDiagnostics:
     FOV: Optional[float] = None
     T_solve: Optional[float] = None
     T_extract: Optional[float] = None
+    Centroids: int = 0
+    FullFrame: Optional[bool] = None
+    # The ``solver_choice`` that ran, and the last detection threshold it tried.
+    Solver: Optional[str] = None
+    Sigma: Optional[int] = None
+    # True when the solve came from the hint (the last solve). Only tetra3rs
+    # tells this.
+    Hinted: Optional[bool] = None
 
 
 @dataclass
@@ -311,8 +332,9 @@ class PointingEstimate:
     the current estimate — *when the reading this value is based on was
     captured*, not when the integrator produced it. Camera estimate →
     the frame's ``exposure_end``; IMU-progressed estimate → the IMU
-    sample's ``timestamp``. Both ride the same ``time.time()`` clock, so
-    ``time.time() - estimate_time`` is a true "age of the fix" regardless
+    sample's ``timestamp``; mount-progressed estimate → the time of the mount
+    position. All are ``time.monotonic()``, which no clock change moves, so
+    ``time.monotonic() - estimate_time`` is a true "age of the fix" regardless
     of source. ``last_solve_attempt`` / ``last_solve_success`` are the
     camera frame's ``exposure_end`` (so the solver can dedupe stale
     frames precisely); "solve" there means plate-solve, never IMU.
@@ -496,38 +518,28 @@ class ImuSample:
     IMU loop publishes this sample across the proxy every cycle; keep those
     hooks.
 
-    ``timestamp`` is the wall-clock (``time.time()``) instant the IMU
+    ``timestamp`` is the ``time.monotonic()`` at which the IMU
     process sampled this orientation — the IMU-side input to
-    :attr:`PointingEstimate.estimate_time`. It is the sample epoch, not
+    :attr:`PointingEstimate.estimate_time`. It is the time of the sample, not
     the (later) moment a consumer reads the sample.
-
-    ``gyro`` / ``accel`` are the raw sensor readings at the same sample,
-    recorded for telemetry. ``None`` when the sensor doesn't expose them
-    (e.g. the fake IMU).
     """
 
     quat: quaternion.quaternion
     timestamp: float
     status: int = 0  # 3 == fully calibrated (BNO055)
     moving: bool = False
-    # Raw gyroscope angular velocity (rad/s) and linear acceleration
-    # (m/s², gravity removed) — captured for telemetry recording.
-    gyro: Optional[Tuple[float, float, float]] = None
-    accel: Optional[Tuple[float, float, float]] = None
 
     def is_calibrated(self) -> bool:
         return self.status == 3
 
     def to_dict(self) -> dict:
         """JSON-friendly form for the web API. ``quat`` becomes a
-        scalar-first ``[w, x, y, z]`` list."""
+        scalar-first ``[w, x, y, z]`` list, ``timestamp`` unix time."""
         return {
             "quat": quaternion.as_float_array(self.quat).tolist(),
-            "timestamp": self.timestamp,
+            "timestamp": optional_unix_time(self.timestamp),
             "status": self.status,
             "moving": self.moving,
-            "gyro": list(self.gyro) if self.gyro is not None else None,
-            "accel": list(self.accel) if self.accel is not None else None,
         }
 
     # Pickle ``quat`` as floats (see _quat_to_floats): the IMU loop publishes
@@ -611,7 +623,15 @@ class ReloadSqmCalibration:
     pass
 
 
-SolverCommand = Union[AlignOnRaDec, AlignCancel, ReloadSqmCalibration]
+@dataclass
+class SelectSolver:
+    """Use another plate solver from the next frame. ``name`` is a value of
+    the ``solver_choice`` option."""
+
+    name: str
+
+
+SolverCommand = Union[AlignOnRaDec, AlignCancel, ReloadSqmCalibration, SelectSolver]
 """Anything that can travel on ``align_command_queue`` (note the queue
 also carries non-alignment commands today, hence the broader name)."""
 
@@ -656,6 +676,7 @@ __all__ = [
     "PointingEstimate",
     "PointingMatrix",
     "ReloadSqmCalibration",
+    "SelectSolver",
     "SolveDiagnostics",
     "SolveResult",
     "SolveSource",

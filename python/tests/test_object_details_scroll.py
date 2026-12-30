@@ -19,6 +19,7 @@ import pytest
 import PiFinder.i18n  # noqa: F401
 
 from PiFinder.composite_object import CompositeObject
+from PiFinder.ui.base import UIModule
 from PiFinder.ui.object_details import UIObjectDetails, _listing_index
 from PiFinder.ui.object_list import UIObjectList
 
@@ -61,6 +62,9 @@ def _details(object_list, start: int, pass_index: bool = True) -> UIObjectDetail
     )
     details.update_object_info = lambda: None
     details.update = lambda: None
+    details.popups = []
+    details.message = lambda text, timeout: details.popups.append(text)
+    details.clear_message = details.popups.clear
     return details
 
 
@@ -151,12 +155,23 @@ def test_opening_the_second_of_a_pair_steps_from_it(kind, pass_index):
 
 @pytest.mark.unit
 @LIST_KINDS
-def test_last_listing_holds_without_jumping_to_its_sibling(kind):
+def test_last_listing_stops_first_and_then_goes_to_the_top(kind):
     objects = kind(
         [_listing("NGC", 6, 6), _listing("NGC", 7, 7), _listing("NGC", 20, 6)]
     )
     details = _details(objects, 2)  # NGC 20, last in the list
-    assert _walk(details, 1, 2) == [("NGC", 20)] * 3
+    assert _walk(details, 1, 2) == [("NGC", 20), ("NGC", 20), ("NGC", 6)]
+    # The hint went away with the second press.
+    assert details.popups == []
+
+
+@pytest.mark.unit
+@LIST_KINDS
+def test_a_held_arrow_stops_at_the_end_of_the_list(kind, monkeypatch):
+    monkeypatch.setattr(UIModule, "arrow_held", True)
+    details = _details(kind(_separated_pair()), 4)
+    assert _walk(details, 1, 5) == [("NGC", 21)] * 6
+    assert set(details.popups) == {"End of list\nAgain: to top"}
 
 
 @pytest.mark.unit

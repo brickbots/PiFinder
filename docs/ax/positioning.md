@@ -17,7 +17,8 @@ recorded in [`docs/adr/0001-positioning-vocabulary.md`](../adr/0001-positioning-
 
 ## 1. Process layout
 
-The two positioning processes are spawned from `main.py` alongside the
+The two positioning processes are started by the main process (the process
+table in `PiFinder/app/processes.py`) alongside the
 camera, IMU, GPS, web, and UI processes. They communicate through:
 
 - `shared_state` — a `SharedStateObj` proxy backed by a multiprocessing
@@ -66,7 +67,7 @@ until the first successful solve). The other fields:
 | --- | --- |
 | `imu_anchor` | The IMU quaternion sampled at the moment the camera exposure ended. Paired with `pointing.camera.solve` as the dead-reckoning anchor. |
 | `Alt`, `Az` | Topocentric altitude/azimuth, computed by the integrator from `pointing.aligned.estimate`, GPS location, and current time. |
-| `solve_source` | A `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), or `IMU`. Inherits `str`, so equality against the legacy string literals still works. |
+| `solve_source` | A `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU` or `MOUNT`. Inherits `str`, so equality against the legacy string literals still works. |
 | `solve_time` | Wall-clock time the current solution was produced (`time.time()`). |
 | `cam_solve_time` | Wall-clock time of the most recent **camera** solve. |
 | `last_solve_attempt` | The `exposure_end` of the most recently processed image. Used to skip frames the solver has already seen. |
@@ -106,17 +107,27 @@ The solver process owns one tight loop:
    memory when possible). On any gRPC failure it raises
    `CedarConnectionError` and falls back to
    `tetra3.get_centroids_from_image`.
-5. **Solve with tetra3.** `t3.solve_from_centroids(...)` is called with:
-   - the image dims `(512, 512)`,
+5. **Solve with tetra3.** The frame's metadata (`solve_full_frame`) says
+   whether the camera published a **solve frame** (the whole sensor) or only
+   the 512×512 **display frame**. `SolveFrames` picks the frame, its
+   `SolveGeometry` and its calibration. See
+   [ADR 0052](../adr/0052-solve-on-the-full-sensor-frame.md).
+   `t3.solve_from_centroids(...)` is called with:
+   - the dims of that frame (`(512, 512)` for the display frame),
    - the **FOV gate** — `fov_estimate` / `fov_max_error` from
      `OpticalTrain.solver_fov_params()`, i.e. the derived field of view and
      ±15% of it. The train is resolved per frame (memoized on
      `(camera_type, camera_lens)`) so a lens change from the menu takes
      effect on the next frame rather than the next boot. See
      [ADR 0027](../adr/0027-fov-gate-derived-from-optical-train.md).
-   - `target_pixel=shared_state.target_pixel()` so tetra3 also reports the
-     RA/Dec at the user's chosen pixel (as `RA_target`/`Dec_target`),
+   - `target_pixel=shared_state.target_pixel()`, mapped onto the solve frame,
+     so tetra3 also reports the RA/Dec at the user's chosen pixel (as
+     `RA_target`/`Dec_target`),
    - optional `target_sky_coord` when alignment is active.
+
+   After a solve on the solve frame, `project_solution_to_display()` maps the
+   matched centroids, the alignment pixel and the FOV onto the display frame.
+   Everything after the solver works in display-frame pixels.
 6. **On success**, `_build_successful_solve()` folds the tetra3 `solution`
    dict into a `SuccessfulSolve` message carrying flat per-axis
    solve-truth:
@@ -187,7 +198,12 @@ when plate-solves are sparse or fail. It runs another tight loop.
    - Publish immediately with `set_solution(...)`; because the `estimate`
      cells were cleared, this derives `solve_state = False`, and
      auto-exposure sees `diagnostics.Matches=0`.
-4. **If no camera solve was applied and `idr.is_initialized()` and we have
+   **While the mount turns**, and for 5 s after the stop, `MountDeadReckoning`
+   advances the `estimate` cells in place of the IMU (`_advance_with_mount`,
+   `solve_source = MOUNT`). The IMU then starts again from the estimate
+   (`_restart_imu`). Not in a replay or with the sky simulator. See
+   [ADR 0068](../adr/0068-mount-position-during-a-goto.md).
+4. **If the mount does not turn, no camera solve was applied and `idr.is_initialized()` and we have
    an anchor** (`_advance_with_imu`):
    - Read `shared_state.imu()`.
    - If the angular delta from `imu_anchor` is below
@@ -356,8 +372,9 @@ both selection paths push `Config.active_target_pixel()` into
 - **Device menu** — the Telescope menu's `post_callback`,
   `callbacks.apply_target_pixel`.
 - **Web page** — `set_active_instrument` (and every other equipment edit)
-  posts `reload_config`; the handler in `main.py` reloads the config and
-  pushes the point.
+  posts `reload_config`; the handler (`UiCommands.reload_config` in
+  `PiFinder/app/handlers/ui_commands.py`) reloads the config and pushes the
+  point.
 
 The switch is silent and takes effect on the next solve. Until then the
 IMU-only estimate still uses the old `q_cam2aligned`; it is re-derived from
@@ -388,7 +405,7 @@ read the record by polling `shared_state.solution()` (which returns a
 - **UI** (`PiFinder/ui/*`) — chart, telrad, catalog pages.
 - **Web server** (`PiFinder/server.py`) — `/api/current-selection`,
   status table, SkySafari proxy pages.
-- **Position server** (`PiFinder/pos_server.py`) — serves the LX200-style
+- **Position server** (`PiFinder/telescope_server/lx200.py`) — serves the LX200-style
   telescope protocol to SkySafari and other planetarium apps.
 - **Catalogs** — use `pointing.aligned.estimate` (and `Alt`/`Az` when
   available) to compute visibility and "near me" lists.

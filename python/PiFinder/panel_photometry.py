@@ -55,6 +55,8 @@ import time
 from pathlib import Path
 
 import numpy as np
+
+from PiFinder.clock import unix_time_not_for_timers
 from PIL import Image
 
 MEASUREMENTS_DIR = Path(__file__).resolve().parents[2] / "docs/ax/display/measurements"
@@ -771,7 +773,7 @@ class Rig:
         record = {
             "type": record_type,
             "seq": self._seq,
-            "time": time.time(),
+            "time": unix_time_not_for_timers(),
             "panel": self.panel_name,
             "state": self.panel.state(),
             **result,

@@ -4,6 +4,7 @@ import sys
 import json
 import math
 import logging
+from PiFinder import location_log
 from PiFinder.multiproclogging import MultiprocLogging
 import asyncio
 import aiofiles
@@ -14,9 +15,8 @@ import datetime
 
 logger = logging.getLogger("GPS.parser")
 
-# u-blox quality indicator (qualityInd / flags bits 0-2) value at which the
-# signal is code locked; below this the receiver is still searching and any
-# reported C/N0 is an unconfirmed acquisition candidate.
+# u-blox quality indicator (qualityInd / flags bits 0-2) thresholds.
+QUALITY_SIGNAL_ACQUIRED = 2
 QUALITY_CODE_LOCKED = 4
 
 # Prefix reserved for markers: synthesised events standing in for a frame that
@@ -122,7 +122,9 @@ class UBXParser:
         await self.writer.drain()
         # Optional: Read response to confirm
         response = await self.reader.read(1024)
-        logger.debug(f"WATCH response: {response.decode('utf-8', errors='ignore')}")
+        # UBX messages with the position can follow the JSON text.
+        text = response.split(b"\xb5\x62")[0].decode("utf-8", errors="ignore")
+        logger.debug("WATCH response: %s", text)
 
     async def _poll_messages(self):
         # while self._running and self.writer and not self.writer.is_closing():
@@ -227,7 +229,9 @@ class UBXParser:
                     if msg_data[-2] == ck_a and msg_data[-1] == ck_b:
                         parsed = self._parse_ubx(bytes(msg_data))
                         if "class" in parsed:
-                            logger.debug(f"Parsed UBX message: {parsed}")
+                            logger.debug(
+                                "Parsed UBX message: %s", location_log.quality(parsed)
+                            )
                             yield parsed
                     else:
                         logger.warning(
@@ -283,7 +287,7 @@ class UBXParser:
                 "altitude": h,
             }
         except Exception as e:
-            logger.error(f"Error converting ECEF to LLA: {e}, x: {x}, y: {y}, z: {z}")
+            logger.error(f"Error converting ECEF to LLA: {e}")
             return {"error": "Invalid ECEF coordinates"}
 
     def _parse_nav_sol(self, data: bytes) -> dict:
@@ -298,9 +302,7 @@ class UBXParser:
         numSV = data[47]
         result = {}
         if ecefX == 0 or ecefY == 0 or ecefZ == 0:
-            logging.debug(
-                f"nav_sol zeroes: ecefX: {ecefX}, ecefY: {ecefY}, ecefZ: {ecefZ}, pAcc: {pAcc}, numSV: {numSV}"
-            )
+            logger.debug("NAV-SOL without a position: pAcc: %s, numSV: %s", pAcc, numSV)
         else:
             lla = self._ecef_to_lla(ecefX, ecefY, ecefZ)
             result = {
@@ -312,7 +314,7 @@ class UBXParser:
                 "ecefpAcc": pAcc,
                 "satellites": numSV,
             }
-        logger.debug(f"NAV-SOL result: {result}")
+        logger.debug("NAV-SOL result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_sat(self, data: bytes) -> dict:
@@ -352,7 +354,7 @@ class UBXParser:
             "nSat": len(satellites),
             "satellites": satellites,
         }
-        logger.debug(f"NAV-SAT result: {result}")
+        logger.debug("NAV-SAT result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_svinfo(self, data: bytes) -> dict:
@@ -384,13 +386,13 @@ class UBXParser:
 
             is_used = bool(flags & 0x01)
 
-            # During cold-start acquisition the receiver reports estimated
-            # C/N0 for candidates it is still searching for; counting those
-            # makes the seen count start high and sink as they fail to
-            # confirm. Only quality >= 4 (code locked) is really tracked.
-            # uSat is counted over this same set so it can never exceed nSat:
-            # svUsed implies code lock, so restricting it drops nothing real.
-            if quality >= QUALITY_CODE_LOCKED:
+            # Include signals the receiver has acquired, but not idle channels
+            # or candidates which are still only being searched. A used flag
+            # below code lock is internally inconsistent and is ignored.
+            if cno > 0 and (
+                quality >= QUALITY_CODE_LOCKED
+                or (quality >= QUALITY_SIGNAL_ACQUIRED and not is_used)
+            ):
                 if is_used:
                     used_sats += 1
                 satellites.append(
@@ -414,7 +416,7 @@ class UBXParser:
             "uSat": used_sats,
             "satellites": sorted(satellites, key=lambda x: x["id"]),
         }
-        logger.debug(f"NAV-SVINFO result: {result}")
+        logger.debug("NAV-SVINFO result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_timegps(self, data: bytes) -> dict:
@@ -443,7 +445,7 @@ class UBXParser:
             "valid": bool(valid & 0x01),
             "tAcc": tAcc * 1e-9,
         }
-        logger.debug(f"NAV-TIMEGPS result: {result}")
+        logger.debug("NAV-TIMEGPS result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_dop(self, data: bytes) -> dict:
@@ -456,7 +458,7 @@ class UBXParser:
             "hdop": int.from_bytes(data[12:14], "little") * 0.01,
             "pdop": int.from_bytes(data[6:8], "little") * 0.01,
         }
-        logger.debug(f"NAV-DOP result: {result}")
+        logger.debug("NAV-DOP result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_posecef(self, data: bytes) -> dict:
@@ -469,9 +471,7 @@ class UBXParser:
         ecefZ = int.from_bytes(data[12:16], "little", signed=True) / 100.0
         result = {}
         if ecefX == 0 or ecefY == 0 or ecefZ == 0:
-            logger.debug(
-                f"nav_posecef zeroes: ecefX: {ecefX}, ecefY: {ecefY}, ecefZ: {ecefZ}"
-            )
+            logger.debug("NAV-POSECEF without a position")
         else:
             lla = self._ecef_to_lla(ecefX, ecefY, ecefZ)
             result = {
@@ -480,7 +480,7 @@ class UBXParser:
                 "lon": lla["longitude"],
                 "altHAE": lla["altitude"],
             }
-        logger.debug(f"NAV-POSECEF result: {result}")
+        logger.debug("NAV-POSECEF result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_pvt(self, data: bytes) -> dict:
@@ -496,8 +496,8 @@ class UBXParser:
         hour = data[8]
         minute = data[9]
         seconds = data[10]
-        tAcc = int.from_bytes(data[24:28], "little", signed=False) / 1e9  # nano seconds
-        nano = int.from_bytes(data[24:28], "little", signed=True) / 1e9  # nano seconds
+        tAcc = int.from_bytes(data[12:16], "little", signed=False) / 1e9  # nano seconds
+        nano = int.from_bytes(data[16:20], "little", signed=True) / 1e9  # nano seconds
         gpsFix = data[20]
         numSV = data[23]
         lon = int.from_bytes(data[24:28], "little", signed=True) / 1e7
@@ -538,7 +538,7 @@ class UBXParser:
             "vAcc": vAcc,
             "pDOP": pDOP,
         }
-        logger.debug(f"NAV-PVT result: {result}")
+        logger.debug("NAV-PVT result: %s", location_log.quality(result))
         return result
 
     def _parse_nav_eoe(self, data: bytes) -> dict:

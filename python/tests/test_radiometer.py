@@ -94,7 +94,7 @@ def test_solver_publishes_radiometer_without_solution(monkeypatch):
     from PiFinder import solver
 
     shared = MagicMock()
-    shared.sqm.return_value = SimpleNamespace(last_update=None)
+    shared.sqm.return_value = SimpleNamespace(updated_at=None)
     shared.sqm_details.return_value = {}
     calc = MagicMock()
     calc.profile = get_camera_profile("imx462")
@@ -123,7 +123,7 @@ def test_recent_conditioned_optics_deficit_corrects_radiometer(monkeypatch):
     from PiFinder import solver
 
     shared = MagicMock()
-    shared.sqm.return_value = SimpleNamespace(last_update=None)
+    shared.sqm.return_value = SimpleNamespace(updated_at=None)
     shared.sqm_details.return_value = {
         "optics_attenuation_candidate": True,
         "transmission_deficit": 0.7,

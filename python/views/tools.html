@@ -25,6 +25,19 @@
 
 <div class="card grey darken-2">
   <div class="card-content">
+    <h5 class="grey-text">{{ _('Diagnostics') }}</h5>
+    <p class="grey-text">{{ _('If the PiFinder has a problem, download this file. Send it to the PiFinder team by email or on Discord.') }}</p>
+    <p class="grey-text">{{ _('The file has the logs and the state of the PiFinder. It has no passwords. The logs can contain your location.') }}</p>
+    <div class="row" style="margin-top: 15px;">
+      <a href="/diagnostics/download" class="btn" style="margin: 0 8px 8px 0;"><i class="material-icons left">download</i>{{ _('Download Diagnostics') }}</a>
+      <a href="/logs" class="btn" style="margin: 0 8px 8px 0;"><i class="material-icons left">subject</i>{{ _('Live Logs') }}</a>
+    </div>
+    {% include "debug_switch.html" %}
+  </div>
+</div>
+
+<div class="card grey darken-2">
+  <div class="card-content">
     <h5 class="grey-text">{{ _('Change Password') }}</h5>
     <div class="row">
         <p class="grey-text">{{ _('This will change the password for this web interface and the user account pifinder for ssh and other tools') }}</p>
@@ -63,6 +76,10 @@
         <a href="/tools/backup" class="btn modal-trigger">{{ _('Download Backup File') }}</a>
     </div>
     <div class="row">
+        <p class="orange-text">{{ _('The backup file holds your WiFi passwords and the passphrase of the PiFinder access point. Keep it in a safe place.') }}</p>
+        <p class="grey-text">{{ _('Tools > Backup on the PiFinder writes a backup to the PiFinder_data share. That backup has no WiFi passwords.') }}</p>
+    </div>
+    <div class="row">
         <hr>
     </div>
     <div class="row">
@@ -84,6 +101,28 @@
     <div class="row">
         <a href="#modal_restore" class="btn modal-trigger">{{ _('Upload and Restore') }}</a>
     </div>
+  </div>
+</div>
+
+<div class="card grey darken-2">
+  <div class="card-content">
+    <h5 class="grey-text">{{ _('Telemetry Server') }}</h5>
+    <div class="row">
+        <p class="grey-text">{{ _('A computer on your network with rsyslog, for example mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. The data is not encrypted.') }}</p>
+    </div>
+    <form action="/tools/telemetry_server" method="post" class="col s12">
+        <div class="row">
+            <div class="input-field col s12">
+                <input value="{{ telemetry_server }}" id="telemetry_server" type="text" name="telemetry_server">
+                <label for="telemetry_server">{{ _('Address') }}</label>
+            </div>
+        </div>
+        <div class="row">
+            <div class="card-action">
+              <button type="submit" class="btn">{{ _('Save') }}</button>
+            </div>
+        </div>
+    </form>
   </div>
 </div>
 
@@ -111,4 +150,5 @@ document.addEventListener('DOMContentLoaded', function() {
         var instances = M.Modal.init(elems);
           });
 </script>
+{% include "debug_switch_script.html" %}
 {% endblock %}

@@ -10,7 +10,6 @@ function
 
 from PIL import Image, ImageChops
 import numpy as np
-import scipy.ndimage
 
 
 def make_red(in_image, colors):
@@ -37,6 +36,8 @@ def gamma_correct(in_value, gamma):
 
 
 def subtract_background(image, percent=1):
+    import scipy.ndimage
+
     image = np.asarray(image, dtype=np.float32)
     if image.ndim == 3:
         assert image.shape[2] in (1, 3), "Colour image must have 1 or 3 colour channels"
@@ -55,6 +56,23 @@ def subtract_background(image, percent=1):
         scipy.ndimage.uniform_filter(image, size=25, output=image.dtype) * percent
     )
     return Image.fromarray(image)
+
+
+def stretch_above_noise(image, noise_multiple=10.0, min_range=16.0):
+    """
+    Stretch a background-subtracted image to 8 bit for display.
+
+    The black point is the median. The white point is the brightest pixel,
+    but never less than noise_multiple times the noise above the median, and
+    never less than min_range. A frame without a bright star then stays dark:
+    its noise does not fill the full brightness range.
+    """
+    values = np.asarray(image, dtype=np.float32)
+    black = float(np.median(values))
+    noise = 1.4826 * float(np.median(np.abs(values - black)))
+    white = max(float(values.max()), black + max(min_range, noise_multiple * noise))
+    values = (values - black) * 255.0 / (white - black)
+    return Image.fromarray(np.clip(values, 0, 255).astype(np.uint8))
 
 
 def convert_image_to_mode(image: Image.Image, mode: str):

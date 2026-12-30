@@ -8,6 +8,9 @@ import threading
 from enum import Enum
 from typing import Optional, Dict, Any, NamedTuple, List, Union, Callable
 
+from PiFinder.composite_object import CompositeObject
+from PiFinder.designations import NameKey, name_key
+
 logger = logging.getLogger("CatalogBase")
 
 
@@ -120,6 +123,17 @@ class CatalogBase:
         assert self.check_sequences()
         self.last_filtered = 0  # objects changed -> invalidate filter cache
 
+    def replace_objects(self, objects: List) -> None:
+        """Replace a dynamic catalog in one assignment, then rebuild indices."""
+        replacement = list(objects)
+        replacement.sort(key=self.sort)
+        assert len({obj.sequence for obj in replacement}) == len(replacement)
+        self.__objects = replacement
+        self.max_sequence = max((obj.sequence for obj in replacement), default=0)
+        self._update_id_to_pos()
+        self._update_sequence_to_pos()
+        self.last_filtered = 0
+
     def clear_objects(self):
         """
         Remove all objects and reset the sequence/id indexes.
@@ -151,6 +165,18 @@ class CatalogBase:
 
     def get_count(self) -> int:
         return len(self.__objects)
+
+    def find_name(self, key: NameKey) -> Optional[CompositeObject]:
+        """
+        The first object, in object order, with a name whose name_key is
+        ``key``, or None. It reads the names of the objects at each call, so
+        it sees objects that change at run time.
+        """
+        if key[0]:
+            for obj in self.get_objects():
+                if any(name_key(name) == key for name in obj.names):
+                    return obj
+        return None
 
     def check_sequences(self):
         sequences = [x.sequence for x in self.get_objects()]
@@ -209,6 +235,7 @@ class TimerMixin:
         self.do_timed_task: Optional[Callable] = (
             None  # Will be bound to catalog's method
         )
+        self._task_lock = threading.Lock()
         logger.debug("TimerMixin initialized")
 
     def start_timer(self) -> None:
@@ -225,17 +252,30 @@ class TimerMixin:
             delay = self.time_delay_seconds()
         else:
             delay = self.time_delay_seconds
+        # Daemon threads: the timer runs for ever, and a non-daemon thread
+        # keeps the process alive after the shutdown of the main process.
         self.timer = threading.Timer(float(delay), self._run)
+        self.timer.name = "CatalogTimer"
+        self.timer.daemon = True
         self.timer.start()
 
     def _run(self) -> None:
         """Execute the timed task in a separate thread and reschedule if still running"""
-        threading.Thread(target=self._execute_task).start()
+        threading.Thread(
+            target=self._execute_task, name="CatalogTimerTask", daemon=True
+        ).start()
         if self.is_running:
             self._schedule_next_run()
 
     def _execute_task(self) -> None:
-        """Execute the timed task"""
+        """
+        Execute the timed task, unless the previous run is not ready yet. On a
+        slow start one run can take longer than the delay, and two runs at the
+        same time add the same objects twice.
+        """
+        if not self._task_lock.acquire(blocking=False):
+            logger.debug("Timed task still runs, skipping this run")
+            return
         try:
             if self.do_timed_task:
                 self.do_timed_task()
@@ -243,6 +283,8 @@ class TimerMixin:
                 logger.warning("TimerMixin: No do_timed_task method bound")
         except Exception as e:
             logger.error(f"Error in timed task: {e}", exc_info=True)
+        finally:
+            self._task_lock.release()
 
     def stop(self) -> None:
         """Stop the timer"""

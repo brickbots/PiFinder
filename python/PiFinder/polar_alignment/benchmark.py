@@ -104,7 +104,7 @@ def main():
                 e2.append(aerr(to_n(ar, ad)))
 
             # Three-solve optimised — timed individually
-            _t = _time.time()
+            _t = _time.monotonic()
             _, _, _, ar, ad, fq = get_platform_adjustments(
                 [sn1, sn2, sn3],
                 observing_latitude,
@@ -113,7 +113,7 @@ def main():
                 sigma_dec=sigma_dec,
                 sigma_roll=sigma_roll,
             )
-            t3s.append(_time.time() - _t)
+            t3s.append(_time.monotonic() - _t)
             if not np.isnan(ar):
                 e3.append(aerr(to_n(ar, ad)))
             if not np.isnan(fq):

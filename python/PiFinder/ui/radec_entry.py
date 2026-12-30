@@ -1,5 +1,5 @@
 from PiFinder.ui.base import UIModule
-from PiFinder import calc_utils
+from PiFinder import calc_utils, timez
 import time
 from typing import Any, TYPE_CHECKING, List, Dict
 from dataclasses import dataclass, replace
@@ -82,11 +82,11 @@ class CoordinateState:
 
 class BlinkingCursor:
     def __init__(self, blink_interval=0.5):
-        self.start_time = time.time()
+        self.start_time = time.monotonic()
         self.blink_interval = blink_interval
 
     def is_visible(self):
-        elapsed = time.time() - self.start_time
+        elapsed = time.monotonic() - self.start_time
         return (elapsed % (self.blink_interval * 2)) < self.blink_interval
 
     def draw(self, screen, x, y, width, height):
@@ -166,11 +166,7 @@ class CoordinateConverter:
 
         if current_epoch == 1:  # JNOW
             # Convert from current epoch to J2000
-            from datetime import datetime
-            import pytz
-
-            # Get current Julian Date
-            now = datetime.now(pytz.UTC)
+            now = UIModule.snapshot.datetime() or timez.utc_now()
             jd_now = calc_utils.sf_utils.ts.from_datetime(now).tt
 
             # Convert JNOW coordinates to J2000
@@ -600,6 +596,7 @@ class LayoutConfig:
 
 class UIRADecEntry(UIModule):
     __title__ = _("RA/DEC Entry")
+    typed_input = True
 
     def __init__(self, *args, **kwargs) -> None:
         super().__init__(*args, **kwargs)
@@ -1000,5 +997,5 @@ class UIRADecEntry(UIModule):
         self.draw_bottom_bar()
 
         if self.shared_state:
-            self.shared_state.set_screen(self.screen)
+            self.publish_screen(self.shared_state, self.screen)
         return self.screen_update()

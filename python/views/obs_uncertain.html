@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% import "obs_macros.html" as obs %}
+
+{% block head %}
+<link href="/css/observations.css" type="text/css" rel="stylesheet"/>
+{% endblock %}
+
+{% block content %}
+<div class="obs-page">
+
+  <header class="obs-head">
+    <h1>{{ _('Uncertain times') }}</h1>
+    <div class="obs-stat">
+      <span class="obs-stat__value">{{ objects | length }}</span>
+      <span class="obs-stat__label">{{ _('Objects') }}</span>
+    </div>
+  </header>
+
+  <p class="obs-intro">
+    {{ _('These objects were logged before the PiFinder had a time from the GPS or from you. They have the time of the PiFinder clock, which can be wrong. Enter the correct date and time of each one.') }}
+  </p>
+
+  {% if not objects %}
+  <p class="obs-empty">{{ _('No observation has an uncertain time.') }}</p>
+  {% endif %}
+
+  <ul class="obs-log">
+    {% for object in objects %}
+    <li class="obs-log__entry" id="obs-{{ object['id'] }}">
+      <div class="obs-log__head">
+        <a class="obs-log__name"
+           href="/observations/object/{{ object['catalog'] }}/{{ object['sequence'] }}">
+          {{ object["catalog"] }} {{ object["sequence"] }}
+        </a>
+        <span class="obs-badge obs-badge--warn">{{ _('time uncertain') }}</span>
+      </div>
+      <form class="obs-time-form" method="post"
+            action="/observations/log/{{ object['id'] }}/time">
+        <label>{{ _('Date') }}
+          <input type="date" name="date" required
+                 value="{{ object['local_time'].strftime(date_format) }}">
+        </label>
+        <label>{{ _('Time') }}
+          <input type="time" name="time" required
+                 value="{{ object['local_time'].strftime(time_format) }}">
+        </label>
+        <span class="obs-time-form__zone">{{ object["timezone"] or _('UTC') }}</span>
+        <button type="submit" class="btn-small">{{ _('Save') }}</button>
+        {% if error == object['id'] | string %}
+        <span class="obs-time-form__error">{{ _('Enter a valid date and time.') }}</span>
+        {% endif %}
+      </form>
+      {{ obs.note_block(object["notes"]) }}
+    </li>
+    {% endfor %}
+  </ul>
+
+  <p><a href="/observations">← {{ _('All nights') }}</a></p>
+
+</div>
+{% endblock %}

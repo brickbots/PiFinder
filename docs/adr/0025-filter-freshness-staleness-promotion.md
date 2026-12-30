@@ -131,6 +131,9 @@ Durability options considered:
   sibling listings observed the moment this ships — an "Observed: No" NGC list
   may visibly shrink after upgrade, sibling rows gain the checkmark, and a
   sibling's details show the combined log count.
+- *Update: the clock is now `time.monotonic()`
+  ([ADR-0067](./0067-measure-with-the-monotonic-clock.md)), so a clock step
+  cannot cause the fault below.*
 - The freshness clock is wall-clock (`time.time()`), inherited from the
   existing cache timestamps. A backward clock step (PiFinder sets time from
   GPS; no RTC) can leave `last_filtered*` in the future so `mark_dirty()` never

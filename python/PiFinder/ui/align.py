@@ -11,6 +11,7 @@ import time
 import numpy as np
 from PIL import ImageChops
 
+from PiFinder.i18n import N_
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
 from PiFinder import plot
 from PiFinder.optics import OpticalTrainResolver
@@ -44,9 +45,9 @@ def align_on_radec(ra, dec, command_queues, config_object, shared_state) -> bool
     command_queues["align_command"].put(AlignOnRaDec(ra=ra, dec=dec))
 
     response: AlignedResult | None = None
-    start_time = time.time()
+    start_time = time.monotonic()
     while response is None:
-        if time.time() - start_time > 2:
+        if time.monotonic() - start_time > 2:
             command_queues["align_command"].put(AlignCancel())
             command_queues["console"].put(_("Align Timeout"))
             return False
@@ -70,12 +71,12 @@ def align_on_radec(ra, dec, command_queues, config_object, shared_state) -> bool
 
 class UIAlign(UIModule):
     # NOTE: This is very similar to UIChart.update. Can we encapsulate the common parts?
-    __title__ = "ALIGN"
+    __title__ = N_("ALIGN")
     __help_name__ = "align"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.last_update = time.time()
+        self.last_update = 0
         self.starfield = plot.Starfield(self.colors, self.display_class.resolution)
         # The shaded frustum marks what the camera can actually see, so it has
         # to follow the fitted optical train rather than a constant. Resolved
@@ -84,7 +85,7 @@ class UIAlign(UIModule):
         self.solution = None
         self.fov_list = [5, 10.2, 20, 30, 60]
         self.fov_index = 1
-        self.fov_set_time = time.time()
+        self.fov_set_time = time.monotonic()
         self.fov_target_time = None
         self.desired_fov = self.fov_list[self.fov_index]
         self.fov = self.desired_fov
@@ -187,7 +188,7 @@ class UIAlign(UIModule):
 
         # TODO: Fix zoom animation
         self.starting_fov = self.fov
-        self.fov_starting_time = time.time()
+        self.fov_starting_time = time.monotonic()
         self.desired_fov = fov
 
     def animate_fov(self):
@@ -196,7 +197,7 @@ class UIAlign(UIModule):
         if self.fov == self.desired_fov:
             return
 
-        fov_progress = (time.time() - self.fov_starting_time) * 20
+        fov_progress = (time.monotonic() - self.fov_starting_time) * 20
         if self.desired_fov > self.starting_fov:
             current_fov = self.starting_fov + fov_progress
             if current_fov > self.desired_fov:
@@ -212,10 +213,10 @@ class UIAlign(UIModule):
         if force:
             self.last_update = 0
 
-        if self.shared_state.solve_state():
+        if self.snapshot.solve_state():
             self.animate_fov()
             constellation_brightness = 64
-            self.solution = self.shared_state.solution()
+            self.solution = self.snapshot.solution()
             last_estimate_time = self.solution.estimate_time
 
             if self.solution_is_new(last_estimate_time) or force:
@@ -231,8 +232,8 @@ class UIAlign(UIModule):
                     chart_center.RA,
                     chart_center.Dec,
                     chart_coord_sys=self.config_object.get_option("chart_coord_sys"),
-                    location=self.shared_state.location(),
-                    dt=self.shared_state.datetime(),
+                    location=self.snapshot.location(),
+                    dt=self.snapshot.datetime(),
                 )
                 chart_rot_angle = orientation.rot_deg if orientation else None
                 # The frustum marks what the camera images, so it follows the
@@ -240,8 +241,8 @@ class UIAlign(UIModule):
                 # as visible_stars, and an alignment star the camera cannot
                 # see is no use.
                 camera_fov = self._optical_train.resolve(
-                    self.shared_state.camera_type(),
-                    self.shared_state.camera_lens(),
+                    self.snapshot.camera_type(),
+                    self.snapshot.camera_lens(),
                 ).fov_degrees
                 # This needs to be called first to set RA/DEC/chart_rot_angle
                 image_obj, self.visible_stars = self.starfield.plot_starfield(
@@ -290,6 +291,9 @@ class UIAlign(UIModule):
 
     def plot_no_solve(self):
         """Plot message: Can't plot No solve yet"""
+        # No star field on screen: no star to choose, so no align mode.
+        self.visible_stars = None
+        self.align_mode = False
         self.draw.rectangle(
             [0, 0, self.display_class.resX, self.display_class.resY],
             fill=self.colors.get(0),
@@ -427,7 +431,7 @@ class UIAlign(UIModule):
                     self.message(_("Aligned!"), 1)
                 else:
                     self.message(_("Alignment failed"), 2)
-        else:
+        elif self.visible_stars is not None:
             self.align_mode = True
             # Start from the active telescope's point with no star chosen.
             # A star left over from an earlier alignment would pull the
@@ -481,7 +485,7 @@ class UIAlign(UIModule):
         """
         if last_estimate_time is None or self.last_update is None:
             return False
-        if last_estimate_time <= self.last_update:
+        if not last_estimate_time or last_estimate_time == self.last_update:
             return False
         if not self.solution.has_pointing():
             return False
