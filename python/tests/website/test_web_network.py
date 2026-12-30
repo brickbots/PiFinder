@@ -111,9 +111,13 @@ def test_network_settings_form_elements(driver, window_size, viewport_name):
         host_name_input.get_attribute("name") == "host_name"
     ), "Host name input has wrong name attribute"
 
-    # Check Update and Restart button
-    restart_button = driver.find_element(By.CSS_SELECTOR, "a[href='#modal_restart']")
-    assert restart_button is not None, "Update and Restart button not found"
+    # The Update button submits the form. The settings apply without a
+    # restart, so the page has no restart dialog.
+    update_button = driver.find_element(
+        By.XPATH, "//a[contains(@onclick, 'network_form')]"
+    )
+    assert update_button.text.strip().lower() == "update", "Update button not found"
+    assert not driver.find_elements(By.ID, "modal_restart"), "Restart dialog found"
 
 
 @pytest.mark.parametrize(
@@ -200,51 +204,6 @@ def test_network_add_form_elements(driver, window_size, viewport_name):
 
     # Check Cancel button
     cancel_button = driver.find_element(By.CSS_SELECTOR, "a[href='/network']")
-    assert cancel_button is not None, "Cancel button not found"
-
-
-@pytest.mark.parametrize(
-    "window_size,viewport_name", [((1920, 1080), "desktop"), ((375, 667), "mobile")]
-)
-@pytest.mark.web
-def test_network_restart_modal_elements(driver, window_size, viewport_name):
-    """Test that restart confirmation modal elements are present"""
-    # Set the window size for this test run
-    driver.set_window_size(*window_size)
-
-    # Login to network interface
-    _login_to_network(driver)
-
-    # Check for restart modal
-    restart_modal = driver.find_element(By.ID, "modal_restart")
-    assert restart_modal is not None, "Restart modal not found"
-
-    # Check modal content
-    modal_content = restart_modal.find_element(By.CLASS_NAME, "modal-content")
-    assert modal_content is not None, "Modal content not found"
-
-    # Check modal header
-    modal_header = modal_content.find_element(By.TAG_NAME, "h4")
-    assert modal_header is not None, "Modal header not found"
-
-    # Check modal description
-    modal_description = modal_content.find_element(By.TAG_NAME, "p")
-    assert modal_description is not None, "Modal description not found"
-
-    # Check modal footer with buttons
-    modal_footer = restart_modal.find_element(By.CLASS_NAME, "modal-footer")
-    assert modal_footer is not None, "Modal footer not found"
-
-    # Check "Do It" button (form submission)
-    do_it_button = modal_footer.find_element(
-        By.XPATH, ".//a[contains(@onclick, 'network_form')]"
-    )
-    assert do_it_button is not None, "Do It button not found"
-
-    # Check Cancel button
-    cancel_button = modal_footer.find_element(
-        By.CSS_SELECTOR, "a.modal-close:not([onclick])"
-    )
     assert cancel_button is not None, "Cancel button not found"
 
 
@@ -345,71 +304,24 @@ def test_network_add_form_submission(driver):
 
 
 @pytest.mark.web
-def test_network_update_and_restart_flow(driver):
-    """Test the complete Update and Restart flow from network page"""
-    # Login to network interface
+def test_network_update_flow(driver):
+    """The Update button applies the settings and shows them without a restart"""
     _login_to_network(driver)
 
-    # Find and click the "Update and Restart" button to open the modal
-    update_restart_button = driver.find_element(
-        By.CSS_SELECTOR, "a[href='#modal_restart']"
+    update_button = driver.find_element(
+        By.XPATH, "//a[contains(@onclick, 'network_form')]"
     )
-    assert update_restart_button is not None, "Update and Restart button not found"
-    update_restart_button.click()
+    driver.execute_script("arguments[0].click();", update_button)
 
-    # Wait for modal to appear and verify it's visible
-    modal = WebDriverWait(driver, 5).until(
-        EC.visibility_of_element_located((By.ID, "modal_restart"))
-    )
-    assert modal is not None, "Restart modal not found"
-
-    # Verify modal content shows the expected message
-    modal_content = modal.find_element(By.CLASS_NAME, "modal-content")
-    assert (
-        "Save and Restart" in modal_content.text
-        or "Update and Restart" in modal_content.text
-    ), "Modal doesn't show expected restart message"
-
-    # Find and click the "Do It" button in the modal
-    do_it_button = modal.find_element(
-        By.XPATH, ".//a[contains(@onclick, 'network_form')]"
-    )
-    assert do_it_button is not None, "Do It button not found in modal"
-    do_it_button.click()
-
-    # Wait for restart page to load and verify we're on restart.html
     WebDriverWait(driver, 10).until(
-        lambda driver: "restart" in driver.current_url
-        or "Restarting System" in driver.page_source
+        lambda driver: driver.current_url.endswith("/network/update")
     )
-
-    # Verify we're on the restart page with expected content
-    assert "Restarting System" in driver.page_source, "Not redirected to restart page"
-    assert (
-        "This will take approximately 45 seconds" in driver.page_source
-    ), "Restart page doesn't show expected content"
-
-    # Verify the progress bar is present
-    progress_bar = driver.find_element(By.CSS_SELECTOR, ".progress")
-    assert progress_bar is not None, "Progress bar not found on restart page"
-
-    # Wait for the 45-second redirect (actually 40 seconds in the JavaScript)
-    # This tests the automatic redirect functionality
-    WebDriverWait(driver, 45).until(
-        lambda driver: driver.current_url.endswith("/")
-        and "Restarting System" not in driver.page_source
+    message = WebDriverWait(driver, 10).until(
+        EC.visibility_of_element_located((By.CSS_SELECTOR, "p.green-text"))
     )
-
-    # Verify we've been redirected to the home page
-    assert driver.current_url.endswith(
-        "/"
-    ), f"Not redirected to home page, current URL: {driver.current_url}"
-
-    # Verify we're on the home page (no login required)
-    # The home page should contain navigation or typical home content, not login form
-    assert (
-        "password" not in driver.page_source.lower()
-    ), "Redirected to login page instead of home page"
+    assert "no restart needed" in message.text, f"Unexpected message: {message.text}"
+    assert driver.find_element(By.ID, "network_form"), "Network form not found"
+    assert "Restarting System" not in driver.page_source, "Restart page shown"
 
 
 def _login_to_network(driver):

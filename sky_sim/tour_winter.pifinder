@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "name": "Winter sky tour",
+  "description": "M42, Betelgeuse, M1, M35 and M45.",
+  "epoch": "J2000",
+  "objects": [
+    {
+      "catalog_code": "M",
+      "sequence": 42,
+      "notes": "Orion Nebula"
+    },
+    {
+      "catalog_code": "Str",
+      "sequence": 31,
+      "notes": "Alpha Orionis"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 1,
+      "notes": "Crab Nebula"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 35,
+      "notes": "Open cluster in Gemini"
+    },
+    {
+      "catalog_code": "M",
+      "sequence": 45,
+      "notes": "Pleiades"
+    }
+  ]
+}

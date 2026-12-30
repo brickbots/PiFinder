@@ -8,9 +8,10 @@
         }
     },
     "handlers": {
+        // The journal gets only the errors. The log file gets all records.
         "console": {
             "class": "logging.StreamHandler",
-            "level": "DEBUG",
+            "level": "ERROR",
             "formatter": "default",
             "stream": "ext://sys.stdout"
         },
@@ -109,6 +110,11 @@
         //
         "Server": {
             "level": "DEBUG"
+        },
+        // The logs page polls each second. Its own debug records would fill
+        // the page that shows them.
+        "Server.Logs": {
+            "level": "WARNING"
         },
 
         /////////////////////////////////////////////////////////////////

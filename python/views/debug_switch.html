@@ -1,0 +1,10 @@
+<div style="margin: 10px 0;">
+  <div class="switch">
+    <label class="white-text">
+      <input type="checkbox" id="debugLogging" {% if debug_logging %}checked{% endif %}>
+      <span class="lever"></span>
+      {{ _('Debug logging') }}
+    </label>
+  </div>
+  <p class="grey-text text-lighten-1" style="margin-top: 5px;">{{ _('More detail in the log for support. It starts at once. It stops when you switch off or reboot the PiFinder.') }}</p>
+</div>

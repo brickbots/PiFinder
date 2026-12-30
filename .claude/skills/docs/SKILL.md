@@ -42,14 +42,17 @@ The page set (registered in `docs/source/index.rst`):
 | `user_guide.rst` | Workflow reference for operating & observing — the printable core; defers enumeration to `menu_map`, deep topics to satellite pages |
 | `menu_map.rst` | Every menu item in the tree, one entry each |
 | `equipment.rst` | Telescopes & eyepieces: gear setup, magnification/TFOV, flip/flop |
+| `sqm.rst` | Sky Quality Meter readings |
 | `catalogs.rst` | Object catalogs included |
 | `connectivity.rst` | Reaching the device from another device: WiFi modes, web interface, SMB share |
 | `skysafari.rst` | SkySafari / planetarium integration |
+| `mount_control.rst` | GoTo mount control over INDI (experimental, NixOS image only) |
 | `troubleshooting.rst` | Symptom-led fixes and FAQ |
 | `build_guide.rst` | Assembling the hardware |
 | `v25_upgrade.rst` | Upgrading a v2 unit |
 | `software.rst` | Flashing / updating the software image |
 | `sd_card.rst` | Swapping / re-imaging the SD card |
+| `nixos_migration.rst` | The one-time move from software 2.6.4 to software 3 |
 | `dev_guide.rst`, `dev_arch.rst` | Contributor / architecture docs |
 | `api.rst` | HTTP API reference |
 | `BOM.rst` | Bill of materials |
@@ -189,7 +192,7 @@ and patterns for replacing em-dashes live in **`references/ste-style.md`**. Read
 it before writing or revising more than a paragraph.
 
 **Apply this to text you write, not to text you pass by.** The manual predates
-this style and still contains 259 em-dashes and 83 semicolons. Convert
+this style and still contains em-dashes and semicolons. Convert
 opportunistically, the same way you convert screenshots: text you write fresh
 follows every rule, text you are already revising gets converted in the same
 edit, and everything else stays as it is. Do not start a mass style pass. If a
@@ -334,10 +337,10 @@ running PiFinder, then **convert** it to the larger, brighter house style.
 
 ### Which panel to shoot
 
-**Capture at 176×176 (rev4) by default** — that is what `pf_remote launch` now
-does without being asked. New and re-taken screenshots are rev4 shots.
+**Capture at 176×176 (rev4) by default.** This is the `pf_remote launch`
+default. New and re-taken screenshots are rev4 shots.
 
-The manual still contains ~118 older 256×256 images captured from the 128×128
+The manual still contains older 256×256 images captured from the 128×128
 panel. **There is no mass-replacement job and you must not start one.** The rule
 is opportunistic conversion:
 
@@ -391,11 +394,11 @@ At 2× a rev4 capture lands at **352×352**; the older 128 px shots are 256×256
 
 ```
 # one screenshot, named for where it lands in the manual:
-python scripts/screenshot_to_doc.py /tmp/raw_shot.png \
+python .claude/skills/docs/scripts/screenshot_to_doc.py /tmp/raw_shot.png \
     -o docs/source/images/user_guide/status_screen_docs.png
 
 # several at once into a page's image folder (keeps each input's name):
-python scripts/screenshot_to_doc.py /tmp/shot1.png /tmp/shot2.png \
+python .claude/skills/docs/scripts/screenshot_to_doc.py /tmp/shot1.png /tmp/shot2.png \
     --out-dir docs/source/images/quick_start/
 ```
 
@@ -404,10 +407,10 @@ then needs no edit and the diff shows exactly what changed.
 
 Name outputs for their role in the docs, not after the raw capture — a reader
 (and the `.. image::` directive) should see `status_screen_docs.png`, not
-`raw_shot.png`. Run `python scripts/screenshot_to_doc.py -h` for the options
-(`--resample lanczos` for smoother edges, `--tint`, `--scale`, `--force`). It
-needs Pillow, which is already a PiFinder dependency — activate the project venv
-if the import fails.
+`raw_shot.png`. Run `python .claude/skills/docs/scripts/screenshot_to_doc.py -h`
+for the options (`--resample lanczos` for smoother edges, `--tint`, `--scale`,
+`--force`). It needs Pillow, which is in `python/uv.lock`. If the import fails,
+run it inside the dev shell (`nix develop` at the repo root).
 
 ## Task workflows
 
@@ -477,16 +480,21 @@ appears is yours. Fix it. The two you are most likely to cause are "undefined
 label" (a mistyped `:ref:`) and "toctree contains reference to nonexisting
 document" (a new page you forgot to register).
 
-Use the project venv. Sphinx needs `sphinxcontrib-mermaid` for `menu_map.rst`,
-and a system Sphinx usually lacks it. If the build dies with "Could not import
-extension sphinxcontrib.mermaid", you are on the wrong interpreter:
+Sphinx is not in `python/uv.lock`. `docs/source/requirements.txt` pins Sphinx,
+the theme and `sphinxcontrib-mermaid`, which `menu_map.rst` needs. A system
+Sphinx usually lacks that extension. If the build dies with "Could not import
+extension sphinxcontrib.mermaid", you are on the wrong interpreter.
+
+In the dev shell, `uv` runs the build in a throwaway environment with those
+pins, as `dev_guide.rst` shows. From `docs/`:
 
 ```bash
-source python/.venv/bin/activate     # then re-run the build
+UV_PYTHON_DOWNLOADS=automatic \
+uv run --no-project --with-requirements source/requirements.txt --python 3.11 \
+    python -m sphinx -b html -n -q source /tmp/pifinder_docs_build
 ```
 
 If no interpreter has Sphinx, say so rather than skipping the check silently.
-Offer `pip install -r docs/source/requirements.txt`.
 
 ### Check your own prose
 

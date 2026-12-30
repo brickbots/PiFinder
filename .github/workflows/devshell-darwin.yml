@@ -1,0 +1,58 @@
+name: Build macOS dev shell
+
+# Builds the aarch64-darwin dev shell (Apple silicon Macs) and pushes its
+# closure to Attic (cache.pifinder.io). Without this, every Mac developer
+# compiles the dev shell on first use, cedar-detect-server included (Rust),
+# because no other job builds for darwin.
+#
+# Runs when a merge to main or nixos changes a file that the dev shell reads,
+# or by hand. Pull requests do not run it: the result is only useful once it
+# is in Attic, and only these merges push there.
+on:
+  push:
+    branches:
+      - main
+      - nixos
+    paths:
+      - flake.nix
+      - flake.lock
+      - shell.nix
+      - nixos/pkgs/**
+      - python/pyproject.toml
+      - python/uv.lock
+      - .github/workflows/devshell-darwin.yml
+      - .github/actions/setup-nix/**
+      - .github/scripts/push_dev_shell.sh
+  workflow_dispatch:
+
+concurrency:
+  group: devshell-darwin-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # macos-14 and later are Apple silicon (aarch64-darwin).
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: ./.github/actions/setup-nix
+        with:
+          attic-token: ${{ secrets.ATTIC_TOKEN }}
+
+      - name: Build the dev shell
+        run: nix build .#devShells.aarch64-darwin.default -L --no-link
+
+      - name: Push to Attic
+        env:
+          ATTIC_TOKEN: ${{ secrets.ATTIC_TOKEN }}
+        run: |
+          if [ -n "$ATTIC_TOKEN" ]; then
+            .github/scripts/push_dev_shell.sh aarch64-darwin
+          else
+            echo "No ATTIC_TOKEN: the build is verify-only"
+          fi

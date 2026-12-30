@@ -20,11 +20,11 @@ class BlinkingCursor:
     """Blinking cursor for entry fields"""
 
     def __init__(self, blink_interval=0.5):
-        self.start_time = time.time()
+        self.start_time = time.monotonic()
         self.blink_interval = blink_interval
 
     def is_visible(self):
-        elapsed = time.time() - self.start_time
+        elapsed = time.monotonic() - self.start_time
         return (elapsed % (self.blink_interval * 2)) < self.blink_interval
 
     def draw(self, screen, x, y, width, height):

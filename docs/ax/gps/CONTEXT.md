@@ -7,7 +7,7 @@ The GPS context acquires the observer's position and the wall-clock time from a 
 ### Processes and plumbing
 
 **GPS process**:
-The `multiprocessing.Process` named `"GPS"` spawned in `main.py`, running the selected backend's `gps_monitor`. It receives exactly three arguments — `gps_queue`, `console_queue`, `log_queue` — and notably **not** `shared_state`, which every other subsystem process does get. Any new fact the GPS process wants to publish therefore travels on `gps_queue`.
+The `multiprocessing.Process` named `"GPS"` that the main process starts (process table in `PiFinder/app/processes.py`), running the selected backend's `gps_monitor`. It receives exactly three arguments — `gps_queue`, `console_queue`, `log_queue` — and notably **not** `shared_state`, which every other subsystem process does get. Any new fact the GPS process wants to publish therefore travels on `gps_queue`.
 _Avoid_: GPS thread (it is a process, and the distinction decides what transports are available), GPS service, GPS daemon (that is **gpsd**, a separate OS-level thing).
 
 **GPS backend**:

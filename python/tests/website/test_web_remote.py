@@ -348,10 +348,10 @@ def test_remote_nav_wakeup(driver):
 
     # ZL = LNG_LEFT (back to top). Two ZL presses: first wakes device from sleep
     # (keypress is discarded when waking), second resets stack to root.
-    # UUUUUU ensures we're at the top of the menu (Start), DD navigates to Objects.
+    # ^ ensures we're at the top of the menu (Start), DD navigates to Objects.
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -406,7 +406,7 @@ def test_remote_nav_right(driver):
 
     press_keys_and_validate(
         driver,
-        "RDDD",
+        "R",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "By Catalog",
@@ -446,10 +446,10 @@ def test_remote_sqm_top_level(driver):
     login_to_remote(driver)
 
     # Land on Objects in the root menu (double ZL: first wakes from sleep, second
-    # resets the stack to root; UUUUUU → Start, DD → Objects).
+    # resets the stack to root; ^ → Start, DD → Objects).
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -487,7 +487,7 @@ def test_remote_entry(driver):
 
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -514,7 +514,7 @@ def test_remote_entry_digits(driver):
 
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         expected_values={
             "ui_type": "UITextMenu",
             "title": "PiFinder",
@@ -542,7 +542,7 @@ def test_remote_backtotop(driver):
 
     press_keys_and_validate(
         driver,
-        "RDRDDDR31RW",  # W = 1s wait to let async key callback and UI state update settle
+        "RDRR31RW",  # W = 1s wait to let async key callback and UI state update settle
         expected_values={
             "ui_type": "UIObjectDetails",
             "object": {"display_name": "M 31"},
@@ -567,7 +567,7 @@ def test_remote_markingmenu(driver):
 
     press_keys_and_validate(
         driver,
-        "RDRDDDR31RL",
+        "RDRR31RL",
         expected_values={
             "current_item": "M 31",
             "display_mode": "LOCATE",
@@ -637,14 +637,14 @@ def test_remote_recent(driver):
     # Re-navigate to root (sequence provides enough time for the 2s "Filters Reset" message to clear)
     press_keys_and_validate(
         driver,
-        "ZLZLUUUUUUDD",
+        "ZLZL^DD",
         {"ui_type": "UITextMenu", "title": "PiFinder", "current_item": "Objects"},
     )
 
     # Navigate to M31 object details
     press_keys_and_validate(
         driver,
-        "RDRDDDR31RW",  # W = 1s wait to let async key callback and UI state update settle
+        "RDRR31RW",  # W = 1s wait to let async key callback and UI state update settle
         expected_values={
             "ui_type": "UIObjectDetails",
             "object": {"display_name": "M 31"},

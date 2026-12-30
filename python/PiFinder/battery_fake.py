@@ -82,7 +82,7 @@ def battery_monitor(shared_state, console_queue, ui_queue, log_queue):
                 charge_current_ma=None,
                 vbus_voltage=None,
                 sys_voltage=None,
-                timestamp=time.time(),
+                timestamp=time.monotonic(),
             )
             blind_polls_left -= 1
             if blind_polls_left == 0:
@@ -100,7 +100,7 @@ def battery_monitor(shared_state, console_queue, ui_queue, log_queue):
                 charge_current_ma=1500.0,
                 vbus_voltage=5.1,
                 sys_voltage=FAKE_VOLTAGE_FULL,
-                timestamp=time.time(),
+                timestamp=time.monotonic(),
             )
             charging_polls_left -= 1
         else:
@@ -112,7 +112,7 @@ def battery_monitor(shared_state, console_queue, ui_queue, log_queue):
                 charge_current_ma=0.0,
                 vbus_voltage=0.0,
                 sys_voltage=voltage,
-                timestamp=time.time(),
+                timestamp=time.monotonic(),
             )
             voltage -= FAKE_VOLTAGE_STEP
             if voltage < FAKE_VOLTAGE_EMPTY:

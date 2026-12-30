@@ -19,6 +19,7 @@ from types import SimpleNamespace
 import pytest
 
 from PiFinder import designations, obslist
+from PiFinder.catalog_base import CatalogBase
 from PiFinder.catalog_imports import catalog_import_utils
 from PiFinder.obslist_formats import ObsList, ObsListEntry, write_skylist
 
@@ -76,6 +77,10 @@ class FakeCatalogs:
             if obj not in objects:
                 objects.append(obj)
         return objects
+
+    def find_name(self, key):
+        """The name lookup of a catalog, over every object."""
+        return CatalogBase.find_name(self, key)
 
 
 def _resolve(tmp_path, monkeypatch, filename, text):

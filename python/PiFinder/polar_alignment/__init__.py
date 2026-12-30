@@ -15,8 +15,10 @@ from PiFinder.polar_alignment.polar_alignment import (  # noqa: F401
     axis_to_altaz_error,
     correction_target,
     extract_plate_solve,
+    fit_error_arcmin,
     get_platform_adjustments,
     make_solve_2,
+    step_sweeps,
     _SKYFIELD_TETE_FRAME,
     _precession_matrix,
 )

@@ -6,6 +6,7 @@ This module is for GPS related functions
 
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.gps_comms import CommsPublisher
+from PiFinder.location_log import log_position, quality
 from gpsdclient import GPSDClient
 import logging
 
@@ -62,7 +63,7 @@ def gps_main(gps_queue, console_queue, log_queue):
                     comms.publish(result.get("class", ""))
 
                     if result["class"] == "TPV" and is_tpv_accurate(result):
-                        logger.debug("last reading is %s", result)
+                        logger.debug("last reading is %s", quality(result))
                         if (
                             result.get("lat")
                             and result.get("lon")
@@ -84,7 +85,7 @@ def gps_main(gps_queue, console_queue, log_queue):
                                     "error_in_m": error_in_m,
                                 },
                             )
-                            logger.debug("GPS fix: %s", msg)
+                            log_position(logger, logging.DEBUG, "GPS fix", msg[1])
                             gps_queue.put(msg)
 
                         if result.get("time"):
@@ -93,8 +94,7 @@ def gps_main(gps_queue, console_queue, log_queue):
                             gps_queue.put(msg)
 
                     if result["class"] == "SKY":
-                        logger.debug("GPS: SKY: %s", result)
-                        print("GPS: SKY: %s", result)
+                        logger.debug("GPS: SKY: %s", quality(result))
                         if result["class"] == "SKY":
                             error_2d = result.get("hdop", 999)
                             error_3d = result.get("pdop", 999)

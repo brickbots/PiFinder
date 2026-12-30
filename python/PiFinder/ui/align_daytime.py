@@ -30,6 +30,7 @@ Interaction (the screen starts inactive, like the solve-based Align screen):
 
 from PIL import ImageOps
 
+from PiFinder.i18n import N_
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.camera_render import resize_for_display
 from PiFinder.ui.marking_menus import MarkingMenuOption, MarkingMenu
@@ -94,14 +95,16 @@ def display_to_native(selector, resolution, native_res=CAMERA_NATIVE_RES):
 
 
 class UIAlignDaytime(UIModule):
-    __title__ = "ALIGN DAY"
-    __help_name__ = ""
+    __title__ = N_("ALIGN DAY")
+    __help_name__ = "align_daytime"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
         # Exposure config in effect before we entered, restored on inactive().
         self._saved_camera_exp = None
+        # True while the camera has the daylight exposure of this screen.
+        self._holds_exposure = False
         # "auto" = native (driver) auto-exposure; "manual" = user +/- override.
         self.exposure_mode = "auto"
 
@@ -112,11 +115,13 @@ class UIAlignDaytime(UIModule):
         # the camera's auto-exposure.
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Center"),
                 callback=self._mm_reset_center,
             ),
             down=MarkingMenuOption(),
             right=MarkingMenuOption(
+                # TRANSLATORS: Quick Menu label, at most 8 characters (a Chinese character counts as two)
                 label=_("Exp Auto"),
                 callback=self._mm_exposure_auto,
             ),
@@ -142,6 +147,7 @@ class UIAlignDaytime(UIModule):
         mode is restored in inactive().
         """
         self._saved_camera_exp = self.config_object.get_option("camera_exp")
+        self._holds_exposure = True
         self.command_queues["camera"].put("set_exp:native")
         self.exposure_mode = "auto"
         self._reset_alignment_state()
@@ -149,7 +155,14 @@ class UIAlignDaytime(UIModule):
         self.update(force=True)
 
     def inactive(self):
-        """Restore the exposure mode that was in effect before we entered."""
+        """Restore the exposure mode that was in effect before we entered.
+
+        A screen can get this call more than once: when another screen covers
+        it, and again when it leaves the stack. Only the first call restores,
+        because the screen on top can hold its own exposure by then."""
+        if not self._holds_exposure:
+            return
+        self._holds_exposure = False
         saved = self._saved_camera_exp
         if saved == "auto":
             self.command_queues["camera"].put("set_exp:auto")
@@ -167,7 +180,7 @@ class UIAlignDaytime(UIModule):
         if force:
             self.last_update = 0.0
 
-        metadata = self.shared_state.last_image_metadata()
+        metadata = self.snapshot.last_image_metadata()
         last_image_time = metadata["exposure_end"]
 
         if last_image_time > self.last_update or force:
@@ -241,7 +254,7 @@ class UIAlignDaytime(UIModule):
     def _exposure_text(self):
         if self.exposure_mode == "auto":
             return _("AUTO")
-        metadata = self.shared_state.last_image_metadata()
+        metadata = self.snapshot.last_image_metadata()
         exp = metadata.get("exposure_time")
         if exp:
             exp_sec = exp / 1_000_000

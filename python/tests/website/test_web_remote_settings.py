@@ -12,12 +12,12 @@ from web_test_utils import (
 Tests for the Settings menu in PiFinder's remote control interface.
 
 Only software-testable Settings items are covered here. Hardware-dependent
-settings (Camera Exp, Mount Type, Advanced, IMU Sensit., Chart...) and items
+settings (Camera Exp, Mount Type, Advanced, IMU Sensit., Chart) and items
 that trigger a system restart are excluded.
 
 Settings menu (root → DD → R) items (0-indexed):
-  0: User Pref...  (submenu)
-  1: Chart...      (submenu – not tested: chart rendering params)
+  0: User Pref  (submenu)
+  1: Chart      (submenu – not tested: chart rendering params)
   2: Camera Exp    (not tested: hardware camera)
   3: WiFi Mode     (not tested: affects connectivity)
   4: Mount Type    (not tested: triggers restart)
@@ -63,7 +63,7 @@ def test_settings_menu_entry(driver):
         {
             "ui_type": "UITextMenu",
             "title": "Settings",
-            "current_item": "User Pref...",
+            "current_item": "User Pref",
         },
     )
 
@@ -82,7 +82,7 @@ def test_settings_user_pref_entry(driver):
         "DDRR",
         {
             "ui_type": "UITextMenu",
-            "title": "User Pref...",
+            "title": "User Pref",
             "current_item": "Key Bright",
         },
     )
@@ -135,7 +135,7 @@ def test_settings_language_has_english_default(driver):
     # and verify current_item contains "en" or "English"
     result = press_keys_and_validate(
         driver,
-        "UUUUUU",  # wrap to top – Language menu has 5 items, 5+ UPs → index 0
+        "^",  # to the top
         {
             "ui_type": "UITextMenu",
             "title": "Language",
@@ -168,7 +168,7 @@ def test_settings_language_select_german_and_restore(driver):
     # Navigate to top (English = index 0), then D to German (index 1), select
     press_keys_and_validate(
         driver,
-        "UUUUUUDR",  # wrap to top, D = German (index 1), R = select
+        "^DR",  # to the top, D = German (index 1), R = select
         {},  # state after select is implementation-defined; just validate 200 OK
     )
     time.sleep(0.5)  # wait for language change to take effect
@@ -176,7 +176,7 @@ def test_settings_language_select_german_and_restore(driver):
     # Restore English: navigate back to Language submenu and select English (index 0)
     press_keys_and_validate(
         driver,
-        "UUUUUUR",  # wrap to top (English), R = select
+        "^R",  # to the top (English), R = select
         {},
     )
 

@@ -8,7 +8,7 @@ Covers:
 - three-solve optimiser recovery, with and without noise
 - ignore_roll (RA/Dec-only) path and its immunity to camera flop
 - sweep sign conventions and the sidereal drift correction
-- MIN_SWEEP_DEG degenerate handling
+- MIN_SWEEP_DEG degenerate handling, also between neighbour solves
 - precession (skyfield TETE) accuracy
 - correction_target geometry
 - degenerate inputs: 180° sweep, collinear boresights, out-of-order solves
@@ -23,8 +23,10 @@ from PiFinder.polar_alignment import (
     axis_to_altaz_error,
     correction_target,
     extract_plate_solve,
+    fit_error_arcmin,
     get_platform_adjustments,
     make_solve_2,
+    step_sweeps,
     _precession_matrix,
     _SKYFIELD_TETE_FRAME,
 )
@@ -450,6 +452,79 @@ class TestCorrectionTarget:
             np.degrees(np.arccos(np.clip(np.dot(t_vec_c, gt_vec_c), -1, 1))) * 3600
         )
         assert sep_arcsec < 30.0
+
+
+@pytest.mark.unit
+class TestNeighbourSteps:
+    def test_step_sweeps_are_the_neighbour_sweeps(self):
+        solves = _three_solves(180.0, 45.0, LAT_NH, 1.5, 3.0, 30.0, LST)
+        timed = [
+            (ra, dec, roll, t) for (ra, dec, roll, _), t in zip(solves, (0.0, 1.0, 2.0))
+        ]
+        steps = step_sweeps(timed)
+        # The sidereal drift correction of 1 s is 0.004°.
+        assert steps == pytest.approx([15.0, 15.0], abs=0.01)
+        # Time order, not list order.
+        assert step_sweeps([timed[2], timed[0], timed[1]]) == pytest.approx(steps)
+
+    def test_short_first_step_gives_nan_with_a_minimum(self):
+        """Points at 0°, 5° and 35°: the first to the last sweep is 35°,
+        but the first step is below a 10° minimum."""
+        s2 = make_solve_2(180.0, 45.0, 0.0, LAT_NH, 1.5, 3.0, 5.0, LST)
+        s3 = make_solve_2(180.0, 45.0, 0.0, LAT_NH, 1.5, 3.0, 35.0, LST)
+        solves = [(180.0, 45.0, 0.0, 0), (*s2, 0), (*s3, 0)]
+        dAlt, dAz, sweep, ax_ra, ax_dec, fq = get_platform_adjustments(
+            solves, LAT_NH, LST, min_step_deg=10.0
+        )
+        assert np.isnan(dAlt) and np.isnan(dAz)
+        assert np.isnan(ax_ra) and np.isnan(ax_dec) and np.isnan(fq)
+        assert abs(sweep) == pytest.approx(35.0, abs=1e-6)
+        # The same points pass the default minimum.
+        dAlt, dAz, *_ = get_platform_adjustments(solves, LAT_NH, LST)
+        assert dAlt == pytest.approx(1.5, abs=1e-4)
+
+    def test_short_last_step_gives_nan(self):
+        s2 = make_solve_2(180.0, 45.0, 0.0, LAT_NH, 1.5, 3.0, 30.0, LST)
+        s3 = make_solve_2(180.0, 45.0, 0.0, LAT_NH, 1.5, 3.0, 31.0, LST)
+        solves = [(180.0, 45.0, 0.0, 0), (*s2, 0), (*s3, 0)]
+        # The last step is 1°, below MIN_SWEEP_DEG.
+        dAlt, *_ = get_platform_adjustments(solves, LAT_NH, LST)
+        assert np.isnan(dAlt)
+
+    def test_steps_at_the_minimum_give_a_result(self):
+        solves = _three_solves(180.0, 45.0, LAT_NH, 1.5, 3.0, 20.0, LST)
+        dAlt, dAz, *_ = get_platform_adjustments(solves, LAT_NH, LST, min_step_deg=9.99)
+        assert dAlt == pytest.approx(1.5, abs=1e-4)
+        assert dAz == pytest.approx(3.0, abs=1e-4)
+
+
+@pytest.mark.unit
+class TestFitError:
+    def test_estimate_scales_with_the_sweep(self):
+        assert fit_error_arcmin(1.0, 60.0) == pytest.approx(4.0)
+        assert fit_error_arcmin(1.0, -60.0) == pytest.approx(4.0)
+        assert fit_error_arcmin(1.0, 20.0) == pytest.approx(
+            2.0 / np.sin(np.radians(10))
+        )
+
+    def test_no_estimate_without_a_fit(self):
+        assert np.isnan(fit_error_arcmin(float("nan"), 60.0))
+        assert np.isnan(fit_error_arcmin(1.0, 0.0))
+
+    def test_a_bump_in_dec_gives_a_large_estimate(self):
+        """Points 2 and 3 are 0.5° off in Dec, as after a bump. The axis
+        error is more than 30', and the estimate also says more than 30'.
+        Without the bump the estimate is small."""
+        lst = 100.0
+        solves = _three_solves(lst + 60.0, 45.0, LAT_NH, 1.0, 2.0, 60.0, lst)
+        clean = get_platform_adjustments(solves, LAT_NH, lst)
+        assert fit_error_arcmin(clean[5], clean[2]) < 1.0
+        bumped = [solves[0]] + [
+            (ra, dec + 0.5, roll, t) for ra, dec, roll, t in solves[1:]
+        ]
+        dAlt, dAz, sweep, _, _, fit = get_platform_adjustments(bumped, LAT_NH, lst)
+        assert np.hypot(dAlt - 1.0, dAz - 2.0) * 60.0 > 30.0
+        assert fit_error_arcmin(fit, sweep) > 30.0
 
 
 @pytest.mark.unit

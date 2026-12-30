@@ -49,7 +49,12 @@ import tempfile
 from selenium.webdriver.common.by import By
 from selenium.webdriver.support.ui import WebDriverWait
 from selenium.webdriver.support import expected_conditions as EC
-from web_test_utils import login_to_tools, login_with_password, get_homepage_url
+from web_test_utils import (
+    login_to_tools,
+    login_with_password,
+    get_homepage_url,
+    navigate_to_page,
+)
 
 
 def _login_to_tools(driver):
@@ -80,38 +85,7 @@ def test_tools_navigation_from_home(driver, window_size, viewport_name):
     # Set the window size for this test run
     driver.set_window_size(*window_size)
 
-    # Navigate to home page
-    driver.get(get_homepage_url())
-
-    # Wait for the page to load by checking for the navigation
-    WebDriverWait(driver, 10).until(
-        EC.presence_of_element_located((By.TAG_NAME, "nav"))
-    )
-
-    # Try to find Tools link in desktop menu first, then mobile menu
-    try:
-        # Desktop menu (visible on larger screens)
-        tools_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, ".hide-on-med-and-down a[href='/tools']")
-            )
-        )
-    except Exception:
-        # Mobile menu - need to click hamburger first
-        hamburger = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable((By.CLASS_NAME, "sidenav-trigger"))
-        )
-        hamburger.click()
-
-        # Wait for mobile menu to open and find Tools link
-        tools_link = WebDriverWait(driver, 5).until(
-            EC.element_to_be_clickable(
-                (By.CSS_SELECTOR, "#nav-mobile a[href='/tools']")
-            )
-        )
-    # Use JS click: Safari's sidenav animation may not be complete even when
-    # element_to_be_clickable passes, causing ElementNotInteractableException.
-    driver.execute_script("arguments[0].click();", tools_link)
+    navigate_to_page(driver, "/tools")
 
     # Check if we need to login (redirected to login page)
     try:

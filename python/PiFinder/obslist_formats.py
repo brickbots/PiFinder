@@ -10,6 +10,7 @@ Reads and writes astronomical observing lists in multiple formats:
 - Argo Navis (.txt)
 - NexTour (.hct)
 - EQMOD Tour (.lst)
+- AstroPlanner (.apd), read only
 """
 
 from __future__ import annotations
@@ -19,11 +20,15 @@ import io
 import json
 import os
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, Optional, cast
 
+from skyfield.constants import T0 as J2000
+
 from PiFinder.calc_utils import (
-    J2000,
     dec_to_dms_exact,
     dms_to_dec,
     epoch_to_epoch,
@@ -81,6 +86,7 @@ SUPPORTED_EXTENSIONS = (
     ".txt",
     ".mtf",
     ".pifinder",
+    ".apd",
 )
 
 
@@ -227,6 +233,8 @@ ARGO_TYPE_MAP: dict[str, str] = {
     "Ast": "ASTERISM",
     "Pla": "STAR",
     "CM": "COMET",
+    "AS": "ASTEROID",
+    "Sat": "USER",
     "?": "USER",
 }
 ARGO_TYPE_MAP_INV: dict[str, str] = {}
@@ -249,6 +257,8 @@ CELESTRON_TYPE_MAP: dict[str, str] = {
     "Ast": "Asterism",
     "Pla": "Star",
     "CM": "Star",
+    "AS": "Star",
+    "Sat": "Star",
     "?": "Star",
 }
 CELESTRON_TYPE_MAP_INV: dict[str, str] = {}
@@ -260,7 +270,7 @@ for _k, _v in CELESTRON_TYPE_MAP.items():
 def _skylist_object_id(obj_type: str) -> str:
     if obj_type in ("*", "D*", "***"):
         return "2,-1,-1"
-    if obj_type == "Pla":
+    if obj_type in ("Pla", "AS"):
         return "1,-1,-1"
     return "4,-1,-1"
 
@@ -546,7 +556,8 @@ STELLARIUM_TYPE_MAP: dict[str, str] = {
     "asterism": "Ast",
     "planet": "Pla",
     "moon": "Pla",
-    "minor planet": "Pla",
+    "minor planet": "AS",
+    "asteroid": "AS",
     "dwarf planet": "Pla",
     "comet": "CM",
     "region of the sky": "?",
@@ -1178,6 +1189,161 @@ def read_pifinder(text: str) -> ObsList:
     return ObsList(name=name, entries=entries)
 
 
+# ── AstroPlanner (.apd) ────────────────────────────────────────────────
+# An AstroPlanner plan file is an SQLite 3 database. Its Objects table has one
+# row per entry: ID is the designation ("NGC7662", "CGCS5791", "M31"), Name is
+# one name, a name and a nickname (NGC404 - "Mirach's Ghost") or a list of
+# aliases ("M45, Pleiades"), RA is in hours and Dec in degrees (J2000), and
+# SortOrder is the list order.
+
+_SQLITE_HEADER = b"SQLite format 3\x00"
+
+# AstroPlanner stores 999 (and sometimes 99) for an unknown magnitude.
+_APD_NO_MAG = 99.0
+
+# AstroPlanner type strings, lowercased -> PiFinder type code. Other strings
+# map to "?".
+ASTROPLANNER_TYPE_MAP: dict[str, str] = {
+    "galaxy": "Gx",
+    "galgrp": "Gx",
+    "galclus": "Gx",
+    "quasar": "Gx",
+    "open": "OC",
+    "star cloud": "OC",
+    "open+d neb": "C+N",
+    "globular": "Gb",
+    "p neb": "PN",
+    "neb": "Nb",
+    "e neb": "Nb",
+    "r neb": "Nb",
+    "hii": "Nb",
+    "snr": "Nb",
+    "ppd": "Nb",
+    "neb+dkneb+molcld": "Nb",
+    "dkneb": "DN",
+    "dk neb": "DN",
+    "d neb": "DN",
+    "star": "*",
+    "var star": "*",
+    "carbon": "*",
+    "dbl": "D*",
+    "carbon, dbl": "D*",
+    "triple": "***",
+    "mult": "***",
+    "asterism": "Ast",
+}
+
+# An RTF font, color, style or info table: removed with its contents.
+_RTF_TABLE_RE = re.compile(
+    r"\{\\(?:fonttbl|colortbl|stylesheet|info)(?:[^{}]|\{[^{}]*\})*\}"
+)
+# The RTF tokens kept as text (a hex or Unicode character, a line break or an
+# escaped brace) and the ones removed (other control words and group braces).
+_RTF_TOKEN_RE = re.compile(
+    r"\\'([0-9a-fA-F]{2})|\\u(-?\d+) ?|\\(par|line)\b ?|\\([\\{}])"
+    r"|\\[a-zA-Z]+-?\d* ?|[{}]"
+)
+
+
+def _rtf_to_text(rtf: str) -> str:
+    """The plain text of an RTF note, as AstroPlanner stores a formatted note."""
+
+    def token(match: re.Match) -> str:
+        hex_char, unicode_char, line_break, escaped = match.groups()
+        if hex_char:
+            return bytes([int(hex_char, 16)]).decode("cp1252", "replace")
+        if unicode_char:
+            return chr(int(unicode_char) % 0x10000)
+        if line_break:
+            return "\n"
+        return escaped or ""
+
+    return _RTF_TOKEN_RE.sub(token, _RTF_TABLE_RE.sub("", rtf))
+
+
+def _decode_apd_text(raw: bytes) -> str:
+    """A text cell as UTF-8, or as Windows-1252 when it is not valid UTF-8."""
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace")
+
+
+def _apd_names(cell: str) -> list[str]:
+    """The names in a Name cell, split at commas, parentheses, " & " and " - "."""
+    names: list[str] = []
+    for part in re.split(r"[,()]|\s&\s|\s-\s", cell):
+        part = part.strip().strip('"').strip()
+        if part and part not in names:
+            names.append(part)
+    return names
+
+
+def _apd_float(value: object) -> Optional[float]:
+    """A numeric cell as a float, or None for NULL or a non-numeric value."""
+    return float(value) if isinstance(value, (int, float)) else None
+
+
+def _apd_notes(cell: str) -> str:
+    text = _rtf_to_text(cell) if cell.startswith("{\\rtf") else cell
+    return text.replace("\r\n", "\n").replace("\r", "\n").strip()
+
+
+def read_astroplanner(path: str) -> ObsList:
+    """Read an AstroPlanner plan file. The file is opened read-only."""
+    uri = Path(path).resolve().as_uri() + "?mode=ro"
+    try:
+        with closing(sqlite3.connect(uri, uri=True)) as conn:
+            conn.text_factory = _decode_apd_text
+            rows = conn.execute(
+                "SELECT ID, Name, RA, Dec, Magnitude, Type, Notes FROM Objects"
+                " ORDER BY SortOrder, Number"
+            ).fetchall()
+    except sqlite3.Error as e:
+        raise ValueError(f"Not an AstroPlanner file: {e}") from e
+
+    entries: list[ObsListEntry] = []
+    for id_cell, name_cell, ra_hours, dec, mag, obj_type, notes in rows:
+        designation_cell = (id_cell or "").strip()
+        name_cell = name_cell or ""
+        names = _apd_names(name_cell)
+        catalog_names = [designation_cell] if designation_cell else []
+        catalog_names += [n for n in names if n not in catalog_names]
+        catalog_code, sequence = next(
+            (parsed for parsed in map(_parse_catalog_name, catalog_names) if parsed[0]),
+            ("", 0),
+        )
+        # The name is the first name in the Name cell. A Name cell with commas
+        # is an alias list or an author list, and then the name is the ID.
+        name = names[0] if names and "," not in name_cell else designation_cell
+        ra_hours, dec, mag = _apd_float(ra_hours), _apd_float(dec), _apd_float(mag)
+        # RA and Dec of 0.0 mean "no coordinates", as in the other readers.
+        if (
+            ra_hours is None
+            or dec is None
+            or not (0.0 <= ra_hours < 24.0 and -90.0 <= dec <= 90.0)
+        ):
+            ra_hours, dec = 0.0, 0.0
+        entries.append(
+            ObsListEntry(
+                name=name,
+                ra=ra_hours * 15.0,
+                dec=dec,
+                obj_type=ASTROPLANNER_TYPE_MAP.get(obj_type.lower(), "?")
+                if obj_type
+                else "",
+                mag=MagnitudeObject(
+                    [mag] if mag is not None and abs(mag) < _APD_NO_MAG else []
+                ),
+                catalog_code=catalog_code,
+                sequence=sequence,
+                description=_apd_notes(notes or ""),
+                catalog_names=catalog_names,
+            )
+        )
+    return ObsList(name="", entries=entries)
+
+
 # ── Format detection ───────────────────────────────────────────────────
 
 _FORMAT_BY_EXT: dict[str, str] = {
@@ -1258,12 +1424,21 @@ def detect_format(text: str, filename: str = "") -> str:
 
 
 def read_file(path: str) -> ObsList:
-    """Read an observing list file, auto-detecting the format."""
-    with open(path, "r") as f:
-        text = f.read()
-    fmt = detect_format(text, os.path.basename(path))
-    reader = _READERS.get(fmt, read_text)
-    obs_list = reader(text)
+    """Read an observing list file, auto-detecting the format.
+
+    An AstroPlanner file is an SQLite database, not text: it is recognized by
+    its .apd extension or by the SQLite header, before the text formats.
+    """
+    with open(path, "rb") as f:
+        is_sqlite = f.read(len(_SQLITE_HEADER)) == _SQLITE_HEADER
+    if is_sqlite or path.lower().endswith(".apd"):
+        obs_list = read_astroplanner(path)
+    else:
+        with open(path, "r") as f:
+            text = f.read()
+        fmt = detect_format(text, os.path.basename(path))
+        reader = _READERS.get(fmt, read_text)
+        obs_list = reader(text)
     if not obs_list.name:
         obs_list.name = os.path.splitext(os.path.basename(path))[0]
     return obs_list

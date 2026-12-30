@@ -59,7 +59,7 @@ def check_sdss_image(image: Image.Image) -> bool:
         return False
 
     black_pixel_count = 0
-    for pixel in image.getdata():
+    for pixel in cast(List, image.getdata()):
         if pixel == 0:
             black_pixel_count += 1
             if black_pixel_count > 120000:
@@ -231,7 +231,7 @@ def main():
     failed: List[Tuple[str, str]] = []
     fetched = 0
     skipped = 0
-    t_start = time.time()
+    t_start = time.monotonic()
 
     with ThreadPoolExecutor(max_workers=args.workers) as executor:
         futures = {
@@ -257,7 +257,7 @@ def main():
             except Exception as e:
                 failed.append((name, str(e)))
 
-    elapsed = time.time() - t_start
+    elapsed = time.monotonic() - t_start
     print(
         f"\nDone in {elapsed:.0f}s: {fetched} fetched, {skipped} skipped, {len(failed)} failed"
     )
