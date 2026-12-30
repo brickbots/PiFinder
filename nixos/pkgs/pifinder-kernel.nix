@@ -3,8 +3,8 @@
 let
   # The newest Raspberry Pi stable tag. nixos-hardware can be some tags behind.
   # Keep modDirVersion equal to the SUBLEVEL in the tag's Makefile.
-  modDirVersion = "6.18.60";
-  tag = "stable_20261103";
+  modDirVersion = "6.18.65";
+  tag = "stable_20261127";
 in
 pkgs.callPackage "${nixos-hardware}/raspberry-pi/common/kernel.nix" {
   rpiVersion = 4;
@@ -14,7 +14,7 @@ pkgs.callPackage "${nixos-hardware}/raspberry-pi/common/kernel.nix" {
     owner = "raspberrypi";
     repo = "linux";
     inherit tag;
-    hash = "sha256-Qx3D2+K7lkH5P1NI4NKqcHXVGoPqAeEiu+bZqBfSdDs=";
+    hash = "sha256-VbyXdyMxhWvNv3GGJvs0D330xzc1pwP6IpXpe2Q/o4g=";
   };
   argsOverride.kernelPatches = (with pkgs.kernelPatches; [
     bridge_stp_helper

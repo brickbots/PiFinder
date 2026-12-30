@@ -24,7 +24,7 @@ logger = logging.getLogger("main")
 UI_PRELOAD_MODULES = [
     "quaternion",
     "pandas",
-    "sklearn.neighbors",
+    "scipy.spatial",
     "pydeepskylog",
     "scipy.ndimage",
     "scipy.optimize",
@@ -94,14 +94,14 @@ def start_profiling() -> Tuple[cProfile.Profile, float]:
     """Start profiling for performance analysis"""
     profiler = cProfile.Profile()
     profiler.enable()
-    startup_profile_start = time.time()
+    startup_profile_start = time.monotonic()
     return profiler, startup_profile_start
 
 
 def stop_profiling(profiler: cProfile.Profile, startup_profile_start: float) -> None:
     """Stop profiling and save results"""
     profiler.disable()
-    startup_profile_time = time.time() - startup_profile_start
+    startup_profile_time = time.monotonic() - startup_profile_start
     profile_path = utils.data_dir / "startup_profile.prof"
     profiler.dump_stats(str(profile_path))
 

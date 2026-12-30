@@ -91,13 +91,15 @@
     # PiFinder's application listeners (including LX200) are IPv4-only and AP
     # mode disables IPv6. Do not advertise an unusable link-local AAAA address
     # ahead of the working IPv4 address to mobile clients.
-    ipv6 = false;
     nssmdns4 = true;
-    publish = {
-      enable = true;
-      addresses = true;
-      domain = true;
-      workstation = true;
+    settings = {
+      server.use-ipv6 = false;
+      publish = {
+        disable-publishing = false;
+        publish-addresses = true;
+        publish-domain = true;
+        publish-workstation = true;
+      };
     };
   };
 

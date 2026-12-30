@@ -1,5 +1,6 @@
 """The live mount control status that the mount process publishes."""
 
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
@@ -57,7 +58,7 @@ class ModelBuild:
     ``total``, and is 0 before the first goto. ``total`` can change when
     trees hide some places. ``solved`` is the number of points with a plate
     solve. ``ends_at`` is the estimated
-    time.time() of the end. After the end, ``ended_at`` is its time.time()
+    time.monotonic() of the end. After the end, ``ended_at`` is its time.monotonic()
     and ``reason`` tells why the build failed, already translated."""
 
     state: str
@@ -138,7 +139,7 @@ class MountStatus:
     event_count: int = 0
 
     def is_stale(self, now: Optional[float] = None) -> bool:
-        now = time.time() if now is None else now
+        now = time.monotonic() if now is None else now
         return now - self.updated > STATUS_MAX_AGE_S
 
 
@@ -182,7 +183,7 @@ class MountInfo:
     when one changes. The INDI values are as the driver reports them, and
     empty (or None) when the driver does not have them.
 
-    ``connected_at`` is the time.time() of the last good connect, None
+    ``connected_at`` is the time.monotonic() of the last good connect, None
     while no mount is connected. ``connection`` is "serial" or "tcp".
     ``port`` is the serial port or the network address ("host:port"),
     ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
@@ -193,7 +194,7 @@ class MountInfo:
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
-    time.time() of the last sync, ``fault_at`` the time of the last fault
+    time.monotonic() of the last sync, ``fault_at`` the time of the last fault
     (MountStatus.error). ``pointing_offset`` is the mount position minus
     the plate solve (RA, Dec degrees) with the sync setting off, None with
     it on. ``pointing_model`` is None when PiFinder uses no pointing model.
@@ -201,7 +202,7 @@ class MountInfo:
     ``mount_model`` is None unless the setting is on the model of the mount.
     ``first_slew_deg`` is the distance from the target to the first plate
     solve after the last goto, before a refine round. ``moved_at`` is the
-    time.time() when the pointing model found that the mount moved without a
+    time.monotonic() when the pointing model found that the mount moved without a
     command, and ``moved_deg`` the angle. ``alignment_points`` is
     the number of sync points that the INDI alignment subsystem of the driver
     has, None for a driver without it. ``tfov_deg`` is the true field of view
@@ -253,7 +254,7 @@ UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
 def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
     """True when the mount process has a connected mount and its status is
     current."""
-    now = time.time() if now is None else now
+    now = time.monotonic() if now is None else now
     return (
         status is not None
         and not status.is_stale(now)
@@ -291,10 +292,9 @@ def format_step(step_deg: float) -> str:
 
 
 def compass_letter(north: float, east: float) -> str:
-    """The compass point nearest to a (north, east) move."""
-    if abs(north) >= abs(east):
-        return _("N") if north > 0 else _("S")
-    return _("E") if east > 0 else _("W")
+    """The nearest of the eight compass points to a (north, east) move."""
+    points = (_("N"), _("NE"), _("E"), _("SE"), _("S"), _("SW"), _("W"), _("NW"))
+    return points[round(math.degrees(math.atan2(east, north)) / 45) % 8]
 
 
 # A plate solve is good to about 20 arcseconds (the median solve RMSE in

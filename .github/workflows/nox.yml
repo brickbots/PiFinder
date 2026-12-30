@@ -104,6 +104,19 @@ jobs:
           echo "The dev shell: $SHELL_RESULT, the parts: $RESULT"
           [ "$SHELL_RESULT" = success ] && [ "$RESULT" = success ]
 
+  packs:
+    # The data packs of this commit are in the pack cache, so a device can
+    # download them. The job evaluates the flake and builds nothing.
+    name: data packs in the cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-nix
+        with:
+          optimise-store: "false"
+      - run: .github/scripts/check_packs.sh .
+
   # Developer desktops are x86. This job puts the x86 dev shells in the cache
   # after the checks pass, so a desktop downloads libcamera and the Python
   # environment and does not build them.

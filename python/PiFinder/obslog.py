@@ -11,6 +11,7 @@ import datetime
 import logging
 from typing import Optional
 
+from PiFinder import timez
 from PiFinder.db.observations_db import (
     ObservationsDatabase,
 )
@@ -83,9 +84,7 @@ class Observation_session:
             return self.__session_uuid
 
         location = self.__shared_state.location()
-        local_time = self.__shared_state.local_datetime() or datetime.datetime.now(
-            datetime.timezone.utc
-        )
+        local_time = self.__shared_state.local_datetime() or timez.utc_now()
 
         # A session without a location keeps an empty location: the log
         # entries count more than the place.
@@ -112,7 +111,7 @@ class Observation_session:
         if local_time is not None:
             return local_time, False
         logger.warning("No time set: logged with the system clock, time uncertain")
-        return datetime.datetime.now(datetime.timezone.utc), True
+        return timez.utc_now(), True
 
     def log_object(self, catalog, sequence, solution, notes):
         """Log one object. Returns (session uuid, observation id), or False

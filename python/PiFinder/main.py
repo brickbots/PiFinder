@@ -31,6 +31,7 @@ from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
 
 from PiFinder.multiproclogging import MultiprocLogging
+from PiFinder.solve_geometry import max_solve_frame_size
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
 from PiFinder.object_images.gaia_chart import get_gaia_chart_generator
 from PiFinder.satellite_catalog import SatelliteCatalog
@@ -177,10 +178,15 @@ def main(
         # failed recovery mode, was rolled back to this generation.
         show_rollback_notice(console, utils.data_dir / "upgrade_failed.json")
 
-        # Start the child processes. The shared camera image is made just
+        # Start the child processes. The shared camera images are made just
         # before the camera process starts.
         shared_image = Lazy(
             lambda: manager.NewImage("RGB", (512, 512))  # type: ignore[attr-defined]
+        )
+        # Sized for the largest sensor. The camera puts its solve frame into
+        # the top-left corner.
+        shared_solve_image = Lazy(
+            lambda: manager.NewImage("L", max_solve_frame_size())  # type: ignore[attr-defined]
         )
         supervisor = Supervisor(
             build_process_specs(
@@ -188,6 +194,7 @@ def main(
                 queues,
                 shared_state,
                 shared_image,
+                shared_solve_image,
                 console,
                 cfg,
                 display_device.resolution,

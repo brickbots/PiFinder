@@ -22,13 +22,13 @@ KEYPAD_FACTOR = 0.05
 
 
 class FakeClock:
-    """Stands in for the time module: time() and sleep()."""
+    """Stands in for the time module: monotonic() and sleep()."""
 
     def __init__(self, now: float = 1000.0) -> None:
         self.now = now
         self.sleeps: list = []
 
-    def time(self) -> float:
+    def monotonic(self) -> float:
         return self.now
 
     def sleep(self, seconds: float) -> None:

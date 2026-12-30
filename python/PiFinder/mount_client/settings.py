@@ -33,8 +33,11 @@ DEV_GLOBS = ("/dev/ttyUSB*", "/dev/ttyACM*")
 GPS_WORDS = ("u-blox", "gps", "gnss")
 # The min_alt value for no altitude limit.
 MIN_ALT_OFF = -90
-# The altitude limits (degrees) that the menu and the web page offer.
-MIN_ALT_CHOICES = (MIN_ALT_OFF, 0, 5, 10, 15, 20, 30)
+# The max_alt value for no maximum altitude.
+MAX_ALT_OFF = 90
+# The lowest and the highest value (degrees) that the user can enter for the
+# two limits.
+ALT_RANGE = (0, 90)
 # The point model of a goto: none, the one that PiFinder calculates
 # (pointing_model.py), or the one inside the mount (mount_model.py). The values
 # are here because the USB port search runs with a Python without numpy.
@@ -51,6 +54,7 @@ OPTIONS = {
     "baud": "mount_control_baud",
     "address": "mount_control_address",
     "min_alt": "mount_control_min_alt",
+    "max_alt": "mount_control_max_alt",
     "limit_override": "mount_control_limit_override",
     "recenter": "mount_control_recenter",
     "tracking": "mount_control_tracking",
@@ -58,10 +62,11 @@ OPTIONS = {
     "pointing_model": "mount_control_pointing_model",
 }
 # The fields that the mount process applies without a new connect: the
-# altitude limit, keep centred, tracking, sync and the pointing model. A
+# altitude limits, keep centred, tracking, sync and the pointing model. A
 # change of only these fields keeps the mount connected.
 LIVE_FIELDS = (
     "min_alt",
+    "max_alt",
     "limit_override",
     "recenter",
     "tracking",
@@ -91,12 +96,14 @@ class MountSettings:
     ``min_alt`` is the lowest altitude (degrees) of a goto or a manual
     move, or MIN_ALT_OFF. PiFinder checks it in addition to the limits of
     the mount. With ``limit_override``, PiFinder also writes it to the
-    limit of the mount (mountcontrol_indi). With ``recenter``, PiFinder
-    keeps a goto target centred: a target that drifts off centre gets a
-    refine round. ``tracking`` off stops the tracking of the mount: the
-    mount stands still after a connect, an unpark and a goto. ``sync``
-    off: PiFinder never syncs the mount. It keeps a pointing offset from
-    the plate solves and adds it to each goto, so a pointing model in the
+    limit of the mount (mountcontrol_indi). ``max_alt`` is the highest
+    altitude, or MAX_ALT_OFF: there the mount also stops when it tracks an
+    object that rises. PiFinder does not write it to the mount. With
+    ``recenter``, PiFinder keeps a goto target centred: a target that drifts
+    off centre gets a refine round. ``tracking`` off stops the tracking of the
+    mount: the mount stands still after a connect, an unpark and a goto.
+    ``sync`` off: PiFinder never syncs the mount. It keeps a pointing offset
+    from the plate solves and adds it to each goto, so a pointing model in the
     mount (for example TPoint) does not change. ``pointing_model`` is
     MODEL_OFF, MODEL_PIFINDER or MODEL_MOUNT. With MOUNT, PiFinder builds the
     model inside the mount, and then does not sync it. With PIFINDER, PiFinder
@@ -111,6 +118,7 @@ class MountSettings:
     baud: int = 9600
     address: str = ""
     min_alt: int = 0
+    max_alt: int = MAX_ALT_OFF
     limit_override: bool = False
     recenter: bool = False
     tracking: bool = True
@@ -345,6 +353,32 @@ def check_address(address: str) -> str:
     return f"{host}:{port}" if port else host
 
 
+def altitude_limits_fault(min_alt: int, max_alt: int) -> str:
+    """Why the mount cannot use the two altitude limits together, or ""."""
+    if min_alt < max_alt:
+        return ""
+    return _("Min altitude must be below max altitude")
+
+
+def _altitude_from_form(form: Mapping[str, str], field: str, off: int) -> int:
+    """An altitude limit from the Mount form. An empty field is ``off``.
+    Raises ValueError with a message for the user."""
+    text = form.get(field)
+    if text is None:
+        return getattr(MountSettings, field)
+    text = text.strip()
+    if not text:
+        return off
+    lowest, highest = ALT_RANGE
+    if not (text.isdecimal() and lowest <= int(text) <= highest):
+        raise ValueError(
+            _("An altitude limit is a whole number from {low} to {high}").format(
+                low=lowest, high=highest
+            )
+        )
+    return int(text)
+
+
 def settings_from_form(form: Mapping[str, str]) -> MountSettings:
     """The settings from the Mount form. Raises ValueError with a message
     for the user."""
@@ -365,12 +399,10 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         baud = 0
     if baud not in BAUD_RATES:
         raise ValueError(_("Unknown baud rate"))
-    try:
-        min_alt = int(form.get("min_alt", str(MountSettings.min_alt)))
-    except ValueError:
-        min_alt = MIN_ALT_OFF - 1
-    if min_alt not in MIN_ALT_CHOICES:
-        raise ValueError(_("Unknown altitude limit"))
+    min_alt = _altitude_from_form(form, "min_alt", MIN_ALT_OFF)
+    max_alt = _altitude_from_form(form, "max_alt", MAX_ALT_OFF)
+    if fault := altitude_limits_fault(min_alt, max_alt):
+        raise ValueError(fault)
     model_choice = form.get("pointing_model", MODEL_OFF)
     if model_choice not in MODEL_CHOICES:
         raise ValueError(_("Unknown pointing model"))
@@ -382,6 +414,7 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         baud=baud,
         address=check_address(form.get("address", "")),
         min_alt=min_alt,
+        max_alt=max_alt,
         limit_override=form.get("limit_override") == "on",
         recenter=form.get("recenter") == "on",
         tracking=form.get("tracking") == "on",

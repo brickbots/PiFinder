@@ -13,7 +13,7 @@ Drift compensation measures the drift with plate solves and changes the track ra
 ## Consequences
 
 - A mount whose driver has no custom track rates gets no correction, as with drift compensation.
-- OnStep and OnStepX get no correction. Their INDI driver has the custom track mode, but the commands that it sends set the guide rate and do not change the tracking. PiFinder does not use this mode with them.
+- OnStepX gets the correction from INDI 2.2.6. The driver of an older INDI sent commands that did not change the tracking. OnStep (version 4) gets no correction: the driver refuses the custom track mode.
 - The Moon and the Sun: the model gets the motion of the target. This motion is zero for a star. The code is the same for all targets. Drift compensation does not work at these rates, so the motion that the mount reports tells the direction of each axis. PiFinder compares them when the RA axis should have moved 45 arcseconds and the Dec axis 20. An axis with a wrong direction is then off by about two times that distance, one time for each mount: PiFinder stores the direction. When the mount refuses the rates, or the model is not sure, the mount tracks at its own lunar or solar rate.
 - The correction does not work while PiFinder follows an object.
 - It works after a goto. After a move with the arrows it stops until the next goto, as drift compensation does.

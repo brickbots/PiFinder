@@ -112,7 +112,7 @@ def _mount(client=None, choice=mount_settings.MODEL_MOUNT) -> MountControlIndi:
     mount._mount_current_position(100.0, 30.0)
     mount.refine_solve_timeout_s = 0.0
     mount.clouds = lambda number: False
-    clock = [time.time() + 3600.0]
+    clock = [time.monotonic() + 3600.0]
 
     def solve():
         clock[0] += 10.0
@@ -205,7 +205,7 @@ def test_too_few_places_give_the_mount_no_model():
     _only_the_first_place(mount)
     _build(mount)
     assert _warnings(mount) == ["Model failed"]
-    assert mount.mount_status(time.time()).build.state == BUILD_FAILED
+    assert mount.mount_status(time.monotonic()).build.state == BUILD_FAILED
     assert mount.client.progress["6"] == "2"
     assert mount._model_store_at is None
 
@@ -339,11 +339,11 @@ def test_the_status_tells_why_the_build_failed():
     mount = _mount()
     _only_the_first_place(mount)
     _build(mount)
-    assert mount.mount_status(time.time()).build.reason == "Too few solves"
+    assert mount.mount_status(time.monotonic()).build.reason == "Too few solves"
     mount = _mount()
     mount.client.homes = False
     _build(mount)
-    assert mount.mount_status(time.time()).build.reason == "Mount not at home"
+    assert mount.mount_status(time.monotonic()).build.reason == "Mount not at home"
 
 
 def test_the_status_tells_when_the_mount_stored_the_model():

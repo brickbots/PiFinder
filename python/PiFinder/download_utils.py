@@ -10,7 +10,6 @@ from __future__ import annotations
 import logging
 import os
 import tempfile
-import time
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
@@ -18,6 +17,7 @@ from typing import Callable, NamedTuple, Optional
 
 import requests
 
+from PiFinder.clock import unix_time_not_for_timers
 
 logger = logging.getLogger("CatalogDownload")
 
@@ -168,7 +168,7 @@ def download_atomic(
         temporary_path = None
 
         file_mtime = local_path.stat().st_mtime
-        age_days = (time.time() - file_mtime) / 86400.0
+        age_days = (unix_time_not_for_timers() - file_mtime) / 86400.0
         if progress_callback:
             progress_callback(100)
         return DownloadResult(True, age_days, file_mtime)

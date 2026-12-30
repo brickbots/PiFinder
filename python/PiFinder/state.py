@@ -179,6 +179,8 @@ class SQM:
     value: float = 20.15  # mag/arcsec² - default typical dark sky value
     source: str = "None"  # "None", "Radiometer", "Manual", legacy "Calculated"
     last_update: Optional[str] = None  # ISO timestamp of last update
+    # The time.monotonic() of the last update, for its age.
+    updated_at: Optional[float] = None
 
     def __str__(self):
         return (
@@ -188,8 +190,10 @@ class SQM:
         )
 
     def to_dict(self):
-        """Convert the SQM object to a dictionary."""
-        return asdict(self)
+        """The value for the web API, without the internal ``updated_at``."""
+        values = asdict(self)
+        del values["updated_at"]
+        return values
 
     def to_json(self):
         """Convert the SQM object to a JSON string."""
@@ -362,6 +366,11 @@ class SharedStateObj:
         self.__cam_raw_full_answer = 0  # Newest request id with an answer
         self.__cam_raw_full: Optional["np.ndarray"] = None
         self.__sqm_radiometer_sample = None
+        # The full-frame mapping between the 512x512 display frame and the
+        # solve frame (SolveGeometry.as_dict()), set by the camera process.
+        # None when the camera solves on the display frame only. Each frame's
+        # metadata ("solve_full_frame") says whether that frame used it.
+        self.__solve_geometry = None
         # The last raw IMU readings, and if a telemetry recording wants them.
         self.__imu_raw: Optional[list] = None
         self.__imu_raw_wanted = False
@@ -560,6 +569,12 @@ class SharedStateObj:
         self.__optical_train_known = bool(v)
         state_snapshot.publish("optical_train_known", self.__optical_train_known)
 
+    def solve_geometry(self):
+        return self.__solve_geometry
+
+    def set_solve_geometry(self, v):
+        self.__solve_geometry = v
+
     def sats(self):
         return self.__sats
 
@@ -684,7 +699,7 @@ class SharedStateObj:
         if self.__datetime is None:
             return self.__datetime
         return self.__datetime + datetime.timedelta(
-            seconds=time.time() - self.__datetime_time
+            seconds=time.monotonic() - self.__datetime_time
         )
 
     def local_datetime(self):
@@ -732,7 +747,7 @@ class SharedStateObj:
             dt = dt.astimezone(pytz.utc)
 
         if force:
-            self.__datetime_time = time.time()
+            self.__datetime_time = time.monotonic()
             self.__datetime = dt
             self.__datetime_manual = True
             self.__publish_datetime()
@@ -743,7 +758,7 @@ class SharedStateObj:
             return
 
         if self.__datetime is None:
-            self.__datetime_time = time.time()
+            self.__datetime_time = time.monotonic()
             self.__datetime = dt
             self.__publish_datetime()
         else:
@@ -751,10 +766,10 @@ class SharedStateObj:
             # as some gps recievers send multiple updates that can
             # rewind and fastforward the clock
             curtime = self.__datetime + datetime.timedelta(
-                seconds=time.time() - self.__datetime_time
+                seconds=time.monotonic() - self.__datetime_time
             )
             if curtime < dt:
-                self.__datetime_time = time.time()
+                self.__datetime_time = time.monotonic()
                 self.__datetime = dt
                 self.__publish_datetime()
 

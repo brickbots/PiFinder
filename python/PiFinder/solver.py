@@ -21,11 +21,20 @@ import socket
 import subprocess
 import threading
 from multiprocessing import shared_memory
+from typing import Dict, Optional, Tuple
 import grpc
 
+from PiFinder import config
 from PiFinder import state_utils
+from PiFinder.solve_geometry import (
+    DISPLAY_FRAME_SIZE,
+    OpticalCalibration,
+    SolveGeometry,
+    identity_geometry,
+)
 from PiFinder import utils
 from PiFinder import timez
+from PiFinder.solver_choice import SolverSelector
 from PiFinder.optics import OpticalTrainResolver
 from PiFinder.sqm import SQM as SQMCalculator
 
@@ -47,6 +56,7 @@ from PiFinder.types.positioning import (
     FailedSolve,
     Pointing,
     ReloadSqmCalibration,
+    SelectSolver,
     SolveDiagnostics,
     SuccessfulSolve,
 )
@@ -102,6 +112,161 @@ def _scaled_photometry_radii(
     return aperture, inner, outer
 
 
+def project_solution_to_display(solution: dict, geometry: SolveGeometry) -> dict:
+    """Re-express a full-frame solve in display-frame (512x512) coordinates.
+
+    Everything downstream of the solver -- SQM photometry, the preview overlay,
+    the alignment marker -- is written against the 512x512 display frame. SQM in
+    particular then scales those centroids onto the raw photometry image and
+    derotates them, a chain that only works if it starts from display-frame
+    pixels. So a full-frame solve is mapped back here, once, and the projected
+    copy is what the rest of the system sees.
+
+    Matched stars outside the square crop are dropped along with their catalogue
+    counterparts: they contributed to the solve, which is the point, but they
+    have no pixels in the crop for photometry to measure.
+
+    The pointing itself (RA/Dec/Roll and target sky coordinates) is
+    frame-independent: both frames are concentric and share the same "up".
+    """
+    if not geometry.full_frame:
+        return solution
+
+    # A failed solve comes back with every value None. There is nothing to
+    # project; the caller forwards it unchanged and builds a FailedSolve from
+    # it. Without this the solver raises on every starless frame -- which is
+    # most of them indoors, at dusk, or under cloud.
+    if solution.get("FOV") is None:
+        return solution
+
+    projected = dict(solution)
+    projected["FOV"] = geometry.display_fov(solution["FOV"])
+
+    centroids = np.asarray(solution.get("matched_centroids") or [], dtype=float)
+    stars = np.asarray(solution.get("matched_stars") or [], dtype=float)
+    if len(centroids):
+        mapped = geometry.solve_to_display_array(centroids)
+        inside = _inside_display(mapped)
+        projected["matched_centroids"] = mapped[inside].tolist()
+        projected["matched_stars"] = stars[inside].tolist()
+        # SQM looks up each matched star's colour by this ID, by index, so
+        # it must keep the same stars as the two lists above.
+        cat_ids = solution.get("matched_catID")
+        if cat_ids is not None:
+            projected["matched_catID"] = [
+                cat_id for cat_id, keep in zip(cat_ids, inside) if keep
+            ]
+
+    # Alignment returns the image position of a requested sky coordinate; the
+    # UI stores it straight back as target_pixel, so it has to come back in
+    # display-frame pixels.
+    y_target = solution.get("y_target")
+    x_target = solution.get("x_target")
+    if y_target is not None and x_target is not None:
+        y_display, x_display = geometry.solve_to_display((y_target, x_target))
+        if 0 <= y_display < DISPLAY_FRAME_SIZE and 0 <= x_display < DISPLAY_FRAME_SIZE:
+            projected["y_target"] = y_display
+            projected["x_target"] = x_display
+        else:
+            # On the sensor but outside the crop: no display pixel to align on.
+            projected["y_target"] = None
+            projected["x_target"] = None
+
+    return projected
+
+
+def _inside_display(points_yx: np.ndarray) -> np.ndarray:
+    """Mask of the ``(N, 2)`` display-frame points that lie on the frame."""
+    return (
+        (points_yx[:, 0] >= 0)
+        & (points_yx[:, 0] < DISPLAY_FRAME_SIZE)
+        & (points_yx[:, 1] >= 0)
+        & (points_yx[:, 1] < DISPLAY_FRAME_SIZE)
+    )
+
+
+def centroids_on_display(centroids, geometry: SolveGeometry) -> list:
+    """The detected centroids that fall on the display frame, in its pixels.
+
+    SQM masks every detected star out of its background annuli, on the
+    photometry image of the display frame. Centroids from a full-frame solve
+    must be mapped first, and the ones outside the crop have no pixels there.
+    """
+    if not geometry.full_frame or len(centroids) == 0:
+        return list(centroids)
+    mapped = geometry.solve_to_display_array(np.asarray(centroids, dtype=float))
+    return mapped[_inside_display(mapped)].tolist()
+
+
+class SolveFrames:
+    """Chooses the frame, the mapping and the calibration for each exposure.
+
+    The camera says in each frame's metadata (``solve_full_frame``) whether
+    it wrote a full solve frame to ``solve_image``. Otherwise the solve uses
+    ``camera_image``, the display frame: Test Mode, a camera with no sensor
+    profile, or the option turned off. The two can change from one frame to
+    the next, so the choice is made per frame.
+
+    Each frame keeps its own calibration, and so does each answer to "did
+    the frames come through this device's optics". A measured FOV and
+    distortion belong to one frame size, because tetra3 states both against
+    the image width. Test Mode changes both the frame and that answer, so a
+    visit to Test Mode does not lose the full frame's calibration. When the
+    optical train itself changes, every calibration is discarded: the FOV
+    gate comes from the train, and a stale gate looks exactly like a defocus.
+    """
+
+    def __init__(self) -> None:
+        self.display = identity_geometry()
+        self._full: Optional[SolveGeometry] = None
+        self._full_published: Optional[dict] = None
+        # Keyed by (full_frame, train_known).
+        self._calibrations: Dict[Tuple[bool, bool], OpticalCalibration] = {}
+        self._train = None
+
+    def discard_calibrations(self) -> None:
+        """Measure again: two solvers do not fit the same FOV and distortion."""
+        self._calibrations.clear()
+
+    def select(
+        self, shared_state, metadata: dict, train, train_known: bool
+    ) -> Tuple[SolveGeometry, OpticalCalibration]:
+        if train != self._train:
+            self._train = train
+            self._calibrations.clear()
+
+        geometry = self.display
+        if metadata.get("solve_full_frame"):
+            published = shared_state.solve_geometry()
+            if published != self._full_published:
+                self._full_published = published
+                self._full = (
+                    None if published is None else SolveGeometry.from_dict(published)
+                )
+                for key in [key for key in self._calibrations if key[0]]:
+                    del self._calibrations[key]
+            if self._full is not None:
+                geometry = self._full
+
+        key = (geometry.full_frame, train_known)
+        calibration = self._calibrations.get(key)
+        if calibration is None:
+            # train is None for frames that did not come through this
+            # device's optics: the calibration then gates nothing. See
+            # docs/adr/0029.
+            calibration = OpticalCalibration.for_train(
+                geometry, train if train_known else None
+            )
+            self._calibrations[key] = calibration
+            logger.info(
+                "Solving %dx%d frames, %s",
+                geometry.solve_width,
+                geometry.solve_height,
+                calibration.describe(),
+            )
+        return geometry, calibration
+
+
 def _scale_solution_centroids(solution, scale):
     """Return a shallow copy of solution with matched_centroids scaled.
 
@@ -152,26 +317,38 @@ def _derotate_centroids(points, rotation_deg, size):
     return np.stack([ry, rx], axis=1)
 
 
-def _fov_gate_bounds(train):
-    """``(low, high)`` degrees of a train's FOV gate, for logging."""
+def _fov_gate_bounds(train, geometry=None):
+    """``(low, high)`` degrees of a train's FOV gate, for logging.
+
+    The train states the display frame's field. Pass ``geometry`` to state the
+    gate on the frame the solver is actually given, which on full frame is the
+    wider one -- that is the number tetra3 gates against.
+    """
     estimate, max_error = train.solver_fov_params()
-    return estimate - max_error, estimate + max_error
+    low, high = estimate - max_error, estimate + max_error
+    if geometry is not None:
+        low, high = geometry.solve_fov(low), geometry.solve_fov(high)
+    return low, high
 
 
-def _warn_if_outside_solver_database(t3, train) -> None:
+def _warn_if_outside_solver_database(t3, train, geometry=None) -> None:
     """Log when the pattern database cannot cover this train's field of view.
 
     The database is built over a fixed field-of-view range. A train outside it
     produces no solves at all -- not a degraded solve rate -- and the symptom
     at the UI is indistinguishable from an exposure problem, so say it plainly
     in the log once rather than leaving it to be inferred.
+
+    Full frame widens the field, so the gate is checked on the solve frame:
+    a train comfortably inside the database on the square crop can sit above
+    its upper bound once the crop comes off.
     """
     try:
         props = t3.database_properties
         db_min, db_max = float(props["min_fov"]), float(props["max_fov"])
     except (AttributeError, KeyError, TypeError, ValueError):
         return
-    low, high = _fov_gate_bounds(train)
+    low, high = _fov_gate_bounds(train, geometry)
     if high < db_min or low > db_max:
         logger.error(
             "FOV gate [%.2f, %.2f] deg lies outside the solver database's "
@@ -197,9 +374,7 @@ def update_radiometric_sqm(
     field_width_degrees=None,
 ):
     """Collect every frame and publish a solve-independent value at cadence."""
-    from datetime import datetime
-
-    current_time = time.time() if now is None else float(now)
+    current_time = time.monotonic() if now is None else float(now)
 
     noise = sqm_calculator.noise_floor_estimator
 
@@ -259,13 +434,11 @@ def update_radiometric_sqm(
         )
 
     current_sqm = shared_state.sqm()
-    if current_sqm.last_update is not None:
-        try:
-            last_update = datetime.fromisoformat(current_sqm.last_update).timestamp()
-            if current_time - last_update < calculation_interval_seconds:
-                return False
-        except (ValueError, AttributeError):
-            logger.warning("Failed to parse SQM timestamp, recalculating")
+    if (
+        current_sqm.updated_at is not None
+        and current_time - current_sqm.updated_at < calculation_interval_seconds
+    ):
+        return False
 
     sqm_value, details = accumulator.estimate(
         sqm_calculator.profile,
@@ -315,6 +488,7 @@ def update_radiometric_sqm(
             value=sqm_value,
             source="Radiometer",
             last_update=timez.local_now().isoformat(),
+            updated_at=current_time,
         )
     )
     logger.info("Radiometric SQM updated: %.2f mag/arcsec²", sqm_value)
@@ -359,26 +533,16 @@ def update_sqm(
     Returns:
         bool: True if SQM was calculated and updated, False otherwise
     """
-    from datetime import datetime
-
     # Get current SQM state from shared state
     current_sqm = shared_state.sqm()
-    current_time = time.time()
+    current_time = time.monotonic()
 
     # Check if we should calculate SQM
-    should_calculate = not publish or current_sqm.last_update is None
-
-    if publish and current_sqm.last_update is not None:
-        try:
-            last_update_time = datetime.fromisoformat(
-                current_sqm.last_update
-            ).timestamp()
-            should_calculate = (
-                current_time - last_update_time
-            ) >= calculation_interval_seconds
-        except (ValueError, AttributeError):
-            logger.warning("Failed to parse SQM timestamp, recalculating")
-            should_calculate = True
+    should_calculate = (
+        not publish
+        or current_sqm.updated_at is None
+        or current_time - current_sqm.updated_at >= calculation_interval_seconds
+    )
 
     if not should_calculate:
         return False
@@ -527,7 +691,7 @@ def update_sqm(
                 and cloud_flag is False
                 and cloud_estimator.conditioned()
             )
-            details["transmission_diagnostic_at"] = time.time()
+            details["transmission_diagnostic_at"] = time.monotonic()
             primary_value = shared_state.sqm().value
             if details["optics_attenuation_candidate"]:
                 details["sqm_optics_compensated"] = primary_value - cloud_deficit
@@ -574,6 +738,7 @@ def update_sqm(
                 value=sqm_value,
                 source="Calculated",
                 last_update=timez.local_now().isoformat(),
+                updated_at=current_time,
             )
             shared_state.set_sqm(new_sqm_state)
             logger.info(f"SQM updated: {sqm_value:.2f} mag/arcsec²")
@@ -826,6 +991,10 @@ def _build_successful_solve(
     last_image_metadata: dict,
     last_solve_attempt: float,
     last_solve_success: float,
+    centroid_count: int = 0,
+    full_frame: Optional[bool] = None,
+    solver_name: Optional[str] = None,
+    sigma: Optional[int] = None,
 ) -> SuccessfulSolve:
     """Fold a successful tetra3 ``solution`` dict into a
     :class:`SuccessfulSolve` message.
@@ -863,6 +1032,11 @@ def _build_successful_solve(
             FOV=solution.get("FOV"),
             T_solve=solution.get("T_solve"),
             T_extract=solution.get("T_extract"),
+            Centroids=centroid_count,
+            FullFrame=full_frame,
+            Solver=solver_name,
+            Sigma=sigma,
+            Hinted=solution.get("Hinted"),
         ),
         alignment=AlignmentResult(
             x_target=solution.get("x_target"),
@@ -878,6 +1052,11 @@ def _build_failed_solve(
     last_solve_attempt: float,
     last_solve_success,
     t_extract_ms: float,
+    t_solve_ms: Optional[float] = None,
+    centroid_count: int = 0,
+    full_frame: Optional[bool] = None,
+    solver_name: Optional[str] = None,
+    sigma: Optional[int] = None,
 ) -> FailedSolve:
     """Build a :class:`FailedSolve` message for an attempt that produced
     no pointing. The integrator's long-lived estimate preserves the
@@ -888,14 +1067,59 @@ def _build_failed_solve(
         diagnostics=SolveDiagnostics(
             Matches=0,
             T_extract=t_extract_ms,
+            T_solve=t_solve_ms,
+            Centroids=centroid_count,
+            FullFrame=full_frame,
+            Solver=solver_name,
+            Sigma=sigma,
         ),
     )
+
+
+def _detect_stars(cedar_detect, image, sigma: int):
+    """The stars in ``image`` as ``(y, x)``, brightest first."""
+    if cedar_detect is not None:
+        try:
+            return cedar_detect.extract_centroids(
+                image, sigma=sigma, max_size=10, use_binned=True
+            )
+        except CedarConnectionError as e:
+            logger.warning(f"Cedar connection failed: {e}, falling back to tetra3")
+    return tetra3.get_centroids_from_image(image)
+
+
+def _detect_and_solve(detect, solvers: SolverSelector, size, **solver_args):
+    """Detect and solve at each threshold of the choice, until one solves.
+
+    Returns the solution (empty when no stars were found), the stars and the
+    threshold of the last attempt, and the total detection time in ms. The
+    solution's ``T_solve`` is the total of all attempts.
+    """
+    solution: dict = {}
+    centroids: list = []
+    t_extract = 0.0
+    t_solve = 0.0
+    for sigma in solvers.choice.sigmas:
+        t0 = precision_timestamp()
+        found = detect(sigma)
+        t_extract += (precision_timestamp() - t0) * 1000
+        if len(found) in (0, len(centroids)):
+            # No stars, or no new ones, so a new solve cannot help.
+            continue
+        centroids = found
+        solution = solvers.solve(centroids, size, **solver_args)
+        t_solve += solution.get("T_solve") or 0
+        solution["T_solve"] = t_solve
+        if solution.get("RA") is not None:
+            break
+    return solution, centroids, t_extract, sigma
 
 
 def solver(
     shared_state,
     solver_queue,
     camera_image,
+    solve_image,
     console_queue,
     log_queue,
     align_command_queue,
@@ -907,6 +1131,7 @@ def solver(
     MultiprocLogging.configurer(log_queue)
     logger.debug("Starting Solver")
     t3 = tetra3.Tetra3("default_database")
+    solvers = SolverSelector(t3, config.Config().get_option("solver_choice"))
     align_ra = 0
     align_dec = 0
     last_solve_attempt: float = 0.0
@@ -914,6 +1139,11 @@ def solver(
 
     centroids = []
     log_no_stars_found = True
+
+    # The frame, mapping and calibration of each exposure. The camera decides
+    # per frame between the full solve frame and the display frame.
+    solve_frames = SolveFrames()
+    geometry: SolveGeometry = solve_frames.display
 
     # SQM calculator is created lazily on the first radiometer sample (or solve
     # in test mode), not here: at solver
@@ -932,7 +1162,7 @@ def solver(
     sqm_black_level = None
     sqm_airglow = None
     sqm_radiometer = RadiometerAccumulator()
-    last_stellar_diagnostic = 0.0
+    last_stellar_diagnostic = float("-inf")
 
     # The optical train is resolved per frame rather than here, for the same
     # reason the SQM calculator is: at solver startup shared_state.camera_type()
@@ -985,7 +1215,10 @@ def solver(
                         sqm_black_level = None
                         sqm_airglow = None
                         sqm_radiometer.reset()
-                        last_stellar_diagnostic = 0.0
+                        last_stellar_diagnostic = float("-inf")
+                    elif isinstance(command, SelectSolver):
+                        solvers.select(command.name)
+                        solve_frames.discard_calibrations()
                     else:
                         logger.warning(
                             "Unknown solver command (type=%s): %r",
@@ -1004,8 +1237,10 @@ def solver(
                     logger.error("Shared-state manager gone; stopping Solver: %s", e)
                     return
 
-                # Check if we should process this image
-                is_new_image = last_image_metadata["exposure_end"] > last_solve_attempt
+                # Check if we should process this image. Compare with != rather
+                # than > so a backward wall-clock step cannot stall solving.
+                exposure_end = last_image_metadata["exposure_end"]
+                is_new_image = bool(exposure_end) and exposure_end != last_solve_attempt
 
                 if not is_new_image:
                     continue
@@ -1055,11 +1290,11 @@ def solver(
                             train.lens.menu_label,
                             shared_state.camera_type(),
                             train.fov_degrees,
-                            *_fov_gate_bounds(train),
+                            *_fov_gate_bounds(train, geometry),
                         )
                         # Only meaningful against a gate we are actually
                         # going to hand over.
-                        _warn_if_outside_solver_database(t3, train)
+                        _warn_if_outside_solver_database(t3, train, geometry)
 
                 # Every camera frame already carries a tiny radiometer sample
                 # reduced in the camera process. Collect all of them and publish
@@ -1094,7 +1329,19 @@ def solver(
                     )
 
                 try:
-                    img = camera_image.copy()
+                    geometry, calibration = solve_frames.select(
+                        shared_state, last_image_metadata, train, train_known
+                    )
+                    if geometry.full_frame:
+                        # The shared solve buffer is sized for the largest
+                        # sensor we support, so trim it back to the frame the
+                        # camera published before pulling it across the
+                        # manager.
+                        img = solve_image.crop(
+                            (0, 0, geometry.solve_width, geometry.solve_height)
+                        )
+                    else:
+                        img = camera_image.copy()
                     img = img.convert(mode="L")
                     np_image = np.asarray(img, dtype=np.uint8)
 
@@ -1103,29 +1350,44 @@ def solver(
                     # actual image so the integrator can dedupe.
                     last_solve_attempt = last_image_metadata["exposure_end"]
 
-                    t0 = precision_timestamp()
-                    if cedar_detect is not None:
-                        # Try Cedar first
-                        try:
-                            centroids = cedar_detect.extract_centroids(
-                                np_image, sigma=8, max_size=10, use_binned=True
-                            )
-                        except CedarConnectionError as e:
-                            logger.warning(
-                                f"Cedar connection failed: {e}, falling back to tetra3"
-                            )
-                            centroids = tetra3.get_centroids_from_image(np_image)
-                    else:
-                        # Cedar not available, use tetra3
-                        centroids = tetra3.get_centroids_from_image(np_image)
-                    t_extract = (precision_timestamp() - t0) * 1000
+                    _solver_args = {}
+                    if align_ra != 0 and align_dec != 0:
+                        _solver_args["target_sky_coord"] = [[align_ra, align_dec]]
+
+                    # The FOV gate is derived from the optical train, not
+                    # tuned: tetra3 prunes candidates by implied field of
+                    # view before verification and rejects survivors after
+                    # fitting, so this window has to describe the actual
+                    # hardware or nothing solves. See docs/adr/0027.
+                    #
+                    # The train states the *display* frame's field; the
+                    # solve frame is wider, so `calibration` holds the
+                    # gate already projected onto it, and tightens it once
+                    # a solve has measured the field for real.
+                    #
+                    # Under an **unknown optical train** there is nothing
+                    # to derive it from -- the frames came through some
+                    # other optics -- so `calibration` gates nothing at
+                    # all rather than gating wrongly. Omitting costs the
+                    # upper bound that rejects confident mis-solves, which
+                    # is a trade only defensible because nothing is being
+                    # pointed at the sky. See the third-rung amendment to
+                    # 0029.
+                    solution, centroids, t_extract, sigma = _detect_and_solve(
+                        lambda sigma: _detect_stars(cedar_detect, np_image, sigma),
+                        solvers,
+                        geometry.solve_size,
+                        target_pixel=geometry.display_to_solve(
+                            shared_state.target_pixel()
+                        ),
+                        **calibration.solver_args(),
+                        **_solver_args,
+                    )
 
                     logger.debug(
                         "File %s, extracted %d centroids in %.2fms"
                         % ("camera", len(centroids), t_extract)
                     )
-
-                    solution: dict = {}
 
                     if len(centroids) == 0:
                         if log_no_stars_found:
@@ -1133,37 +1395,15 @@ def solver(
                             log_no_stars_found = False
                     else:
                         log_no_stars_found = True
-                        _solver_args = {}
-                        if align_ra != 0 and align_dec != 0:
-                            _solver_args["target_sky_coord"] = [[align_ra, align_dec]]
-
-                        # The FOV gate is derived from the optical train, not
-                        # tuned: tetra3 prunes candidates by implied field of
-                        # view before verification and rejects survivors after
-                        # fitting, so this window has to describe the actual
-                        # hardware or nothing solves. See docs/adr/0027.
-                        #
-                        # Under an **unknown optical train** there is nothing
-                        # to derive it from -- the frames came through some
-                        # other optics -- so no gate is passed at all rather
-                        # than a wrong one. Omitting costs the upper bound
-                        # that rejects confident mis-solves, which is a trade
-                        # only defensible because nothing is being pointed at
-                        # the sky. See the third-rung amendment to 0029.
-                        if train_known:
-                            (
-                                _solver_args["fov_estimate"],
-                                _solver_args["fov_max_error"],
-                            ) = train.solver_fov_params()
-                        solution = t3.solve_from_centroids(
-                            centroids,
-                            (512, 512),
-                            match_max_error=0.005,
-                            return_matches=True,  # Required for SQM calculation
-                            target_pixel=shared_state.target_pixel(),
-                            solve_timeout=1000,
-                            **_solver_args,
-                        )
+                        if solution.get("RA") is not None:
+                            calibration.record_success(solution)
+                        else:
+                            calibration.record_failure()
+                        # Everything below works in display-frame pixels: SQM
+                        # scales these centroids onto the raw photometry image
+                        # and derotates them, which only works from there.
+                        solution = project_solution_to_display(solution, geometry)
+                        solution["T_extract"] = t_extract
 
                     if "matched_centroids" in solution:
                         if sqm_calculator is None:
@@ -1187,7 +1427,7 @@ def solver(
                         # optional comparison diagnostic stays absent.
                         altitude_for_sqm = None
 
-                        diagnostic_now = time.time()
+                        diagnostic_now = time.monotonic()
                         if (
                             diagnostic_now - last_stellar_diagnostic
                             >= SQM_STELLAR_DIAGNOSTIC_INTERVAL_SECONDS
@@ -1195,7 +1435,9 @@ def solver(
                             update_sqm(
                                 shared_state=shared_state,
                                 sqm_calculator=sqm_calculator,
-                                centroids=centroids,
+                                # The solution is already on the display
+                                # frame; the other detections must follow.
+                                centroids=centroids_on_display(centroids, geometry),
                                 solution=solution,
                                 exposure_sec=exposure_sec,
                                 altitude_deg=altitude_for_sqm,
@@ -1220,6 +1462,10 @@ def solver(
                             last_image_metadata=last_image_metadata,
                             last_solve_attempt=last_solve_attempt,
                             last_solve_success=last_solve_success,
+                            centroid_count=len(centroids),
+                            full_frame=geometry.full_frame,
+                            solver_name=solvers.name,
+                            sigma=sigma,
                         )
                         solution.pop("matched_catID", None)
 
@@ -1269,18 +1515,22 @@ def solver(
                             # line above.
                             logger.warning(
                                 "Solve FAILED - %d centroids detected but "
-                                "pattern match failed (%s %s lens, FOV gate "
-                                "[%.2f, %.2f] deg)",
+                                "pattern match failed (%s %s lens, %s)",
                                 len(centroids),
                                 "stated" if train.lens_stated else "assumed",
                                 train.lens.menu_label,
-                                *_fov_gate_bounds(train),
+                                calibration.describe(),
                             )
                         solver_queue.put(
                             _build_failed_solve(
                                 last_solve_attempt=last_solve_attempt,
                                 last_solve_success=last_solve_success,
                                 t_extract_ms=t_extract,
+                                t_solve_ms=solution.get("T_solve"),
+                                centroid_count=len(centroids),
+                                full_frame=geometry.full_frame,
+                                solver_name=solvers.name,
+                                sigma=sigma,
                             )
                         )
                 except Exception as e:

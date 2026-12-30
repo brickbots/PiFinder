@@ -51,19 +51,22 @@ let
 
   # Puts the bytes of the ext4 image on the card at the place of a range of
   # /ext2_saved/image, without a change of the checksums. The arguments are
-  # the first block (4 KiB) of the range in the file and its length.
+  # the first block (4 KiB) of the range in the file and its length. The
+  # range can be in more than one extent.
   putRaw = pkgs.writeShellScript "put-raw" ''
     set -euo pipefail
     first=$1 count=$2
     filefrag -v -b4096 /ext2_saved/image \
       | awk '/^ *[0-9]+:/ { gsub(/\.\.|:/, " "); print $2, $4, $6 }' \
       | while read -r lstart pstart len; do
-          [ "$lstart" -le "$first" ] && [ $((lstart + len)) -ge $((first + count)) ] || continue
-          phys=$(btrfs-map-logical -l $(( (pstart + first - lstart) * 4096 )) /dev/loop0 \
+          a=$(( lstart > first ? lstart : first ))
+          b=$(( lstart + len < first + count ? lstart + len : first + count ))
+          [ "$a" -lt "$b" ] || continue
+          phys=$(btrfs-map-logical -l $(( (pstart + a - lstart) * 4096 )) /dev/loop0 \
             | sed -n 's/.* physical \([0-9][0-9]*\) device .*/\1/p' | head -n 1)
-          dd if=/tmp/old.img of=/dev/loop0 bs=4096 skip="$first" seek=$((phys / 4096)) \
-            count="$count" conv=notrunc oflag=direct status=none
-          echo "range $first: on the card at $phys"
+          dd if=/tmp/old.img of=/dev/loop0 bs=4096 skip="$a" seek=$((phys / 4096)) \
+            count=$((b - a)) conv=notrunc oflag=direct status=none
+          echo "blocks $a to $b: on the card at $phys"
         done
   '';
 in

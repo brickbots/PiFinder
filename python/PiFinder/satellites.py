@@ -40,6 +40,7 @@ from skyfield.api import EarthSatellite
 from skyfield.framelib import itrs
 from skyfield.sgp4lib import TEME, theta_GMST1982
 
+from PiFinder import timez
 from PiFinder.calc_utils import sf_utils
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 from PiFinder.download_utils import (
@@ -930,7 +931,7 @@ def catalog_empty_reason(directory: Path = satellite_data_dir) -> dict:
 
     The reason "downloading" means that a process downloads a group now.
     """
-    now = datetime.now(timezone.utc)
+    now = timez.utc_now()
     groups = selected_groups(directory)
     has_own = any(load_own_elements(kind, directory) for kind in OWN_KINDS)
     if not groups and not has_own:

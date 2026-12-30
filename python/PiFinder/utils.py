@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Optional
 import importlib
 
+from PiFinder.clock import optional_unix_time
+
 logger = logging.getLogger("Utils")
 
 
@@ -381,9 +383,9 @@ def serialize_solution(solution) -> str:
         },
         "imu_quat": imu_anchor.components.tolist() if imu_anchor else None,
         "solve_source": solution.solve_source.value if solution.solve_source else None,
-        "estimate_time": solution.estimate_time,
-        "last_solve_attempt": solution.last_solve_attempt,
-        "last_solve_success": solution.last_solve_success,
+        "estimate_time": optional_unix_time(solution.estimate_time),
+        "last_solve_attempt": optional_unix_time(solution.last_solve_attempt),
+        "last_solve_success": optional_unix_time(solution.last_solve_success),
         "constellation": solution.constellation,
         "Matches": solution.diagnostics.Matches,
         "RMSE": solution.diagnostics.RMSE,
@@ -471,10 +473,10 @@ class Timer:
         self.logger = logging.getLogger("Utils.Timer")
 
     def __enter__(self):
-        self.start_time = time.time()
+        self.start_time = time.monotonic()
 
     def __exit__(self, exc_type, exc_value, traceback):
-        end_time = time.time()
+        end_time = time.monotonic()
         elapsed_time = end_time - self.start_time
         self.logger.debug("%s: %.6f seconds", self.name, elapsed_time)
 

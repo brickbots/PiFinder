@@ -47,6 +47,7 @@ from pathlib import Path
 from typing import Optional
 
 from PiFinder import data_packs, diagnostics, hardware_detect, utils
+from PiFinder.clock import unix_time_not_for_timers
 
 logger = logging.getLogger("PiFinder.upgrade_report")
 
@@ -261,7 +262,7 @@ def begin(
     # A cause that is there after this upgrade then belongs to this upgrade.
     ROLLBACK_CAUSE_FILE.unlink(missing_ok=True)
 
-    path = REPORT_DIR / f"{time.time_ns():020d}.json"
+    path = REPORT_DIR / f"{int(unix_time_not_for_timers() * 1e9):020d}.json"
     newest = diagnostics.newest(diagnostics.DIAG_DIR)
     record = UpgradeReport(
         path,

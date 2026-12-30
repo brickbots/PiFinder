@@ -18,6 +18,7 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | [migration-init](migration-init/) | `migration-init` | The Pi OS initramfs script that converts a card: each fault before the conversion starts Pi OS again, and a power loss at each later step continues to a correct card. |
 | [migration-wifi](migration-wifi/) | `migration-wifi`, `migration-wifi-random`, `migration-wifi-sources` | WiFi after the move from Pi OS: the repair of the converted networks, the country and the AP fallback. |
 | [packs](packs/) | `packs` | Data packs: download, adoption of kept files, update and delete. |
+| [stop-log](stop-log/) | `stop-log` | Each shutdown and restart writes a record with its request and the journal. |
 | [space-guard](space-guard/) | `space-guard` | The space guard frees space on a full card and keeps the paths in use. |
 
 ## End-to-end scripts
@@ -30,6 +31,7 @@ sudo and about 40 GB of free space.
 | [delta-e2e](delta-e2e/) | An upgrade from one system to another with deltas, in a test store. | depends on the download |
 | [migration-e2e](migration-e2e/) | The full move from a Pi OS 2.6.x card to NixOS, under QEMU raspi4b. | about 3 hours |
 | [sd-image-e2e](sd-image-e2e/) | The first boot of a NixOS SD image, under QEMU raspi4b. | about 15 minutes |
+| [update-cleanup](update-cleanup/) | `update-cleanup` | The clean-up of old versions at the end of an update, with its progress. |
 
 ## Run the full app in a VM
 

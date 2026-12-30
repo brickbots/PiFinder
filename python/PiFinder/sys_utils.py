@@ -653,7 +653,7 @@ def get_upgrade_progress() -> dict:
 
     Returns dict with keys:
       phase: "starting" | "checking" | "freeing" | "patching" | "installing"
-             | "downloading" | "activating" | "rebooting"
+             | "downloading" | "activating" | "cleaning" | "rebooting"
              | "success" | "failed" | "unavailable" | "connfail"
              | "nospace" | ""
       done: int (downloaded so far, in `unit`)
@@ -689,8 +689,15 @@ def get_upgrade_progress() -> dict:
         return empty
 
     svc = _upgrade_service_state()
-    if raw in ("starting", "checking", "freeing", "activating") or raw.startswith(
-        ("downloading ", "patching ", "installing ", "checking ")
+    if raw.split(" ")[0] in (
+        "starting",
+        "checking",
+        "freeing",
+        "patching",
+        "installing",
+        "downloading",
+        "activating",
+        "cleaning",
     ):
         if svc in ("failed", "inactive"):
             return {**empty, "phase": "failed"}
@@ -737,18 +744,21 @@ def get_upgrade_progress() -> dict:
             "percent": pct,
             "item": item.strip(),
         }
-    if raw.startswith("checking "):
-        # "checking <done>/<total>": closure paths checked against the local
-        # store (nixos_upgrade.estimate_from_closure).
+    if raw.startswith(("checking", "freeing", "cleaning")):
+        # "<phase> <done>/<total>", or the phase alone when it has no figures:
+        # closure paths checked against the local store
+        # (nixos_upgrade.estimate_from_closure), or the part of the store that
+        # the garbage collection looked at (nixos_upgrade.collect_garbage).
+        phase, _sep, nums = raw.partition(" ")
         try:
-            done_s, total_s = raw[len("checking ") :].strip().split("/")
+            done_s, total_s = nums.split("/")
             done, total = int(done_s), int(total_s)
         except ValueError:
-            return {**empty, "phase": "checking"}
+            return {**empty, "phase": phase}
         pct = max(0, min(100, int(done * 100 / total))) if total > 0 else 0
         return {
             **empty,
-            "phase": "checking",
+            "phase": phase,
             "done": done,
             "total": total,
             "unit": "paths",
@@ -777,10 +787,8 @@ def get_upgrade_progress() -> dict:
         }
     if raw == "starting":
         return {**empty, "phase": "starting"}
-    if raw == "checking":
-        return {**empty, "phase": "checking"}
     if raw == "activating":
-        return {**empty, "phase": "activating", "percent": 100}
+        return {**empty, "phase": "activating"}
     if raw == "rebooting":
         return {**empty, "phase": "rebooting", "percent": 100}
     if raw == "success":
@@ -789,8 +797,6 @@ def get_upgrade_progress() -> dict:
         return {**empty, "phase": "unavailable"}
     if raw == "connfail":
         return {**empty, "phase": "connfail"}
-    if raw == "freeing":
-        return {**empty, "phase": "freeing"}
     if raw.startswith("nospace"):
         try:
             needed_s, free_s = raw[len("nospace") :].split()
