@@ -125,6 +125,8 @@ class SolveSource(str, Enum):
     CAMERA = "CAM"
     CAMERA_FAILED = "CAM_FAILED"
     IMU = "IMU"
+    # The last estimate plus the movement that the mount reports.
+    MOUNT = "MOUNT"
 
 
 # =====================================================================
@@ -330,7 +332,8 @@ class PointingEstimate:
     the current estimate — *when the reading this value is based on was
     captured*, not when the integrator produced it. Camera estimate →
     the frame's ``exposure_end``; IMU-progressed estimate → the IMU
-    sample's ``timestamp``. Both are ``time.monotonic()``, which no clock change moves, so
+    sample's ``timestamp``; mount-progressed estimate → the time of the mount
+    position. All are ``time.monotonic()``, which no clock change moves, so
     ``time.monotonic() - estimate_time`` is a true "age of the fix" regardless
     of source. ``last_solve_attempt`` / ``last_solve_success`` are the
     camera frame's ``exposure_end`` (so the solver can dedupe stale

@@ -6,7 +6,7 @@ Integrator process.
 Owns the long-lived :class:`PointingEstimate`. Applies per-attempt
 :class:`SolveResult` messages from ``solver_queue`` onto the long-lived
 estimate, advances the ``estimate`` cells via IMU dead-reckoning between
-solves, and publishes the result to ``shared_state``.
+solves (via the movement of the mount while a motor turns the telescope), and publishes the result to ``shared_state``.
 
 Responsibility split:
 
@@ -58,8 +58,10 @@ from PiFinder.optics import (
     lens_is_stated,
     resolve_camera_profile,
 )
+from PiFinder.pointing_model.gravity_reference import GravityReference
 from PiFinder.pointing_model.imu_camera_angle import ImuCameraAngle
 from PiFinder.pointing_model.imu_dead_reckoning import ImuDeadReckoning
+from PiFinder.pointing_model.mount_dead_reckoning import MountDeadReckoning, Site
 import PiFinder.pointing_model.quaternion_transforms as qt
 from PiFinder.sky_sim import SKY_SIM_COMMANDS, SkySimSettings, SkySimulator
 from PiFinder.telemetry import TelemetryManager
@@ -90,6 +92,9 @@ IMU_MOVED_ANG_THRESHOLD = np.deg2rad(0.06)
 # writes it. A single rogue fit should not be able to state a lens, and three
 # frames is a couple of seconds -- cheap insurance for a once-per-device write.
 LENS_IDENTIFY_CONSECUTIVE = 3
+
+# Seconds between two looks at the mount status.
+MOUNT_POLL_S = 0.2
 
 # The learned IMU to camera rotation, in the data directory.
 IMU_ANGLE_FILE = "imu_camera_angle.json"
@@ -258,6 +263,14 @@ def integrator(
             key=str(screen_direction),
             path=utils.data_dir / IMU_ANGLE_FILE,
         )
+        imu_angle_warning = ImuAngleWarning(console_queue)
+        # Finds a solve with a wrong tilt of the IMU.
+        gravity = GravityReference()
+
+        # The position while the mount turns: the IMU loses a steady turn.
+        mount = MountDeadReckoning()
+        mount_next_poll = 0.0
+        mount_was_used = False
 
         # Long-lived estimate. `solve` cells == anchor; `estimate` cells
         # are what consumers read. Empty until the first successful solve.
@@ -298,7 +311,7 @@ def integrator(
                     # Back to the camera: forget the simulated sky.
                     estimate = PointingEstimate()
                     idr.reset()
-                    last_published_time = time.monotonic()
+                    last_published_time = None
             elif command is not None:
                 telemetry.handle_command(*command)
 
@@ -338,7 +351,7 @@ def integrator(
                         )
                         estimate = PointingEstimate()
                         idr.reset()
-                        last_published_time = time.monotonic()
+                        last_published_time = None
                         solve_result = None
                 if simulator is not None and simulator.poll_target():
                     # The PiFinder selects the next object at once.
@@ -374,10 +387,17 @@ def integrator(
                 _update_imu_rotation(
                     idr,
                     imu_angle,
+                    gravity,
                     solve_result,
                     live=not telemetry.replaying and simulator is None,
                 )
+                imu_angle_warning.check(imu_angle)
                 estimate = _apply_successful_solve(estimate, solve_result, idr)
+                mount.anchor(
+                    solve_result.camera.as_radecroll(),
+                    solve_result.aligned.as_radecroll(),
+                    solve_result.last_solve_success,
+                )
                 pointing_updated = True
             elif isinstance(solve_result, FailedSolve):
                 telemetry.record_solve(
@@ -410,10 +430,32 @@ def integrator(
             except (BrokenPipeError, ConnectionResetError, AttributeError):
                 pass
 
+            # 2c. The mount. A replay and the sky simulator do not come from
+            #     this telescope.
+            now = time.monotonic()
+            if telemetry.replaying or simulator is not None:
+                mount.reset()
+                mount_was_used = False
+            elif now >= mount_next_poll:
+                mount_next_poll = now + MOUNT_POLL_S
+                new_position = _read_mount(mount, shared_state, now)
+                if new_position and not mount.in_use(now):
+                    _rest_mount(mount, estimate)
+
+            # While the mount turns, its movement advances the estimate.
+            if mount.in_use(now):
+                mount_was_used = True
+                if not pointing_updated:
+                    pointing_updated = _advance_with_mount(estimate, mount)
+            elif mount_was_used and imu:
+                mount_was_used = False
+                _restart_imu(estimate, idr, imu)
+
             # If we have an anchor and didn't just do a fresh plate-solve,
             # try to advance the estimate via IMU dead-reckoning.
             if (
                 imu
+                and not mount_was_used
                 and not pointing_updated
                 and idr.is_initialized()
                 and estimate.imu_anchor is not None
@@ -454,23 +496,56 @@ def integrator(
 def _update_imu_rotation(
     idr: ImuDeadReckoning,
     imu_angle: ImuCameraAngle,
+    gravity: GravityReference,
     result: SuccessfulSolve,
     live: bool,
 ) -> None:
     """Learn from a solve and give the dead-reckoner the IMU to camera
-    rotation to use from this solve on.
+    rotation and the tilt correction to use from this solve on.
 
     Call it before :func:`_apply_successful_solve`: that seeds the
     dead-reckoner with the rotation, so a new rotation gives no jump of the
     position. A replay and the sky simulator (``live`` is False) do not come
     from this device: no learning, and the fixed rotation."""
-    if live:
-        imu_angle.observe(
-            result.camera.as_radecroll(),
-            result.imu_anchor,
-            result.last_solve_success,
+    if not live:
+        gravity.reset()
+        idr.q_imu2cam = imu_angle.fixed
+        idr.tilt = np.zeros(3)
+        return
+    sample = (
+        result.camera.as_radecroll(),
+        result.imu_anchor,
+        result.last_solve_success,
+    )
+    imu_angle.observe(*sample)
+    idr.q_imu2cam = imu_angle.rotation()
+    idr.tilt = gravity.tilt(*sample, idr.q_imu2cam)
+
+
+class ImuAngleWarning:
+    """Shows one message for each start of PiFinder when the IMU to camera
+    angle is too far from the angle of the PiFinder Type setting."""
+
+    def __init__(self, console_queue) -> None:
+        self.console_queue = console_queue
+        self.shown = False
+
+    def check(self, imu_angle: ImuCameraAngle) -> None:
+        if self.shown:
+            return
+        error = imu_angle.large_error_deg()
+        if error is None:
+            return
+        self.shown = True
+        logger.warning("The IMU to camera angle is %.0f° off", error)
+        self.console_queue.put(
+            [
+                "SETUP",
+                _("Camera angle {error}° off\nCheck PiFinder Type").format(
+                    error=round(error)
+                ),
+            ]
         )
-    idr.q_imu2cam = imu_angle.rotation() if live else imu_angle.fixed
 
 
 def _apply_successful_solve(
@@ -583,6 +658,60 @@ def _advance_with_imu(
     estimate.estimate_time = imu.timestamp
     estimate.solve_source = SolveSource.IMU
     return True
+
+
+def _read_mount(mount: MountDeadReckoning, shared_state, now: float) -> bool:
+    """Give the last mount status to the mount dead-reckoner. True for a new
+    position. An alt-az mount needs the location."""
+    status = shared_state.mount_status()
+    utc = shared_state.datetime() if status is not None else None
+    if utc is None:
+        mount.reset()
+        return False
+    site = Site(utc)
+    if status.altaz:
+        location = shared_state.location()
+        if location is None or not location.lock:
+            mount.reset()
+            return False
+        site = Site(utc, location.lat, location.lon)
+    return mount.report(status, site, now)
+
+
+def _rest_mount(mount: MountDeadReckoning, estimate: PointingEstimate) -> None:
+    """The next goto starts from the estimate now."""
+    camera = estimate.pointing.camera.estimate
+    aligned = estimate.pointing.aligned.estimate
+    if camera is not None and aligned is not None:
+        mount.rest(camera.as_radecroll(), aligned.as_radecroll())
+
+
+def _advance_with_mount(estimate: PointingEstimate, mount: MountDeadReckoning) -> bool:
+    """Advance the ``estimate`` cells with the movement of the mount. True for
+    a mount position that is newer than the estimate."""
+    predicted, moment = mount.predict(), mount.time
+    if predicted is None or moment is None:
+        return False
+    if estimate.estimate_time is not None and moment <= estimate.estimate_time:
+        return False
+    camera, aligned = predicted
+    estimate.pointing.camera.estimate = Pointing.from_radecroll(camera)
+    estimate.pointing.aligned.estimate = Pointing.from_radecroll(aligned)
+    estimate.estimate_time = moment
+    estimate.solve_source = SolveSource.MOUNT
+    return True
+
+
+def _restart_imu(
+    estimate: PointingEstimate, idr: ImuDeadReckoning, imu: ImuSample
+) -> None:
+    """Start the IMU again from the estimate now, after the mount turned."""
+    camera = estimate.pointing.camera.estimate
+    aligned = estimate.pointing.aligned.estimate
+    if camera is None or aligned is None:
+        return
+    estimate.imu_anchor = imu.quat
+    idr.solve(camera.as_radecroll(), aligned.as_radecroll(), imu.quat)
 
 
 def _advance_with_sim_imu(

@@ -23,8 +23,9 @@ name: Build PiFinder NixOS (testable PRs)
 # environment, so none gets the pack signing key or AWS access to the pack
 # cache. push_packs.sh would come from the PR head, so its author could read
 # them. Packs upload only in the release and in the manual "Upload data
-# packs" run (packs.yml). A PR that changes a pack builds and installs, but
-# a device gets the new pack only after one of these runs (ADR 0040).
+# packs" run (packs.yml). The check-packs job stops the build when the pack
+# cache does not have a pack of the PR, because a device cannot download that
+# pack (ADR 0040). After an upload, run the failed job again.
 #
 # When a PR closes, the prune-manifest job removes the builds of all PRs that
 # are no longer open. Otherwise devices offer code that will never be merged.
@@ -41,8 +42,37 @@ permissions:
   actions: read
 
 jobs:
+  # The data packs of the PR are in the pack cache. The script comes from the
+  # base branch and the job has no secrets.
+  check-packs:
+    if: |
+      github.event.action != 'closed' &&
+      contains(github.event.pull_request.labels.*.name, 'testable')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          repository: ${{ github.event.pull_request.head.repo.full_name }}
+          persist-credentials: false
+          # The same review gate as build-hosted.
+          allow-unsafe-pr-checkout: true
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.ref }}
+          path: .ci
+          sparse-checkout: .github
+          persist-credentials: false
+
+      - uses: ./.ci/.github/actions/setup-nix
+
+      - run: .ci/.github/scripts/check_packs.sh .
+
   # Primary: free GitHub-hosted arm64 runner (native aarch64, no QEMU).
   build-hosted:
+    needs: check-packs
     if: |
       github.event.action != 'closed' &&
       contains(github.event.pull_request.labels.*.name, 'testable')

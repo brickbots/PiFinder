@@ -1,6 +1,11 @@
 {
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
+    # Only for the data packs (ADR 0040). The store path of a pack depends on
+    # the nixpkgs that builds it, and devices download the pack by that path.
+    # The fixed commit keeps the path equal to the one in the pack cache when
+    # nixpkgs changes. A new commit here needs an "Upload data packs" run.
+    nixpkgs-packs.url = "github:NixOS/nixpkgs/c56a87d8e41ce69bd2af57eb35dcc117a9dfca33";
     nixos-hardware = {
       url = "github:NixOS/nixos-hardware";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -23,7 +28,7 @@
     };
   };
 
-  outputs = { self, nixpkgs, nixos-hardware, pyproject-nix, uv2nix, pyproject-build-systems, ... }: let
+  outputs = { self, nixpkgs, nixpkgs-packs, nixos-hardware, pyproject-nix, uv2nix, pyproject-build-systems, ... }: let
     # Flake inputs the python-env module needs, passed via specialArgs.
     pythonInputs = { inherit nixos-hardware pyproject-nix uv2nix pyproject-build-systems; };
     # The release version that the SD images record in current-build.json.
@@ -67,8 +72,10 @@
       nixos-hardware.nixosModules.raspberry-pi-4
       ./nixos/hardware.nix
       ./nixos/networking.nix
+      ./nixos/first-password.nix
       ./nixos/services.nix
       ./nixos/indi.nix
+      ./nixos/time.nix
       ./nixos/telemetry.nix
       ./nixos/stop-log.nix
       ./nixos/python-env.nix
@@ -162,6 +169,13 @@
             mkdir -p ./files/var/lib/pifinder
             printf '%s\n' ${lib.escapeShellArg (builtins.toJSON currentBuild)} \
               > ./files/var/lib/pifinder/current-build.json
+            # The first boot makes a random access point name and passphrase,
+            # and deletes this file (pifinder-ap-profile in networking.nix).
+            # The migration image does not have it: it has no Connect WiFi
+            # screen that shows the passphrase.
+            touch ./files/var/lib/pifinder/ap-provision
+            # The same for the login password (nixos/first-password.nix).
+            touch ./files/var/lib/pifinder/password-provision
           '' + lib.optionalString fullImage (fullImagePacks config);
           sdImage.storePaths = lib.optionals fullImage
             (map (pack: pack.package) (lib.attrValues (fullPacks config)));
@@ -313,6 +327,8 @@
     };
     # Custom u-boot variants
     pkgsAarch64 = import nixpkgs { system = "aarch64-linux"; };
+    # Builds the data packs, and nothing else.
+    pkgsPacks = import nixpkgs-packs { system = "aarch64-linux"; };
     # SD boot: straight to mmc extlinux, with the boot counter (ADR 0038).
     ubootSD = import ./nixos/pkgs/uboot-sd.nix { pkgs = pkgsAarch64; };
     # Netboot: PCI + DHCP + PXE
@@ -466,11 +482,7 @@
         ${uvShellEnv pyPkgs}
         ${pkgs.lib.optionalString web "export CHROME_BINARY=${browserPkgs.chromium}/bin/chromium"}
         export PYTHONPATH="${pkgs.libcamera}/lib/python3.13/site-packages:$PYTHONPATH"
-        export GI_TYPELIB_PATH="${pkgs.lib.makeSearchPath "lib/girepository-1.0" [
-          pkgs.networkmanager
-          pkgs.glib.out
-          pkgs.gobject-introspection
-        ]}:$GI_TYPELIB_PATH"
+        export GI_TYPELIB_PATH="${import ./nixos/pkgs/nm-typelibs.nix { inherit pkgs; }}:$GI_TYPELIB_PATH"
         export LIBCAMERA_IPA_MODULE_PATH="${pkgs.libcamera}/lib/libcamera"
       '';
     };
@@ -497,7 +509,7 @@
         (builtins.readDir ./nixos/pkgs/packs);
     in lib.mapAttrs' (file: _: lib.nameValuePair (lib.removeSuffix ".json" file)
       (import ./nixos/pkgs/data-pack.nix {
-        pkgs = pkgsAarch64;
+        pkgs = pkgsPacks;
         manifestFile = ./nixos/pkgs/packs + "/${file}";
       })) packFiles;
 
@@ -568,6 +580,9 @@
     checks.x86_64-linux.telemetry-log =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/telemetry-log/test.nix;
 
+    # VM test of the GPS time path (gpsd -> chrony -> system clock).
+    checks.x86_64-linux.chrony-gps =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/chrony-gps/test.nix;
     # VM test of the space guard that frees a full SD card at boot.
     checks.x86_64-linux.space-guard =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/space-guard/test.nix;
@@ -595,6 +610,16 @@
     # the networks converted from Pi OS, with virtual radios.
     checks.x86_64-linux.migration-wifi =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/test.nix;
+    # VM test of the access point: its random name and passphrase on a new SD
+    # image, and the change of both through sys_utils.
+    checks.x86_64-linux.ap-security =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/ap-security/test.nix;
+    # VM test of the WiFi scan that the Network page lists.
+    checks.x86_64-linux.wifi-scan =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/wifi-scan/test.nix;
+    # VM test of the random login password on a new SD image.
+    checks.x86_64-linux.first-password =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/first-password/test.nix;
     # The WiFi repair with 1000 random networks through the 2.6.4 converter.
     checks.x86_64-linux.migration-wifi-random =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/migration-wifi/random.nix;
