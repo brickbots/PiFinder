@@ -342,7 +342,7 @@ def _camera_solve(
     and a location there is no altitude and azimuth, as in the app."""
     civil = shared_state.datetime()
     # As in the app, the solve times are times of the system clock.
-    now = time.time()
+    now = time.monotonic()
     direction = Pointing(RA=ra, Dec=dec, Roll=0.0)
     shared_state.set_solution(
         PointingEstimate(
@@ -386,8 +386,8 @@ class _SkipClock:
     def __init__(self) -> None:
         self._skipped = 0.0
 
-    def time(self) -> float:
-        return time.time() + self._skipped
+    def monotonic(self) -> float:
+        return time.monotonic() + self._skipped
 
     def sleep(self, seconds: float) -> None:
         self._skipped += seconds
@@ -468,7 +468,7 @@ class _CameraQueue(queue.Queue):
         self._rng = np.random.default_rng(0)
         self._exposure_us = 400000
         self._old_exposure_us: Optional[int] = None
-        self._frame_end = time.time()
+        self._frame_end = time.monotonic()
         self.failed = False  # a failed camera gives no frame
 
     def put(self, item: Any, *args: Any, **kwargs: Any) -> None:
@@ -494,7 +494,7 @@ class _CameraQueue(queue.Queue):
             self._shared_state.set_cam_raw(
                 np.clip(signal + noise, 0, 1023).astype(np.uint16)
             )
-        start = max(time.time(), self._frame_end + 0.001)
+        start = max(time.monotonic(), self._frame_end + 0.001)
         self._frame_end = start + 0.001
         self._shared_state.set_last_image_metadata(
             {
@@ -529,7 +529,7 @@ class _MountQueue(queue.Queue):
         pointing = self._shared_state.solution().pointing.aligned.estimate
         self._shared_state.set_mount_info(
             MountInfo(
-                connected_at=time.time(),
+                connected_at=time.monotonic(),
                 connection="serial",
                 port="/dev/ttyUSB0",
                 baud="9600",
@@ -540,7 +540,7 @@ class _MountQueue(queue.Queue):
                 pointing_model=PointingModelInfo(3, 0.1, 0.5, 0.2),
                 mount_model=MountModelInfo(MODEL_NONE),
                 first_slew_deg=0.4,
-                moved_at=time.time(),
+                moved_at=time.monotonic(),
                 moved_deg=5.2,
             )
         )
@@ -568,7 +568,7 @@ class _MountQueue(queue.Queue):
         _camera_solve(self._shared_state, ra, dec)
         build = status.build
         if build is not None and build.state == BUILD_RUNNING:
-            build = ModelBuild(BUILD_DONE, 6, 6, 0.0, 6, time.time())
+            build = ModelBuild(BUILD_DONE, 6, 6, 0.0, 6, time.monotonic())
         self._publish(
             phase="MOUNT_TRACKING",
             text="Tracking",
@@ -615,7 +615,7 @@ class _MountQueue(queue.Queue):
             self._publish(
                 phase="MOUNT_MODEL_BUILD",
                 text="Model 1/6",
-                build=ModelBuild(BUILD_RUNNING, 1, 6, time.time() + 300.0),
+                build=ModelBuild(BUILD_RUNNING, 1, 6, time.monotonic() + 300.0),
             )
         elif command == "stop_movement":
             self._fail_motion(ROTATION_STOPPED)
@@ -626,13 +626,13 @@ class _MountQueue(queue.Queue):
         build = self._status.build
         if build is not None and build.state == BUILD_RUNNING:
             state = BUILD_STOPPED if rotation == ROTATION_STOPPED else BUILD_FAILED
-            build = ModelBuild(state, 2, 6, 0.0, 1, time.time(), "Goto failed!")
+            build = ModelBuild(state, 2, 6, 0.0, 1, time.monotonic(), "Goto failed!")
         if self._status.rotation == ROTATION_TURNING:
             self._status = replace(self._status, rotation=rotation)
         self._status = replace(self._status, build=build)
 
     def _publish(self, **changes: Any) -> None:
-        self._status = replace(self._status, updated=time.time(), **changes)
+        self._status = replace(self._status, updated=time.monotonic(), **changes)
         self._shared_state.set_mount_status(self._status)
 
 
@@ -657,6 +657,18 @@ class _AlignQueue(queue.Queue):
             self._responses.put(AlignedResult(y_target=pixel, x_target=pixel))
 
 
+def _join_thread(thread: threading.Thread, deadline: float) -> None:
+    """Waits until the thread ends, or until the time.monotonic() ``deadline``.
+    threading.enumerate() also lists a thread that did not start yet. join()
+    raises a RuntimeError for it, so wait for its start first."""
+    while time.monotonic() < deadline:
+        try:
+            thread.join(max(0.0, deadline - time.monotonic()))
+            return
+        except RuntimeError:
+            time.sleep(0.001)
+
+
 def _join_short_threads(known: "weakref.WeakSet[threading.Thread]") -> None:
     """Waits for the short threads that screens started: all threads that are
     not in ``known``, but no timer with an interval above SHORT_TIMER. Such a
@@ -670,7 +682,7 @@ def _join_short_threads(known: "weakref.WeakSet[threading.Thread]") -> None:
             continue
         if isinstance(thread, threading.Timer) and thread.interval > SHORT_TIMER:
             continue
-        thread.join(max(0.0, deadline - time.monotonic()))
+        _join_thread(thread, deadline)
 
 
 class UIHarness:
@@ -982,7 +994,7 @@ class UIHarness:
                     charge_current_ma=0.0,
                     vbus_voltage=0.0,
                     sys_voltage=3.5,
-                    timestamp=time.time(),
+                    timestamp=time.monotonic(),
                 )
             )
             mm.message(_("Low battery\nat {pct}%").format(pct=5), 3)
@@ -997,7 +1009,7 @@ class UIHarness:
                     charge_current_ma=1500.0,
                     vbus_voltage=5.0,
                     sys_voltage=4.2,
-                    timestamp=time.time(),
+                    timestamp=time.monotonic(),
                 )
             )
         elif name == "@PUSH_OBJECT":

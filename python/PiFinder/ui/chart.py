@@ -138,12 +138,12 @@ class UIChart(UIModule):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.last_update = time.time()
+        self.last_update = 0
         self.starfield = plot.Starfield(self.colors, self.display_class.resolution)
         self.solution = None
         self.fov_list = [5, 10.2, 20, 30, 60]
         self.fov_index = 1
-        self.fov_set_time = time.time()
+        self.fov_set_time = time.monotonic()
         self.fov_target_time = None
         self.desired_fov = self.fov_list[self.fov_index]
         self.fov = self.desired_fov
@@ -372,7 +372,7 @@ class UIChart(UIModule):
         types, magnitude-filtered for the current FOV (unknown mags hidden),
         and capped at ``NEARBY_MARKER_CAP`` keeping the brightest.
 
-        The BallTree is (re)built only when the catalog filter's ``dirty_time``
+        The k-d tree is (re)built only when the catalog filter's ``dirty_time``
         changes (filter edits) or deferred catalogs finish loading (which marks
         the filter dirty) -- otherwise the cached tree is reused. The radius
         query runs each call, but plot_markers only calls this on a new solve.
@@ -389,7 +389,7 @@ class UIChart(UIModule):
         dirty_time = getattr(catalog_filter, "dirty_time", None)
         if dirty_time != self._nearby_filter_dirty_time:
             objects = self.catalogs.get_objects(only_selected=True, filtered=True)
-            self._nearby_finder.calculate_objects_balltree(objects)
+            self._nearby_finder.index_objects(objects)
             self._nearby_filter_dirty_time = dirty_time
 
         aligned = self.solution.pointing.aligned.estimate
@@ -671,7 +671,7 @@ class UIChart(UIModule):
 
         # TODO: Fix zoom animation
         self.starting_fov = self.fov
-        self.fov_starting_time = time.time()
+        self.fov_starting_time = time.monotonic()
         self.desired_fov = fov
 
     def animate_fov(self):
@@ -680,7 +680,7 @@ class UIChart(UIModule):
         if self.fov == self.desired_fov:
             return
 
-        fov_progress = (time.time() - self.fov_starting_time) * 20
+        fov_progress = (time.monotonic() - self.fov_starting_time) * 20
         if self.desired_fov > self.starting_fov:
             current_fov = self.starting_fov + fov_progress
             if current_fov > self.desired_fov:
@@ -806,7 +806,7 @@ class UIChart(UIModule):
         """
         if last_estimate_time is None or self.last_update is None:
             return False
-        if last_estimate_time <= self.last_update:
+        if not last_estimate_time or last_estimate_time == self.last_update:
             return False
         if not self.solution.has_pointing():
             return False

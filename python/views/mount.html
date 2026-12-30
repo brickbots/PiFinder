@@ -114,14 +114,16 @@
       </div>
       <div class="row">
         <div class="input-field col s6">
-          <select name="min_alt" id="min_alt" class="browser-default">
-            {% for alt in min_alt_choices %}
-            <option value="{{ alt }}" {% if alt|string == values.min_alt|string %}selected{% endif %}>{% if alt == min_alt_off %}{{ _('Off') }}{% else %}{{ alt }}°{% endif %}</option>
-            {% endfor %}
-          </select>
-          <label for="min_alt" class="active">{{ _('Minimum altitude') }}</label>
+          <input type="number" name="min_alt" id="min_alt" min="{{ alt_range[0] }}" max="{{ alt_range[1] }}" step="1" placeholder="{{ _('Off') }}" value="{% if values.min_alt|string != min_alt_off|string %}{{ values.min_alt }}{% endif %}"/>
+          <label for="min_alt" class="active">{{ _('Minimum altitude in degrees (empty: Off)') }}</label>
         </div>
-        <div class="col s6">
+        <div class="input-field col s6">
+          <input type="number" name="max_alt" id="max_alt" min="{{ alt_range[0] }}" max="{{ alt_range[1] }}" step="1" placeholder="{{ _('Off') }}" value="{% if values.max_alt|string != max_alt_off|string %}{{ values.max_alt }}{% endif %}"/>
+          <label for="max_alt" class="active">{{ _('Maximum altitude in degrees (empty: Off)') }}</label>
+        </div>
+      </div>
+      <div class="row">
+        <div class="col s12">
           <label>
             <input type="checkbox" name="limit_override" id="limit_override" {% if values.limit_override %}checked{% endif %}/>
             <span>{{ _('PiFinder overrides mount limits') }}</span>
@@ -131,6 +133,8 @@
       <div class="row">
         <div class="col s12">
           <p class="grey-text">{{ _('PiFinder refuses a goto below the minimum altitude, and a move that goes down below it. With the override on, PiFinder also writes the minimum altitude to the mount (OnStep, LX200 classic, ZWO AM5, Pegasus NYX-101).') }}</p>
+          <p class="grey-text">{{ _('PiFinder refuses a goto above the maximum altitude. It stops the mount at this altitude, also when the mount tracks an object.') }}</p>
+          <p class="grey-text">{{ _('A held arrow slows down near an altitude limit and stops before it.') }}</p>
         </div>
       </div>
       <div class="row">

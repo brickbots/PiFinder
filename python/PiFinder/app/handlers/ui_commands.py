@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, Protocol
 
 import PiFinder.i18n  # noqa: F401
 import PiFinder.sound as sound
-from PiFinder import lazy_import, utils
+from PiFinder import lazy_import, stop_request, utils
 from PiFinder.sky_sim import SKY_SIM_COMMANDS
 from PiFinder.telescope_server import goto_target
 from PiFinder.types.sound import Earcon, SetVolume
@@ -266,6 +266,7 @@ class UiCommands:
         # chokepoint above (next loop pass picks it up) so the
         # SHUTDOWN earcon wait and GPIO14 latch ordering hold.
         logger.warning("Low battery: shutting down (ADC blind floor)")
+        stop_request.note("low battery")
         self.console.write("Low battery: shutting down")
         self.menu_manager.message(_("Low battery\nShutting down"), 10)
         if self.platform == "Pi":

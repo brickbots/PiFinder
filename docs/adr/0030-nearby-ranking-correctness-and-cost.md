@@ -1,4 +1,4 @@
-# Nearby objects: a (Dec, RA) haversine index, queried as a bounded window, with the cursor bound to the pointing
+# Nearby objects: an index of unit vectors, queried as a bounded window, with the cursor bound to the pointing
 
 Two features ask the same question — *which catalog objects are near where the
 scope points?* The object list's **Nearby** sort wants them ranked, nearest
@@ -12,27 +12,27 @@ declination, not just near the equator where most testing happens. It must be
 cheap enough to compute inside the 30 Hz draw loop on a Pi. And it must decide
 what the list does when the answer changes under the user's hands.
 
-## Index the sky as `[dec, ra]`, in radians, haversine
+## Index the sky as points on the unit sphere
 
-The spatial index is a scikit-learn `BallTree` with `metric="haversine"`. That
-metric is documented for geographic coordinates: **dimension 0 is latitude,
-dimension 1 is longitude**. Declination is the latitude; right ascension is the
-longitude. So rows are `[dec_rad, ra_rad]`, and every query point must be built
-the same way.
+The spatial index is a `scipy.spatial.cKDTree` over the unit vectors of the
+objects (`unit_vectors`). The straight-line distance between two points on the
+sphere grows with their angle. So the nearest point is also the nearest object
+on the sky, at each declination and across RA 0. A radius in degrees becomes the
+straight-line distance `2 sin(r / 2)`.
 
-This is written down because the argument order is invisible at the call site —
-it is two floats in a list, and the wrong order raises nothing. Worse, the
-mistake hides: when two objects share a meridian the metric degenerates to
-`|dec1 - dec2|`, which is right whichever way round the axes go. Any test or
-spot-check that keeps RA fixed will pass on a swapped index. **Treat a
-same-meridian check as no check at all** — exercise this code with objects at
-different RAs and at high declination, where a swapped axis order is loudest.
+A test with objects on one meridian cannot find a mix-up of RA and Dec: the
+separation is then `|dec1 - dec2|` in both cases. **Use objects at different RAs
+and at a high declination in the tests.**
 
-The alternative was to drop the index: compute a vectorised haversine over all
-objects and `argsort`. Measured at 0.9 ms (14 000 objects) against the tree's
-1.5 ms — no meaningful gain, and it gives up `query_radius`, which is what the
-chart layer actually needs (bounded by angular distance, not by count). Keep
-the BallTree.
+Until 2026-12-28 the index was a scikit-learn `BallTree` with the haversine
+metric. scikit-learn had no other use in PiFinder, is 57 MB on the device, and
+takes time to import. The k-d tree gives the same objects in the same order (200
+random positions, up to 150 000 objects), and it is about 2 times faster to
+build and to query. scipy is on the device for other reasons.
+
+The alternative was to drop the index and sort the distances of all objects with
+numpy. That is fast enough for the list, but slower than the tree for a large
+catalog, and the chart needs all objects in a radius.
 
 ## The Nearby list is a bounded window, not a total ordering
 

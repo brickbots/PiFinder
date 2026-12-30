@@ -6,7 +6,7 @@ import logging
 from PiFinder.lazy_import import lazy_module
 from PiFinder.object_sequence import ObjectSequence
 
-sklearn_neighbors = lazy_module("sklearn.neighbors")
+scipy_spatial = lazy_module("scipy.spatial")
 
 logger = logging.getLogger("Catalog.Nearby")
 
@@ -24,13 +24,23 @@ NEAREST_LIST_CAP = 200
 def great_circle_degrees(ra_a, dec_a, ra_b, dec_b) -> float:
     """
     Angular separation between two RA/Dec pairs, in degrees. Scalar helper for
-    the refresh trigger; the ranking itself uses the BallTree.
+    the refresh trigger; the ranking itself uses the k-d tree.
     """
     ra_a, dec_a, ra_b, dec_b = np.deg2rad([ra_a, dec_a, ra_b, dec_b])
     cos_sep = np.sin(dec_a) * np.sin(dec_b) + np.cos(dec_a) * np.cos(dec_b) * np.cos(
         ra_a - ra_b
     )
     return float(np.rad2deg(np.arccos(np.clip(cos_sep, -1.0, 1.0))))
+
+
+def unit_vectors(ra, dec) -> np.ndarray:
+    """RA/Dec in degrees as points on the unit sphere, one row for each. The
+    straight-line distance between two points grows with their angle, so the
+    nearest point is also the nearest object on the sky."""
+    ra, dec = np.deg2rad(ra), np.deg2rad(dec)
+    return np.stack(
+        [np.cos(dec) * np.cos(ra), np.cos(dec) * np.sin(ra), np.sin(dec)], axis=-1
+    )
 
 
 class Nearby:
@@ -45,7 +55,7 @@ class Nearby:
         self.result: ObjectSequence = ObjectSequence()
 
     def set_items(self, items):
-        self.closest_objects_finder.calculate_objects_balltree(
+        self.closest_objects_finder.index_objects(
             objects=items,
         )
 
@@ -72,13 +82,14 @@ class Nearby:
         # fires permanently across the RA 0 wrap.
         deviation = great_circle_degrees(ra, dec, self.last_ra, self.last_dec)
         should = (
-            deviation > MAX_DEVIATION or (time.time() - self.last_refresh) > MAX_TIME
+            deviation > MAX_DEVIATION
+            or (time.monotonic() - self.last_refresh) > MAX_TIME
         )
         logger.debug(
             "Should refresh? %s, %s deg, %s s",
             should,
             deviation,
-            time.time() - self.last_refresh,
+            time.monotonic() - self.last_refresh,
         )
         return should
 
@@ -92,7 +103,7 @@ class Nearby:
         ra, dec = aligned.RA, aligned.Dec
         self.last_ra = ra
         self.last_dec = dec
-        self.last_refresh = time.time()
+        self.last_refresh = time.monotonic()
 
         self.result = self.closest_objects_finder.get_closest_objects(
             ra, dec, n=NEAREST_LIST_CAP
@@ -102,39 +113,30 @@ class Nearby:
 
 class ClosestObjectsFinder:
     def __init__(self):
-        self._objects_balltree = None
+        self._tree = None
         self._objects: Optional[ObjectSequence] = None
 
     def is_ready(self) -> bool:
         """True once an index has been built over a non-empty object set."""
-        return self._objects_balltree is not None
+        return self._tree is not None
 
-    def calculate_objects_balltree(self, objects) -> None:
+    def index_objects(self, objects) -> None:
         """
-        Builds the balltree over ``objects`` (a list or an ObjectSequence),
+        Builds the k-d tree over ``objects`` (a list or an ObjectSequence),
         one entry per sky object (see deduplicate_objects). The tree is built
-        from the RA/Dec columns, so no object is made here.
-
-        Rows are ``[dec_rad, ra_rad]``: sklearn's haversine metric reads
-        dimension 0 as latitude and dimension 1 as longitude. Feeding it
-        ``[ra, dec]`` computes separations on a swapped sphere -- correct only
-        between objects sharing a meridian, and increasingly wrong towards the
-        poles. See ADR 0030.
+        from the RA/Dec columns, so no object is made here. Its rows are
+        unit_vectors. See ADR 0030.
         """
         deduplicated_objects = deduplicate_objects(objects)
         if not len(deduplicated_objects):
             self._objects = ObjectSequence()
-            self._objects_balltree = None
+            self._tree = None
             return
-        object_decras = np.column_stack(
-            [
-                np.deg2rad(deduplicated_objects.column("dec")),
-                np.deg2rad(deduplicated_objects.column("ra")),
-            ]
-        )
         self._objects = deduplicated_objects
-        self._objects_balltree = sklearn_neighbors.BallTree(
-            object_decras, leaf_size=20, metric="haversine"
+        self._tree = scipy_spatial.cKDTree(
+            unit_vectors(
+                deduplicated_objects.column("ra"), deduplicated_objects.column("dec")
+            )
         )
 
     def get_closest_objects(self, ra, dec, n: int = 0) -> ObjectSequence:
@@ -145,7 +147,7 @@ class ClosestObjectsFinder:
         O(catalog).
         """
 
-        if self._objects_balltree is None or self._objects is None:
+        if self._tree is None or self._objects is None:
             return ObjectSequence()
 
         nr_objects = len(self._objects)
@@ -154,31 +156,29 @@ class ClosestObjectsFinder:
         if n == 0:
             n = nr_objects
 
-        query = [[np.deg2rad(dec), np.deg2rad(ra)]]
-        _, obj_ind = self._objects_balltree.query(query, k=min(n, nr_objects))
-        return self._objects.take(obj_ind[0])
+        # A list of k ranks: the result is an array also for one object.
+        ranks = np.arange(1, min(n, nr_objects) + 1)
+        _, obj_ind = self._tree.query(unit_vectors(ra, dec), k=ranks)
+        return self._objects.take(obj_ind)
 
     def get_objects_within_radius(
         self, ra, dec, radius_deg: float
     ) -> List[CompositeObject]:
         """
         Returns every object within ``radius_deg`` great-circle degrees of
-        ra/dec (unordered). Uses the haversine BallTree's ``query_radius``,
-        so the radius is converted to radians. Returns ``[]`` when the tree
-        is empty. Unlike ``get_closest_objects`` (k-NN), this bounds the
+        ra/dec (unordered). Returns ``[]`` when the tree is empty. Unlike ``get_closest_objects`` (k-NN), this bounds the
         result by angular distance rather than count -- what the chart needs
         to plot the objects that actually fall inside the current field.
-
-        The query row is ``[dec_rad, ra_rad]`` to match the tree's layout.
         """
-        if self._objects_balltree is None or self._objects is None:
+        if self._tree is None or self._objects is None:
             return []
         if len(self._objects) == 0:
             return []
 
-        query = [[np.deg2rad(dec), np.deg2rad(ra)]]
-        obj_ind = self._objects_balltree.query_radius(query, r=np.deg2rad(radius_deg))
-        return list(self._objects.take(obj_ind[0]))
+        # The straight-line distance of this angle on the unit sphere.
+        chord = 2.0 * np.sin(np.deg2rad(min(radius_deg, 180.0)) / 2.0)
+        obj_ind = self._tree.query_ball_point(unit_vectors(ra, dec), r=chord)
+        return list(self._objects.take(np.asarray(obj_ind, dtype=np.intp)))
 
 
 # Catalog precedence when one sky object has several listings: M first, then

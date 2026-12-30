@@ -23,6 +23,8 @@ _REAL_STOP_BTRFS_TIDY = nixos_upgrade.stop_btrfs_tidy
 def _no_host_btrfs(monkeypatch, tmp_path):
     monkeypatch.setattr(nixos_upgrade, "snapshot_user_data", lambda _store: None)
     monkeypatch.setattr(nixos_upgrade, "stop_btrfs_tidy", lambda: None)
+    # The store of the computer that runs the tests can be large.
+    monkeypatch.setattr(nixos_upgrade, "STORE_LINKS", Path("/no-store-links"))
     monkeypatch.setattr(nixos_upgrade, "stop_pack_service", lambda: None)
     # No test reads the free space of the host or writes to /var/lib.
     monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 10**12)
@@ -562,7 +564,7 @@ def test_run_upgrade_reports_a_failed_build(reporting_upgrade):
 @pytest.mark.unit
 def test_run_upgrade_reports_a_full_disk(reporting_upgrade, monkeypatch):
     monkeypatch.setattr(nixos_upgrade, "free_bytes", lambda *_a: 0)
-    monkeypatch.setattr(nixos_upgrade, "collect_garbage", lambda: None)
+    monkeypatch.setattr(nixos_upgrade, "collect_garbage", lambda _phase: None)
 
     assert reporting_upgrade() == 1
 
@@ -1237,6 +1239,7 @@ def test_boot_counter_in_recovery_names_the_confirmed_generation(monkeypatch):
 @pytest.mark.unit
 def test_recovery_mode_keeps_the_old_generations(monkeypatch):
     calls = []
+    statuses = _capture_status(monkeypatch)
     monkeypatch.setattr(
         nixos_upgrade, "command", lambda args, **_kw: calls.append(args)
     )
@@ -1248,6 +1251,62 @@ def test_recovery_mode_keeps_the_old_generations(monkeypatch):
     )
     nixos_upgrade.cleanup_old_generations()
     assert calls[0][:2] == ["nix-env", "--delete-generations"]
+    assert calls[1:] == [["nix-store", "--gc"]]
+    assert set(statuses) == {"cleaning"}
+
+
+@pytest.mark.unit
+def test_collect_garbage_reports_how_far_it_is(monkeypatch):
+    monkeypatch.setattr(nixos_upgrade, "_folder_marks", lambda _f: [10, 500, 510, 900])
+    positions = iter([None, 0, 10, 505, 505, 2**63 - 1, None])
+    monkeypatch.setattr(
+        nixos_upgrade, "_read_position", lambda _pid, _folder: next(positions)
+    )
+    statuses = _capture_status(monkeypatch)
+
+    def command(_args, poll, **_kw):
+        for _ in range(7):
+            poll(1)
+
+    monkeypatch.setattr(nixos_upgrade, "command", command)
+    nixos_upgrade.collect_garbage("cleaning")
+    assert statuses == ["cleaning", "cleaning 1/4", "cleaning 2/4", "cleaning 4/4"]
+
+
+@pytest.mark.unit
+def test_folder_marks_go_up_and_a_reader_is_between_them(tmp_path):
+    folder = tmp_path / "links"
+    folder.mkdir()
+    for n in range(3000):
+        (folder / f"{n:052d}").touch()
+    marks = nixos_upgrade._folder_marks(folder)
+    assert len(marks) > 1
+    assert marks == sorted(set(marks))
+    # This process reads the folder; its position is one of the marks.
+    fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        with os.scandir(fd) as entries:
+            next(entries)
+            assert nixos_upgrade._read_position(os.getpid(), folder) == marks[0]
+    finally:
+        os.close(fd)
+    assert nixos_upgrade._read_position(os.getpid(), folder) is None
+    assert nixos_upgrade._folder_marks(tmp_path / "absent") == []
+
+
+@pytest.mark.unit
+def test_command_with_poll_gives_the_output_and_stops_at_the_timeout():
+    pids = []
+    result = nixos_upgrade.command(
+        ["sh", "-c", "echo out; sleep 0.8; echo err >&2; exit 3"],
+        check=False,
+        timeout=30,
+        poll=pids.append,
+    )
+    assert (result.stdout, result.stderr, result.returncode) == ("out\n", "err\n", 3)
+    assert pids
+    with pytest.raises(subprocess.TimeoutExpired):
+        nixos_upgrade.command(["sleep", "30"], timeout=0, poll=pids.append)
 
 
 @pytest.mark.unit

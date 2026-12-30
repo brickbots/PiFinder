@@ -92,6 +92,10 @@ in
     # gpsd as on the device: its own units, socket activation, hotplug.
     systemd.packages = [ pkgs.gpsd ];
     systemd.sockets.gpsd.wantedBy = [ "sockets.target" ];
+    # The unit of gpsd 3.28 in NixOS 26.11 starts /usr/sbin/gpsd. On the
+    # device, services.nix sets its own start script.
+    systemd.services.gpsd.serviceConfig.ExecStart =
+      [ "" "${pkgs.gpsd}/sbin/gpsd $GPSD_OPTIONS $OPTIONS $DEVICES" ];
     users.users.gpsd = {
       isSystemUser = true;
       group = "gpsd";

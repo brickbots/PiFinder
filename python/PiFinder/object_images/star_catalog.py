@@ -519,10 +519,10 @@ class GaiaStarCatalog:
             # Wait for loading to complete (with timeout)
             logger.info("Waiting for catalog to finish loading...")
             timeout = 30  # seconds
-            start = time.time()
+            start = time.monotonic()
             while self.state == CatalogState.LOADING:
                 time.sleep(0.1)
-                if time.time() - start > timeout:
+                if time.monotonic() - start > timeout:
                     logger.error("Catalog loading timeout")
                     return np.empty((0, 3))
 
@@ -617,7 +617,7 @@ class GaiaStarCatalog:
                 )
 
             # Apply proper motion correction (for non-batch path only)
-            t_pm_start = time.time()
+            t_pm_start = time.monotonic()
 
             if stars_raw_list:
                 stars_raw_combined = np.concatenate(stars_raw_list)
@@ -630,7 +630,7 @@ class GaiaStarCatalog:
             else:
                 stars = np.empty((0, 3))
 
-            t_pm_end = time.time()
+            t_pm_end = time.monotonic()
             logger.debug(
                 f"Proper motion correction: {len(stars)} stars in {(t_pm_end - t_pm_start) * 1000:.1f}ms"
             )
@@ -877,7 +877,7 @@ class GaiaStarCatalog:
             logger.warning(">>> No metadata available, skipping tile index preload")
             return
 
-        t0_total = time.time()
+        t0_total = time.monotonic()
         bands_loaded = 0
 
         logger.info(">>> Opening the tile index of each magnitude band...")
@@ -894,11 +894,11 @@ class GaiaStarCatalog:
             if not index_file.exists():
                 raise FileNotFoundError(f"Tile index not found: {index_file}")
 
-            t0 = time.time()
+            t0 = time.monotonic()
 
             tile_index = TileIndex(index_file, int(band_info.get("mag_bits", 8)))
             self._index_cache[cache_key] = tile_index
-            t_load = (time.time() - t0) * 1000
+            t_load = (time.monotonic() - t0) * 1000
             bands_loaded += 1
 
             logger.info(
@@ -906,7 +906,7 @@ class GaiaStarCatalog:
                 f"{tile_index.num_tiles:,} tiles in {t_load:.1f}ms"
             )
 
-        t_total = (time.time() - t0_total) * 1000
+        t_total = (time.monotonic() - t0_total) * 1000
         logger.info(
             f">>> Tile index preload complete: {bands_loaded} indices "
             f"in {t_total:.1f}ms"
@@ -989,24 +989,24 @@ class GaiaStarCatalog:
         if not hasattr(self, "_index_cache"):
             self._index_cache = {}
 
-        t_index_start = time.time()
+        t_index_start = time.monotonic()
         logger.debug(f"Checking index cache for {cache_key}")
         if cache_key not in self._index_cache:
             logger.info(f">>> Loading tile index from {index_file}")
-            t0 = time.time()
+            t0 = time.monotonic()
             self._index_cache[cache_key] = TileIndex(
                 index_file, int(mag_band_info.get("mag_bits", 8))
             )
-            t_read_index = (time.time() - t0) * 1000
+            t_read_index = (time.monotonic() - t0) * 1000
             logger.info(f">>> Tile index loaded in {t_read_index:.1f}ms")
         else:
             logger.debug(f">>> Using cached index for {cache_key}")
 
         index = self._index_cache[cache_key]
-        t_index_total = (time.time() - t_index_start) * 1000
+        t_index_total = (time.monotonic() - t_index_start) * 1000
         logger.debug(f">>> Index cache operations took {t_index_total:.1f}ms")
 
-        t_readops_start = time.time()
+        t_readops_start = time.monotonic()
         logger.debug(f"Building read_ops for {len(tile_ids)} tiles...")
 
         # Collect all tile read operations from the tile index
@@ -1035,7 +1035,7 @@ class GaiaStarCatalog:
 
         # Sort by offset to minimize seeks
         read_ops.sort(key=lambda x: x[1]["offset"])
-        t_readops = (time.time() - t_readops_start) * 1000
+        t_readops = (time.monotonic() - t_readops_start) * 1000
         logger.debug(f"Built {len(read_ops)} read_ops in {t_readops:.1f}ms")
 
         # Read data in larger sequential chunks when possible
@@ -1048,7 +1048,7 @@ class GaiaStarCatalog:
         all_pmras = []
         all_pmdecs = []
 
-        t_io_start = time.time()
+        t_io_start = time.monotonic()
         t_decode_total = 0.0
         bytes_read = 0
         logger.debug(f"Batch loading {len(read_ops)} tiles for mag {mag_min}-{mag_max}")
@@ -1102,11 +1102,11 @@ class GaiaStarCatalog:
                     data = chunk_data[tile_offset : tile_offset + size]
 
                     # Parse records using shared helper
-                    t_decode_start = time.time()
+                    t_decode_start = time.monotonic()
                     ras, decs, mags, pmras, pmdecs = self._parse_records(
                         data, tile_id, mag_band_info
                     )
-                    t_decode_total += time.time() - t_decode_start
+                    t_decode_total += time.monotonic() - t_decode_start
 
                     # Filter by magnitude
                     mask = mags <= mag_limit
@@ -1124,23 +1124,23 @@ class GaiaStarCatalog:
             return np.empty((0, 3))
 
         # Concatenate all arrays
-        t_concat_start = time.time()
+        t_concat_start = time.monotonic()
         ras_final = np.concatenate(all_ras)
         decs_final = np.concatenate(all_decs)
         mags_final = np.concatenate(all_mags)
         pmras_final = np.concatenate(all_pmras)
         pmdecs_final = np.concatenate(all_pmdecs)
-        (time.time() - t_concat_start) * 1000
+        (time.monotonic() - t_concat_start) * 1000
 
         # Apply proper motion
-        t_pm_start = time.time()
+        t_pm_start = time.monotonic()
         result = self._apply_proper_motion(
             (ras_final, decs_final, mags_final, pmras_final, pmdecs_final)
         )
-        (time.time() - t_pm_start) * 1000
+        (time.monotonic() - t_pm_start) * 1000
 
         # Log performance breakdown
-        t_io_total = (time.time() - t_io_start) * 1000
+        t_io_total = (time.monotonic() - t_io_start) * 1000
         logger.debug(
             f"Tile I/O for mag {mag_min}-{mag_max}: "
             f"{t_io_total:.1f}ms, {len(result)} stars, {bytes_read / 1024:.1f}KB"

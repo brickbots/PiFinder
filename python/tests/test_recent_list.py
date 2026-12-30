@@ -33,14 +33,14 @@ class _Clock:
     def __init__(self):
         self.now = 1000.0
 
-    def time(self) -> float:
+    def monotonic(self) -> float:
         return self.now
 
 
 @pytest.fixture
 def clock(monkeypatch):
     fake = _Clock()
-    monkeypatch.setattr(object_details.time, "time", fake.time)
+    monkeypatch.setattr(object_details.time, "monotonic", fake.monotonic)
     return fake
 
 

@@ -70,7 +70,7 @@ from typing import Callable, Optional, Union
 
 import numpy as np
 
-from PiFinder import calc_utils, obslist_formats, utils
+from PiFinder import calc_utils, obslist_formats, timez, utils
 
 from PiFinder.mount_client import indi_drivers
 from PiFinder.polar_alignment import attitude_mat, extract_plate_solve
@@ -91,6 +91,9 @@ logger = logging.getLogger("SkySim")
 
 POSITION = "EQUATORIAL_EOD_COORD"
 LOCATION = "GEOGRAPHIC_COORD"
+# Where the telescope points, without the syncs. The INDI telescope simulator
+# sends it since INDI 2.2.5, just before each reported position.
+TRUE_POSITION = "EQUATORIAL_PE"
 # A jump of the reported position larger than this while the mount does not
 # slew is a sync. Sidereal tracking keeps the EOD position still.
 SYNC_JUMP_DEG = 0.02
@@ -612,7 +615,7 @@ class MountSource:
         settings: SkySimSettings,
         client: Optional[IndiClient],
         location: Optional[LocationFn] = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
     ):
         # The true location of the telescope. Without one, or without a
         # lock, the location of the mount counts as true.
@@ -628,6 +631,8 @@ class MountSource:
         # (0..360 East) that the mount had at that update.
         self._last_reported: Optional[tuple[float, float, str, float]] = None
         self._last_ok = False
+        # The last TRUE_POSITION: RA, Dec in degrees.
+        self._last_true: Optional[tuple[float, float]] = None
         # The continuous moves that are on, and when the last one stopped.
         self._moving: set[str] = set()
         self._motion_end = 0.0
@@ -688,7 +693,7 @@ class MountSource:
                     self._moving.discard(name)
                     self._motion_end = self._clock()
             return
-        if name not in (POSITION, LOCATION):
+        if name not in (POSITION, LOCATION, TRUE_POSITION):
             return
         if self._device is not None and device != self._device:
             return
@@ -700,6 +705,13 @@ class MountSource:
             return
         ra = prop.elements.get("RA")
         dec = prop.elements.get("DEC")
+        if name == TRUE_POSITION:
+            ra, dec = prop.elements.get("RA_PE"), prop.elements.get("DEC_PE")
+            # The values are not real before the first state Ok.
+            if prop.state == "Ok" and isinstance(ra, float) and isinstance(dec, float):
+                with self._lock:
+                    self._last_true = (ra * 15.0, dec)
+            return
         if isinstance(ra, float) and isinstance(dec, float):
             with self._lock:
                 self._track_syncs(ra * 15.0, dec, prop.state)
@@ -710,7 +722,9 @@ class MountSource:
         reports Busy, and the first positions after the driver starts are
         Idle. The RA is compared without the longitude of the mount, so a
         new location is no jump."""
-        if (
+        if self._last_true is not None:
+            self._use_true_position(ra, dec)
+        elif (
             self._last_reported is not None
             and state == "Ok"
             and self._last_ok
@@ -726,6 +740,18 @@ class MountSource:
                 logger.info("Sync seen: RA %+.4f°, Dec %+.4f°", d_ra, d_dec)
         self._last_reported = (ra, dec, state, self._mount_lon)
         self._last_ok = state == "Ok"
+
+    def _use_true_position(self, ra: float, dec: float) -> None:
+        """Take the sync sum from the true position (call with the lock). A
+        driver with an alignment model changes it a little in a slew too."""
+        assert self._last_true is not None
+        sync_ra = (ra - self._last_true[0] + 180.0) % 360.0 - 180.0
+        sync_dec = dec - self._last_true[1]
+        d_ra, d_dec = sync_ra - self.sync_ra, sync_dec - self.sync_dec
+        self.sync_ra, self.sync_dec = sync_ra, sync_dec
+        if abs(d_ra) > SYNC_JUMP_DEG or abs(d_dec) > SYNC_JUMP_DEG:
+            self.sync_jumps.append((d_ra, d_dec))
+            logger.info("Sync seen: RA %+.4f°, Dec %+.4f°", d_ra, d_dec)
 
     def _in_motion(self) -> bool:
         """A continuous move runs or just stopped (call with the lock)."""
@@ -968,7 +994,7 @@ class SkySimulator:
         settings: SkySimSettings,
         now_utc: Callable[[], Optional[datetime.datetime]],
         client: Optional[IndiClient] = None,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
         location: Optional[LocationFn] = None,
         name: str = "default",
     ):
@@ -1103,7 +1129,7 @@ class SkySimulator:
         if self._start is None or now - self._last_imu < IMU_PERIOD_S:
             return None
         self._last_imu = now
-        dt = self._now_utc() or datetime.datetime.now(datetime.timezone.utc)
+        dt = self._now_utc() or timez.utc_now()
         position = self.source.position(self._source_elapsed(now - self._start), dt)
         if position is None or not position[2]:
             return None
@@ -1215,7 +1241,7 @@ class SkySimulator:
         self.elapsed = elapsed
         self._apply_events(elapsed)
 
-        dt = self._now_utc() or datetime.datetime.now(datetime.timezone.utc)
+        dt = self._now_utc() or timez.utc_now()
         position = self.source.position(self._source_elapsed(elapsed), dt)
         if position is None:
             return None

@@ -165,7 +165,7 @@ class EyepieceInput:
         import time
 
         self.digits.append(digit)
-        self.last_input_time = time.time()
+        self.last_input_time = time.monotonic()
 
         # Update focal length
         if len(self.digits) == 1:
@@ -184,7 +184,7 @@ class EyepieceInput:
             return False
         if len(self.digits) >= 2:
             return True
-        return time.time() - self.last_input_time > 1.5
+        return time.monotonic() - self.last_input_time > 1.5
 
     def reset(self):
         """Clear the input"""
@@ -916,7 +916,7 @@ class UIObjectDetails(ListWrap):
         super().inactive()
 
     def active(self):
-        self.activation_time = time.time()
+        self.activation_time = time.monotonic()
         # Regenerate object info when returning to this screen
         # This ensures config changes (like LM) are applied
         self.update_object_info()
@@ -948,7 +948,7 @@ class UIObjectDetails(ListWrap):
             self.config_object.get_option("obj_chart_crosshair_speed", "2.0")
         )
 
-        t = time.time() % pulse_period
+        t = time.monotonic() % pulse_period
         # Sine wave for smooth pulsation (0.0 to 1.0 range)
         pulse_factor = 0.5 + 0.5 * np.sin(2 * np.pi * t / pulse_period)
 
@@ -974,7 +974,7 @@ class UIObjectDetails(ListWrap):
             self.config_object.get_option("obj_chart_crosshair_speed", "2.0")
         )
 
-        t = time.time() % fade_period
+        t = time.monotonic() % fade_period
         # Sine wave for smooth fading (0.0 to 1.0 range)
         fade_factor = 0.5 + 0.5 * np.sin(2 * np.pi * t / fade_period)
 
@@ -1616,7 +1616,7 @@ class UIObjectDetails(ListWrap):
         self.update()
 
     def maybe_add_to_recents(self):
-        if self.activation_time < time.time() - self.__ACTIVATION_TIMEOUT:
+        if self.activation_time < time.monotonic() - self.__ACTIVATION_TIMEOUT:
             self.ui_state.add_recent(self.object)
             self.active()  # reset activation time
 

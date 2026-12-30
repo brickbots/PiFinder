@@ -58,6 +58,18 @@ class FakeClient:
         for callback in self.listeners:
             callback("set", DEVICE, "EQUATORIAL_EOD_COORD", self.position)
 
+    def point(self, ra_hours, dec, state="Ok"):
+        """The driver reports where the telescope points, without the syncs."""
+        prop = IndiProperty(
+            DEVICE,
+            "EQUATORIAL_PE",
+            "number",
+            state=state,
+            elements={"RA_PE": ra_hours, "DEC_PE": dec},
+        )
+        for callback in self.listeners:
+            callback("set", DEVICE, "EQUATORIAL_PE", prop)
+
     def locate(self, lon):
         """The driver reports a new longitude (degrees East, 0..360)."""
         prop = IndiProperty(
@@ -144,6 +156,26 @@ def test_a_new_location_of_the_mount_is_not_a_sync():
     # A sync after the location still counts.
     client.move(2.1 - 4.35 / 15.0, 19.2)
     assert sim.source.sync_jumps == [pytest.approx((1.5, -0.8))]
+
+
+def test_the_true_position_of_the_driver_replaces_the_jump_detection():
+    """The INDI simulator sends where it points, and jumps from 0,0 to
+    its start position with state Ok."""
+    sim, client, clock = _sim()
+    client.move(0.0, 0.0)
+    client.point(0.0, 0.0, state="Idle")
+    client.move(0.0, 0.0)
+    client.point(2.0, 90.0)
+    client.move(2.0, 90.0)
+    assert sim.source.sync_jumps == []
+    client.point(2.0, 20.0)
+    client.move(2.0, 20.0)
+    assert _jnow(sim.next_message()) == pytest.approx((31.5, 19.2), abs=1e-6)
+    # A sync: the driver reports the solve, and the telescope stands still.
+    client.move(2.1, 19.2)
+    assert sim.source.sync_jumps == [pytest.approx((1.5, -0.8))]
+    clock[0] += 1.0
+    assert _jnow(sim.next_message()) == pytest.approx((31.5, 19.2), abs=1e-6)
 
 
 def test_startup_positions_are_not_a_sync():

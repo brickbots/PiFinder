@@ -8,6 +8,7 @@ terminal status for every non-reboot exit.
 from __future__ import annotations
 
 import argparse
+import bisect
 import errno
 import json
 import logging
@@ -15,15 +16,23 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from typing import Callable, Iterable
 
-from PiFinder import delta_updates, diagnostics, generations, upgrade_report, utils
+from PiFinder import (
+    delta_updates,
+    diagnostics,
+    generations,
+    timez,
+    upgrade_report,
+    utils,
+)
 
 logger = logging.getLogger("PiFinder.nixos_upgrade")
 
@@ -68,6 +77,13 @@ BTRFS_TIDY_UNIT = "pifinder-btrfs-tidy.service"
 # Data pack downloads compete with an OS upgrade for disk space, bandwidth and
 # GC locks (ADR 0040). An upgrade stops it; it runs again after the reboot.
 PACK_SERVICE_UNIT = "pifinder-packs.service"
+
+# Time between two looks at a command that runs.
+POLL_SECONDS = 0.5
+# Nix keeps one hard link here for each different file in the store.
+STORE_LINKS = Path("/nix/store/.links")
+# The read position after the last entry of a folder, not a place in it.
+END_POSITIONS = (2**31 - 1, 2**63 - 1)
 
 RELEASE_CACHE = "https://cache.pifinder.io/pifinder-release"
 DEV_CACHE = "https://cache.pifinder.io/pifinder"
@@ -214,20 +230,44 @@ def parse_progress_event(line: str) -> ProgressEvent | None:
     return ProgressEvent(action, activity_id, activity_type, path, source=source)
 
 
+def _run_with_poll(
+    args: list[str], poll: Callable[[int], None], timeout: int | None
+) -> subprocess.CompletedProcess[str]:
+    end = None if timeout is None else time.monotonic() + timeout
+    with subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    ) as process:
+        while True:
+            try:
+                out, err = process.communicate(timeout=POLL_SECONDS)
+                return subprocess.CompletedProcess(args, process.returncode, out, err)
+            except subprocess.TimeoutExpired:
+                if end is not None and time.monotonic() > end:
+                    process.kill()
+                    raise
+            poll(process.pid)
+
+
 def command(
     args: list[str],
     *,
     check: bool = True,
     timeout: int | None = None,
     input_text: str | None = None,
+    poll: Callable[[int], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        args,
-        input=input_text,
-        capture_output=True,
-        text=True,
-        timeout=timeout,
-    )
+    """Run a command. ``poll(pid)`` is called each POLL_SECONDS while it runs,
+    for a command that reports no progress of its own."""
+    if poll is None:
+        result = subprocess.run(
+            args,
+            input=input_text,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    else:
+        result = _run_with_poll(args, poll, timeout)
     if check and result.returncode != 0:
         raise UpgradeError(
             f"{args[0]} failed rc={result.returncode}: {result.stderr.strip()}"
@@ -906,7 +946,7 @@ def snapshot_user_data(
         logger.info("PiFinder_data is not a btrfs subvolume; no snapshot")
         return None
 
-    target = snapshot_dir / snapshot_name(store_path, datetime.now(timezone.utc))
+    target = snapshot_dir / snapshot_name(store_path, timez.utc_now())
     try:
         snapshot_dir.mkdir(mode=0o700, exist_ok=True)
         result = command(
@@ -1054,11 +1094,67 @@ def free_bytes(path: Path = Path("/nix/store")) -> int:
     return st.f_bavail * st.f_frsize
 
 
-def collect_garbage() -> None:
-    """Delete the store paths that no generation uses. These are the paths
-    that a failed download left, and the paths of deleted generations."""
+def _folder_marks(folder: Path) -> list[int]:
+    """The read positions in a folder, one for each block of entries that the
+    kernel gives. The positions go up in btrfs and in ext4, but their steps
+    are not equal, so progress is a count of these marks."""
+    marks: list[int] = []
     try:
-        command(["nix-store", "--gc"], check=False, timeout=1800)
+        fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    except OSError:
+        return marks
+    try:
+        # scandir reads through a copy of fd, which has the same position.
+        with os.scandir(fd) as entries:
+            for _entry in entries:
+                position = os.lseek(fd, 0, os.SEEK_CUR)
+                if position not in END_POSITIONS and position not in marks[-1:]:
+                    marks.append(position)
+    except OSError as exc:
+        logger.warning("cannot read %s: %s", folder, exc)
+        return []
+    finally:
+        os.close(fd)
+    return marks
+
+
+def _read_position(pid: int, folder: Path, proc: Path = Path("/proc")) -> int | None:
+    """How far the process is in a folder that it reads now."""
+    try:
+        for fd in os.listdir(proc / str(pid) / "fd"):
+            if os.readlink(proc / str(pid) / "fd" / fd) == str(folder):
+                info = (proc / str(pid) / "fdinfo" / fd).read_text()
+                return int(info.split()[1])
+    except (OSError, ValueError, IndexError):
+        # The process closed the file, or it stopped.
+        pass
+    return None
+
+
+def collect_garbage(phase: str) -> None:
+    """Delete the store paths that no generation uses. These are the paths
+    that a failed download left, and the paths of deleted generations.
+
+    Nix reports no progress. It first deletes the paths, for which the status
+    is ``phase`` alone. Then it looks at each file in STORE_LINKS, which is
+    long on an SD card. For that part the status is "<phase> <done>/<total>".
+    """
+    write_status(phase)
+    marks = _folder_marks(STORE_LINKS)
+    last = 0
+
+    def report(pid: int) -> None:
+        nonlocal last
+        position = _read_position(pid, STORE_LINKS)
+        if position is None or not marks:
+            return
+        done = bisect.bisect_right(marks, position)
+        if done > last:
+            last = done
+            write_status(f"{phase} {done}/{len(marks)}")
+
+    try:
+        command(["nix-store", "--gc"], check=False, timeout=1800, poll=report)
     except (subprocess.TimeoutExpired, OSError) as exc:
         logger.warning("nix-store --gc failed: %s", exc)
 
@@ -1122,9 +1218,8 @@ def ensure_space(download_bytes: int) -> None:
     if free >= needed:
         return
     logger.warning("%d bytes free, %d needed: freeing space", free, needed)
-    write_status("freeing")
     _prune_pack_profiles(keep_rollback=True)
-    collect_garbage()
+    collect_garbage("freeing")
     free = free_bytes()
     if free >= needed:
         return
@@ -1148,7 +1243,7 @@ def ensure_space(download_bytes: int) -> None:
             except (subprocess.TimeoutExpired, OSError) as exc:
                 logger.warning("cannot delete unconfirmed generations: %s", exc)
             _prune_pack_profiles(keep_rollback=True)
-            collect_garbage()
+            collect_garbage("freeing")
             free = free_bytes()
             if free >= needed:
                 return
@@ -1161,12 +1256,12 @@ def ensure_space(download_bytes: int) -> None:
         except (subprocess.TimeoutExpired, OSError) as exc:
             logger.warning("cannot delete old generations: %s", exc)
         _prune_pack_profiles(keep_rollback=True)
-        collect_garbage()
+        collect_garbage("freeing")
         free = free_bytes()
         if free >= needed:
             return
         if _prune_pack_profiles(keep_rollback=False) > 0:
-            collect_garbage()
+            collect_garbage("freeing")
             free = free_bytes()
             if free >= needed:
                 return
@@ -1244,11 +1339,12 @@ def cleanup_old_generations() -> None:
     if generations.recovery_mode_active():
         logger.info("recovery mode: old generations stay")
         return
+    write_status("cleaning")
     command(
-        ["nix-env", "--delete-generations", "+3", "-p", "/nix/var/nix/profiles/system"],
+        ["nix-env", "--delete-generations", "+3", "-p", SYSTEM_PROFILE],
         check=False,
     )
-    command(["nix-collect-garbage"], check=False)
+    collect_garbage("cleaning")
 
 
 def run_upgrade(ref_file: Path, default_camera: str) -> int:
@@ -1362,7 +1458,7 @@ def run_upgrade(ref_file: Path, default_camera: str) -> int:
         if is_no_space(exc):
             # Delete what the failed download left, so that the app and the
             # next boot have space.
-            collect_garbage()
+            collect_garbage("freeing")
             needed = getattr(exc, "needed", 0)
             free = free_bytes()
             status = f"nospace {needed} {free}"

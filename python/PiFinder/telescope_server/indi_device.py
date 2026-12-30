@@ -189,7 +189,7 @@ class IndiDevice:
         shared_state,
         mount_queue: Queue,
         ui_queue: Queue,
-        clock: Callable[[], float] = time.time,
+        clock: Callable[[], float] = time.monotonic,
         load_config: Callable[[], Any] = config.Config,
     ) -> None:
         self.shared_state = shared_state

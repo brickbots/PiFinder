@@ -547,7 +547,7 @@ def test_the_hold_threshold_matches_the_running_application():
     learns "hold power" once. ``keyboard_pi`` spells its threshold inline."""
     source = (PYTHON_DIR / "PiFinder" / "keyboard_pi.py").read_text()
     assert (
-        "time() - self.power_press_time > 1" in source
+        "monotonic() - self.power_press_time > 1" in source
     ), "keyboard_pi's power threshold moved -- retune SHUTDOWN_HOLD_SECONDS"
     assert bringup.SHUTDOWN_HOLD_SECONDS == 1.0
 

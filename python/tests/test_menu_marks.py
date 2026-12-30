@@ -113,6 +113,13 @@ def test_a_multiple_choice_shows_how_many():
     assert mark_of(item, _menu(x=["b", "other"])) == Mark(Kind.VALUE, "1")
 
 
+def test_a_number_shows_with_its_unit():
+    item = {"config_option": "x", "class": object, "off_value": 90, "unit": "°"}
+    assert mark_of(item, _menu(x=67)) == Mark(Kind.VALUE, "67°")
+    assert mark_of(item, _menu(x=0)) == Mark(Kind.VALUE, "0°")
+    assert mark_of(item, _menu(x=90)) == Mark(Kind.VALUE, "Off")
+
+
 def test_actions_toggles_and_menus():
     assert mark_of({"name": "X", "acts_at_once": True}, _menu()) == Mark(Kind.ACTION)
     toggle = {"name": "X", "checked_callback": lambda menu: True}
