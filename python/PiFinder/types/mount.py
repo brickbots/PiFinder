@@ -106,6 +106,8 @@ class MountStatus:
     solve, None without one.
     ``mount_ra_deg`` and ``mount_dec_deg`` are the position that the mount
     itself reports, without the point model and the pointing offset.
+    ``position_at`` is the time.monotonic() of that report, and ``synced_at``
+    of the last sync, which changes the position without a movement.
     ``moving`` is True during a goto or another slew. ``event_count`` is the
     number of mount events up to now (mount_client.events).
     """
@@ -137,6 +139,8 @@ class MountStatus:
     mount_dec_deg: Optional[float] = None
     moving: bool = False
     event_count: int = 0
+    position_at: Optional[float] = None
+    synced_at: Optional[float] = None
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now

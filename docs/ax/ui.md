@@ -369,6 +369,24 @@ The help of a screen is text, drawn when the user opens it (ADR 0051).
 
 ---
 
+### 6.2 Key hints
+
+A key hint is a short text on a screen that says what a key does. New
+screens follow these rules:
+
+- The hint is on the bottom line, in the base font (`self.fonts.base`).
+- The key is a character of the font, not a drawn shape: `_SQUARE_`,
+  `_RIGHT_ARROW`, `_PLUSMINUS_` and the others in `UIModule`.
+- **An action on this screen**: the key first, at the left. Example:
+  `{icon} START ALIGN` on the Align screen.
+- **RIGHT opens another screen**: the name of that screen first, then the
+  arrow at the right edge. Examples: the object name on the Chart, and
+  `Web Login` on the Connect screen.
+- An arrow at the left of a line marks the selected line. It is not a hint.
+- Show a hint only when the key does something useful now.
+- A QR code needs the full height. Its hints go to the right of the code
+  (`UIValueScreen._draw_legend`), or only an arrow when there is no space.
+
 ## 7. The dynamic equipment menu
 
 `dyn_menu_equipment(cfg)` (`menu_manager.py:60`) is called once in the
