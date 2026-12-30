@@ -39,7 +39,7 @@ concurrency:
 
 jobs:
   upload:
-    # The packs are aarch64 derivations (pkgsAarch64 in flake.nix).
+    # The packs are aarch64 derivations (pkgsPacks in flake.nix).
     runs-on: ubuntu-24.04-arm
     environment: packs
     permissions:

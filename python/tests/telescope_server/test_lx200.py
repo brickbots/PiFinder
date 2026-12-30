@@ -393,3 +393,21 @@ def test_goto_sends_the_j2000_target_to_the_main_process(monkeypatch):
     assert command == "push_target"
     assert ra == pytest.approx(pos_server.ra_to_deg(5, 34, 32))
     assert dec == pytest.approx(pos_server.dec_to_deg(22, 0, 52))
+
+
+@pytest.mark.unit
+def test_goto_of_the_date_uses_the_time_of_pifinder(monkeypatch):
+    """Not the system clock, which can be wrong without a network. In 100
+    years the position of a star changes by more than a degree."""
+    queue = Queue()
+    monkeypatch.setattr(pos_server, "ui_queue", queue, raising=False)
+    monkeypatch.setattr(pos_server, "is_stellarium", False)
+    results = []
+    for year in (2000, 2100):
+        when = datetime.datetime(year, 1, 1, 12, tzinfo=datetime.timezone.utc)
+        shared_state = make_shared_state(when=when)
+        shared_state.datetime.return_value = when
+        pos_server.handle_goto_command(shared_state, (5, 34, 32), (22, 0, 52))
+        results.append(queue.get(timeout=1)[1])
+    assert results[0] == pytest.approx(pos_server.ra_to_deg(5, 34, 32), abs=0.01)
+    assert results[0] - results[1] > 1.0

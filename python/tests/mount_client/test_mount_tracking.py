@@ -358,7 +358,7 @@ def test_a_driver_without_track_state_keeps_its_tracking(simulator):
 
 TARGET = (10.0, 20.0)
 OFF = (10.0, 20.5)
-T0 = time.time() + 3600.0
+T0 = time.monotonic() + 3600.0
 
 
 def _phase(mount) -> None:

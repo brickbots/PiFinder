@@ -39,10 +39,12 @@ import numpy as np
 import pytz
 from skyfield.api import wgs84
 
+from PiFinder import timez
 import PiFinder.satellites as satellites
 from PiFinder.calc_utils import sf_utils
 from PiFinder.catalog_base import CatalogState, CatalogStatus
 from PiFinder.catalogs import Catalog, ObjectLabel
+from PiFinder.clock import unix_time_not_for_timers
 from PiFinder.composite_object import CompositeObject, MagnitudeObject
 from PiFinder.i18n import N_
 from PiFinder.observing_nights import zone_for
@@ -263,7 +265,7 @@ class SatelliteCatalog(Catalog):
     def _download_wait_seconds(self, result: satellites.GroupRefresh) -> float:
         """The wait until the next check: DOWNLOAD_RETRY_SECONDS, or less
         when the retry time of a failed group comes first."""
-        now = time.time()
+        now = unix_time_not_for_timers()
         status = satellites.load_download_status(self.data_directory)
         wait = float(self.DOWNLOAD_RETRY_SECONDS)
         for group in satellites.selected_groups(self.data_directory):
@@ -290,7 +292,7 @@ class SatelliteCatalog(Catalog):
 
         # The file times come from the system clock, so the age check uses
         # the system clock too.
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = timez.utc_now()
         try:
             result = satellites.refresh_groups(
                 now,
@@ -317,7 +319,7 @@ class SatelliteCatalog(Catalog):
         Returns None when the download starts. Returns the seconds to wait
         when the last download of each selected group is too recent.
         """
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = timez.utc_now()
         waits = satellites.forced_download_wait(now, self.data_directory)
         wait = min(waits.values(), default=0.0)
         if wait > 0:

@@ -112,7 +112,9 @@ def test_fit_cuts_long_text():
 
 def test_status_is_live_only_when_fresh(monkeypatch):
     d = get_display("headless")
-    old = MountStatus("MOUNT_TRACKING", "Tracking", None, 0.25, "x", time.time() - 60)
+    old = MountStatus(
+        "MOUNT_TRACKING", "Tracking", None, 0.25, "x", time.monotonic() - 60
+    )
     image = Image.new("RGB", (d.resX, d.resY))
     draw_mount_page(ImageDraw.Draw(image), d, d.fonts, d.colors, old, MountPageState())
     fresh = Image.new("RGB", (d.resX, d.resY))
@@ -121,7 +123,7 @@ def test_status_is_live_only_when_fresh(monkeypatch):
         d,
         d.fonts,
         d.colors,
-        MountStatus("MOUNT_TRACKING", "Tracking", None, 0.25, "x", time.time()),
+        MountStatus("MOUNT_TRACKING", "Tracking", None, 0.25, "x", time.monotonic()),
         MountPageState(),
     )
     # The stale page is dimmer: its brightest status pixel is lower.

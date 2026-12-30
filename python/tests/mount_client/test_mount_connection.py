@@ -269,6 +269,7 @@ def test_mount_template_renders():
         manufacturers={"MLAstro": ["SAL-33"], "OnStep": ["LX200 OnStep"]},
         usb_ports=mount_settings.USB_PORTS,
         baud_rates=mount_settings.BAUD_RATES,
+        alt_range=mount_settings.ALT_RANGE,
         presets=mount_settings.presets(FakeConfig()),
         clients=[mount_settings.WifiClient("OnStep-SWS", "10.42.0.23")],
         error_message=None,
@@ -418,7 +419,7 @@ def _slewing_mount(target):
 
 def test_slew_end_at_target_is_target_reached():
     mount = _slewing_mount((84.0, 22.0))
-    before = time.time()
+    before = time.monotonic()
     mount._mount_current_position(84.001, 22.0, "Ok")
     assert mount.target_reached
     assert mount.console_queue.empty()
@@ -526,6 +527,26 @@ def test_the_upper_altitude_limit_comes_from_the_driver():
     client = FakeClient({"Slew elevation Limit": {"minAlt": 0.0, "maxAlt": 85.0}})
     assert _mount(client, "usb").upper_altitude_limit() == 85.0
     assert _mount(FakeClient({}), "usb").upper_altitude_limit() is None
+
+
+@pytest.mark.parametrize(
+    "max_alt, reported, expected",
+    [
+        (70, None, 70.0),
+        (70, 85.0, 70.0),
+        (80, 75.0, 75.0),
+        (mount_settings.MAX_ALT_OFF, None, None),
+        (mount_settings.MAX_ALT_OFF, 85.0, 85.0),
+    ],
+)
+def test_the_lowest_upper_altitude_limit_counts(max_alt, reported, expected):
+    numbers = {} if reported is None else {"Slew elevation Limit": {"maxAlt": reported}}
+    mount = _mount(FakeClient(numbers), "usb")
+    mount.settings = MountSettings(True, "SAL-33", "usb", max_alt=max_alt)
+    assert mount.upper_altitude_limit() == expected
+    # A follow, a move and the tracking use only the setting.
+    off = max_alt == mount_settings.MAX_ALT_OFF
+    assert mount.max_altitude() == (None if off else max_alt)
 
 
 class SlewProbe(MountControlIndi):
@@ -701,6 +722,131 @@ def test_continuous_move_uses_the_client_slew_rate(rate, element):
     assert ("switch", "TELESCOPE_SLEW_RATE", element) in client.sent
 
 
+class PeriodClient(MotionClient):
+    """A driver with a report period. It outlives PiFinder. With ``answers``
+    False, it does not get what PiFinder sends."""
+
+    def __init__(self, period):
+        super().__init__({**MOTION_DRIVER, "POLLING_PERIOD": {"PERIOD_MS": period}})
+        self.answers = True
+
+    @property
+    def period(self):
+        return self.props["POLLING_PERIOD"].elements["PERIOD_MS"]
+
+    def set_number(self, device, name, values):
+        self.sent.append(("number", name, values))
+        if self.answers:
+            self.props[name].elements.update(values)
+        return self.answers
+
+    def is_connected(self):
+        return True
+
+    def disconnect(self):
+        self.answers = False
+
+
+FAST = mountcontrol_indi.FAST_PERIOD_MS
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = Mock(return_value=1000.0)
+    monkeypatch.setattr(mountcontrol_indi, "time", Mock(wraps=time, monotonic=now))
+    return now
+
+
+def _near_limit(period=1000.0):
+    """A mount with a held arrow near an altitude limit."""
+    client = PeriodClient(period)
+    mount = _mount(client, "usb")
+    mount._motion_started = 1000.0
+    mount._near_limit = True
+    mount.check_report_period()
+    return client, mount
+
+
+@pytest.mark.parametrize("period", [1000.0, 4000.0])
+def test_the_mount_reports_faster_only_near_an_altitude_limit(clock, period):
+    client, mount = _near_limit(period)
+    assert client.period == FAST
+    mount._stop_motion()
+    mount.check_altitude_ahead()
+    mount.check_report_period()
+    assert client.period == period
+    sent = len(client.sent)
+    mount.check_report_period()
+    assert len(client.sent) == sent
+
+
+def test_a_driver_that_reports_faster_keeps_its_period(clock):
+    client, _mount_control = _near_limit(200.0)
+    assert client.period == 200.0
+    assert client.sent == []
+
+
+def test_a_driver_without_a_report_period(clock):
+    client = MotionClient(MOTION_DRIVER)
+    mount = _mount(client, "usb")
+    mount._near_limit = True
+    mount.check_report_period()
+    assert client.sent == []
+
+
+def test_a_normal_report_period_that_the_driver_did_not_get_is_sent_again(clock):
+    client, mount = _near_limit()
+    mount._near_limit = False
+    client.answers = False
+    for clock.return_value in (1001.0, 1001.1, 1003.1):
+        mount.check_report_period()
+    assert client.period == FAST
+    assert len(client.sent) == 3
+    client.answers = True
+    clock.return_value = 1006.0
+    mount.check_report_period()
+    assert client.period == 1000.0
+
+
+@pytest.mark.parametrize("end", ["close", "disconnect_mount", "shutdown"])
+@pytest.mark.parametrize("reported", [True, False])
+def test_the_end_of_pifinder_sets_the_normal_report_period(clock, end, reported):
+    """Also when the driver did not report the fast period yet."""
+    client, mount = _near_limit()
+    if not reported:
+        client.props["POLLING_PERIOD"].elements["PERIOD_MS"] = 1000.0
+    getattr(mount, end)()
+    periods = [c[2]["PERIOD_MS"] for c in client.sent if c[1] == "POLLING_PERIOD"]
+    assert periods == [FAST, 1000.0]
+
+
+def test_a_new_start_after_a_crash_sets_the_normal_report_period(clock):
+    client, _crashed = _near_limit()
+    assert client.period == FAST
+    mount = _mount(client, "usb")
+    mount.check_report_period()
+    assert client.period == 1000.0
+    # The fast period is not taken for the normal one.
+    mount._near_limit = True
+    mount.check_report_period()
+    mount._near_limit = False
+    mount.check_report_period()
+    assert client.period == 1000.0
+
+
+def test_a_lost_connection_during_the_fast_reports(clock):
+    client, mount = _near_limit(4000.0)
+    mount._connection_lost = True
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.check_connection()
+    # The driver kept the fast period, and PiFinder connects again.
+    client.answers = True
+    mount.device = "Mount"
+    mount.check_altitude_ahead()
+    mount.check_report_period()
+    assert client.period == 4000.0
+
+
 def _run(mount, command):
     for _step in mount._process_command(command, 1, 0.0):
         pass
@@ -756,8 +902,8 @@ def test_mount_uses_the_rate_signs_of_its_pier_side():
 def test_a_held_arrow_makes_one_step_on_an_alt_az_mount_without_a_location():
     """INDI moves an alt-az mount with the motion switches in altitude and
     azimuth. These directions need a location and a time."""
-    mount = _mount(MotionClient(MOTION_DRIVER), "wifi")
-    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "wifi")
+    mount_type = {"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
+    mount = _mount(MotionClient({**MOTION_DRIVER, **mount_type}), "wifi")
     mount.start_motion = Mock(return_value=True)
     mount.move_mount_offset = Mock(return_value=True)
     _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
@@ -783,25 +929,6 @@ def test_the_driver_mount_type_marks_an_alt_az_mount():
     assert not mount.is_altaz()
 
 
-@pytest.mark.parametrize(
-    "props, label",
-    [
-        ({"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}, "SAL-33"),
-        ({"MOUNT_TYPE": {"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}}, "SAL-33"),
-        ({}, "AZ-GTi Alt-Az WiFi"),
-    ],
-)
-def test_each_alt_az_sign_counts_for_the_rotation_and_the_held_arrow(props, label):
-    """The RA rotation (is_altaz) and the held arrow (continuous_motion)
-    use one alt-az check: the INDI mount type, the OnStep mount type, or
-    the model label. The mount has no location here, so a held arrow of an
-    alt-az mount makes one step."""
-    mount = _mount(MotionClient({**MOTION_DRIVER, **props}), "usb")
-    mount.settings = MountSettings(True, label, "usb")
-    assert mount.is_altaz()
-    assert not mount.continuous_motion()
-
-
 def test_an_equatorial_mount_is_not_alt_az():
     client = MotionClient(
         {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True}}
@@ -811,54 +938,22 @@ def test_an_equatorial_mount_is_not_alt_az():
     assert mount.continuous_motion()
 
 
-@pytest.mark.parametrize(
-    "elements, label, kind",
-    [
-        ({"ALTAZ": True, "EQ_FORK": False, "EQ_GEM": False}, "SAL-33", "ALTAZ"),
-        ({"ALTAZ": False, "EQ_FORK": True, "EQ_GEM": False}, "SAL-33", "EQ_FORK"),
-        ({"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True}, "SAL-33", "EQ_GEM"),
-        (None, "SAL-33", "EQ_GEM"),
-        (None, "AZ-GTi Alt-Az WiFi", "ALTAZ"),
-        ({"MOUNT_TYPE_ALTAZ": True, "MOUNT_TYPE_GEM": False}, "SAL-33", "ALTAZ"),
-    ],
-)
-def test_mount_type_for_the_status(elements, label, kind):
-    """The driver TELESCOPE_MOUNT_TYPE or the OnStep MOUNT_TYPE, else alt-az
-    from the model label, else EQ_GEM, the INDI default."""
-    props = dict(MOTION_DRIVER)
-    if elements is not None and "MOUNT_TYPE_ALTAZ" in elements:
-        props["MOUNT_TYPE"] = elements
-    elif elements is not None:
-        props["TELESCOPE_MOUNT_TYPE"] = elements
-    mount = _mount(MotionClient(props), "usb")
-    mount.settings = MountSettings(True, label, "usb")
+@pytest.mark.parametrize("kind", ["ALTAZ", "EQ_FORK", "EQ_GEM"])
+def test_mount_type_for_the_status(kind):
+    types = {name: name == kind for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
+    mount = _mount(
+        MotionClient({**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": types}), "usb"
+    )
     assert mount.mount_type() == kind
     mount.device = None
     assert mount.mount_type() == ""
 
 
-@pytest.mark.parametrize(
-    "text, kind, altaz",
-    [
-        ("AltAZ Mount", "ALTAZ", True),
-        ("Fork Alt Mount", "ALTAZ", True),
-        ("Fork Mount", "EQ_FORK", False),
-        ("German Equatorial Mount", "EQ_GEM", False),
-        # Before the first status of the driver.
-        ("", "EQ_GEM", False),
-    ],
-)
-def test_the_onstep_status_text_gives_the_mount_type(text, kind, altaz):
-    """The OnStep driver leaves TELESCOPE_MOUNT_TYPE at EQ_GEM."""
-    props = {
-        **MOTION_DRIVER,
-        "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_FORK": False, "EQ_GEM": True},
-        "OnStep Status": {"Mount Type": text},
-    }
-    mount = _mount(MotionClient(props), "usb")
-    assert mount.mount_type() == kind
-    assert mount.is_altaz() is altaz
-    assert mount.continuous_motion() is not altaz
+def test_a_driver_without_a_mount_type_is_equatorial():
+    """EQ_GEM is the default of INDI. The model label does not count."""
+    mount = _mount(MotionClient(dict(MOTION_DRIVER)), "usb")
+    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "usb")
+    assert mount.mount_type() == "EQ_GEM"
 
 
 TRACK_DRIVER = {
@@ -1356,17 +1451,16 @@ def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
     assert ("switch", "TELESCOPE_TRACK_STATE", "TRACK_ON") in client.sent
 
 
-def test_the_connect_waits_for_the_onstep_mount_type(monkeypatch):
-    """The text is empty until the first status of the driver."""
+def test_the_connect_waits_for_the_first_position(monkeypatch):
+    """The driver has read the mount type then."""
     client = MotionClient(
         {
-            "CONNECTION": {"CONNECT": True, "DISCONNECT": False},
+            "CONNECTION": {"CONNECT": False, "DISCONNECT": True},
             "EQUATORIAL_EOD_COORD": {"RA": 0.0, "DEC": 0.0},
             "GEOGRAPHIC_COORD": {"LAT": 0.0, "LONG": 0.0, "ELEV": 0.0},
             "TIME_UTC": {"UTC": "", "OFFSET": "0"},
             "TELESCOPE_PARK": {"PARK": True, "UNPARK": False},
             "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True},
-            "OnStep Status": {"Mount Type": ""},
         }
     )
     client.is_connected = Mock(return_value=True)
@@ -1374,16 +1468,16 @@ def test_the_connect_waits_for_the_onstep_mount_type(monkeypatch):
     client.device_interface = Mock(return_value=1)
     mount = _mount(client, "usb")
     mount.settings = MountSettings(True, "LX200 OnStep", "usb")
-    model = indi_drivers.MountModel(
-        "OnStep", "LX200 OnStep", mountcontrol_indi.ONSTEP_DRIVER, "Mount"
-    )
+    mount._connect_driver = lambda: True
+    model = indi_drivers.MountModel("OnStep", "LX200 OnStep", "driver", "Mount")
     monkeypatch.setattr(indi_drivers, "find_model", lambda _label: model)
     monkeypatch.setattr(indi_drivers, "start_driver", lambda _m: True)
 
     def wait_for(predicate, _timeout):
         if predicate():
             return True
-        client.props["OnStep Status"].elements["Mount Type"] = "AltAZ Mount"
+        client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": True, "EQ_GEM": False}
+        client.props["EQUATORIAL_EOD_COORD"].updates += 1
         return predicate()
 
     client.wait_for = wait_for
@@ -1578,16 +1672,33 @@ def test_form_limit_fields(drivers):
         _form(min_alt="15", limit_override="on")
     )
     assert (settings.min_alt, settings.limit_override) == (15, True)
-    off = mount_settings.settings_from_form(_form(min_alt="-90"))
+    off = mount_settings.settings_from_form(_form(min_alt=""))
     assert (off.min_alt, off.limit_override) == (mount_settings.MIN_ALT_OFF, False)
     assert mount_settings.settings_from_form(_form(port="auto")).port == "auto"
     assert mount_settings.settings_from_form(_form(port="")).port == "auto"
 
 
-@pytest.mark.parametrize("value", ["7", "-30", "high", ""])
+@pytest.mark.parametrize("value", ["-30", "91", "45.5", "high"])
 def test_form_limit_errors(drivers, value):
     with pytest.raises(ValueError):
         mount_settings.settings_from_form(_form(min_alt=value))
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form(_form(max_alt=value))
+
+
+def test_the_form_has_the_maximum_altitude(drivers):
+    assert mount_settings.settings_from_form(_form()).max_alt == 90
+    assert mount_settings.settings_from_form(_form(max_alt=" 67 ")).max_alt == 67
+    off = mount_settings.settings_from_form(_form(max_alt=""))
+    assert off.max_alt == mount_settings.MAX_ALT_OFF
+    assert MountSettings(max_alt=70).options()["mount_control_max_alt"] == 70
+
+
+def test_the_minimum_must_be_below_the_maximum(drivers):
+    with pytest.raises(ValueError):
+        mount_settings.settings_from_form(_form(min_alt="40", max_alt="40"))
+    settings = mount_settings.settings_from_form(_form(min_alt="39", max_alt="40"))
+    assert (settings.min_alt, settings.max_alt) == (39, 40)
 
 
 def test_limit_defaults_and_config_options():
@@ -1751,6 +1862,7 @@ def test_a_change_of_the_port_still_reconnects(monkeypatch):
 def test_only_live_fields_differ():
     base = MountSettings(True, "SAL-33")
     assert base.only_live_fields_differ(MountSettings(True, "SAL-33", min_alt=20))
+    assert base.only_live_fields_differ(MountSettings(True, "SAL-33", max_alt=70))
     assert base.only_live_fields_differ(
         MountSettings(True, "SAL-33", limit_override=True)
     )
@@ -1956,6 +2068,7 @@ def test_reconnect_is_in_the_mount_settings_menu():
     entry = next(i for i in items if i["name"] == "Reconnect")
     assert entry["callback"] is callbacks.mount_reconnect
     names = [i["name"] for i in items]
+    assert names.index("Max altitude") == names.index("Min altitude") + 1
     assert "Min altitude" in names and "Set mount limit" in names
     port = next(i for i in items if i["name"] == "Port")
     assert port["items"][0]["value"] == "auto"

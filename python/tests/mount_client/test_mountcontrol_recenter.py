@@ -23,7 +23,7 @@ TARGET = (10.0, 20.0)
 OFF = (10.0, 20.5)
 # The exposure ends of the solves: after the start of each test, so they
 # count for REFINE.
-T0 = time.time() + 3600.0
+T0 = time.monotonic() + 3600.0
 
 
 def _mount(enabled: bool = True) -> MountControlBase:

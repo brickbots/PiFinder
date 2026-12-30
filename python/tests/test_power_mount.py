@@ -21,7 +21,7 @@ SLEEP_TIMEOUT_S = 30
 @pytest.fixture
 def clock(monkeypatch):
     clock = SimpleNamespace(now=1000.0)
-    monkeypatch.setattr(power.time, "time", lambda: clock.now)
+    monkeypatch.setattr(power.time, "monotonic", lambda: clock.now)
     monkeypatch.setattr(power.time, "sleep", Mock())
     return clock
 

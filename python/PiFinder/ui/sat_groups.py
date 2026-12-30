@@ -19,11 +19,10 @@ import functools
 import logging
 import threading
 import time
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from PiFinder import utils
+from PiFinder import timez, utils
 from PiFinder.lazy_import import lazy_module
 from PiFinder.satellite_groups import AVAILABLE_GROUPS, GROUPS_BY_NAME, wait_minutes
 from PiFinder.ui.base import UIModule
@@ -158,7 +157,7 @@ class GroupDownloads:
         label = GROUPS_BY_NAME[group].menu_label
         try:
             result = satellites.refresh_groups(
-                datetime.now(timezone.utc),
+                timez.utc_now(),
                 force=True,
                 directory=directory,
                 groups=(group,),
@@ -239,7 +238,7 @@ def update_now(ui_module: UIModule) -> None:
     if not groups:
         downloads.post(_("No groups") + "\n" + _("selected"))
         return
-    now = datetime.now(timezone.utc)
+    now = timez.utc_now()
     waits = satellites.forced_download_wait(now, directory, groups)
     wait = min(waits.values(), default=0.0)
     if wait > 0:
@@ -282,7 +281,7 @@ def toggle_group(ui_module: UIModule, group: str, selected: bool) -> None:
 
 
 def _load_failed(directory: Path) -> dict[str, str]:
-    now = datetime.now(timezone.utc)
+    now = timez.utc_now()
     return {
         group: entry.error
         for group, entry in satellites.load_download_status(directory).items()
@@ -323,7 +322,7 @@ def show_next_message(ui_module: Any) -> None:
     The ``update_callback`` of the menu and the main loop call this. A
     UIModule and the MenuManager both have ``message``.
     """
-    if time.time() < UIModule.message_until:
+    if time.monotonic() < UIModule.message_until:
         return
     text = downloads.next_message()
     if text:

@@ -136,7 +136,7 @@ def _connected_mount(server, parked=False):
         None,
         0.25,
         "SAL-33",
-        time.time(),
+        time.monotonic(),
         parked=parked,
     )
     server.shared_state.mount_status = lambda: status
@@ -271,7 +271,7 @@ def test_the_state_has_the_running_path(dev_client):
     server.shared_state.sky_sim = lambda: {
         "name": "tour_summer",
         "source": "path",
-        "started": time.time(),
+        "started": time.monotonic(),
     }
     run = client.get("/dev/skysim/api/state").get_json()["run"]
     assert run["settings"]["source"] == "path"
@@ -280,7 +280,7 @@ def test_the_state_has_the_running_path(dev_client):
     server.shared_state.sky_sim = lambda: {
         "name": "tracking_m31",
         "source": "path",
-        "started": time.time(),
+        "started": time.monotonic(),
     }
     run = client.get("/dev/skysim/api/state").get_json()["run"]
     assert run["settings"]["path"][0]["name"] == "M 31"
@@ -288,7 +288,7 @@ def test_the_state_has_the_running_path(dev_client):
     server.shared_state.sky_sim = lambda: {
         "name": "dobsonian",
         "source": "fixed_altaz",
-        "started": time.time(),
+        "started": time.monotonic(),
     }
     run = client.get("/dev/skysim/api/state").get_json()["run"]
     assert run["settings"]["alt_deg"] == 45.0

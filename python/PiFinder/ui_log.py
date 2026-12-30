@@ -5,10 +5,10 @@ from there. A recording can go to a developer, so it never has typed text: on
 a page with ``typed_input`` a key that can change the text is only "typed".
 """
 
-import time
 from collections import deque
 from typing import Any, Optional
 
+from PiFinder.clock import unix_time_not_for_timers
 from PiFinder.keyboard_interface import KeyboardInterface
 
 # More than a user presses between two looks of the recorder.
@@ -67,5 +67,7 @@ class UiLog:
 
     def _add(self, event: dict) -> None:
         self._sequence += 1
-        self._events.append((self._sequence, {"t": round(time.time(), 5), **event}))
+        self._events.append(
+            (self._sequence, {"t": round(unix_time_not_for_timers(), 5), **event})
+        )
         self.shared_state.set_ui_events(list(self._events))

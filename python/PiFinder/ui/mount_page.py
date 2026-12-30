@@ -655,9 +655,7 @@ def draw_mount_page(
     now: Optional[float] = None,
     letters: Optional[dict[int, str]] = None,
 ) -> None:
-    # The mount status has wall clock times, the page state monotonic ones.
-    page_now = time.monotonic() if now is None else now
-    now = time.time() if now is None else now
+    now = time.monotonic() if now is None else now
     width = display_class.resX
     top = display_class.titlebar_height + 2
     bright, mid, dim, faint = (
@@ -671,7 +669,7 @@ def draw_mount_page(
     phase, distance, rest, detail, live, connected = band_texts(
         draw, fonts, width, status, now
     )
-    confirm = state.confirming(page_now)
+    confirm = state.confirming(now)
     draw.text((0, top), phase, font=fonts.bold.font, fill=bright if live else dim)
     if distance:
         distance_w = _distance_width(draw, fonts, distance)
@@ -704,7 +702,7 @@ def draw_mount_page(
     if not connected:
         # Key 1 is Connect, with no long press.
         del long_labels[NEXT_KEY]
-    numbers = state.showing_numbers(page_now)
+    numbers = state.showing_numbers(now)
     # The next step is the highlighted key: GOTO, or Connect without a mount.
     primary_key = GOTO_KEY if connected else NEXT_KEY
     # The key that a confirmation runs flashes: Park, or GOTO.
@@ -714,7 +712,7 @@ def draw_mount_page(
         key: int, box, primary: bool = False, outline: Optional[tuple] = None
     ) -> None:
         icon, label = labels[key]
-        flash = state.flashing(key, page_now) or key == confirm_key
+        flash = state.flashing(key, now) or key == confirm_key
         filled = primary or flash
         if filled:
             draw.rectangle(box, fill=bright if flash else mid)
@@ -726,7 +724,7 @@ def draw_mount_page(
         if key in long_labels and not numbers:
             # "Next" and "Prev", "Park" and "Track". The word of a long
             # press is bright.
-            long = state.showing_long(key, page_now)
+            long = state.showing_long(key, now)
             short_ink, long_ink = (dim, ink) if long else (ink, dim)
             if filled:
                 short_ink = long_ink = ink
@@ -781,7 +779,7 @@ def draw_connect_page(
 ) -> None:
     """The mount page without a connected mount: why, what is set up, and
     a menu with two items, Connect and Settings."""
-    now = time.time() if now is None else now
+    now = time.monotonic() if now is None else now
     width = display_class.resX
     height = display_class.resY
     top = display_class.titlebar_height + 2

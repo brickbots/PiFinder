@@ -53,7 +53,7 @@ def _mount(sync: bool = False) -> MountControlBase:
     mount.is_mount_moving = Mock(return_value=False)
     mount.current_ra, mount.current_dec = START
     mount.gotos = []
-    clock = [time.time() + 3600.0]
+    clock = [time.monotonic() + 3600.0]
 
     def solve():
         clock[0] += 1.0
@@ -111,7 +111,7 @@ def test_the_goto_adds_the_offset_of_the_solve_before_it():
 def test_refine_corrects_the_offset_without_a_sync():
     mount = _mount()
     # No solve before the goto: it uses the solve from before the last move.
-    mount._last_motion = time.time() + 7200.0
+    mount._last_motion = time.monotonic() + 7200.0
     _goto(mount)
     assert mount.gotos == [TARGET, (TARGET[0] + ERROR[0], TARGET[1] + ERROR[1])]
     assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
@@ -141,7 +141,7 @@ def test_refine_without_a_mount_position_stops():
     mount = _mount()
     mount.target_ra, mount.target_dec = TARGET
     mount.current_ra = mount.current_dec = None
-    mount.latest_solve = Mock(return_value=(48.0, 21.0, time.time() + 3600.0))
+    mount.latest_solve = Mock(return_value=(48.0, 21.0, time.monotonic() + 3600.0))
     mount.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
     mount._refine_after = 0.0
     _phase(mount)
@@ -187,7 +187,7 @@ def test_the_sync_command_without_a_mount_position_warns():
     mount = _mount()
     mount.state = MountControlPhases.MOUNT_TRACKING
     mount.current_ra = mount.current_dec = None
-    mount.latest_solve = Mock(return_value=(48.0, 21.0, time.time()))
+    mount.latest_solve = Mock(return_value=(48.0, 21.0, time.monotonic()))
     _run(mount._process_command({"type": "sync"}))
     assert _warnings(mount) == [["WARNING", "No mount position"]]
     assert mount.state == MountControlPhases.MOUNT_TRACKING
@@ -211,7 +211,7 @@ def test_the_altitude_limit_uses_the_sky_position():
     mount._pointing_offset = ERROR
     mount.altitude_limit = Mock(return_value=10.0)
     mount.altitude_deg = Mock(return_value=20.0)
-    assert not mount._step_below_limit(1.0, 0.0, 1.0)
+    assert not mount._step_past_limit(1.0, 0.0, 1.0)
     first = mount.altitude_deg.call_args_list[0].args
     assert first == pytest.approx((START[0] - ERROR[0], START[1] - ERROR[1]))
 
@@ -227,7 +227,7 @@ def test_the_report_shows_the_offset_and_the_setting():
     mount = _mount()
     mount._pointing_offset = ERROR
     mount.state = MountControlPhases.MOUNT_TRACKING
-    now = time.time()
+    now = time.monotonic()
     status: MountStatus = mount.mount_status(now)
     sections = report_sections(
         status,
@@ -253,7 +253,7 @@ def test_a_follow_starts_with_the_offset(monkeypatch):
     mount = _mount()
     mount._pointing_offset = ERROR
     mount.shared_state.location.return_value = Mock(lock=True)
-    mount.clock = Mock(return_value=time.time())
+    mount.clock = Mock(return_value=time.monotonic())
     follow = Mock(aim_count=1, lead_s=20.0)
     follow.name = "ISS"
     follow.point.return_value = Mock(alt=45.0)

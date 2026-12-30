@@ -81,6 +81,9 @@ in
   nodes.cache = {
     services.nix-serve = {
       enable = true;
+      # The default nix-serve of NixOS 26.11 does not start: Nix/Config.pm is
+      # missing.
+      package = pkgs.nix-serve-ng;
       secretKeyFile = "${secretKey}";
       openFirewall = true;
     };
