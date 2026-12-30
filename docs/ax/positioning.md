@@ -67,7 +67,7 @@ until the first successful solve). The other fields:
 | --- | --- |
 | `imu_anchor` | The IMU quaternion sampled at the moment the camera exposure ended. Paired with `pointing.camera.solve` as the dead-reckoning anchor. |
 | `Alt`, `Az` | Topocentric altitude/azimuth, computed by the integrator from `pointing.aligned.estimate`, GPS location, and current time. |
-| `solve_source` | A `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), or `IMU`. Inherits `str`, so equality against the legacy string literals still works. |
+| `solve_source` | A `SolveSource` enum: `CAMERA` (`"CAM"`), `CAMERA_FAILED` (`"CAM_FAILED"`), `IMU` or `MOUNT`. Inherits `str`, so equality against the legacy string literals still works. |
 | `solve_time` | Wall-clock time the current solution was produced (`time.time()`). |
 | `cam_solve_time` | Wall-clock time of the most recent **camera** solve. |
 | `last_solve_attempt` | The `exposure_end` of the most recently processed image. Used to skip frames the solver has already seen. |
@@ -198,7 +198,12 @@ when plate-solves are sparse or fail. It runs another tight loop.
    - Publish immediately with `set_solution(...)`; because the `estimate`
      cells were cleared, this derives `solve_state = False`, and
      auto-exposure sees `diagnostics.Matches=0`.
-4. **If no camera solve was applied and `idr.is_initialized()` and we have
+   **While the mount turns**, and for 5 s after the stop, `MountDeadReckoning`
+   advances the `estimate` cells in place of the IMU (`_advance_with_mount`,
+   `solve_source = MOUNT`). The IMU then starts again from the estimate
+   (`_restart_imu`). Not in a replay or with the sky simulator. See
+   [ADR 0068](../adr/0068-mount-position-during-a-goto.md).
+4. **If the mount does not turn, no camera solve was applied and `idr.is_initialized()` and we have
    an anchor** (`_advance_with_imu`):
    - Read `shared_state.imu()`.
    - If the angular delta from `imu_anchor` is below

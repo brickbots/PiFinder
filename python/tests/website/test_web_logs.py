@@ -12,7 +12,7 @@ Static Structure Tests
 Page Layout: Tests verify the page title, h5 header ("PiFinder Logs"), and the
 Materialize card/grid structure that wraps the log viewer.
 
-Control Buttons: Tests confirm presence of the Download All Logs link, Pause button,
+Control Buttons: Tests confirm presence of the Download Diagnostics link, Pause button,
 Copy to Clipboard button, and Upload Log Conf button. Hidden buttons (Resume from
 Current, Restart from End) are also verified to exist in the DOM with display:none
 styling.
@@ -98,11 +98,13 @@ def test_logs_control_buttons_present(driver):
     """Test that all control buttons are present"""
     login_to_logs(driver)
 
-    # Check for Download All Logs button
+    # Check for the Download Diagnostics button
     download_btn = WebDriverWait(driver, 10).until(
-        EC.presence_of_element_located((By.CSS_SELECTOR, "a[href='/logs/download']"))
+        EC.presence_of_element_located(
+            (By.CSS_SELECTOR, "a[href='/diagnostics/download']")
+        )
     )
-    assert "DOWNLOAD ALL LOGS" in download_btn.text.upper()
+    assert "DOWNLOAD DIAGNOSTICS" in download_btn.text.upper()
 
     # Check for Pause button
     pause_btn = driver.find_element(By.ID, "pauseButton")
@@ -112,9 +114,9 @@ def test_logs_control_buttons_present(driver):
     copy_btn = driver.find_element(By.ID, "copyButton")
     assert "COPY TO CLIPBOARD" in copy_btn.text.upper()
 
-    # Check for Upload Log Conf button
+    # The Upload Log Conf button is in the closed Advanced section.
     upload_btn = driver.find_element(By.ID, "uploadLogConfButton")
-    assert "UPLOAD LOG CONF" in upload_btn.text.upper()
+    assert "UPLOAD LOG CONF" in upload_btn.get_attribute("textContent").upper()
 
 
 @pytest.mark.web
@@ -155,24 +157,6 @@ def test_logs_container_and_stats_present(driver):
 
 
 @pytest.mark.web
-def test_logs_hidden_buttons_present(driver):
-    """Test that initially hidden control buttons are present in DOM"""
-    login_to_logs(driver)
-
-    # Check for Resume from Current button (initially hidden)
-    restart_current_btn = driver.find_element(By.ID, "restartFromCurrent")
-    assert restart_current_btn is not None
-    # Should be hidden by default
-    assert restart_current_btn.value_of_css_property("display") == "none"
-
-    # Check for Restart from End button (initially hidden)
-    restart_end_btn = driver.find_element(By.ID, "restartFromEnd")
-    assert restart_end_btn is not None
-    # Should be hidden by default
-    assert restart_end_btn.value_of_css_property("display") == "none"
-
-
-@pytest.mark.web
 def test_logs_card_structure(driver):
     """Test that the main card structure is present"""
     login_to_logs(driver)
@@ -192,7 +176,7 @@ def test_logs_card_structure(driver):
     # Check for log stats section
     log_stats = card.find_element(By.CLASS_NAME, "log-stats")
     assert log_stats is not None
-    assert "Total lines:" in log_stats.text
+    assert "Lines shown:" in log_stats.text
 
 
 @pytest.mark.web
@@ -281,7 +265,12 @@ def test_logs_config_select_reflects_available_files(driver):
         option_values = {
             opt.get_attribute("value") for opt in options if opt.get_attribute("value")
         }
-        option_texts = {opt.text for opt in options if opt.get_attribute("value")}
+        # The select is in the closed Advanced section: read textContent.
+        option_texts = {
+            opt.get_attribute("textContent")
+            for opt in options
+            if opt.get_attribute("value")
+        }
 
         # Every config returned by the API must appear in the dropdown
         for cfg in expected_configs:

@@ -13,11 +13,12 @@ from unittest.mock import MagicMock
 
 import pytest
 
+import PiFinder.app.power as power_mod
 import PiFinder.auto_exposure as auto_exposure_mod
 import PiFinder.battery_bq25895 as battery_mod
-import PiFinder.app.power as power_mod
 import PiFinder.ui.base as ui_base_mod
 import PiFinder.ui.polar_align as polar_align_mod
+from PiFinder.app.backlight import Backlight
 from PiFinder.types.positioning import (
     Pointing,
     PointingAxis,
@@ -52,9 +53,7 @@ def test_power_manager_ignores_forward_wall_clock_step(monkeypatch):
         "screen_off_timeout": "1m",
         "display_brightness": 128,
     }[key]
-    shared_state = MagicMock()
-
-    pm = power_mod.PowerManager(cfg, shared_state, MagicMock(), lambda: None)
+    pm = power_mod.PowerManager(cfg, MagicMock(), Backlight(MagicMock()), lambda: None)
     assert pm.power_state == 1
 
     # Wall clock steps forward by 10 days after 5s of real time: must stay awake.
@@ -70,7 +69,6 @@ def test_power_manager_ignores_forward_wall_clock_step(monkeypatch):
     assert pm.power_state == 0
 
     # Another huge wall-clock jump while asleep must not blank the screen early.
-    monkeypatch.setattr(power_mod.time, "sleep", lambda _s: None)
     clock.wall += 10 * 86400 + 10.0
     clock.mono += 10.0
     pm.update()
@@ -153,7 +151,8 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     pa._use_mount = False
     pa._mount_ras = []
     pa._mount_has = []
-    pa._rotation_pending = False
+    pa.config_object = MagicMock()
+    pa.config_object.get_option.return_value = False
     pa.capture_request_time = 0.0
     pa.result = None
     pa.target_altaz = None
@@ -175,7 +174,7 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
         altaz_ready=lambda: True,
     )
 
-    # Press square while an old solve exists -> enters WAIT_SOLVE.
+    # Press square while an old solve exists.
     pa.capture_request_time = clock.monotonic()
     pa.state = polar_align_mod.PAState.WAIT_SOLVE
 
@@ -183,10 +182,18 @@ def test_polar_align_capture_and_epoch_survive_wall_step(monkeypatch, wall_step_
     pa._try_capture()
     assert len(pa.solves) == 0
 
+    # A solve from before the press that arrives after it must NOT be captured.
+    current_sol[0].last_solve_success = clock.mono - 0.5
+    pa._try_capture()
+    assert len(pa.solves) == 0
+
     # Wall clock steps by wall_step_s (forward OR backward!) before fresh solve lands.
     clock.wall += wall_step_s + 2.0
     clock.mono += 2.0
     current_dt[0] += datetime.timedelta(seconds=2)
+    # The old solve is still from before the press.
+    pa._try_capture()
+    assert len(pa.solves) == 0
     p1 = Pointing(RA=12.0, Dec=45.0, Roll=1.0)
     current_sol[0] = PointingEstimate(
         pointing=PointingMatrix(

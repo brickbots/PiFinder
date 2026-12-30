@@ -479,9 +479,19 @@ def request_selection(
     """Ask the pack service to download (on) or delete (off) a pack. False
     when the service cannot be started, for example on a machine without
     it."""
+    return request_selections({name: on}, request_file, selection_file)
+
+
+def request_selections(
+    changes: Dict[str, bool],
+    request_file: Path = SELECTION_REQUEST_FILE,
+    selection_file: Path = SELECTION_FILE,
+) -> bool:
+    """request_selection for several packs, with one restart of the pack
+    service."""
     selection = load_selection(selection_file)
     selection.update(load_selection(request_file))
-    selection[name] = on
+    selection.update(changes)
     try:
         write_json(request_file, selection)
     except OSError:

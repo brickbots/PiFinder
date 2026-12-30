@@ -1,0 +1,29 @@
+<script>
+// The debug logging switch: on and off for all processes, within seconds.
+document.getElementById('debugLogging').addEventListener('change', function() {
+  const box = this;
+  const body = new FormData();
+  body.append('on', box.checked ? '1' : '0');
+  fetch('/diagnostics/debug', { method: 'POST', body: body })
+    .then(response => {
+      const contentType = response.headers.get('content-type') || '';
+      if (response.redirected || !contentType.includes('application/json') || !response.ok) {
+        const err = new Error('bad-response');
+        err.isAuthRedirect = response.redirected && response.url.includes('/login');
+        throw err;
+      }
+      return response.json();
+    })
+    .then(result => { box.checked = result.debug_logging; })
+    .catch(err => {
+      box.checked = !box.checked;
+      if (window.M && M.toast) {
+        const s = document.createElement('span');
+        s.textContent = err && err.isAuthRedirect
+          ? {{ _('Session expired. Please reload and log in again.')|tojson }}
+          : {{ _('Could not update debug logging. Please reload.')|tojson }};
+        M.toast({html: s.outerHTML});
+      }
+    });
+});
+</script>

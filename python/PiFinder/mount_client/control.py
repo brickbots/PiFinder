@@ -3401,6 +3401,8 @@ class MountControlBase:
             mount_dec_deg=self.current_dec,
             moving=self.slew_active(),
             event_count=self.events.count,
+            position_at=self._last_position_time or None,
+            synced_at=self._synced_at,
         )
 
     def _model_build(self) -> Optional[ModelBuild]:
