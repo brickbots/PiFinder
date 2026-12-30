@@ -84,11 +84,15 @@ Before the first goto
      offset to each goto.  This also turns off **AutoLOCK**.
 
 Through the Nexus (try this first)
-   The PiFinder sends the goto to the Nexus over WiFi, as SkySafari does.  The cables
-   between the Nexus and the ServoCat do not change.  Set the WiFi protocol of the Nexus
-   to **LX200**.  Join its network from the PiFinder.  Select the mount **LX200 Basic**
+   The PiFinder sends the goto to the Nexus over WiFi, as SkySafari does.  The Nexus sends
+   it to the ServoCat through its USB port.  So two cables are necessary: the serial cable
+   to the **DSC** port, and the USB cable from the Nexus to the **PC** port.  Set the USB
+   protocol of the Nexus to **ServoCAT**, and its WiFi protocol to **LX200** with the epoch
+   **JNow**.  Join its network from the PiFinder.  Select the mount **LX200 Basic**
    (Meade), the connection **WiFi**, and the address that the Nexus shows, usually
-   ``10.0.0.1:4060``.
+   ``10.0.0.1:4060``.  This driver has no arrow control: use the hand controller for small
+   moves.  Connect SkySafari to the PiFinder, not to the Nexus.  A Nexus DSC Pro possibly
+   accepts only one WiFi device.
 
 Directly to the ServoCat
    Connect the **PC** port of the ServoCat to the PiFinder with USB, at 9600 baud, and
