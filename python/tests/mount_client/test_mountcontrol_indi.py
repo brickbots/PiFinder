@@ -24,6 +24,7 @@ from PiFinder.mount_client.settings import MODEL_PIFINDER
 from PiFinder.mount_client import control_indi as mountcontrol_indi
 from PiFinder.mount_client import indi_drivers, pointing_model, track_rates
 from PiFinder.calc_utils import FastAltAz
+from PiFinder.mount_client.motion_signs import axis_offset
 from PiFinder.mount_client.rate_signs import RateSignStore
 from PiFinder.mount_client.report import report_sections
 from PiFinder.polar_alignment import get_platform_adjustments
@@ -801,6 +802,54 @@ def _hold(mount: MountControlIndi, north: float, rate: float) -> None:
     ):
         pass
     assert mount._motion_started is not None
+
+
+@pytest.mark.parametrize("az, alt", [(215.0, 35.0), (100.0, 50.0)])
+def test_a_held_arrow_of_a_skywatcher_goes_close_to_its_direction(
+    skywatcher, az, alt
+) -> None:
+    """The driver starts each motor with its own rate."""
+    mount, fake = skywatcher
+    mount.state = MountControlPhases.MOUNT_TRACKING
+    mount.motion_signs.alt.set(1.0)
+    mount.motion_signs.az.set(1.0)
+    _goto_altaz(mount, az, alt)
+    assert _tracks(mount)
+    slower = 0
+    for north, east in ((1.0, 0.0), (0.0, 1.0), (-0.9, -0.44)):
+        frame = mount._mount_frame()
+        assert frame is not None
+        end = mount.step_target(north, east, 0.02)
+        assert end is not None
+        want_alt, want_az = axis_offset(
+            frame, (mount.current_ra, mount.current_dec), end
+        )
+        for _step in mount._process_command(
+            {"type": "motion_start", "north": north, "east": east, "rate": 6 / 9}
+        ):
+            pass
+        assert mount._axis_motion is not None
+        slower += abs(mount._axis_motion.alt) != abs(mount._axis_motion.az)
+        # Both motors turn after this time.
+        time.sleep(1.5)
+        before = fake.position()
+        time.sleep(3.0)
+        after = fake.position()
+        for _step in mount._process_command({"type": "motion_stop"}):
+            pass
+        cos_alt = math.cos(math.radians(before[1]))
+        moved_alt = after[1] - before[1]
+        moved_az = wrap180(after[0] - before[0]) * cos_alt
+        error = wrap180(
+            math.degrees(
+                math.atan2(moved_az, moved_alt) - math.atan2(want_az, want_alt)
+            )
+        )
+        print(f"N {north} E {east}: {error:+.1f}° off")
+        assert abs(error) < 12.0
+        assert _wait(lambda: mount.mount_tracks(), 10)
+        time.sleep(2.0)
+    assert slower
 
 
 def _check_limits(mount: MountControlIndi) -> None:

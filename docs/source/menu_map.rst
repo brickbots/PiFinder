@@ -359,6 +359,8 @@ information or perform actions.  See :ref:`user_guide:tools`.
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
        DT --> DM["Dev Mode"]
+       DT --> FF["Full Frame"]
+       DT --> Sol["Solver"]
        DT --> Tel["Telemetry"]
        Power --> Shutdown
        Power --> Restart
@@ -472,11 +474,40 @@ Experimental
          development builds and builds of open pull requests.  See
          :ref:`user_guide:update software`.
 
+      Full Frame
+         On or Off.  On (the default) plate solves on the whole camera sensor.
+         Off solves on the square in the middle of the sensor, which is the
+         area the camera preview shows.  The whole sensor finds about twice as
+         much sky, so it solves more often.  Use Off only to compare the two.
+
+      Solver
+         The plate solver, to compare them on the same sky.  A change applies
+         from the next image.  Telemetry records which solver ran.
+
+         Cedar
+            The normal solver.
+         Cedar .005
+            The normal solver with a smaller match radius, so it can accept a
+            solve with 6 stars.
+         Cedar .005 S5
+            As Cedar .005.  When an image does not solve, it looks for fainter
+            stars and tries again.  A failed image can take up to 2 seconds.
+         Tetra3rs
+            A different, much faster solver, still in early development.  It
+            also tries again with fainter stars.  If Tetra3rs has an error,
+            Cedar takes over.
+         Tetra3rs Hint
+            As Tetra3rs, but it first looks for the stars near the last solve.
+            This can solve an image with only 3 to 6 stars, while the telescope
+            stands still or tracks.
+
       Telemetry
          Record the IMU and plate solve data from a session, optionally
          including camera Images.  The section Raw IMU adds the readings of the
          gyroscope and the accelerometer, 100 each second (about 15 MB for each
-         hour).  Save to has the values SD card, Server and Both.
+         hour).  The section Full Frame saves the image of the whole camera
+         sensor for each plate solve, in place of the square of Images (about
+         1 MB for each image).  Save to has the values SD card, Server and Both.
          With Server the recording goes to your own computer
          and not to the SD card.  Enter its address on the Tools page of the
          web interface.  Your GPS location is not sent.  Load a saved recording to replay it.  This

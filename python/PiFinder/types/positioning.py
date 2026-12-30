@@ -250,6 +250,11 @@ class SolveDiagnostics:
 
     ``Matches`` defaults to 0 (not ``None``) because auto-exposure reads
     it on every solve, including failures, and expects an int.
+
+    ``Matches`` and ``Centroids`` count stars on the frame the solver read.
+    ``FullFrame`` says which frame that was: the full sensor frame, or the
+    square display frame. It is ``None`` when no frame was read. ``FOV`` is
+    always the field of the display frame.
     """
 
     Matches: int = 0
@@ -258,6 +263,14 @@ class SolveDiagnostics:
     FOV: Optional[float] = None
     T_solve: Optional[float] = None
     T_extract: Optional[float] = None
+    Centroids: int = 0
+    FullFrame: Optional[bool] = None
+    # The ``solver_choice`` that ran, and the last detection threshold it tried.
+    Solver: Optional[str] = None
+    Sigma: Optional[int] = None
+    # True when the solve came from the hint (the last solve). Only tetra3rs
+    # tells this.
+    Hinted: Optional[bool] = None
 
 
 @dataclass
@@ -607,7 +620,15 @@ class ReloadSqmCalibration:
     pass
 
 
-SolverCommand = Union[AlignOnRaDec, AlignCancel, ReloadSqmCalibration]
+@dataclass
+class SelectSolver:
+    """Use another plate solver from the next frame. ``name`` is a value of
+    the ``solver_choice`` option."""
+
+    name: str
+
+
+SolverCommand = Union[AlignOnRaDec, AlignCancel, ReloadSqmCalibration, SelectSolver]
 """Anything that can travel on ``align_command_queue`` (note the queue
 also carries non-alignment commands today, hence the broader name)."""
 
@@ -652,6 +673,7 @@ __all__ = [
     "PointingEstimate",
     "PointingMatrix",
     "ReloadSqmCalibration",
+    "SelectSolver",
     "SolveDiagnostics",
     "SolveResult",
     "SolveSource",

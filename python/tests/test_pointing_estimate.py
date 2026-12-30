@@ -283,6 +283,8 @@ class TestSolverBuilders:
             last_image_metadata=self._make_image_metadata(),
             last_solve_attempt=999.0,
             last_solve_success=999.0,
+            centroid_count=31,
+            full_frame=True,
         )
         assert isinstance(result, SuccessfulSolve)
         # Flat camera axis = matched-stars solution (no target offset).
@@ -294,6 +296,8 @@ class TestSolverBuilders:
         assert result.diagnostics.Matches == 12
         assert result.diagnostics.RMSE == pytest.approx(0.4)
         assert result.diagnostics.FOV == pytest.approx(10.2)
+        assert result.diagnostics.Centroids == 31
+        assert result.diagnostics.FullFrame is True
         assert result.alignment.is_set()
         assert result.matched_centroids == [(1.0, 2.0)]
         assert result.matched_stars == [[1.0, 2.0, 5.5]]
@@ -325,9 +329,13 @@ class TestSolverBuilders:
             last_solve_attempt=999.0,
             last_solve_success=None,
             t_extract_ms=42.0,
+            centroid_count=3,
+            full_frame=False,
         )
         assert isinstance(result, FailedSolve)
         assert result.diagnostics.Matches == 0
+        assert result.diagnostics.Centroids == 3
+        assert result.diagnostics.FullFrame is False
         assert result.diagnostics.T_extract == pytest.approx(42.0)
         assert result.last_solve_attempt == pytest.approx(999.0)
         assert result.last_solve_success is None

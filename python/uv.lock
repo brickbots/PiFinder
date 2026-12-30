@@ -418,6 +418,15 @@ wheels = [
 ]
 
 [[package]]
+name = "gaia-catalog"
+version = "0.1.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/65/6f9b0c7f0a2a4e95250ab56675336bc13f1ade34f984cac4e2a4e8b6d1e4/gaia_catalog-0.1.3.tar.gz", hash = "sha256:8121d4e49468dd82015bc9cdea221edfcb3ec237f0c7a543a6b40b85dcaddc5a", size = 15919831, upload-time = "2026-11-15T13:37:01.058Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7f/f6/20f35c02859ff02ef778ba54aca2e3d447ff68f0920d45e39978c05ea895/gaia_catalog-0.1.3-py3-none-any.whl", hash = "sha256:a07071aa36575c2269ebca0915d773128b2a7cf03a9d72895d4134683a727c1f", size = 15917272, upload-time = "2026-11-15T13:36:56.007Z" },
+]
+
+[[package]]
 name = "gpsdclient"
 version = "1.3.2"
 source = { registry = "https://pypi.org/simple" }
@@ -910,6 +919,7 @@ dependencies = [
     { name = "skyfield", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
     { name = "smbus2", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
     { name = "spidev", marker = "(platform_machine == 'aarch64' and sys_platform == 'darwin') or (platform_machine == 'aarch64' and sys_platform == 'linux')" },
+    { name = "tetra3rs", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
     { name = "timezonefinder", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
     { name = "tqdm", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
     { name = "videodev2", marker = "sys_platform == 'linux'" },
@@ -980,6 +990,7 @@ requires-dist = [
     { name = "skyfield" },
     { name = "smbus2" },
     { name = "spidev", marker = "platform_machine == 'aarch64'" },
+    { name = "tetra3rs", specifier = "==0.14.1" },
     { name = "timezonefinder" },
     { name = "tqdm" },
     { name = "videodev2", marker = "sys_platform == 'linux'" },
@@ -1601,6 +1612,21 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d0/6a/e04914984503317dd2481d6ff5fa9ab85e70960b79514309b0bcb0ef08d8/sysv_ipc-1.2.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:f0b40e147277a954c41f94207dfab402bfa8371198c191b826d833b40c5e83e9", size = 73643, upload-time = "2026-01-09T14:04:29.234Z" },
     { url = "https://files.pythonhosted.org/packages/54/46/6f9aacbbf4c71ddce08f645bd67fa4223573a3191fd938acc926ca2b94c4/sysv_ipc-1.2.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:83ff789f67477dc09424f674e1eb9195d8edd9b4044c3d5833d1a252d49034fc", size = 71319, upload-time = "2026-01-09T14:04:30.059Z" },
     { url = "https://files.pythonhosted.org/packages/34/21/0127cb9ecbc281c5b5a79d4be7a61e2d35442f72baaa1594e089dbe9206a/sysv_ipc-1.2.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:fc541299c3af8351abff804e287a0c203338c140f70ee70855f46a1710cc0ff7", size = 71575, upload-time = "2026-01-09T14:04:32.011Z" },
+]
+
+[[package]]
+name = "tetra3rs"
+version = "0.14.1"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "gaia-catalog", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
+    { name = "numpy", marker = "sys_platform == 'darwin' or sys_platform == 'linux'" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/6f/f7/a02657c396ca755756671c309c0a38f42b0b0b2fd2a5f04ea72694e85e19/tetra3rs-0.14.1.tar.gz", hash = "sha256:c18d62c78fa2390809aeb2bdfd6c7b7786e5ccb4b6696e9f43644d095050b14b", size = 254741, upload-time = "2026-11-15T14:01:43.827Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/97/63/cfa0859a918372b5c37a08a08159e0f38af1ea49c550404073155d4e5f56/tetra3rs-0.14.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:c370e88e95e9c2ed59d5ab4e0516147562640f2d68f5e529c04340cfa4809557", size = 669138, upload-time = "2026-11-15T14:01:32.4Z" },
+    { url = "https://files.pythonhosted.org/packages/93/24/d06bcde96fe3ef92de730d3102aaccb262fe3e30d1cc73ef01d2d7424165/tetra3rs-0.14.1-cp313-cp313-manylinux_2_28_aarch64.whl", hash = "sha256:ffda121bda1cf5b5b46a45d52146a33b58e8a98c10e2488bdbb3becc134d4849", size = 719164, upload-time = "2026-11-15T14:01:33.892Z" },
+    { url = "https://files.pythonhosted.org/packages/36/20/a7d0eb5694af9ced427cf4f78f7132d2ec303c4c0701c7696de941770222/tetra3rs-0.14.1-cp313-cp313-manylinux_2_28_x86_64.whl", hash = "sha256:3edaa9aca271e64e4aa19918c61e76f32d2a84b7be4d7fcbad1b3fc6b21d4ce8", size = 746519, upload-time = "2026-11-15T14:01:35.212Z" },
 ]
 
 [[package]]

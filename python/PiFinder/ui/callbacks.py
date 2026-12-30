@@ -34,6 +34,7 @@ from PiFinder.ui.software import UIReleaseNotes
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
 from PiFinder.telemetry_remote import server_address
+from PiFinder.types.positioning import SelectSolver
 from PiFinder.composite_object import CompositeObject, MagnitudeObject, SizeObject
 
 if TYPE_CHECKING:
@@ -117,6 +118,25 @@ def apply_show_fps(ui_module: UIModule) -> None:
     show_fps = ui_module.config_object.get_option("show_fps", False)
     UIModule.frame_rate.visible = show_fps
     ui_module.ui_state.set_show_fps(show_fps)
+
+
+def apply_solver_full_frame(ui_module: UIModule) -> None:
+    """Tell the camera to solve on the whole sensor or on the square crop.
+
+    The camera process reads the option once at start, so the change goes to
+    it as a command. It takes effect from the next frame.
+    """
+    full_frame = ui_module.config_object.get_option("solver_full_frame", True)
+    ui_module.command_queues["camera"].put(
+        "solver_full_frame:" + ("on" if full_frame else "off")
+    )
+
+
+def apply_solver_choice(ui_module: UIModule) -> None:
+    """Tell the solver process which plate solver to use from the next frame."""
+    ui_module.command_queues["align_command"].put(
+        SelectSolver(ui_module.config_object.get_option("solver_choice"))
+    )
 
 
 def apply_sound_volume(ui_module: UIModule) -> None:

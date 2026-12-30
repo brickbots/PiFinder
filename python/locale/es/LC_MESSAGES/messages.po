@@ -2049,6 +2049,20 @@ msgstr "Lon:   {longitude:.5f}"
 #, python-brace-format
 msgid "Alt:   {altitude:.1f} m"
 msgstr "Alt:   {altitude:.1f} m"
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "Cuadro completo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1081
+msgid "Solver"
+msgstr "Resolutor"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1028
+msgid "Screen Off"
+msgstr "Apagar pantalla"
 
 #: PiFinder/ui/gpsstatus.py:309
 #, python-brace-format
@@ -2880,11 +2894,6 @@ msgid "Show FPS"
 msgstr "Mostrar FPS"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1261
-msgid "Screen Off"
-msgstr "Apagar pantalla"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:1274 PiFinder/ui/telemetry_list.py:28
 msgid "Telemetry"
 msgstr "Telemetría"
@@ -2985,6 +2994,26 @@ msgstr "O"
 #: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:287
 msgid "E"
 msgstr "E"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NE"
+msgstr "NE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SE"
+msgstr "SE"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SW"
+msgstr "SO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NW"
+msgstr "NO"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/mount_page.py:120 views/mount.html:12

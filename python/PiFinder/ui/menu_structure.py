@@ -1336,6 +1336,41 @@ pifinder_menu = {
                                     ],
                                 },
                                 {
+                                    # Solve on the whole sensor or on the
+                                    # square crop. For comparing the two on
+                                    # a device; see docs/adr/0052.
+                                    "name": _("Full Frame"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "solver_full_frame",
+                                    "post_callback": callbacks.apply_solver_full_frame,
+                                    "items": [
+                                        {"name": _("Off"), "value": False},
+                                        {"name": _("On"), "value": True},
+                                    ],
+                                },
+                                {
+                                    # The values are in solver_choice.py.
+                                    "name": _("Solver"),
+                                    "class": UITextMenu,
+                                    "select": "single",
+                                    "config_option": "solver_choice",
+                                    "post_callback": callbacks.apply_solver_choice,
+                                    "items": [
+                                        {"name": "Cedar", "value": "cedar"},
+                                        {"name": "Cedar .005", "value": "cedar_005"},
+                                        {
+                                            "name": "Cedar .005 S5",
+                                            "value": "cedar_005_s5",
+                                        },
+                                        {"name": "Tetra3rs", "value": "tetra3rs"},
+                                        {
+                                            "name": "Tetra3rs Hint",
+                                            "value": "tetra3rs_hint",
+                                        },
+                                    ],
+                                },
+                                {
                                     "name": _("Screen Off"),
                                     "class": UITextMenu,
                                     "select": "single",
@@ -1379,6 +1414,10 @@ pifinder_menu = {
                                                 {
                                                     "name": _("Images"),
                                                     "value": "images",
+                                                },
+                                                {
+                                                    "name": _("Full Frame"),
+                                                    "value": "images_full",
                                                 },
                                             ],
                                         },

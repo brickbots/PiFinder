@@ -1,5 +1,6 @@
 """The live mount control status that the mount process publishes."""
 
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
@@ -289,10 +290,9 @@ def format_step(step_deg: float) -> str:
 
 
 def compass_letter(north: float, east: float) -> str:
-    """The compass point nearest to a (north, east) move."""
-    if abs(north) >= abs(east):
-        return _("N") if north > 0 else _("S")
-    return _("E") if east > 0 else _("W")
+    """The nearest of the eight compass points to a (north, east) move."""
+    points = (_("N"), _("NE"), _("E"), _("SE"), _("S"), _("SW"), _("W"), _("NW"))
+    return points[round(math.degrees(math.atan2(east, north)) / 45) % 8]
 
 
 # A plate solve is good to about 20 arcseconds (the median solve RMSE in

@@ -3040,6 +3040,26 @@ msgid "E"
 msgstr "东"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NE"
+msgstr "东北"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SE"
+msgstr "东南"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SW"
+msgstr "西南"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NW"
+msgstr "西北"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/mount_page.py:120 views/mount.html:12
 msgid "Unpark"
 msgstr "解除归位"
@@ -3973,6 +3993,14 @@ msgstr "GoTo 到起点"
 #: PiFinder/ui/polar_align.py:1136
 msgid "No room: press 0 to solve"
 msgstr "没有空间：按 0 解析"
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "全画幅"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1081
+msgid "Solver"
+msgstr "解析器"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/polar_align.py:1138

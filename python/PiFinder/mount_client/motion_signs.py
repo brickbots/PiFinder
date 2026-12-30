@@ -1,8 +1,8 @@
 """The held move of an alt-az mount: sky directions as axis directions.
 
 The INDI motion switches move an alt-az mount in altitude and azimuth.
-``axis_directions`` gives the axes that move the telescope closest to a sky
-direction.
+``axis_directions`` gives the axes, and their speeds, that move the telescope
+closest to a sky direction.
 
 The drivers do not agree on the direction of the switches: the east switch
 raises the azimuth of some mounts and lowers it on others, and the north
@@ -14,7 +14,7 @@ JSON file, for each mount model: {"<model>": {"ALTAZ": [alt, az]}}.
 
 import logging
 import math
-from typing import Optional
+from typing import Iterable, Optional
 
 from PiFinder.mount_client.pointing_model import Frame, wrap180
 from PiFinder.mount_client.rate_signs import AxisSign, RateSignStore
@@ -45,22 +45,34 @@ def axis_offset(
 
 
 def axis_directions(
-    frame: Frame, start: tuple[float, float], end: tuple[float, float]
-) -> tuple[int, int]:
-    """The directions (altitude, azimuth), each -1, 0 or 1, that move the
-    telescope closest to the direction from start to end. Both axes turn at
-    the same rate, and an azimuth turn moves the telescope less at a high
-    altitude. (0, 0) when start and end are the same."""
+    frame: Frame,
+    start: tuple[float, float],
+    end: tuple[float, float],
+    parts: Iterable[float] = (),
+) -> tuple[float, float]:
+    """The speeds (altitude, azimuth) that move the telescope closest to the
+    direction from start to end, as parts of the slew rate: -1, 0 or 1. An
+    azimuth turn moves the telescope less at a high altitude. (0, 0) when
+    start and end are the same.
+
+    ``parts``: the lower speeds (between 0 and 1) that one of the two axes can
+    have while the other one turns at the slew rate."""
     alt, az = axis_offset(frame, start, end)
     if not math.hypot(alt, az):
         return 0, 0
     cos_alt = max(1e-3, math.cos(math.radians(frame.from_radec(*start)[1])))
 
-    def closeness(direction: tuple[int, int]) -> float:
+    directions: list[tuple[float, float]] = list(_DIRECTIONS)
+    for part in parts:
+        for d_alt, d_az in _DIRECTIONS:
+            if d_alt and d_az:
+                directions += [(d_alt * part, d_az), (d_alt, d_az * part)]
+
+    def closeness(direction: tuple[float, float]) -> float:
         d_alt, d_az = direction[0], direction[1] * cos_alt
         return (alt * d_alt + az * d_az) / math.hypot(d_alt, d_az)
 
-    return max(_DIRECTIONS, key=closeness)
+    return max(directions, key=closeness)
 
 
 class MotionSigns:
