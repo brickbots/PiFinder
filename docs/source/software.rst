@@ -73,7 +73,7 @@ Set Up WiFi
 The PiFinder needs internet access for updates and for the catalog images.  Connect it to
 your WiFi network from the web interface:
 
-#. On the PiFinder, select **Start > Connect WiFi**.  The screen shows a QR code.
+#. On the PiFinder, select **Start > Connect**.  The screen shows a QR code.
 #. Point the camera of your phone or tablet at the code, and join the network.  For a computer,
    press **SQUARE** to see the name and the password.
 #. In a web browser, open ``http://pifinder.local``.  If the page does not open, use

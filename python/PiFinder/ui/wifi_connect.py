@@ -1,8 +1,8 @@
 #!/usr/bin/python
 # -*- coding:utf-8 -*-
 """
-The Connect WiFi screen: gets a phone, tablet or computer onto the WiFi of
-the PiFinder. In AP mode it shows a QR code that a phone camera can join
+The first screen of Start > Connect: gets a phone, tablet or computer onto the
+WiFi of the PiFinder. In AP mode it shows a QR code that a phone camera can join
 with, or the name and the password as text. In Client mode it shows the
 network that the PiFinder uses. RIGHT opens the next step, Web Login.
 """
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from PiFinder import utils
 from PiFinder.ui.marking_menus import MarkingMenu, MarkingMenuOption
 from PiFinder.ui.value_screen import UIValueScreen
+from PiFinder.ui.web_login import UIWebLogin
 
 if TYPE_CHECKING:
 
@@ -67,7 +68,7 @@ class UIWiFiConnect(UIValueScreen):
         self._read_time = 0.0
 
     def key_right(self):
-        self.jump_to_label("web_login")
+        self.add_to_stack({"name": _("Web Login"), "class": UIWebLogin})
 
     def _read_network(self) -> None:
         """Reads the WiFi state again after REFRESH_SECONDS."""
@@ -90,7 +91,8 @@ class UIWiFiConnect(UIValueScreen):
                 [
                     (_("WiFi Mode"), _("Client")),
                     (_("Connected to"), self.connected_to or _("No network")),
-                ]
+                ],
+                next_text=_("Web Login") if self.connected_to else "",
             )
         elif self.ap_passphrase == "":
             self.draw_gate_message(_("Password\nnot available"))
@@ -110,6 +112,7 @@ class UIWiFiConnect(UIValueScreen):
                 [
                     (_("Network"), self.ap_name),
                     (_("Password"), self.ap_passphrase or _("None")),
-                ]
+                ],
+                next_text=_("Web Login"),
             )
         return self.screen_update()

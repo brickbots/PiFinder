@@ -1,4 +1,4 @@
-"""The Connect WiFi screen: the QR text, and the drawing on each display."""
+"""The first Connect screen: the QR text, and the drawing on each display."""
 
 from types import SimpleNamespace
 
@@ -15,6 +15,7 @@ from PiFinder.displays import (
 )
 from PiFinder.ui.menu_manager import find_menu_by_label
 from PiFinder.ui.value_screen import break_text, qr_image
+from PiFinder.ui.web_login import UIWebLogin
 from PiFinder.ui.wifi_connect import UIWiFiConnect, wifi_qr_text
 
 pytestmark = pytest.mark.unit
@@ -90,10 +91,10 @@ def test_text_stays_on_the_screen(display_cls, passphrase, monkeypatch):
     boxes, drawn = [], []
     draw_text = screen.draw.text
 
-    def record(xy, text, font=None, fill=None):
-        boxes.append(screen.draw.textbbox(xy, text, font=font))
+    def record(xy, text, font=None, fill=None, anchor=None):
+        boxes.append(screen.draw.textbbox(xy, text, font=font, anchor=anchor))
         drawn.append(text)
-        draw_text(xy, text, font=font, fill=fill)
+        draw_text(xy, text, font=font, fill=fill, anchor=anchor)
 
     monkeypatch.setattr(screen.draw, "text", record)
     screen.update()
@@ -125,8 +126,38 @@ def test_the_quick_menu_target_exists():
 
 def test_right_opens_web_login():
     screen = make_screen(DisplayHeadless)
-    jumps = []
-    screen.jump_to_label = jumps.append
+    opened = []
+    screen.add_to_stack = opened.append
     screen.key_right()
-    assert jumps == ["web_login"]
-    assert find_menu_by_label("web_login") is not None
+    assert [item["class"] for item in opened] == [UIWebLogin]
+
+
+@pytest.mark.parametrize("display_cls", DISPLAYS)
+@pytest.mark.parametrize(
+    "state, hint",
+    [
+        ({"mode": "Client"}, True),
+        ({"mode": "Client", "label": "W" * 32}, True),
+        ({"mode": "Client", "label": ""}, False),
+        ({"mode": "AP"}, True),
+    ],
+)
+def test_the_text_names_the_screen_that_right_opens(
+    display_cls, state, hint, monkeypatch
+):
+    screen = make_screen(display_cls, **state)
+    screen.display_mode = "text"
+    boxes = {}
+    draw_text = screen.draw.text
+
+    def record(xy, text, font=None, fill=None, anchor=None):
+        boxes[text] = screen.draw.textbbox(xy, text, font=font, anchor=anchor)
+        draw_text(xy, text, font=font, fill=fill, anchor=anchor)
+
+    monkeypatch.setattr(screen.draw, "text", record)
+    screen.update()
+    box = next((boxes.pop(t) for t in list(boxes) if t.startswith("Web Login")), None)
+    assert (box is not None) is hint
+    if box:
+        assert box[0] >= 0 and box[3] <= screen.display_class.resY
+        assert max(other[3] for other in boxes.values()) <= box[1]

@@ -1672,11 +1672,11 @@ msgstr "GPS状态"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:76
-msgid "Connect WiFi"
-msgstr "连接WiFi"
+msgid "Connect"
+msgstr "连接"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:370 PiFinder/ui/menu_structure.py:80
+#: PiFinder/ui/help/content.py:370
 #: PiFinder/ui/wifi_connect.py:102
 msgid "Web Login"
 msgstr "网页登录"
@@ -4044,8 +4044,8 @@ msgstr "{left} 随时退出向导。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:367
-msgid "CONNECT WIFI"
-msgstr "连接WIFI"
+msgid "CONNECT"
+msgstr "连接"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:369 PiFinder/ui/help/content.py:397
@@ -4777,8 +4777,8 @@ msgstr "你可以通过工具菜单选项更改此项"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/login.html:28
-msgid "The PiFinder shows the password: Start > Web Login"
-msgstr "PiFinder会显示密码：开始 > 网页登录"
+msgid "The PiFinder shows the password: Start > Connect, then RIGHT and SQUARE"
+msgstr "PiFinder会显示密码：开始 > 连接，然后按右键和方块键"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/logs.html:44
@@ -4930,9 +4930,9 @@ msgstr "接入点没有密码。请输入密码以保护它。"
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:41
 msgid ""
-"Leave this empty to keep the password. Start > Connect WiFi on the "
+"Leave this empty to keep the password. Start > Connect on the "
 "PiFinder shows it."
-msgstr "留空则保留当前密码。PiFinder上的“开始 > 连接WiFi”会显示密码。"
+msgstr "留空则保留当前密码。PiFinder上的“开始 > 连接”会显示密码。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:51

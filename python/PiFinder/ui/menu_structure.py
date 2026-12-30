@@ -23,7 +23,6 @@ from PiFinder.ui.locationentry import UILocationEntry
 from PiFinder.ui.radec_entry import UIRADecEntry
 from PiFinder.ui.telemetry_list import UITelemetryList
 from PiFinder.ui.diagnostics import UIDiagnostics
-from PiFinder.ui.web_login import UIWebLogin
 from PiFinder.ui.wifi_connect import UIWiFiConnect
 import PiFinder.ui.callbacks as callbacks
 
@@ -73,13 +72,10 @@ pifinder_menu = {
                     "class": UIGPSStatus,
                 },
                 {
-                    "name": _("Connect WiFi"),
+                    # TRANSLATORS: Menu entry that connects a phone to the
+                    # PiFinder: first the WiFi, then the web interface
+                    "name": _("Connect"),
                     "class": UIWiFiConnect,
-                },
-                {
-                    "name": _("Web Login"),
-                    "class": UIWebLogin,
-                    "label": "web_login",
                 },
             ],
         },

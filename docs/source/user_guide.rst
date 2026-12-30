@@ -1528,7 +1528,7 @@ Connectivity
 ==============
 
 The PiFinder hosts its own WiFi network, so your phone or tablet can join it anywhere.
-**Start > Connect WiFi** shows a QR code to join it.  It can also join your home network instead.  Switch between
+**Start > Connect** shows a QR code to join it.  It can also join your home network instead.  Switch between
 the two modes from the :ref:`user_guide:settings menu`, and check the current mode and
 address on the :ref:`user_guide:status screen`.  From a connected device the PiFinder
 answers at ``http://pifinder.local``.  The :doc:`connectivity` page covers the web

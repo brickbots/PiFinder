@@ -133,8 +133,11 @@ _COVERAGE_SKIP: dict[str, str] = {
         "and needs live update-channel state to construct."
     ),
     "UIValueScreen": (
-        "Base class without an update(). Its subclasses UIWiFiConnect and "
-        "UIWebLogin are in the menu tree."
+        "Base class without an update(). Its subclass UIWiFiConnect is "
+        "in the menu tree."
+    ),
+    "UIWebLogin": (
+        "Opened with RIGHT on UIWiFiConnect; not a menu entry. See test_web_login.py."
     ),
 }
 

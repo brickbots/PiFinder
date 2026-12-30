@@ -117,25 +117,12 @@ class UIValueScreen(UIModule):
         if with_legend:
             self._draw_legend(self._qr.width + 6, top, side - 8, height, legend)
         elif next_arrow:
-            margin = side - side // 2
-            half = min(margin // 2 - 1, 5)
-            if half >= 2:
-                self._draw_key(
-                    "right", width - margin // 2 - half // 2, top + height // 2, half
-                )
-
-    def _draw_key(self, key: str, x: int, middle: int, half: int) -> None:
-        """A key icon, ``2 * half`` pixels high, from ``x`` to the right."""
-        fill = self.colors.get(255)
-        if key == "right":
-            self.draw.polygon(
-                [(x, middle - half), (x, middle + half), (x + half, middle)],
-                fill=fill,
-            )
-        elif key == "square":
-            self.draw.rectangle(
-                [x, middle - half + 1, x + 2 * half - 2, middle + half - 1],
-                outline=fill,
+            self.draw.text(
+                (width - (side - side // 2) // 2, top + height // 2),
+                self._RIGHT_ARROW,
+                font=self.fonts.base.font,
+                fill=self.colors.get(255),
+                anchor="mm",
             )
 
     def _draw_legend(
@@ -154,7 +141,8 @@ class UIValueScreen(UIModule):
         y = top + max(0, (height - total) // 2)
         for key, indent, lines in blocks:
             if key:
-                self._draw_key(key, x, y + line_height // 2, line_height // 2 - 2)
+                icon = self._RIGHT_ARROW if key == "right" else self._SQUARE_
+                self.draw.text((x, y), icon, font=font.font, fill=self.colors.get(255))
             for line in lines:
                 self.draw.text(
                     (x + indent, y), line, font=font.font, fill=self.colors.get(192)
@@ -169,16 +157,37 @@ class UIValueScreen(UIModule):
             y += int(font.height) + 1
         return y
 
-    def _draw_pairs(self, pairs: Sequence[Tuple[str, str]]) -> None:
+    def _draw_next(self, text: str) -> int:
+        """
+        Draws the hint for the screen that RIGHT opens, on the bottom line:
+        ``text``, and the arrow at the right edge. Returns the height that
+        this takes.
+        """
+        font = self.fonts.base
+        self.draw.text(
+            (self.display_class.resX, self.display_class.resY - 1),
+            f"{text} {self._RIGHT_ARROW}",
+            font=font.font,
+            fill=self.colors.get(255),
+            anchor="rd",
+        )
+        return int(font.height) + 5
+
+    def _draw_pairs(
+        self, pairs: Sequence[Tuple[str, str]], next_text: str = ""
+    ) -> None:
         """
         Draws (label, value) pairs, with the values in the largest font that
         fits on the screen. A value goes to a smaller font if its last line
-        would have only 1 to 3 characters.
+        would have only 1 to 3 characters. ``next_text`` names the screen
+        that RIGHT opens.
         """
         width = self.display_class.resX - 4
         top = self.display_class.titlebar_height + 2
         label_font = self.fonts.base
         space = self.display_class.resY - top - len(pairs) * (label_font.height + 5)
+        if next_text:
+            space -= self._draw_next(next_text)
         fonts = (self.fonts.large, self.fonts.bold, self.fonts.base)
         for number, font in enumerate(fonts):
             lines = [break_text(value, width // font.width) for _label, value in pairs]

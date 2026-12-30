@@ -364,7 +364,7 @@ def sqm_calibration() -> List[Page]:
 def wifi_connect() -> List[Page]:
     return [
         KeyPage(
-            _("CONNECT WIFI"),
+            _("CONNECT"),
             (
                 Key("square", _("QR / Text")),
                 Key("right", _("Web Login")),

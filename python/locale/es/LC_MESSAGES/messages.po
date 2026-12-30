@@ -1623,11 +1623,11 @@ msgstr "Estado GPS"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:76
-msgid "Connect WiFi"
-msgstr "Conectar WiFi"
+msgid "Connect"
+msgstr "Conectar"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/help/content.py:370 PiFinder/ui/menu_structure.py:80
+#: PiFinder/ui/help/content.py:370
 #: PiFinder/ui/wifi_connect.py:102
 msgid "Web Login"
 msgstr "Acceso web"
@@ -3948,8 +3948,8 @@ msgstr "{left} sale del asistente en cualquier momento."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:367
-msgid "CONNECT WIFI"
-msgstr "CONECTAR WIFI"
+msgid "CONNECT"
+msgstr "CONECTAR"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:369 PiFinder/ui/help/content.py:397
@@ -4714,8 +4714,8 @@ msgstr "Puedes cambiarla con la opción del menú Herramientas"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/login.html:28
-msgid "The PiFinder shows the password: Start > Web Login"
-msgstr "El PiFinder muestra la contraseña: Inicio > Acceso web"
+msgid "The PiFinder shows the password: Start > Connect, then RIGHT and SQUARE"
+msgstr "El PiFinder muestra la contraseña: Inicio > Conectar, luego DERECHA y CUADRADO"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/logs.html:44
@@ -4869,10 +4869,10 @@ msgstr "El punto de acceso no tiene contraseña. Escriba una para protegerlo."
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:41
 msgid ""
-"Leave this empty to keep the password. Start > Connect WiFi on the "
+"Leave this empty to keep the password. Start > Connect on the "
 "PiFinder shows it."
 msgstr ""
-"Deje esto vacío para conservar la contraseña. Inicio > Conectar WiFi en "
+"Deje esto vacío para conservar la contraseña. Inicio > Conectar en "
 "el PiFinder la muestra."
 
 # AI-TRANSLATED (claude): needs human review

@@ -26,12 +26,12 @@ The name and the password of the access point depend on how the PiFinder got its
   is called ``PiFinderAP`` and has no password.  You can
   :ref:`set a password<connectivity:access point password>`.
 
-To connect a phone or a tablet, select **Start > Connect WiFi** on the PiFinder.  The screen
+To connect a phone or a tablet, select **Start > Connect** on the PiFinder.  The screen
 shows a QR code.  Point the camera of your phone at the code, and join the network that the
 phone shows.  Press **SQUARE** to see the name and the password as text.  In Client mode this
 screen shows the network that the PiFinder uses.
 
-Then press **RIGHT** to go to **Start > Web Login**.  Its QR code opens the web interface on
+Then press **RIGHT** to go to **Web Login**.  Its QR code opens the web interface on
 your phone and logs you in.  The code in this QR code is not your password, and it works for
 a few minutes only.  Press **SQUARE** to see the address and the password as text.
 
@@ -94,7 +94,7 @@ The PiFinder's web interface lets you:
 To reach the web interface for the first time, make sure the PiFinder is in Access Point
 mode (see :ref:`user_guide:settings menu`).  New PiFinders start in this mode to make first
 setup easy.  Connect your phone, tablet, or computer to the WiFi network of the PiFinder.
-**Start > Connect WiFi** shows its QR code, name and password.  Then open your browser and visit:
+**Start > Connect** shows its QR code, name and password.  Then open your browser and visit:
 ``http://pifinder.local``
 
 
@@ -116,8 +116,8 @@ sit under a 'hamburger' menu in the upper-left.
 
 The home screen needs no password, but most other functions do.  The web interface password
 is the same as the ``pifinder`` user's password.  If you change one, you change the other.
-A new SD card gets a random password at its first start.  **Start > Web Login** shows a QR
-code that logs your phone in.  Press **SQUARE** to see the address and the password.  You can
+A new SD card gets a random password at its first start.  Select **Start > Connect** and press
+**RIGHT** for **Web Login**: a QR code that logs your phone in.  Press **SQUARE** to see the address and the password.  You can
 change the password from the Tools page of the web interface.  After that, the PiFinder does
 not show it, but the QR code still logs you in.
 
@@ -138,11 +138,11 @@ networks.  To connect the PiFinder to an existing WiFi network with
 Internet access, follow these steps:
 
 1) Make sure the PiFinder is in Access Point mode
-2) Connect your phone, tablet, or computer to the PiFinder's WiFi network.  **Start > Connect WiFi** shows its QR code, name and password.
+2) Connect your phone, tablet, or computer to the PiFinder's WiFi network.  **Start > Connect** shows its QR code, name and password.
 3) Open http://pifinder.local in your web browser
 4) Click the 'Network Setup' link in the top bar.  On a smaller screen, click the three stacked horizontal lines in the upper-left corner and select 'Network Setup'.
     .. image:: images/user_guide/pf_web_net0.png
-5) When prompted, enter the password for your PiFinder.  **Start > Web Login** shows it when you press **SQUARE**.
+5) When prompted, enter the password for your PiFinder.  Select **Start > Connect**, press **RIGHT**, and then press **SQUARE** to see it.
 6) Scroll down to the 'Wifi Networks' section and click the + button to add a network.  If no network is saved yet, the form is already open.
     .. image:: images/user_guide/pf_web_net1.jpg
 7) The form lists the networks that the PiFinder saw in its last scan.  Select your network, and its name goes into the Name field.  Or type the name (SSID).  Then enter the password.  If your network has no password, leave the Password field blank.  The list shows only the networks that the PiFinder can join: open networks and networks with a WPA password.  To correct a password, add the network again.  The new password replaces the old one.
