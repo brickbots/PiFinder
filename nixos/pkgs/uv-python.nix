@@ -11,6 +11,8 @@ let
   # Native/C-extension packages that can't build from PyPI metadata alone.
   # These mirror the patches the old hand-written python-packages.nix carried.
   pyprojectOverrides = final: prev: {
+    tetra3rs = import ./tetra3rs-database.nix { inherit pkgs final prev; };
+
     python-libinput = prev.python-libinput.overrideAttrs (old: {
       nativeBuildInputs =
         (old.nativeBuildInputs or [])

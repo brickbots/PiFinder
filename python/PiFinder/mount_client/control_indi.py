@@ -24,14 +24,15 @@ from dataclasses import dataclass, replace
 from multiprocessing import Queue
 from pathlib import Path
 from typing import (
-    TYPE_CHECKING,
     Any,
     Callable,
     Generator,
+    Iterable,
     Iterator,
     List,
     Optional,
     Set,
+    TYPE_CHECKING,
     Tuple,
 )
 
@@ -134,6 +135,12 @@ MOTION_AXIS_THRESHOLD = 0.38
 # distance, plus twice the rate of the sky for a mount that does not track.
 MOTION_CLEAR_DEG = 0.02
 MOTION_DRIFT_DEG_S = 2 * 15.04 / 3600
+# This driver reads the slew rate at the start of each axis, so the two axes of
+# a held arrow can have different rates. Other drivers can use the last rate for
+# both axes.
+AXIS_RATE_DRIVERS = ("indi_skywatcherAltAzMount",)
+# The lowest rate of the slower axis, as a part of the rate of the other axis.
+AXIS_PART_MIN = 0.1
 # An axis can still turn from an earlier move for this time.
 MOTION_SETTLE_S = 2.0
 # The time (ms) between two position reports of a driver. The driver keeps it
@@ -239,13 +246,20 @@ class AxisMotion:
     north: float
     east: float
     rate: Optional[float]
-    # The directions of the axes: -1, 0 or 1.
-    alt: int
-    az: int
+    # The speeds of the axes, with the direction, as parts of the slew rate:
+    # -1 to 1.
+    alt: float
+    az: float
     # The time.monotonic() from which a position report shows this move only.
     settled: float
     # The position and the time at the start of the measurement.
     start: Optional[tuple[tuple[float, float], float]] = None
+
+
+def _sidereal_multiple(label: str) -> Optional[float]:
+    """The speed of a slew rate label such as "800x", or None."""
+    match = SIDEREAL_LABEL_RE.match(label)
+    return float(match.group(1)) if match else None
 
 
 def _axis_motion_sign(moved_deg: float, clear_deg: float) -> int:
@@ -253,6 +267,11 @@ def _axis_motion_sign(moved_deg: float, clear_deg: float) -> int:
     if abs(moved_deg) < clear_deg:
         return 0
     return 1 if moved_deg > 0 else -1
+
+
+def _direction(speed: float) -> int:
+    """-1, 0 or 1 for the direction of a speed."""
+    return (speed > 0) - (speed < 0)
 
 
 def _motion_sign(moved_deg_s: float, requested_deg_s: float) -> int:
@@ -2519,10 +2538,37 @@ class MountControlIndi(MountControlBase):
         multiple of the sidereal rate."""
         element = self._slew_rate_element(rate)
         label = self.slew_rate_labels.get(element, element) if element else ""
-        match = SIDEREAL_LABEL_RE.match(label)
-        if match is None:
+        speed = _sidereal_multiple(label)
+        if speed is None:
             return super().held_speed(rate)
-        return float(match.group(1)) * SIDEREAL_DEG_PER_S
+        return speed * SIDEREAL_DEG_PER_S
+
+    def _axis_parts(self, element: Optional[str]) -> dict[float, str]:
+        """The slew rates that the slower axis of a held arrow can have: the
+        part of the rate ``element`` and its TELESCOPE_SLEW_RATE element.
+
+        Empty when the driver has one rate for both axes (AXIS_RATE_DRIVERS),
+        and until the directions of both axes are confirmed: a slow axis can
+        move too little to show that it goes the wrong way."""
+        signs = self.motion_signs
+        if (
+            self._text("DRIVER_INFO", "DRIVER_EXEC") not in AXIS_RATE_DRIVERS
+            or not signs.alt.confirmed
+            or not signs.az.confirmed
+        ):
+            return {}
+        speeds = {
+            name: _sidereal_multiple(self.slew_rate_labels.get(name, name))
+            for name in self.available_slew_rates
+        }
+        full = speeds.get(element) if element else None
+        if not full:
+            return {}
+        return {
+            speed / full: name
+            for name, speed in speeds.items()
+            if speed is not None and AXIS_PART_MIN <= speed / full < 1.0
+        }
 
     def held_slew_rate(self) -> str:
         """The label of held_rate_element. Empty when a held arrow makes
@@ -2542,16 +2588,20 @@ class MountControlIndi(MountControlBase):
         """Move with TELESCOPE_MOTION_NS/WE until stop_motion. A diagonal
         moves both axes. The switches move an alt-az mount in altitude and
         azimuth, so the sky direction becomes axis directions there
-        (_altaz_motion). rate (0 to 1) selects from the driver's slew rates,
-        slowest to fastest; None selects the rate of the step
-        (held_rate_element). fastest selects the fastest rate and keeps the
-        rate from before for restore_slew_rate."""
+        (_altaz_motion), and one axis can have a lower rate (_axis_parts).
+        rate (0 to 1) selects from the driver's slew rates, slowest to
+        fastest; None selects the rate of the step (held_rate_element).
+        fastest selects the fastest rate and keeps the rate from before for
+        restore_slew_rate."""
         if self.device is None:
             return False
         self._axis_motion = None
         ns, we = north, east
+        parts: dict[float, str] = {}
         if self.is_altaz():
-            self._axis_motion = self._altaz_motion(north, east, rate)
+            if not fastest:
+                parts = self._axis_parts(self._slew_rate_element(rate))
+            self._axis_motion = self._altaz_motion(north, east, rate, parts)
             if self._axis_motion is None:
                 return False
             ns, we = self._altaz_switches(self._axis_motion)
@@ -2565,16 +2615,30 @@ class MountControlIndi(MountControlBase):
             element: Optional[str] = names[-1]
         else:
             element = self._slew_rate_element(rate)
-        if element is not None:
-            self._set_switch("TELESCOPE_SLEW_RATE", element)
+        axes = [
+            (abs(ns), "TELESCOPE_MOTION_NS", "NORTH" if ns > 0 else "SOUTH"),
+            (abs(we), "TELESCOPE_MOTION_WE", "EAST" if we > 0 else "WEST"),
+        ]
+        # A slower axis starts first, so the driver keeps the rate of the move.
+        axes.sort(key=lambda axis: axis[0] not in parts)
         moved = False
-        if abs(ns) > MOTION_AXIS_THRESHOLD:
-            element = "MOTION_NORTH" if ns > 0 else "MOTION_SOUTH"
-            moved = self._set_switch("TELESCOPE_MOTION_NS", element) or moved
-        if abs(we) > MOTION_AXIS_THRESHOLD:
-            element = "MOTION_EAST" if we > 0 else "MOTION_WEST"
-            moved = self._set_switch("TELESCOPE_MOTION_WE", element) or moved
-        logger.info("Continuous move N %+.2f E %+.2f: %s", north, east, moved)
+        rate_now = None
+        for speed, name, direction in axes:
+            if speed not in parts and speed <= MOTION_AXIS_THRESHOLD:
+                continue
+            axis_element = parts.get(speed, element)
+            if axis_element is not None and axis_element != rate_now:
+                self._set_switch("TELESCOPE_SLEW_RATE", axis_element)
+                rate_now = axis_element
+            moved = self._set_switch(name, f"MOTION_{direction}") or moved
+        logger.info(
+            "Continuous move N %+.2f E %+.2f, axes %+.2f %+.2f: %s",
+            north,
+            east,
+            ns,
+            we,
+            moved,
+        )
         return moved
 
     def restore_slew_rate(self) -> None:
@@ -2597,16 +2661,21 @@ class MountControlIndi(MountControlBase):
         return self.current_ra, self.current_dec
 
     def _altaz_motion(
-        self, north: float, east: float, rate: Optional[float]
+        self,
+        north: float,
+        east: float,
+        rate: Optional[float],
+        parts: Iterable[float] = (),
     ) -> Optional[AxisMotion]:
-        """The axis directions of a move in the sky direction (north, east)
-        from the mount position, or None when they are not known."""
+        """The axis speeds of a move in the sky direction (north, east) from
+        the mount position, or None when they are not known. ``parts``: see
+        axis_directions."""
         frame = self._mount_frame()
         position = self._mount_position()
         target = self.step_target(north, east, MOTION_CLEAR_DEG)
         if frame is None or position is None or target is None:
             return None
-        alt, az = axis_directions(frame, position, target)
+        alt, az = axis_directions(frame, position, target, parts)
         if not alt and not az:
             return None
         now = time.monotonic()
@@ -2615,7 +2684,7 @@ class MountControlIndi(MountControlBase):
         return AxisMotion(north, east, rate, alt, az, settled, start)
 
     def _altaz_switches(self, motion: AxisMotion) -> tuple[float, float]:
-        """The directions of the north and east switches for the move."""
+        """The speeds of the north and east switches for the move."""
         return (
             motion.alt * self.motion_signs.alt.sign,
             motion.az * self.motion_signs.az.sign,
@@ -2644,8 +2713,8 @@ class MountControlIndi(MountControlBase):
             return
         clear = MOTION_CLEAR_DEG + MOTION_DRIFT_DEG_S * max(0.0, reported - last_time)
         alt, az = axis_offset(frame, last_position, position)
-        alt_motion = _axis_motion_sign(alt * motion.alt, clear)
-        az_motion = _axis_motion_sign(az * motion.az, clear)
+        alt_motion = _axis_motion_sign(alt * _direction(motion.alt), clear)
+        az_motion = _axis_motion_sign(az * _direction(motion.az), clear)
         if not alt_motion and not az_motion:
             return
         motion.start = (position, reported)

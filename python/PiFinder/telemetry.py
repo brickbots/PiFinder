@@ -69,12 +69,16 @@ _STATIONARY_DECIMATION = 10
 # "images" ships OFF by default: one 512x512 PNG is written per solve, so at a
 # typical ~1 solve/s it costs ~300 MB/hour against a few MB/hour for every
 # other section combined. Turn it on deliberately, for short diagnostic runs.
-SECTION_NAMES = ("imu", "imu_raw", "sqm", "solve", "target", "images")
+#
+# "images_full" ships OFF by default too: it saves the frame of the full sensor
+# in place of the 512x512 one, when the solve used it. One PNG is about 1 MB, so
+# at 1 solve/s it costs ~3.6 GB/hour. It does not need "images".
+SECTION_NAMES = ("imu", "imu_raw", "sqm", "solve", "target", "images", "images_full")
 SECTION_CONFIG_OPTION = "telemetry_sections"
 
 # Session size cap (MB, 0 = unlimited). Frames are written by the camera
 # process, so the recorder measures the session directory rather than counting
-# its own writes. On reaching the cap the Images section is suspended — that is
+# its own writes. On reaching the cap no more frames are saved — they are
 # the only unbounded consumer; the event log keeps running at a few MB/hour so
 # a capped session stays useful instead of going dark.
 MAX_SESSION_MB_OPTION = "telemetry_max_session_mb"
@@ -247,6 +251,9 @@ class TelemetryRecorder:
         self._header_cfg = {
             "screen_direction": cfg.get_option("screen_direction"),
             "mount_type": cfg.get_option("mount_type"),
+            # The setting only. Each solve record says which frame it used.
+            "solver_full_frame": cfg.get_option("solver_full_frame"),
+            "solver_choice": cfg.get_option("solver_choice"),
             "imu_raw_units": {"accel_m_s2": ACCEL_UNIT, "gyro_deg_s": GYRO_UNIT},
             # The solves are J2000. The mount records are not.
             "mount_epoch": "JNow",
@@ -503,6 +510,7 @@ class TelemetryRecorder:
             return None
         t = unix_time_not_for_timers()
         success = isinstance(solve_result, SuccessfulSolve)
+        diagnostics = solve_result.diagnostics
         record = {
             "t": _rf(t),
             "e": "solve",
@@ -515,10 +523,18 @@ class TelemetryRecorder:
             "cam_dec": _rf(solve_result.camera.Dec) if success else None,
             "cam_roll": _rf(solve_result.camera.Roll) if success else None,
             "iq": _serialize_quat(solve_result.imu_anchor) if success else None,
-            "matches": solve_result.diagnostics.Matches,
-            "rmse": _rf(solve_result.diagnostics.RMSE)
-            if solve_result.diagnostics.RMSE is not None
-            else None,
+            "matches": diagnostics.Matches,
+            "rmse": _rfn(diagnostics.RMSE),
+            # A full frame has more stars than the display frame, so the star
+            # counts and times of the two frames cannot be compared.
+            "full": diagnostics.FullFrame,
+            "stars": diagnostics.Centroids,
+            "solver": diagnostics.Solver,
+            "sigma": diagnostics.Sigma,
+            "hinted": diagnostics.Hinted,
+            "fov": _rfn(diagnostics.FOV),
+            "ms_extract": _rfn(diagnostics.T_extract),
+            "ms_solve": _rfn(diagnostics.T_solve),
             "lsa": optional_unix_time(solve_result.last_solve_attempt),
             "lss": optional_unix_time(solve_result.last_solve_success),
             "src": "CAM" if success else "CAM_FAILED",
@@ -1068,11 +1084,11 @@ class TelemetryManager:
         self._recorder.record_radio(sample, sqm=sqm_value, floor=floor)
 
     def record_solve(self, solve_result, predicted=None):
-        """Record a solve event and save the frame if both sections are on.
+        """Record a solve event and save the frame if its section is on.
 
         ``record_solve`` returns a timestamp only when the Solves section is
         enabled, so image saving is naturally gated on solves as well as the
-        Images section.
+        Images and Full Frame sections. Each solve has one image at most.
         """
         if self.replaying:
             return
@@ -1082,14 +1098,16 @@ class TelemetryManager:
                 self._cap_announced = True
                 self._console_queue.put("Telemetry: Size cap, frames off")
             return
+        full = self._recorder.sections.get("images_full")
         if (
             t is not None
-            and self._recorder.sections.get("images")
+            and (full or self._recorder.sections.get("images"))
             and self._camera_command_queue is not None
         ):
             path = self._recorder.image_path(t)
             if path:
-                self._camera_command_queue.put(f"save_image:{path}")
+                command = "save_full_image" if full else "save_image"
+                self._camera_command_queue.put(f"{command}:{path}")
 
     def record_imu(self, imu):
         if self.replaying:

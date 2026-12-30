@@ -2070,6 +2070,19 @@ msgstr "Geladen: {name}"
 #, python-brace-format
 msgid "Deleted: {name}"
 msgstr "Gelöscht: {name}"
+#: PiFinder/ui/menu_structure.py:1031
+msgid "Full Frame"
+msgstr "Vollbild"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1081
+msgid "Solver"
+msgstr "Solver"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:1028
+msgid "Screen Off"
+msgstr "Display aus"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/location_list.py:149
@@ -2822,11 +2835,6 @@ msgid "Show FPS"
 msgstr "FPS zeigen"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:1261
-msgid "Screen Off"
-msgstr "Display aus"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:1274 PiFinder/ui/telemetry_list.py:28
 msgid "Telemetry"
 msgstr "Telemetrie"
@@ -2926,6 +2934,26 @@ msgstr "W"
 #: PiFinder/ui/mount_page.py:118 PiFinder/ui/mount_page.py:287
 msgid "E"
 msgstr "O"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NE"
+msgstr "NO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SE"
+msgstr "SO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "SW"
+msgstr "SW"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/types/mount.py
+msgid "NW"
+msgstr "NW"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/mount_page.py:120 views/mount.html:12

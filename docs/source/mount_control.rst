@@ -239,7 +239,7 @@ Directions
    telescope's image settings (flip and flop), the same way it turns the object
    images.  Before the first plate solve, and with the **Arrows** setting at
    **Compass**, the keys use north up and east left.  The mount page shows which
-   compass direction each key moves to now, for example **↑ S**.
+   compass direction each key moves to now, for example **↑ S** or **↑ NE**.
 
 The mount page
    A goto (**5**), Next (**1**) and a park (**7**) open the mount page.  You can also
@@ -368,7 +368,10 @@ without slew rates moves at its own speed.
 
 An alt-az mount (for example the AZ-GTi in alt-az mode) moves up, down, left, right or
 diagonally.  The PiFinder selects the movement that is closest to the direction of the
-arrow, so the object can move a little to the side.  At the first long press, the mount
+arrow, so the object can move a little to the side.  With the SkyWatcher alt-az driver
+(AZ-GTi), one axis can turn slower than the other, and the movement is closer to the
+arrow.  This starts when the PiFinder knows the direction of both axes.  At the first
+long press, the mount
 can go the wrong way for a moment.  The PiFinder then turns the movement around and
 remembers the direction for this mount.  Without a location and a time, a held arrow
 moves an alt-az mount one step.

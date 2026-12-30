@@ -64,7 +64,7 @@ The mount page of Object Details without a connected mount (`mount_page.draw_con
 `KeyboardInterface.LONG_NUMBER_KEYS` lists the number keys with a long press (1 Prev, 7 tracking) and their codes. The keypad sends `HOLD_<n>` at the long press and `HOLD_END` at the release; the other key backends send `LNG_<n>`. The main loop calls `key_long_number(n, held)`. A long press never also sends the short press.
 
 **Held-arrow slew rate**:
-The `TELESCOPE_SLEW_RATE` element that a held arrow uses. It follows the step (`step_rate`): 1' or less selects the slowest element of `available_slew_rates`, 5° or more the fastest, on a log scale. The status names it (`slew_rate`).
+The `TELESCOPE_SLEW_RATE` element that a held arrow uses. It follows the step (`step_rate`): 1' or less selects the slowest element of `available_slew_rates`, 5° or more the fastest, on a log scale. The status names it (`slew_rate`). On an alt-az mount with a driver in `AXIS_RATE_DRIVERS`, the slower axis can have a lower element (`_axis_parts`), which moves the telescope closer to the arrow.
 
 **Motion sign**:
 The direction of a motion switch of an alt-az mount: +1 when the north switch raises the altitude, or when the east switch raises the azimuth, else -1. The drivers differ, so PiFinder learns the signs from held moves (`MotionSigns`) and stores them for each mount model.
