@@ -1,6 +1,6 @@
 # PiFinder measures the mount type from the plate solves
 
-Status: accepted
+Status: superseded by [ADR 0069](0069-the-user-tells-the-mount-setup.md)
 
 The point model (ADR 0060) needs the type of the mount: its errors fit a small set of terms only in the frame of its own axes. The driver reports the type. Some drivers report a wrong one, or none. A tester had an OnStep mount in alt-az mode that the driver reported as equatorial. The point model started again 12 times in one night. A list of drivers and names does not cover each mount.
 

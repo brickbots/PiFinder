@@ -178,8 +178,6 @@ MATH_BUILT_IN = "INBUILT_MATH_PLUGIN"
 MATH_NEAREST = "Nearest Math Plugin"
 # Time for the driver to do one of these commands, and for its next position.
 POINTSET_WAIT_S = 3.0
-# TELESCOPE_MOUNT_TYPE elements of an equatorial mount.
-EQUATORIAL_TYPES = ("EQ_FORK", "EQ_GEM")
 # Time for the driver to define CONNECTION_MODE after DRIVER_INFO.
 CONNECTION_MODE_WAIT_S = 3.0
 # Time for the driver to define DEVICE_PORT and DEVICE_BAUD_RATE. A new
@@ -688,7 +686,7 @@ class MountControlIndi(MountControlBase):
         self._stale_busy = False
         self._auto_reconnect = False
         self._last_error = ""
-        if not new.enabled or new.model != old.model:
+        if not new.enabled or (new.model, new.setup) != (old.model, old.setup):
             indi_drivers.stop_driver()
             self.rate_signs.reset()
             self._normal_period_ms = DEFAULT_PERIOD_MS
@@ -1138,6 +1136,19 @@ class MountControlIndi(MountControlBase):
             logger.error("Unknown mount model %r", self.model_label)
             self.warn(_("Select a mount"))
             return False
+        if self.settings.setup not in indi_drivers.SETUPS:
+            logger.error("The setup of the mount is not set")
+            # TRANSLATORS: two lines, at most 18 characters each (128 px).
+            # "Mount setup" is the menu item with this setting.
+            self._last_error = _("Select\nMount setup")
+            self.init_final = True
+            return False
+        model = indi_drivers.model_for_setup(model, self.settings.setup)
+        if model is None:
+            logger.error("No driver for the setup %s", self.settings.setup)
+            self._last_error = _("No driver for\nthis setup")
+            self.init_final = True
+            return False
         if not indi_drivers.start_driver(model):
             self.warn(_("No INDI server"))
             return False
@@ -1172,9 +1183,9 @@ class MountControlIndi(MountControlBase):
             return False
         self.device = found[0]
         self._connection_lost = False
-        logger.info("Telescope device: %s", self.device)
-        self.rate_signs.load(self.settings.model)
-        self.motion_signs.load(self.settings.model)
+        logger.info("Telescope device: %s, %s", self.device, self.settings.setup)
+        self.rate_signs.load(self.model_key())
+        self.motion_signs.load(self.model_key())
 
         connects = not self._switch_on("CONNECTION", "CONNECT")
         if connects and not self._connect_driver():
@@ -1197,10 +1208,8 @@ class MountControlIndi(MountControlBase):
         if self._wait_property("GEOGRAPHIC_COORD", LOCATION_PROPERTY_WAIT_S) is None:
             logger.warning("Mount has no GEOGRAPHIC_COORD")
         self._wait_property("TIME_UTC", TIME_PROPERTY_WAIT_S)
-        # The first solve after the connection goes into the point model. With
-        # the wrong mount type it would replace the stored model. The driver
-        # defines the default type, and reads the type of the mount before the
-        # first position.
+        # The driver reads the details of the mount, such as a fork or a German
+        # mount, before the first position.
         if connects and not self._wait(
             lambda: self._updates(POSITION) > 0, FIRST_POSITION_WAIT_S
         ):
@@ -1464,7 +1473,9 @@ class MountControlIndi(MountControlBase):
         return ""
 
     def model_key(self) -> str:
-        return self.settings.model
+        """The mount and its setup. The errors and the directions of the axes
+        differ for each setup."""
+        return f"{self.settings.model} {self.settings.setup}"
 
     def _build_model(self) -> Generator[None, None, None]:
         if self.settings.pointing_model != MODEL_MOUNT:
@@ -1951,8 +1962,8 @@ class MountControlIndi(MountControlBase):
     def is_slewing(self) -> bool:
         return self._slewing and time.monotonic() - self._slew_start < SLEW_TIMEOUT_S
 
-    def driver_altaz(self) -> bool:
-        return self._switch_on("TELESCOPE_MOUNT_TYPE", "ALTAZ")
+    def is_altaz(self) -> bool:
+        return self.settings.setup == indi_drivers.ALTAZ
 
     def pier_side(self) -> str:
         """The element that is on in TELESCOPE_PIER_SIDE, or empty for a
@@ -2516,15 +2527,9 @@ class MountControlIndi(MountControlBase):
         return "serial", port, baud
 
     def _mount_type(self) -> str:
-        """The mount type for the status page: "altaz" (is_altaz),
-        "equatorial" when the solves show it or the driver reports it,
-        else ""."""
-        if self.is_altaz():
-            return "altaz"
-        if self.measured_kind():
-            return "equatorial"
-        element, _label = self._switch_label("TELESCOPE_MOUNT_TYPE")
-        return "equatorial" if element in EQUATORIAL_TYPES else ""
+        """The mount type for the status page: the setup, "altaz" or
+        "equatorial"."""
+        return self.settings.setup
 
     def mount_info(self) -> MountInfo:
         """The base details and the values of the driver, all from the
@@ -2779,7 +2784,7 @@ class MountControlIndi(MountControlBase):
         self._restart_held_arrow(motion.rate)
 
     def mount_type(self) -> str:
-        """ALTAZ for an alt-az mount (is_altaz), EQ_FORK when
+        """ALTAZ for the alt-az setup. For the equatorial setup, EQ_FORK when
         the driver reports a fork, else EQ_GEM, the INDI default. Empty
         without a driver device."""
         if self.device is None:

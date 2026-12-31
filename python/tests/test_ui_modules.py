@@ -902,6 +902,16 @@ def test_object_details_mount_keys(
     module.key_right()
     assert mount_queue.get_nowait() == {"type": "init"}
     assert module.object_display_mode == object_details.DM_MOUNT
+    # Without the setup of the mount, Connect opens the question.
+    options = module.config_object._config_dict
+    monkeypatch.setitem(options, "mount_control", True)
+    monkeypatch.setitem(options, "mount_control_model", "SAL-33")
+    monkeypatch.setitem(options, "mount_control_setup", "")
+    module.key_right()
+    module.jump_to_label.assert_called_once_with("mount_setup")
+    assert mount_queue.empty()
+    module.jump_to_label.reset_mock()
+    monkeypatch.setitem(options, "mount_control_setup", "altaz")
     # UP and DOWN move the selection and stop at the ends, as in a text
     # menu. They do not move the mount or step through the objects.
     shown = module.object

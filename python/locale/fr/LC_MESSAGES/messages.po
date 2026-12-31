@@ -1245,16 +1245,6 @@ msgid "Type"
 msgstr "Type"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "Résolutions"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "Type selon"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "Altazimutale"
@@ -2714,6 +2704,93 @@ msgstr "Mode client"
 #: PiFinder/ui/menu_structure.py:935
 msgid "AP Mode"
 msgstr "Mode AP"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. A correction of the goto ended farther from the target, at this
+#. distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Correction made\n"
+"it {angle} worse\n"
+"Mount setup OK?"
+msgstr ""
+"Correction pire\n"
+"{angle}\n"
+"Installation ?"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. {angle} is for example 24°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Goto ended {angle}\n"
+"off target\n"
+"Mount setup OK?"
+msgstr ""
+"Goto fini à\n"
+"{angle}\n"
+"Installation ?"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The correction made it {angle} worse."
+msgstr "La correction a aggravé l'écart : {angle}."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The goto ended {angle} from the target."
+msgstr "Le goto a fini à {angle} de la cible."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "PiFinder stopped its corrections. Mount setup is {setup}. Is that correct? If yes, check the clutches and start the goto again."
+msgstr "PiFinder a arrêté ses corrections. L'installation est {setup}. Est-ce correct ? Si oui, vérifiez les freins et relancez le goto."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Mount setup OK?"
+msgstr "Installation ?"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"Choisir\n"
+"Installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"Pas de pilote pour\n"
+"cette installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "Choisissez l'installation de la monture : Alt/Az ou Équatorial"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "Installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "La monture ne se connecte pas. Choisissez l'installation ci-dessous : Alt/Az ou Équatorial."
 
 #: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
 #: views/equipment.html:73

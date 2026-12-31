@@ -14,6 +14,13 @@ _Avoid_: mount thread, mount service (the service is `indiserver`).
 One `<device>` of the "Telescopes" group in the INDI driver XML files: a unique **label** (what the config stores, for example "SAL-33"), a manufacturer, the **driver** binary and the device name. Several models can share one driver; the SAL-33 uses `indi_lx200_OnStep`.
 _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binary only).
 
+**Mount setup**:
+How the user set up the mount: `altaz` or `equatorial` (`mount_control_setup`). The user must answer after each selection of a mount. It has no default, and the mount process does not connect without it. It is the only source for `is_altaz`, and it selects the driver of a SkyWatcher mount (`indi_drivers.model_for_setup`). See [ADR 0069](../../adr/0069-the-user-tells-the-mount-setup.md).
+_Avoid_: mount type (the display setting `mount_type`), mount mode, mount kind.
+
+**Goto guard**:
+`goto_guard.GotoGuard`. It stops a refine or a build when the mount goes to a wrong place: more than 10° from the target, or more than 1° farther away after a refine round. The first slew after a connect is free.
+
 **Driver FIFO**:
 `/run/indi/fifo`. PiFinder writes `start <driver> -n "<device>"` and `stop ...` lines to it, and `indiserver` starts or stops the driver. PiFinder records the running driver in `/run/indi/running-driver`.
 

@@ -143,3 +143,19 @@ def test_the_status_table_shows_the_report(mount_client):
     # The values that the driver does not have give no row.
     for label in ("Version", "Firmware", "Link", "Baud", "Mode", "Alt", "Faults"):
         assert f"<td>{label}</td>" not in report and f"<b>{label}</b>" not in report
+
+
+def test_the_page_asks_for_a_missing_setup(mount_client):
+    _server, client = mount_client
+    cfg = config.Config()
+    cfg.set_option("mount_control", True)
+    cfg.set_option("mount_control_model", "LX200 OnStep")
+    html = client.get("/mount").get_data(as_text=True)
+    assert 'id="mount_setup_missing"' in html
+    # No answer is selected.
+    assert re.search(r'id="setup_altaz" *(checked)?/>', html).group(1) is None
+    assert re.search(r'id="setup_equatorial" *(checked)?/>', html).group(1) is None
+    config.Config().set_option("mount_control_setup", "altaz")
+    html = client.get("/mount").get_data(as_text=True)
+    assert 'id="mount_setup_missing"' not in html
+    assert re.search(r'id="setup_altaz" *(checked)?/>', html).group(1) == "checked"
