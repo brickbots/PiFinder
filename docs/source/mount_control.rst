@@ -465,8 +465,9 @@ because the object is no longer in the center.
 Keep centred
    With **Keep centred** On (Mount Control settings, or the **Mount** page of the web
    interface), the PiFinder keeps watching the object after **On target**.  When two
-   plate solves in a row show the object more than a quarter of the eyepiece field of
-   view from the center (0.1° without an eyepiece), the PiFinder shows **Re-centring**.
+   plate solves in a row show the object at the same place, more than a quarter of the
+   eyepiece field of view from the center (0.1° without an eyepiece), the PiFinder shows
+   **Re-centring**.
    It then syncs the mount and moves it back to the object in one refine round.  It
    does this at most once a minute, and not while the mount moves or is parked.  When
    the object is below the altitude limit, the PiFinder shows **Target too low** and
@@ -582,15 +583,11 @@ Point model
    happens when a clutch slipped.  The model does not learn when you push the
    telescope by hand.
 
-   When the model finds that the mount moved without a command, the screen shows
-   **Mount moved** with the angle on the sky, and **Check the clutches**.  A
-   clutch that slipped, a tripod that moved, a restart of the mount and a sync from
-   another app all give this message.  The PiFinder cannot tell which one it was.
-   After a goto the message comes at once.  After moves with the arrow keys, it comes
-   at the second place.  The model corrects itself, but tighten the clutches when
-   the message comes again.  There is no message below 0.5°, before the model has
-   four points, or at the first plate solve after a connect or after 12 hours.
-   The **Mount** status page shows the angle and the time of the last one.
+   When the mount moved without a command, the model corrects itself in the next
+   gotos.  The **Mount** status page then shows **Mount moved** with the angle on the
+   sky and the time.  A clutch that slipped, a tripod that moved, a restart of the
+   mount and a sync from another app all look the same.  If it occurs again, tighten
+   the clutches.  The page does not show a move below 0.5°.
 
    To build the model:
 
