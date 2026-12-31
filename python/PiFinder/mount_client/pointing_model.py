@@ -71,13 +71,6 @@ _POLE_GAP_DEG = 10.0
 _MERIDIAN_GAP_DEG = 5.0
 
 
-# The kinds of mounts. The side of the last one changes at the meridian, and the
-# driver does not report it.
-ALTAZ = "altaz"
-EQUATORIAL = "equatorial"
-EQUATORIAL_FLIPS = "equatorial_flips"
-
-
 def wrap180(angle: float) -> float:
     return (angle + 180.0) % 360.0 - 180.0
 

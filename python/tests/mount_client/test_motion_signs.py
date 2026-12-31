@@ -186,7 +186,7 @@ class Rig:
             Queue(),
             shared_state,
             None,
-            MountSettings(True, MODEL, "wifi"),
+            MountSettings(True, MODEL, "wifi", setup="altaz"),
             motion_sign_store=store,
         )
         self.client = SwitchClient(alt_sign, az_sign)

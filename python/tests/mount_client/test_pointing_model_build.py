@@ -20,7 +20,6 @@ from PiFinder.types.mount import (
     BUILD_RUNNING,
     BUILD_STOPPED,
     ModelBuild,
-    format_distance,
 )
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import learning_model as lm
@@ -89,7 +88,7 @@ class FakeMount(MountControlBase):
         self.current_ra, self.current_dec = ra, dec
         return True
 
-    def driver_altaz(self):
+    def is_altaz(self):
         return self.type == "ALTAZ"
 
     def mount_type(self):
@@ -233,6 +232,19 @@ def test_a_mount_that_refuses_the_sync_keeps_its_model():
         assert _goto_and_solve(mount, *place) < 0.05
     assert len(mount.zero_syncs) == 1
     assert _zeros(mount._known_model()) == pytest.approx(35.0, abs=0.2)
+
+
+def test_a_build_does_not_forget_the_sync():
+    """A build after the sync leaves the zero points a little off. A touch of
+    the eyepiece then adds to that, and it must not give another sync."""
+    mount = FakeMount()
+    _goto_and_solve(mount, 60.0, 30.0)
+    assert len(mount.zero_syncs) == 1
+    _build(mount)
+    mount.truth = mount.truth.shifted((1.5, 1.5))
+    for place in ((150.0, 60.0), (300.0, 45.0), (20.0, 40.0)):
+        _goto_and_solve(mount, *place)
+    assert len(mount.zero_syncs) == 1
 
 
 def test_a_restart_of_the_mount_gives_one_more_sync():
@@ -554,66 +566,6 @@ def test_the_model_learns_from_the_gotos(lat, mount_type):
     assert errors[0] > 0.2
     assert max(errors[4:]) < 0.05
     assert mount.model_state() == "ready"
-
-
-# Azimuth and altitude of the gotos of a longer night.
-MORE_PLACES = [*PLACES, (180, 30), (330, 60), (40, 35), (270, 50), (100, 40)]
-
-
-@pytest.mark.parametrize("reported", ["EQ_FORK", "EQ_GEM", ""])
-def test_the_solves_show_an_altaz_mount(reported):
-    """The driver reports another type, or none."""
-    mount = FakeMount(mount_type=reported)
-    assert not mount.is_altaz()
-    errors = _night(mount, MORE_PLACES)
-    assert mount.measured_kind() == pm.ALTAZ
-    assert mount.is_altaz() and mount._learner.altaz
-    assert max(errors[-3:]) < 0.05
-    # An alt-az mount gets one sync for its zero points.
-    assert len(mount.zero_syncs) == 1
-    # A restart of PiFinder keeps the measured type.
-    stored = lm.ModelLearner.from_dict(mount._learner.to_dict())
-    assert stored.kind == pm.ALTAZ and stored.driver_altaz is False
-    # Without the PiFinder model, the driver tells the type.
-    mount.model_on = False
-    assert not mount.is_altaz()
-
-
-def test_the_solves_show_an_equatorial_mount():
-    truth = pm.PointingModel(False, 4.0, 1.0, 0.8, -0.5, 0.5)
-    mount = FakeMount(truth, "ALTAZ")
-    mount.move_mount_to_target(*_sky(mount, 200.0, 40.0))
-    errors = _night(mount, MORE_PLACES)
-    assert mount.measured_kind() == pm.EQUATORIAL
-    assert not mount.is_altaz()
-    assert max(errors[-3:]) < 0.05
-
-
-def test_a_build_shows_the_mount_type():
-    mount = FakeMount(mount_type="EQ_FORK")
-    _build(mount)
-    assert _messages(mount)[-1] == "Model built"
-    assert mount.measured_kind() == pm.ALTAZ
-    for place in PLACES:
-        assert _first_goto_error(mount, *place) < 0.05
-
-
-def test_a_new_type_from_the_driver_ends_the_measured_type():
-    """The user puts the mount in another mode."""
-    mount = FakeMount(mount_type="EQ_FORK")
-    _build(mount)
-    mount.type = "ALTAZ"
-    assert mount.measured_kind() == ""
-    mount.truth, mount.type = replace(TRUTH, altaz=False), "EQ_GEM"
-    mount._learner.driver_altaz = True
-    assert mount.measured_kind() == "" and not mount.is_altaz()
-
-
-def test_small_errors_leave_the_type_of_the_driver():
-    truth = pm.PointingModel(True, 0.3, 0.2, 0.02, 0.01, 0.02)
-    mount = FakeMount(truth, "ALTAZ")
-    assert max(_night(mount, PLACES)[4:]) < 0.05
-    assert mount.is_altaz()
 
 
 def test_the_model_learns_again_after_the_tripod_moved():
@@ -1384,7 +1336,13 @@ def _slip(mount, angle=5.2) -> None:
     mount.truth = mount.truth.shifted((angle, 0.0))
 
 
-def test_a_goto_after_a_slip_gives_one_warning():
+def _moves(mount) -> list[float]:
+    """The angle of each move of the mount that the model found."""
+    events = mount.shared_state.set_mount_events.call_args.args[0]
+    return [event["deg"] for event in events if event["k"] == "mount_moved"]
+
+
+def test_a_goto_after_a_slip_shows_it_on_the_status_page():
     """The angle is on the sky: 5.2° of azimuth at an altitude of 40°. The
     goto takes a solve before it starts, and this one shows the slip."""
     mount = _known_mount()
@@ -1392,47 +1350,45 @@ def test_a_goto_after_a_slip_gives_one_warning():
     assert mount.mount_info().moved_at is None
     _slip(mount)
     _goto_and_solve(mount, 100.0, 50.0)
-    angle = format_distance(mount.mount_info().moved_deg)
-    assert _warnings(mount) == [f"Mount moved {angle}\nCheck the clutches"]
     assert mount.mount_info().moved_deg == on_sky
     assert mount.mount_info().moved_at is not None
-    events = mount.shared_state.set_mount_events.call_args.args[0]
-    assert [e["deg"] for e in events if e["k"] == "mount_moved"] == [on_sky]
+    assert _moves(mount) == [on_sky]
     for place in PLACES:
         _goto_and_solve(mount, *place)
-    assert len(_warnings(mount)) == 1
+    # The model corrects itself, so the user gets no message.
+    assert _warnings(mount) == []
 
 
-def test_arrow_moves_after_a_slip_give_a_warning_at_the_second_place():
+def test_arrow_moves_after_a_slip_count_as_a_move_at_the_second_place():
     mount = _known_mount()
     _slip(mount)
     _arrow_to(mount, 100.0, 40.0)
     _ticks(mount)
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
     _arrow_to(mount, 160.0, 50.0)
     _ticks(mount)
-    assert len(_warnings(mount)) == 1
+    assert len(_moves(mount)) == 1
     _arrow_to(mount, 220.0, 45.0)
     _ticks(mount)
-    assert len(_warnings(mount)) == 1
+    assert len(_moves(mount)) == 1
 
 
 @pytest.mark.parametrize("angle", (0.0, 0.4))
-def test_a_small_change_gives_no_warning(angle):
+def test_a_small_change_is_no_move(angle):
     mount = _known_mount()
     _slip(mount, angle)
     for place in PLACES:
         _goto_and_solve(mount, *place)
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
 
 
-def test_the_first_point_after_a_connect_gives_no_warning():
+def test_the_first_point_after_a_connect_is_no_move():
     mount = _known_mount()
     mount._load_model()
     _slip(mount, 40.0)
     for place in PLACES:
         _goto_and_solve(mount, *place)
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
 
 
 def _drop_at_the_first_goto(mount, angle=1.0) -> None:
@@ -1464,20 +1420,20 @@ def test_the_play_before_the_first_goto_does_not_spoil_a_known_model():
     mount.align(*mount.true_position())
     mount.align(*mount.true_position())
     errors = [_goto_and_solve(mount, *place) for place in PLACES]
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
     assert max(errors[1:]) < 0.05
     assert _points(mount) > points
 
 
-def test_a_slip_after_the_first_goto_still_gives_a_warning():
+def test_a_slip_after_the_first_goto_still_counts():
     mount = _known_mount()
     _restart(mount)
     mount.align(*mount.true_position())
     _goto_and_solve(mount, *PLACES[0])
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
     _slip(mount)
     _goto_and_solve(mount, *PLACES[1])
-    assert len(_warnings(mount)) == 1
+    assert len(_moves(mount)) == 1
 
 
 def test_the_store_never_has_the_point_before_the_first_goto():
@@ -1507,14 +1463,14 @@ def test_a_build_after_a_goto_uses_its_start():
     assert _points(mount) == 7
 
 
-def test_the_first_goto_of_a_new_night_gives_no_warning():
+def test_the_first_goto_of_a_new_night_is_no_move():
     mount = _known_mount()
     now = mount.shared_state.datetime()
     mount.shared_state.datetime.return_value = now + datetime.timedelta(hours=20)
     _slip(mount, 40.0)
     for place in PLACES:
         _goto_and_solve(mount, *place)
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
 
 
 def test_a_new_mount_and_a_build_give_no_warning():
@@ -1525,7 +1481,7 @@ def test_a_new_mount_and_a_build_give_no_warning():
     _build(mount)
     for place in PLACES:
         _goto_and_solve(mount, *place)
-    assert _warnings(mount) == []
+    assert _moves(mount) == []
 
 
 def test_a_moving_sky_teaches_nothing():

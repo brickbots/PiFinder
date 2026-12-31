@@ -1326,16 +1326,6 @@ msgid "Type"
 msgstr "类型"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "解析"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "类型来源"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "地平式"
@@ -2988,6 +2978,93 @@ msgstr "客户端模式"
 #: PiFinder/ui/menu_structure.py:1125
 msgid "AP Mode"
 msgstr "AP模式"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. A correction of the goto ended farther from the target, at this
+#. distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Correction made\n"
+"it {angle} worse\n"
+"Mount setup OK?"
+msgstr ""
+"修正后更差\n"
+"偏离 {angle}\n"
+"架台架设对吗？"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. {angle} is for example 24°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Goto ended {angle}\n"
+"off target\n"
+"Mount setup OK?"
+msgstr ""
+"GOTO 结束时\n"
+"偏离 {angle}\n"
+"架台架设对吗？"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The correction made it {angle} worse."
+msgstr "修正后更差：偏离 {angle}。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The goto ended {angle} from the target."
+msgstr "GOTO 结束时偏离目标 {angle}。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "PiFinder stopped its corrections. Mount setup is {setup}. Is that correct? If yes, check the clutches and start the goto again."
+msgstr "PiFinder 已停止修正。架台架设为{setup}。是否正确？如果正确，请检查离合器并重新开始 GOTO。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Mount setup OK?"
+msgstr "架台架设对吗？"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"选择\n"
+"架台架设"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"此架设方式\n"
+"没有驱动程序"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "请选择架台架设方式：地平式或赤道式"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "架台架设"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "架台未连接。请在下方选择架台架设方式：地平式或赤道式。"
 
 #: PiFinder/ui/menu_structure.py:1132 views/edit_instrument.html:66
 #: views/equipment.html:73
@@ -8949,18 +9026,6 @@ msgstr "支架移动"
 #: PiFinder/mount_client/report.py:288
 msgid "Moved at"
 msgstr "移动时间"
-
-# AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: two lines, at most 18 characters each (128 px).
-#. {angle} is for example 5.2°.
-#: PiFinder/mount_client/control.py:1504
-#, python-brace-format
-msgid ""
-"Mount moved {angle}\n"
-"Check the clutches"
-msgstr ""
-"支架移动了 {angle}\n"
-"请检查离合器"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:295

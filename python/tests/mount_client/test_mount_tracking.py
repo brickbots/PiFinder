@@ -116,7 +116,9 @@ def _mount(tracking: bool = True, driver=None) -> MountControlIndi:
     shared_state = Mock(spec=SharedStateObj)
     shared_state.location.return_value = None
     shared_state.datetime.return_value = None
-    settings = MountSettings(True, "Telescope Simulator", tracking=tracking)
+    settings = MountSettings(
+        True, "Telescope Simulator", tracking=tracking, setup="equatorial"
+    )
     mount = MountControlIndi(Queue(), Queue(), shared_state, None, settings)
     mount.client = Client(DRIVER if driver is None else driver)
     mount.device = "Mount"

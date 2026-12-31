@@ -454,7 +454,11 @@ Experimental
       Mount on/off
          Values: Off, On.
       Select mount
-         The mount model, by manufacturer, from the installed INDI drivers.
+         The mount model, by manufacturer, from the installed INDI drivers.  The
+         PiFinder then asks for the Mount setup.
+      Mount setup
+         Values: Alt/Az, Equatorial.  No default: the PiFinder does not connect
+         the mount without it.
       Arrows
          Values: Eyepiece view (default), Compass.  What the direction keys and
          the arrows move to on the mount page.

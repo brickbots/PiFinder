@@ -53,7 +53,7 @@ from PiFinder.mount_client.target_follow import (
     meet_point,
     wrap_degrees,
 )
-from PiFinder.sky_sim import SkySimSettings, SkySimulator
+from PiFinder.sky_sim import MountSource, SkySimSettings, SkySimulator
 from PiFinder.pointing_model.mount_dead_reckoning import MountDeadReckoning, Site
 from PiFinder.types.coordinates import RaDecRoll
 from PiFinder.types.positioning import (
@@ -73,6 +73,7 @@ from PiFinder.types.mount import (
 )
 
 from tests.mount_client import onstep_fake
+from tests.mount_client.lx200_fake import FakeLx200
 from tests.mount_client.skywatcher_fake import FakeSkyWatcher
 
 pytestmark = [
@@ -84,7 +85,10 @@ pytestmark = [
 # The tests goto fixed RA/Dec positions at the time of the run, so the
 # altitude limit is off: a target can be below the horizon.
 SIMULATOR_SETTINGS = MountSettings(
-    enabled=True, model=indi_drivers.SIMULATOR, min_alt=MIN_ALT_OFF
+    enabled=True,
+    model=indi_drivers.SIMULATOR,
+    min_alt=MIN_ALT_OFF,
+    setup=indi_drivers.EQUATORIAL,
 )
 
 
@@ -104,6 +108,7 @@ TEST_DRIVERS = (
     "indi_simulator_telescope",
     "indi_lx200_OnStep",
     "indi_skywatcherAltAzMount",
+    "indi_lx200basic",
 )
 
 
@@ -347,7 +352,11 @@ def test_onstep_over_wifi(indi: int, fake: dict, kind: str, custom: bool) -> Non
     an OnStep that is not OnStepX."""
     onstep = onstep_fake.FakeOnStep(**fake)
     settings = MountSettings(
-        enabled=True, model="LX200 OnStep", connection="wifi", address=onstep.address
+        enabled=True,
+        model="LX200 OnStep",
+        connection="wifi",
+        address=onstep.address,
+        setup=indi_drivers.ALTAZ if kind == "ALTAZ" else indi_drivers.EQUATORIAL,
     )
     mount = MountControlIndi(
         Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
@@ -659,6 +668,32 @@ def test_the_mount_takes_a_zero_point_sync(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+def test_the_setup_selects_the_skywatcher_driver(indi: int) -> None:
+    """The label Wave 150i names the equatorial driver of INDI."""
+    fake = FakeSkyWatcher()
+    settings = MountSettings(
+        enabled=True,
+        model="Wave 150i",
+        connection="wifi",
+        address=fake.address,
+        min_alt=MIN_ALT_OFF,
+        setup=indi_drivers.ALTAZ,
+    )
+    mount = MountControlIndi(
+        Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
+    )
+    try:
+        assert mount.init_mount()
+        driver = mount.client.get_value(
+            mount.device or "", "DRIVER_INFO", "DRIVER_EXEC"
+        )
+        assert driver == "indi_skywatcherAltAzMount"
+        assert mount.mount_type() == "ALTAZ"
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 @pytest.fixture
 def skywatcher(indi: int) -> Iterator[tuple[MountControlIndi, FakeSkyWatcher]]:
     """A SkyWatcher alt-az mount with the PiFinder point model, connected."""
@@ -670,6 +705,7 @@ def skywatcher(indi: int) -> Iterator[tuple[MountControlIndi, FakeSkyWatcher]]:
         address=fake.address,
         min_alt=MIN_ALT_OFF,
         pointing_model=MODEL_PIFINDER,
+        setup=indi_drivers.ALTAZ,
     )
     mount = MountControlIndi(
         Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
@@ -1212,8 +1248,9 @@ def _closed_loop_goto(
     mounts: list,
     each_step: Optional[Callable[[MountControlIndi], None]] = None,
     on_sync: Optional[Callable[[], None]] = None,
+    settings: MountSettings = SIMULATOR_SETTINGS,
 ) -> tuple[MountControlIndi, SkySimulator]:
-    """Run the mount process with the INDI simulator and the sky simulator
+    """Run the mount process with the mount of ``settings`` and the sky simulator
     (pointing error POINTING_ERROR, telescope at TRUE_LOCATION). Goto
     CLOSED_LOOP_TARGET and wait for drift compensation. ``each_step`` runs
     in each step of the wait, ``on_sync`` after each sync of the mount. The
@@ -1236,7 +1273,7 @@ def _closed_loop_goto(
         Queue(),
         shared_state,
         None,
-        SIMULATOR_SETTINGS,
+        settings,
         indi_port=indi,
     )
     if on_sync is not None:
@@ -1296,6 +1333,48 @@ def _stop_closed_loop(mounts: list) -> None:
         runner.join(timeout=10)
         mount.disconnect_mount()
     indi_drivers.stop_driver()
+
+
+def test_goto_that_stops_beside_its_target_is_corrected(indi, monkeypatch):
+    """LX200 Basic reports Busy until the mount is within 3 arcmin of the
+    target. The mount stops 3.6 arcmin beside it: the plate solve and the
+    second goto still follow."""
+    fake = FakeLx200(stop_error_deg=0.06)
+    settings = MountSettings(
+        enabled=True,
+        model="LX200 Basic",
+        connection="wifi",
+        address=fake.address,
+        setup=indi_drivers.EQUATORIAL,
+        min_alt=MIN_ALT_OFF,
+    )
+    # The simulator blurs each frame while the driver reports Busy. A camera
+    # has no blur when the mount stands still.
+    position = MountSource.position
+
+    def position_and_blur(source, elapsed, dt):
+        reported = position(source, elapsed, dt)
+        return reported and (*reported[:2], fake.moving())
+
+    monkeypatch.setattr(MountSource, "position", position_and_blur)
+    mounts: list = []
+    started = time.monotonic()
+
+    def limit(_mount: MountControlIndi) -> None:
+        assert time.monotonic() - started < 45, "the slew did not end"
+
+    try:
+        mount, _sim = _closed_loop_goto(
+            indi, _shared_state(), mounts, each_step=limit, settings=settings
+        )
+        assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        assert fake.gotos >= 2
+        solve = mount.latest_solve()
+        assert solve is not None
+        assert angular_distance(*solve[:2], *CLOSED_LOOP_TARGET) < 0.05
+    finally:
+        _stop_closed_loop(mounts)
+        fake.close()
 
 
 def _assert_on_target_in_the_true_frame(
@@ -1491,7 +1570,8 @@ def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
         assert mount.set_tracking(False)
         assert _wait(lambda: mount._switch_on("TELESCOPE_TRACK_STATE", "TRACK_OFF"), 5)
         assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
-        assert _wait(mount.is_altaz, 5)
+        assert _wait(lambda: mount._switch_on("TELESCOPE_MOUNT_TYPE", "ALTAZ"), 5)
+        mount.settings = replace(mount.settings, setup=indi_drivers.ALTAZ)
         _goto_hour_angle(mount, 10.0, 20.0)
         # In alt-az tracking, the simulator of INDI pulls the axes back to
         # the tracked target during a held move. The move then stops after 0.7°.
@@ -1586,7 +1666,7 @@ def test_fast_dec_rate_has_one_sign_for_each_pier_side(
             assert mount.pier_side() == pier
             # Wrong for at most the first second, then 0.1°/s north.
             assert decs[-1] - decs[1] == pytest.approx(0.4, abs=0.05), (pier, decs)
-        stored = store.load(indi_drivers.SIMULATOR)
+        stored = store.load(mount.model_key())
         # The RA rate is zero, so only the Dec sign is known.
         assert stored == {"PIER_WEST": [None, -1.0], "PIER_EAST": [None, 1.0]}
         # Back on the west side: the stored sign at once.
@@ -2175,7 +2255,8 @@ def test_ra_rotation_is_refused_for_an_altaz_mount(indi: int) -> None:
         assert not mount.is_altaz()
         mount.start_motion = Mock(wraps=mount.start_motion)
         assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
-        assert _wait(mount.is_altaz, 5)
+        assert _wait(lambda: mount._switch_on("TELESCOPE_MOUNT_TYPE", "ALTAZ"), 5)
+        mount.settings = replace(mount.settings, setup=indi_drivers.ALTAZ)
         assert mount.mount_status().altaz
         assert _rotate(mount, -20.0, 9) == ROTATION_REFUSED
         assert mount.console_queue.get_nowait() == [

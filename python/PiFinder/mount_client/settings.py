@@ -49,6 +49,7 @@ MODEL_CHOICES = (MODEL_OFF, MODEL_PIFINDER, MODEL_MOUNT)
 OPTIONS = {
     "enabled": "mount_control",
     "model": "mount_control_model",
+    "setup": "mount_control_setup",
     "connection": "mount_control_connection",
     "port": "mount_control_port",
     "baud": "mount_control_baud",
@@ -93,12 +94,14 @@ def max_wait_min(cfg) -> float:
 class MountSettings:
     """The mount control settings.
 
-    ``min_alt`` is the lowest altitude (degrees) of a goto or a manual
-    move, or MIN_ALT_OFF. PiFinder checks it in addition to the limits of
-    the mount. With ``limit_override``, PiFinder also writes it to the
-    limit of the mount (mountcontrol_indi). ``max_alt`` is the highest
-    altitude, or MAX_ALT_OFF: there the mount also stops when it tracks an
-    object that rises. PiFinder does not write it to the mount. With
+    ``setup`` tells how the user set up the mount: indi_drivers.ALTAZ or
+    EQUATORIAL. It is empty until the user answers, and PiFinder does not
+    connect the mount before that. ``min_alt`` is the lowest altitude (degrees)
+    of a goto or a manual move, or MIN_ALT_OFF. PiFinder checks it in addition
+    to the limits of the mount. With ``limit_override``, PiFinder also writes
+    it to the limit of the mount (mountcontrol_indi). ``max_alt`` is the
+    highest altitude, or MAX_ALT_OFF: there the mount also stops when it tracks
+    an object that rises. PiFinder does not write it to the mount. With
     ``recenter``, PiFinder keeps a goto target centred: a target that drifts
     off centre gets a refine round. ``tracking`` off stops the tracking of the
     mount: the mount stands still after a connect, an unpark and a goto.
@@ -124,6 +127,7 @@ class MountSettings:
     tracking: bool = True
     sync: bool = True
     pointing_model: str = MODEL_OFF
+    setup: str = ""
 
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
@@ -176,11 +180,16 @@ class Preset:
     baud: int = 9600
     address: str = ""
     builtin: bool = False
+    setup: str = ""
 
     def apply(self, settings: MountSettings) -> MountSettings:
+        """A preset without a setup keeps the answer of the user for the same
+        mount. For another mount, the user must answer again."""
+        same_mount = self.model == settings.model
         return replace(
             settings,
             model=self.model,
+            setup=self.setup or (settings.setup if same_mount else ""),
             connection=self.connection,
             port=self.port,
             baud=self.baud,
@@ -201,7 +210,13 @@ BUILTIN_PRESETS = (
         address="192.168.4.1:11880",
         builtin=True,
     ),
-    Preset("Simulator", "Telescope Simulator", "usb", builtin=True),
+    Preset(
+        "Simulator",
+        indi_drivers.SIMULATOR,
+        "usb",
+        builtin=True,
+        setup=indi_drivers.EQUATORIAL,
+    ),
 )
 
 
@@ -236,6 +251,7 @@ def save_preset(cfg, name: str, settings: MountSettings) -> Preset:
         settings.port,
         settings.baud,
         settings.address,
+        setup=settings.setup,
     )
     user = [
         raw
@@ -388,6 +404,10 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
     model = form.get("model", "")
     if model and indi_drivers.find_model(model) is None:
         raise ValueError(_("Unknown mount model"))
+    setup = form.get("setup", "")
+    if setup not in indi_drivers.SETUPS:
+        if setup or form.get("enabled") == "on":
+            raise ValueError(_("Select the setup of the mount: Alt/Az or Equatorial"))
     port = form.get("port", "").strip() or AUTO_PORT
     if port != AUTO_PORT and not PORT_RE.match(port):
         raise ValueError(
@@ -420,4 +440,5 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
         tracking=form.get("tracking") == "on",
         sync=form.get("sync") == "on",
         pointing_model=model_choice,
+        setup=setup,
     )

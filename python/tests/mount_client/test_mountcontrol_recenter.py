@@ -127,6 +127,16 @@ def test_a_round_that_ends_inside_the_threshold_needs_no_warning():
     assert [m for m in mount.console_queue.queue if m[0] == "WARNING"] == []
 
 
+def test_no_recentre_while_the_telescope_still_moves():
+    """The solves of a hand on the eyepiece: each one is at another place."""
+    mount = _mount()
+    _solve(mount, (10.0, 20.20), T0 + 1)
+    _solve(mount, (10.0, 20.25), T0 + 2)
+    assert not _recentring(mount)
+    _solve(mount, (10.0, 20.255), T0 + 3)
+    assert _recentring(mount)
+
+
 def test_a_centred_solve_between_resets_the_count():
     mount = _mount()
     _solve(mount, OFF, T0 + 1)
