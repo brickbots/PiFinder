@@ -305,6 +305,9 @@ RECENTER_TFOV_PART = 0.25
 RECENTER_DEFAULT_DEG = 0.1
 # This many solves in a row off centre start a re-centre.
 RECENTER_OFF_SOLVES = 2
+# They must agree within this angle (degrees). Else the telescope still moves,
+# for example because of a hand on the eyepiece.
+RECENTER_AGREE_DEG = 0.02
 # At most one re-centre in this time (seconds).
 RECENTER_MIN_INTERVAL_S = 60.0
 # Commands that end keep centred for the goto target: a manual move, a sync,
@@ -424,8 +427,8 @@ FOLLOW_NUDGE_COMMANDS = ("manual_movement", "motion_start", "motion_stop")
 # Two solves in a row, or two mount positions, that are nearer than this
 # (degrees) show that the telescope stands still after a manual move.
 REST_DEG = 0.05
-# No warning when the mount moved by less than this angle.
-MOVED_WARN_DEG = 0.5
+# The status page shows a move of the mount above this angle.
+MOVED_NOTE_DEG = 0.5
 # The follow reads the trusted time again after this many seconds.
 CLOCK_REFRESH_S = 30.0
 # A mount position report older than this has no known time.
@@ -1034,6 +1037,8 @@ class MountControlBase:
         # that counted.
         self._recenter_off = 0
         self._recenter_solve: Optional[float] = None
+        # The place of the last solve off centre.
+        self._recenter_place = (0.0, 0.0)
         # The last refine that ended without the target in the center, None
         # after a command of RECENTER_ENDING_COMMANDS.
         self._refine_stop: Optional[RefineStop] = None
@@ -1553,7 +1558,7 @@ class MountControlBase:
                     self._base_learner = learner.copy()
             before = learner.model.residual_deg(point) if learner.points else None
             if learner.learn(point, dt.timestamp()) and self._goto_sent:
-                self._warn_mount_moved(learner.moved_deg)
+                self._note_mount_moved(learner.moved_deg)
                 self._save_model()
                 logger.info(
                     "Pointing model: point %d, %s off before, expected error %.3f°",
@@ -1573,22 +1578,16 @@ class MountControlBase:
         assert learner is not None
         self.model_store.save(self.model_key(), learner)
 
-    def _warn_mount_moved(self, moved_deg: Optional[float]) -> None:
-        """Tell the user when a point shows that the mount moved by this
-        angle. The first point after a connect, and the one after the first
-        goto, give no warning: the zero points of a mount change with a
-        restart."""
+    def _note_mount_moved(self, moved_deg: Optional[float]) -> None:
+        """Keep the angle for the status page when a point shows that the
+        mount moved. There is no message, because the model corrects itself.
+        The first point after a connect, and the one after the first goto, do
+        not count: the zero points of a mount change with a restart."""
         first, self._first_point = self._first_point, False
-        if moved_deg is None or first or moved_deg < MOVED_WARN_DEG:
+        if moved_deg is None or first or moved_deg < MOVED_NOTE_DEG:
             return
         self._moved_at, self._moved_deg = time.monotonic(), moved_deg
         self.events.add("mount_moved", deg=moved_deg)
-        # TRANSLATORS: two lines, at most 18 characters each (128 px).
-        # {angle} is for example 5.2°.
-        text = _("Mount moved {angle}\nCheck the clutches").format(
-            angle=format_distance(moved_deg)
-        )
-        self.console_queue.put(["WARNING", text])
 
     def _drop_sync_points(self) -> None:
         """Delete the old sync points of the mount before PiFinder makes its
@@ -1937,7 +1936,6 @@ class MountControlBase:
         self._learner = learning_model.learner_of(used, learner, dt.timestamp())
         self._base_learner = None
         self._model_shift = (0.0, 0.0)
-        self._zeros_after_sync = None
         self.model_store.save(self.model_key(), self._learner)
         self._build_result = BUILD_DONE
         self.state = MountControlPhases.MOUNT_TRACKING
@@ -2559,10 +2557,10 @@ class MountControlBase:
 
         That needs keep centred on, tracking on, an armed target, a mount
         that stands still, does not follow a target and is not parked,
-        RECENTER_OFF_SOLVES fresh solves in a row off centre, and no
-        re-centre in the last RECENTER_MIN_INTERVAL_S. A fresh solve has an
-        exposure that ended refine_settle_s after the last move. A target
-        past an altitude limit ends keep centred.
+        RECENTER_OFF_SOLVES fresh solves in a row off centre at the same
+        place, and no re-centre in the last RECENTER_MIN_INTERVAL_S. A fresh
+        solve has an exposure that ended refine_settle_s after the last move.
+        A target past an altitude limit ends keep centred.
         """
         if (
             not self._recenter_armed
@@ -2593,6 +2591,9 @@ class MountControlBase:
         if off <= self.recenter_threshold():
             self._recenter_off = 0
             return False
+        last, self._recenter_place = self._recenter_place, (ra, dec)
+        if angular_distance(ra, dec, *last) > RECENTER_AGREE_DEG:
+            self._recenter_off = 0
         self._recenter_off += 1
         if (
             self._recenter_off < RECENTER_OFF_SOLVES
