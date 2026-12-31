@@ -219,32 +219,43 @@ def _goto(mount, az, alt, passes=12) -> None:
         _run(mount._process_phase(retry_count=1, delay=0.0))
 
 
-def test_a_mount_in_the_wrong_setup_stops():
-    """The setup is Equatorial, but the driver and the axes are alt-az, with
-    errors that PiFinder then cannot calculate."""
-    mount = FakeMount(mount_type="EQ_FORK")
-    for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0)):
-        _goto(mount, *place)
-        if mount._fault_detail:
-            break
-    assert _warnings(mount)[-1].endswith("Mount setup OK?")
-    assert "Mount setup is Equatorial. Is that correct?" in mount._fault_detail
+class AstrayMount(FakeMount):
+    """After ``good`` gotos, each goto ends 40° of azimuth beside its place."""
+
+    def __init__(self, good: int):
+        super().__init__()
+        self.good = good
+
+    def move_mount_to_target(self, ra, dec):
+        if len(self.gotos) >= self.good:
+            self.truth = self.truth.shifted((40.0, 0.0))
+        return super().move_mount_to_target(ra, dec)
+
+
+def test_a_goto_to_a_wrong_place_stops():
+    mount = AstrayMount(good=100)
+    _goto(mount, 60.0, 30.0)
+    assert _warnings(mount) == []
+    mount.good = 0
+    before = len(mount.gotos)
+    _goto(mount, 150.0, 50.0)
+    # No refine round after the first slew.
+    assert len(mount.gotos) == before + 1
+    (warning,) = _warnings(mount)
+    assert re.fullmatch(r"Goto ended \d+°\noff target\nMount setup OK\?", warning)
+    assert "Mount setup is Alt/Az. Is that correct?" in mount._fault_detail
     assert mount.state == MountControlPhases.MOUNT_TRACKING
-    gotos = len(mount.gotos)
-    for _i in range(5):
-        _run(mount._process_phase(retry_count=1, delay=0.0))
-    assert len(mount.gotos) == gotos
 
 
-def test_a_build_in_the_wrong_setup_stops():
-    mount = FakeMount(mount_type="EQ_FORK")
+def test_a_build_with_a_goto_to_a_wrong_place_stops():
+    mount = AstrayMount(good=2)
     _build(mount)
+    assert len(mount.gotos) == 3
     (warning,) = _warnings(mount)
     assert re.fullmatch(r"Goto ended \d+°\noff target\nMount setup OK\?", warning)
     assert mount._build_result == BUILD_FAILED
     assert mount._build_reason == "Mount setup OK?"
     assert mount.state == MountControlPhases.MOUNT_TRACKING
-    assert len(mount.gotos) < 5
 
 
 def test_the_correct_setup_gives_no_stop():
