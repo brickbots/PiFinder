@@ -96,8 +96,7 @@ class MountStatus:
     mount ("ALTAZ", "EQ_FORK" or "EQ_GEM"), or empty when it is not known.
     ``rotation_id`` is the id of the last rotate_ra command and
     ``rotation`` is its state (ROTATION_*), empty before the first one.
-    ``altaz`` is True for an alt-az mount: the plate solves show it, or the
-    driver reports it.
+    ``altaz`` is True for an alt-az mount, from the Mount setup setting.
     ``pier_side`` is PIER_EAST or PIER_WEST, or empty when the driver does
     not report it. ``build`` is the last build of a point model, None
     before the first one. ``refine_stopped`` is True after a goto that ended
@@ -193,13 +192,13 @@ class MountInfo:
     ``baud`` the serial speed. ``driver`` and ``driver_version`` come from
     DRIVER_INFO, the ``firmware_*`` fields from the "Firmware Info"
     property of OnStep and LX200 drivers. ``mount_type`` is "altaz" or
-    "equatorial", and ``mount_type_measured`` tells if the plate solves show
-    it. ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
+    "equatorial", from the Mount setup setting. ``tracking`` is the TELESCOPE_TRACK_STATE of the mount,
     ``track_mode`` the element that is on in TELESCOPE_TRACK_MODE (for
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
     time.monotonic() of the last sync, ``fault_at`` the time of the last fault
-    (MountStatus.error). ``pointing_offset`` is the mount position minus
+    (MountStatus.error), and ``fault_detail`` a longer text of it, or empty.
+    ``pointing_offset`` is the mount position minus
     the plate solve (RA, Dec degrees) with the sync setting off, None with
     it on. ``pointing_model`` is None when PiFinder uses no pointing model.
     ``model_state`` is MODEL_*, or empty with the point model setting off.
@@ -223,13 +222,13 @@ class MountInfo:
     firmware_number: str = ""
     firmware_date: str = ""
     mount_type: str = ""
-    mount_type_measured: bool = False
     tracking: Optional[bool] = None
     track_mode: str = ""
     track_mode_label: str = ""
     pier_side: str = ""
     synced_at: Optional[float] = None
     fault_at: Optional[float] = None
+    fault_detail: str = ""
     pointing_offset: Optional[tuple[float, float]] = None
     pointing_model: Optional[PointingModelInfo] = None
     model_state: str = ""

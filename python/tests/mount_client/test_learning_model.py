@@ -223,12 +223,10 @@ def test_wrong_known_terms_do_not_spoil_a_build(change):
     known = lm.ModelLearner(True, 51.0)
     wrong = replace(TRUTH, cone=TRUTH.cone + change)
     _teach(known, wrong, _places(16), noise=0.002)
-    known.kind = pm.ALTAZ
     points = _measure(TRUTH, BUILD, 0.002)
     learner = lm.learner_of(points, known, START + 7200.0)
     assert learner.points == len(BUILD)
     assert learner.ready()
-    assert learner.kind == pm.ALTAZ
     assert _worst(TRUTH, learner.model) < 0.04
 
 

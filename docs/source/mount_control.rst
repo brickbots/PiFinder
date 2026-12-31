@@ -80,7 +80,9 @@ On the PiFinder
    - **Mount status**: the status page of the mount (see **Mount status**
      below).
    - **Mount on/off**: On or Off.
-   - **Select mount**: select the manufacturer, then the model.
+   - **Select mount**: select the manufacturer, then the model.  The PiFinder then
+     asks for the **Mount setup**.
+   - **Mount setup**: Alt/Az or Equatorial (see **Mount setup** below).
    - **Arrows**: what the direction keys move to, the eyepiece view or the
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
@@ -114,6 +116,21 @@ On the PiFinder
      minimum altitude to the mount's own limit.
    - **Keep centred**: On or Off (default).  On: the PiFinder centres the object
      again when it drifts away after a goto (see **Keep centred** below).
+
+Mount setup
+   Tell the PiFinder how your mount stands now:
+
+   - **Alt/Az**: one axis points straight up.
+   - **Equatorial**: one axis points at the celestial pole.
+
+   There is no default, and the PiFinder does not connect the mount without an
+   answer.  For a SkyWatcher mount, the answer also selects the INDI driver.  With
+   the wrong answer, the mount goes to wrong places.  Change the answer when you put
+   the mount in the other setup.  Some mounts, for example the OnStep mounts and the
+   ZWO AM5, have their own setting for this.  Set it to the same setup.
+
+   This is not the **Mount Type** setting in the Settings menu.  That one selects how
+   the PiFinder shows Push-To distances.
 
 In the web interface
    In the menu of the web interface, open **Observe**, then **Mount**.  The page has the same settings
@@ -375,9 +392,7 @@ Mount status
      **Parked**), the time since the connect, the mount, the USB port or the network
      address, and the baud rate of a USB mount.
    - **Driver**: the INDI driver and its version, the firmware name, number and date
-     (OnStep), and the mount type (alt-az or equatorial).  **Type from** tells where
-     the type comes from: the **Driver** or the **Plate solves** (see **Point
-     model**).
+     (OnStep), and the mount setup (alt-az or equatorial).
    - **Tracking**: tracking on or off as the mount reports it, the track mode
      (sidereal, lunar, solar or a custom rate) and the pier side.
    - **Position**: the RA and Dec of the mount (of date), the altitude and the
@@ -457,8 +472,9 @@ because the object is no longer in the center.
 Keep centred
    With **Keep centred** On (Mount Control settings, or the **Mount** page of the web
    interface), the PiFinder keeps watching the object after **On target**.  When two
-   plate solves in a row show the object more than a quarter of the eyepiece field of
-   view from the center (0.1° without an eyepiece), the PiFinder shows **Re-centring**.
+   plate solves in a row show the object at the same place, more than a quarter of the
+   eyepiece field of view from the center (0.1° without an eyepiece), the PiFinder shows
+   **Re-centring**.
    It then syncs the mount and moves it back to the object in one refine round.  It
    does this at most once a minute, and not while the mount moves or is parked.  When
    the object is below the altitude limit, the PiFinder shows **Target too low** and
@@ -560,14 +576,7 @@ Point model
    **PiFinder**, the PiFinder deletes them before it learns or builds its model.
    With **Off** or **OnStep**, the PiFinder does not delete sync points.
 
-   The model needs the type of the mount, alt-az or equatorial.  The driver tells it,
-   but some drivers tell a wrong type.  With **Point model** at **PiFinder**, the
-   PiFinder also measures the type: it compares the plate solves with a model of each
-   type.  The result is usually clear after 5 to 9 gotos to different parts of the
-   sky, or after a build and some gotos.  When it is not the type of the driver, the
-   PiFinder uses the measured type and makes the model again from the same plate
-   solves.  A mount with very small errors can stay without a result.  The PiFinder
-   then uses the type of the driver.
+   The model uses the **Mount setup**, and each setup has its own model.
 
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
@@ -581,15 +590,11 @@ Point model
    happens when a clutch slipped.  The model does not learn when you push the
    telescope by hand.
 
-   When the model finds that the mount moved without a command, the screen shows
-   **Mount moved** with the angle on the sky, and **Check the clutches**.  A
-   clutch that slipped, a tripod that moved, a restart of the mount and a sync from
-   another app all give this message.  The PiFinder cannot tell which one it was.
-   After a goto the message comes at once.  After moves with the arrow keys, it comes
-   at the second place.  The model corrects itself, but tighten the clutches when
-   the message comes again.  There is no message below 0.5°, before the model has
-   four points, or at the first plate solve after a connect or after 12 hours.
-   The **Mount** status page shows the angle and the time of the last one.
+   When the mount moved without a command, the model corrects itself in the next
+   gotos.  The **Mount** status page then shows **Mount moved** with the angle on the
+   sky and the time.  A clutch that slipped, a tripod that moved, a restart of the
+   mount and a sync from another app all look the same.  If it occurs again, tighten
+   the clutches.  The page does not show a move below 0.5°.
 
    To build the model:
 
@@ -866,6 +871,19 @@ Troubleshooting
    Check the cable or the WiFi network, the port and the baud rate.  For WiFi, check
    that the PiFinder is on the mount's network, and that no other app (for example
    OnStep Controller 2) is still connected to the mount.
+
+**Select Mount setup**
+   The PiFinder does not know how your mount stands.  Open **Mount setup** and select
+   Alt/Az or Equatorial.
+
+**No driver for this setup**
+   The INDI driver for this mount in this setup is not installed.
+
+**Goto ended 24° off target**, **Correction made it 2.9° worse**
+   A goto ended more than 10° from the object, or a refine round moved the telescope
+   more than 1° away from it.  The number is the distance from the object.  The PiFinder stops its
+   corrections, and **Mount status** explains the fault.  Check **Mount setup** first.
+   If it is correct, check the clutches, then start the goto again.
 
 **No WiFi in driver**
    The driver of the selected mount has no network connection.  Use USB, or select
