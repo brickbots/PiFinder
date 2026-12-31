@@ -1245,16 +1245,6 @@ msgid "Type"
 msgstr "Type"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "Résolutions"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "Type selon"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "Altazimutale"
@@ -2714,6 +2704,57 @@ msgstr "Mode client"
 #: PiFinder/ui/menu_structure.py:935
 msgid "AP Mode"
 msgstr "Mode AP"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px). The
+#. mount goes to a wrong place. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+msgid ""
+"Wrong direction\n"
+"Check Mount setup"
+msgstr ""
+"Mauvaise direction\n"
+"Voir Installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Check Mount setup"
+msgstr "Voir Installation"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"Choisir\n"
+"Installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"Pas de pilote pour\n"
+"cette installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "Choisissez l'installation de la monture : Alt/Az ou Équatorial"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "Installation"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "La monture ne se connecte pas. Choisissez l'installation ci-dessous : Alt/Az ou Équatorial."
 
 #: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
 #: views/equipment.html:73

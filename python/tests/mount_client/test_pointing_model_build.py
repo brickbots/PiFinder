@@ -89,7 +89,7 @@ class FakeMount(MountControlBase):
         self.current_ra, self.current_dec = ra, dec
         return True
 
-    def driver_altaz(self):
+    def is_altaz(self):
         return self.type == "ALTAZ"
 
     def mount_type(self):
@@ -554,66 +554,6 @@ def test_the_model_learns_from_the_gotos(lat, mount_type):
     assert errors[0] > 0.2
     assert max(errors[4:]) < 0.05
     assert mount.model_state() == "ready"
-
-
-# Azimuth and altitude of the gotos of a longer night.
-MORE_PLACES = [*PLACES, (180, 30), (330, 60), (40, 35), (270, 50), (100, 40)]
-
-
-@pytest.mark.parametrize("reported", ["EQ_FORK", "EQ_GEM", ""])
-def test_the_solves_show_an_altaz_mount(reported):
-    """The driver reports another type, or none."""
-    mount = FakeMount(mount_type=reported)
-    assert not mount.is_altaz()
-    errors = _night(mount, MORE_PLACES)
-    assert mount.measured_kind() == pm.ALTAZ
-    assert mount.is_altaz() and mount._learner.altaz
-    assert max(errors[-3:]) < 0.05
-    # An alt-az mount gets one sync for its zero points.
-    assert len(mount.zero_syncs) == 1
-    # A restart of PiFinder keeps the measured type.
-    stored = lm.ModelLearner.from_dict(mount._learner.to_dict())
-    assert stored.kind == pm.ALTAZ and stored.driver_altaz is False
-    # Without the PiFinder model, the driver tells the type.
-    mount.model_on = False
-    assert not mount.is_altaz()
-
-
-def test_the_solves_show_an_equatorial_mount():
-    truth = pm.PointingModel(False, 4.0, 1.0, 0.8, -0.5, 0.5)
-    mount = FakeMount(truth, "ALTAZ")
-    mount.move_mount_to_target(*_sky(mount, 200.0, 40.0))
-    errors = _night(mount, MORE_PLACES)
-    assert mount.measured_kind() == pm.EQUATORIAL
-    assert not mount.is_altaz()
-    assert max(errors[-3:]) < 0.05
-
-
-def test_a_build_shows_the_mount_type():
-    mount = FakeMount(mount_type="EQ_FORK")
-    _build(mount)
-    assert _messages(mount)[-1] == "Model built"
-    assert mount.measured_kind() == pm.ALTAZ
-    for place in PLACES:
-        assert _first_goto_error(mount, *place) < 0.05
-
-
-def test_a_new_type_from_the_driver_ends_the_measured_type():
-    """The user puts the mount in another mode."""
-    mount = FakeMount(mount_type="EQ_FORK")
-    _build(mount)
-    mount.type = "ALTAZ"
-    assert mount.measured_kind() == ""
-    mount.truth, mount.type = replace(TRUTH, altaz=False), "EQ_GEM"
-    mount._learner.driver_altaz = True
-    assert mount.measured_kind() == "" and not mount.is_altaz()
-
-
-def test_small_errors_leave_the_type_of_the_driver():
-    truth = pm.PointingModel(True, 0.3, 0.2, 0.02, 0.01, 0.02)
-    mount = FakeMount(truth, "ALTAZ")
-    assert max(_night(mount, PLACES)[4:]) < 0.05
-    assert mount.is_altaz()
 
 
 def test_the_model_learns_again_after_the_tripod_moved():

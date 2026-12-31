@@ -33,16 +33,11 @@ from PiFinder import calc_utils
 from PiFinder.keypad import HOLD_START_S
 from PiFinder.location_log import log_position
 from PiFinder.mount_client import learning_model
-from PiFinder.mount_client import mount_kind
 from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.events import MountEvents
-from PiFinder.mount_client.pointing_model import (
-    ALTAZ,
-    EQUATORIAL,
-    EQUATORIAL_FLIPS,
-)
+from PiFinder.mount_client.goto_guard import GotoGuard
 from PiFinder.mount_client.target_follow import (
     SIDEREAL_DEG_PER_DAY,
     FollowStage,
@@ -717,6 +712,14 @@ class SiteReader:
         return dt + datetime.timedelta(seconds=time.monotonic() - read_at)
 
 
+class WrongPlaceError(Exception):
+    """A goto of a model build ended far from its place."""
+
+    def __init__(self, distance: float) -> None:
+        super().__init__(distance)
+        self.distance = distance
+
+
 class MountControlBase:
     """
     Base class for mount control interfaces.
@@ -933,8 +936,7 @@ class MountControlBase:
         self.model_store = learning_model.ModelStore()
         # What PiFinder knows of the mount, or None before the first solve.
         self._learner: Optional[learning_model.ModelLearner] = None
-        # The points that show the kind of the mount.
-        self._kinds = mount_kind.KindFinder()
+        self._goto_guard = GotoGuard()
         # The zero points of the mount after its last zero point sync, or None
         # before the first one (_sync_zero_points).
         self._zeros_after_sync: Optional[tuple[float, float]] = None
@@ -1251,15 +1253,10 @@ class MountControlBase:
         """The side for the pointing model: -1 on PIER_WEST of a German
         equatorial mount, else 1. With an hour angle, the side that the mount
         has after a goto to it: the side that it had there before, else the
-        usual side. When the solves show a side that the driver does not
-        report, it comes from the hour angle."""
-        kind, side = self.measured_kind(), self._german_side()
+        usual side."""
+        side = self._german_side()
         if not side:
-            if kind != EQUATORIAL_FLIPS:
-                return 1
-            if hour_angle is None:
-                hour_angle = self._hour_angle()
-            return 1 if hour_angle is None else mount_kind.side_of(hour_angle)
+            return 1
         if hour_angle is not None:
             east = hour_angle < 0
             side = self._side_in_east.get(east, PIER_WEST if east else PIER_EAST)
@@ -1537,10 +1534,7 @@ class MountControlBase:
             return
         point = self._model_point(frame, ra_deg, dec_deg)
         # A build learns from all its points at its end.
-        if self.state == MountControlPhases.MOUNT_MODEL_BUILD:
-            if self._goto_sent:
-                self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
-        else:
+        if self.state != MountControlPhases.MOUNT_MODEL_BUILD:
             learner = self._usable_learner(frame)
             learner.moved_deg = None
             if manual and not learner.accept_manual(point, dt.timestamp()):
@@ -1555,17 +1549,8 @@ class MountControlBase:
                 if not self._goto_sent:
                     self._base_learner = learner.copy()
             before = learner.model.residual_deg(point) if learner.points else None
-            if learner.stale(dt.timestamp()):
-                self._kinds.clear()
             if learner.learn(point, dt.timestamp()) and self._goto_sent:
-                self._add_kind_point(frame, ra_deg, dec_deg, dt.timestamp())
                 self._warn_mount_moved(learner.moved_deg)
-                measured = self._measured_learner(learner)
-                if measured is not learner:
-                    self._learner = learner = measured
-                    # The same solve in the frame of the other kind.
-                    frame = dataclasses.replace(frame, altaz=learner.altaz)
-                    point = self._model_point(frame, ra_deg, dec_deg)
                 self._save_model()
                 logger.info(
                     "Pointing model: point %d, %s off before, expected error %.3f°",
@@ -1642,10 +1627,6 @@ class MountControlBase:
             return
         shift = (-off[0], -off[1])
         position = frame.to_radec(point.mount_a + shift[0], point.mount_b + shift[1])
-        assert self.current_ra is not None and self.current_dec is not None
-        equatorial = dataclasses.replace(frame, altaz=False)
-        old = equatorial.from_radec(self.current_ra, self.current_dec)
-        new = equatorial.from_radec(*position)
         taken = self.sync_zero_points(*position)
         self.events.add(
             "zero_sync",
@@ -1662,7 +1643,6 @@ class MountControlBase:
         for learner in (self._learner, self._base_learner):
             if learner is not None:
                 learner.shift_zero_points(*shift)
-        self._kinds.shift(shift, (new[0] - old[0], new[1] - old[1]))
         self._save_model()
         logger.info("Pointing model: zero points synced, %.2f° %.2f° off", *off)
 
@@ -1676,61 +1656,11 @@ class MountControlBase:
                 "alt-az" if frame.altaz else "equatorial",
             )
             self._learner = learning_model.ModelLearner(frame.altaz, frame.lat)
-            self._kinds.clear()
             self.events.add("new_model", altaz=frame.altaz)
         # The solves show a new setup of the mount. The latitude is only for the
         # bend of the tube.
         self._learner.lat = frame.lat
         return self._learner
-
-    def measured_kind(self) -> str:
-        """The kind of the mount that the plate solves show (ALTAZ,
-        EQUATORIAL or EQUATORIAL_FLIPS), or "" when it is not clear or the
-        PiFinder model is off. It ends when the driver reports another type
-        than at the measurement: the user can put a mount in another mode."""
-        learner = self._learner
-        if learner is None or not learner.kind or not self.pointing_model_enabled():
-            return ""
-        return learner.kind if learner.driver_altaz == self.driver_altaz() else ""
-
-    def _add_kind_point(
-        self, frame: pointing_model.Frame, ra_deg: float, dec_deg: float, now: float
-    ) -> None:
-        """Give a solve to the search for the kind of the mount."""
-        assert self.current_ra is not None and self.current_dec is not None
-        frames = [dataclasses.replace(frame, altaz=altaz) for altaz in (True, False)]
-        altaz, equatorial = (
-            pointing_model.Point(
-                *f.from_radec(ra_deg, dec_deg),
-                *f.from_radec(self.current_ra, self.current_dec),
-            )
-            for f in frames
-        )
-        side = self._german_side()
-        if side == PIER_WEST:
-            equatorial = dataclasses.replace(equatorial, side=-1)
-        self._kinds.add(altaz, equatorial, bool(side), frame.lat, now)
-
-    def _measured_learner(
-        self, learner: learning_model.ModelLearner
-    ) -> learning_model.ModelLearner:
-        """The learner for the kind that the points show. It is a new one with
-        the points of this setup when ``learner`` is for another kind."""
-        kind = self._kinds.find()
-        if kind is None or kind == self.measured_kind():
-            return learner
-        logger.info("Mount kind: the plate solves show %s", kind)
-        old = learner.kind or (ALTAZ if learner.altaz else EQUATORIAL)
-        if kind != old:
-            learner = learning_model.ModelLearner(kind == ALTAZ, learner.lat)
-            dt = self.shared_state.datetime()
-            assert dt is not None
-            for point in self._kinds.points(kind):
-                learner.learn(point, dt.timestamp())
-            self._zeros_after_sync = None
-            self.events.add("new_model", altaz=learner.altaz)
-        learner.kind, learner.driver_altaz = kind, self.driver_altaz()
-        return learner
 
     def _drop_far_shift(self, ra_deg: float, dec_deg: float) -> None:
         """Before a goto to a distant target: the local change from the last
@@ -1745,13 +1675,13 @@ class MountControlBase:
     def _load_model(self) -> None:
         """Use the stored model of this mount after a connect."""
         self._first_point = True
+        self._goto_guard.reset()
         self._goto_sent = False
         self._base_learner = None
         self._moved_at = self._moved_deg = None
         self._model_shift = (0.0, 0.0)
         self._side_in_east = {}
         self._zeros_after_sync = None
-        self._kinds.clear()
         self._learner = self.model_store.load(self.model_key())
 
     def _forget_setup(self) -> None:
@@ -1759,7 +1689,6 @@ class MountControlBase:
         itself."""
         self._model_shift = (0.0, 0.0)
         self._zeros_after_sync = None
-        self._kinds.clear()
         if self._learner is None:
             return
         logger.info("Pointing model: new setup")
@@ -1886,7 +1815,13 @@ class MountControlBase:
             return None
         self.target_reached = False
         self._refine_after = time.monotonic() + self.refine_settle_s
-        return (yield from self._wait_build_solve())
+        solve = yield from self._wait_build_solve()
+        if solve is not None:
+            self._goto_guard.new_target()
+            distance = angular_distance(*solve, self.target_ra, self.target_dec)
+            if self._goto_guard.went_wrong(distance):
+                raise WrongPlaceError(distance)
+        return solve
 
     def _build_place(
         self,
@@ -1954,7 +1889,6 @@ class MountControlBase:
         if self._base_learner is not None:
             known = self._base_learner
         temporary = not self._goto_sent
-        self._kinds.clear()
         self.align(*first)
         points = [self._model_point(frame, *first)]
         horizon = pointing_model.Frame(True, frame.lat, frame.lst)
@@ -1972,10 +1906,7 @@ class MountControlBase:
                 points.append(self._model_point(now, *solve))
         if temporary and len(points) > pointing_model.MIN_POINTS:
             points = points[1:]
-        self._learner = learner = self._measured_learner(known)
-        if learner is not known:
-            # The same solves in the frame of the other kind.
-            points = self._kinds.points(learner.kind)
+        self._learner = learner = known
         model, used = pointing_model.fit_points(points, learner.altaz)
         self._build_rms = model.rms_deg
         logger.info(
@@ -2220,14 +2151,7 @@ class MountControlBase:
         return False
 
     def is_altaz(self) -> bool:
-        """True for an alt-az mount: the plate solves show it
-        (measured_kind). Until they do, the driver tells it."""
-        kind = self.measured_kind()
-        return kind == ALTAZ if kind else self.driver_altaz()
-
-    def driver_altaz(self) -> bool:
-        """True when the mount reports that it is alt-az. Override in
-        subclasses."""
+        """True for a mount in alt-az setup. Override in subclasses."""
         return False
 
     def pier_side(self) -> str:
@@ -2592,6 +2516,12 @@ class MountControlBase:
         self.state = MountControlPhases.MOUNT_TRACKING
         logger.debug("Phase: -> MOUNT_TRACKING")
 
+    @staticmethod
+    def _setup_fault() -> str:
+        # TRANSLATORS: two lines, at most 18 characters each (128 px). The
+        # mount goes to a wrong place. "Mount setup" is a menu item.
+        return _("Wrong direction\nCheck Mount setup")
+
     def _shown_refine_stop(self) -> Optional[RefineStop]:
         """The refine stop that the status shows, or None. Another state of
         the mount is more important."""
@@ -2669,6 +2599,8 @@ class MountControlBase:
         assert self._recenter_solve is not None
         self._refine_after = self._recenter_solve
         self._refine_count = 0
+        # The first solve is from before the move.
+        self._goto_guard.reset()
         self._refine_rounds = 1
         self._sync_stale = False
         self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_REFINE
@@ -3483,7 +3415,6 @@ class MountControlBase:
             first_slew_deg=self._first_slew_deg,
             moved_at=self._moved_at,
             moved_deg=self._moved_deg,
-            mount_type_measured=bool(self.measured_kind()),
             tfov_deg=self.tfov_deg,
         )
 
@@ -3598,6 +3529,7 @@ class MountControlBase:
             self._last_motion = time.monotonic()
             self.target_reached = False
             self._refine_count = 0
+            self._goto_guard.new_target()
             self._refine_rounds = None
             self._sync_stale = False
             self.state = MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
@@ -4882,7 +4814,14 @@ class MountControlBase:
             return
 
         elif self.state == MountControlPhases.MOUNT_MODEL_BUILD:
-            yield from self._build_model()
+            try:
+                yield from self._build_model()
+            except WrongPlaceError as e:
+                logger.error("Pointing model: a goto ended %.1f° off", e.distance)
+                self._build_result = BUILD_FAILED
+                self._build_reason = _("Check Mount setup")
+                self.warn(self._setup_fault())
+                self.state = MountControlPhases.MOUNT_TRACKING
             return
 
         elif self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE:
@@ -4966,6 +4905,14 @@ class MountControlBase:
             )
             if self._refine_count == 0 and self._refine_rounds is None:
                 self._first_slew_deg = off_target
+            if self._sync_stale:
+                # The location or the time of the mount changed.
+                self._goto_guard.reset()
+            if self._goto_guard.went_wrong(off_target):
+                logger.error("Phase REFINE: the mount goes to a wrong place.")
+                self._stop_refine(self._setup_fault(), off_target)
+                self._end_recenter()
+                return
             if off_target <= REFINE_ON_TARGET_DEG and not self._sync_stale:
                 # The angle on the sky: an RA difference near a pole is a
                 # small angle.

@@ -1222,16 +1222,6 @@ msgid "Type"
 msgstr "Tipo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "Resoluciones"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "Tipo según"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "Altazimutal"
@@ -2679,6 +2669,57 @@ msgstr "Modo Cliente"
 #: PiFinder/ui/menu_structure.py:935
 msgid "AP Mode"
 msgstr "Modo PA"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px). The
+#. mount goes to a wrong place. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+msgid ""
+"Wrong direction\n"
+"Check Mount setup"
+msgstr ""
+"Dirección errónea\n"
+"Revise Montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Check Mount setup"
+msgstr "Revise Montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"Elija\n"
+"Montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"Sin driver para\n"
+"este montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "Elija el montaje de la montura: Alt/Az o Ecuatorial"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "Montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "La montura no se conecta. Elija abajo el montaje: Alt/Az o Ecuatorial."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66

@@ -1247,16 +1247,6 @@ msgid "Type"
 msgstr "类型"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "解析"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "类型来源"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "地平式"
@@ -2726,6 +2716,57 @@ msgstr "客户端模式"
 #: PiFinder/ui/menu_structure.py:935
 msgid "AP Mode"
 msgstr "AP模式"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px). The
+#. mount goes to a wrong place. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+msgid ""
+"Wrong direction\n"
+"Check Mount setup"
+msgstr ""
+"方向错误\n"
+"检查架台架设"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Check Mount setup"
+msgstr "检查架台架设"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"选择\n"
+"架台架设"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"此架设方式\n"
+"没有驱动程序"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "请选择架台架设方式：地平式或赤道式"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "架台架设"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "架台未连接。请在下方选择架台架设方式：地平式或赤道式。"
 
 #: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
 #: views/equipment.html:73

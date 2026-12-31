@@ -89,6 +89,7 @@ config = json.loads(path.read_text()) if path.is_file() else {}
 config["mount_control"] = mount
 if mount:
     config["mount_control_model"] = "Telescope Simulator"
+    config["mount_control_setup"] = "equatorial"
 path.write_text(json.dumps(config, indent=2) + "\n")
 PY
 

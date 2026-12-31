@@ -33,6 +33,13 @@
   </div>
 </div>
 {% endif %}
+{% if values.enabled and values.model and not values.setup %}
+<div class="row">
+  <div class="col s12">
+    <p class="red-text" id="mount_setup_missing">{{ _('The mount does not connect. Select the mount setup below: Alt/Az or Equatorial.') }}</p>
+  </div>
+</div>
+{% endif %}
 <div class="card grey darken-2">
   <div class="card-content">
     <span class="card-title grey-text text-lighten-1">{{ _('Mount status') }}</span>
@@ -65,7 +72,7 @@
       </div>
       <div class="row">
         <div class="input-field col s12">
-          <select name="model" id="model" class="browser-default">
+          <select name="model" id="model" class="browser-default" onchange="document.querySelectorAll('#mount_form [name=setup]').forEach(r => { r.checked = false; });">
             <option value="" {% if not values.model %}selected{% endif %}>{{ _('Select a mount') }}</option>
             {% for manufacturer, models in manufacturers.items() %}
             <optgroup label="{{ manufacturer }}">
@@ -76,6 +83,19 @@
             {% endfor %}
           </select>
           {% if not manufacturers %}<p class="grey-text">{{ _('No INDI drivers are installed.') }}</p>{% endif %}
+        </div>
+      </div>
+      <div class="row">
+        <div class="col s12">
+          <span class="grey-text">{{ _('Mount setup') }}</span>
+          <label style="margin-left: 1rem;">
+            <input type="radio" name="setup" value="altaz" id="setup_altaz" {% if values.setup == 'altaz' %}checked{% endif %}/>
+            <span>{{ _('Alt/Az') }}</span>
+          </label>
+          <label style="margin-left: 2rem;">
+            <input type="radio" name="setup" value="equatorial" id="setup_equatorial" {% if values.setup == 'equatorial' %}checked{% endif %}/>
+            <span>{{ _('Equatorial') }}</span>
+          </label>
         </div>
       </div>
       <div class="row">

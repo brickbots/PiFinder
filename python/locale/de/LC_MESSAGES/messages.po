@@ -1215,16 +1215,6 @@ msgid "Type"
 msgstr "Typ"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "Lösungen"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "Typ von"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "Azimutal"
@@ -2635,6 +2625,57 @@ msgstr "client mode sein"
 #: PiFinder/ui/menu_structure.py:935
 msgid "AP Mode"
 msgstr "Access Point"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px). The
+#. mount goes to a wrong place. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+msgid ""
+"Wrong direction\n"
+"Check Mount setup"
+msgstr ""
+"Falsche Richtung\n"
+"Aufstellung prüfen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Check Mount setup"
+msgstr "Aufstellung prüfen"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"Aufstellung\n"
+"wählen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"Kein Treiber für\n"
+"diese Aufstellung"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "Aufstellung der Montierung wählen: Alt/Az oder Parallaktisch"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "Aufstellung"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "Die Montierung wird nicht verbunden. Unten die Aufstellung wählen: Alt/Az oder Parallaktisch."
 
 #: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
 #: views/equipment.html:73

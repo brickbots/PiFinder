@@ -1,0 +1,41 @@
+"""Find a mount that does not go where PiFinder sends it.
+
+The usual cause is a wrong Mount setup setting. The driver then turns the axes
+to other places than PiFinder expects, and a refine round can make it worse."""
+
+from typing import Optional
+
+# A slew that ends farther from its target than this went wrong (degrees).
+FAR_DEG = 10.0
+# A refine round must not move the mount away from the target by more than this.
+WORSE_DEG = 0.1
+
+
+class GotoGuard:
+    """The distance from the target after each slew."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        """The zero points of the mount are not known, for example after a
+        connect. The first slew can then end far from the target."""
+        self._first_slew = True
+        self._last: Optional[float] = None
+
+    def new_target(self) -> None:
+        self._last = None
+
+    def went_wrong(self, distance: float) -> bool:
+        """True when the last slew ended at a wrong place. ``distance`` is the
+        angle between the plate solve and the target (degrees). The next goto
+        then starts as after a connect: the user can also have moved the
+        telescope by hand."""
+        far = distance > FAR_DEG and not self._first_slew
+        worse = self._last is not None and distance > self._last + WORSE_DEG
+        if far or worse:
+            self.reset()
+            return True
+        self._first_slew = False
+        self._last = distance
+        return False

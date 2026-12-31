@@ -73,7 +73,9 @@ def _mount(client, connection, address="", port="/dev/ttyACM0", baud=115200):
         Queue(),
         shared_state,
         None,
-        MountSettings(True, "SAL-33", connection, port, baud, address),
+        MountSettings(
+            True, "SAL-33", connection, port, baud, address, setup="equatorial"
+        ),
     )
     mount.client = client
     mount.device = "Mount"
@@ -193,6 +195,7 @@ def _form(**values):
     form = {
         "enabled": "on",
         "model": "SAL-33",
+        "setup": "equatorial",
         "connection": "wifi",
         "port": "/dev/ttyUSB0",
         "baud": "9600",
@@ -212,6 +215,7 @@ def test_form_to_settings(drivers):
         port="/dev/ttyUSB0",
         baud=9600,
         address="192.168.0.1:9999",
+        setup="equatorial",
     )
     off = mount_settings.settings_from_form(_form(enabled=None, model=""))
     assert off.enabled is False
@@ -225,6 +229,8 @@ def test_form_to_settings(drivers):
     [
         {"connection": "bluetooth"},
         {"model": "No Such Mount"},
+        {"setup": None},
+        {"setup": "sideways"},
         {"port": "/etc/passwd"},
         {"port": "/dev/ttyUSB0; reboot"},
         {"baud": "1234"},
@@ -870,6 +876,7 @@ def test_a_held_arrow_makes_one_step_on_an_alt_az_mount_without_a_location():
     azimuth. These directions need a location and a time."""
     mount_type = {"TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
     mount = _mount(MotionClient({**MOTION_DRIVER, **mount_type}), "wifi")
+    mount.settings = replace(mount.settings, setup="altaz")
     mount.start_motion = Mock(return_value=True)
     mount.move_mount_offset = Mock(return_value=True)
     _run(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
@@ -885,41 +892,29 @@ def test_a_held_arrow_makes_one_step_on_an_alt_az_mount_without_a_location():
     mount.move_mount_offset.assert_called_once_with(0.0, 1.0, pytest.approx(5.0))
 
 
-def test_the_driver_mount_type_marks_an_alt_az_mount():
-    client = MotionClient(
-        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
-    )
-    mount = _mount(client, "usb")
-    assert mount.is_altaz()
-    client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": False, "EQ_GEM": True}
-    assert not mount.is_altaz()
-
-
-def test_an_equatorial_mount_is_not_alt_az():
-    client = MotionClient(
-        {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": False, "EQ_GEM": True}}
-    )
-    mount = _mount(client, "usb")
-    assert not mount.is_altaz()
-    assert mount.continuous_motion()
-
-
-@pytest.mark.parametrize("kind", ["ALTAZ", "EQ_FORK", "EQ_GEM"])
-def test_mount_type_for_the_status(kind):
-    types = {name: name == kind for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
-    mount = _mount(
-        MotionClient({**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": types}), "usb"
-    )
-    assert mount.mount_type() == kind
+@pytest.mark.parametrize(
+    "setup, reported, shown",
+    [
+        ("altaz", "EQ_GEM", "ALTAZ"),
+        ("altaz", "ALTAZ", "ALTAZ"),
+        ("equatorial", "ALTAZ", "EQ_GEM"),
+        ("equatorial", "EQ_GEM", "EQ_GEM"),
+        ("equatorial", "EQ_FORK", "EQ_FORK"),
+        ("equatorial", None, "EQ_GEM"),
+    ],
+)
+def test_the_setup_gives_the_mount_type(setup, reported, shown):
+    """The driver only tells a fork from a German mount."""
+    types = {name: name == reported for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
+    props = {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": types}
+    if reported is None:
+        del props["TELESCOPE_MOUNT_TYPE"]
+    mount = _mount(MotionClient(props), "usb")
+    mount.settings = replace(mount.settings, setup=setup)
+    assert mount.is_altaz() is (setup == "altaz")
+    assert mount.mount_type() == shown
     mount.device = None
     assert mount.mount_type() == ""
-
-
-def test_a_driver_without_a_mount_type_is_equatorial():
-    """EQ_GEM is the default of INDI. The model label does not count."""
-    mount = _mount(MotionClient(dict(MOTION_DRIVER)), "usb")
-    mount.settings = MountSettings(True, "AZ-GTi Alt-Az WiFi", "usb")
-    assert mount.mount_type() == "EQ_GEM"
 
 
 TRACK_DRIVER = {
@@ -1382,7 +1377,9 @@ def test_auto_reconnect_does_not_unpark_or_start_tracking(monkeypatch):
     client.device_interface = Mock(return_value=1)
     client.disconnect = Mock()
     mount = _mount(client, "usb")
-    mount.settings = MountSettings(True, "Telescope Simulator", "usb")
+    mount.settings = MountSettings(
+        True, "Telescope Simulator", "usb", setup="equatorial"
+    )
     mount.state = MountControlPhases.MOUNT_STOPPED
     monkeypatch.setattr(
         indi_drivers,
@@ -1433,7 +1430,7 @@ def test_the_connect_waits_for_the_first_position(monkeypatch):
     client.devices = Mock(return_value=["Mount"])
     client.device_interface = Mock(return_value=1)
     mount = _mount(client, "usb")
-    mount.settings = MountSettings(True, "LX200 OnStep", "usb")
+    mount.settings = MountSettings(True, "LX200 OnStep", "usb", setup="equatorial")
     mount._connect_driver = lambda: True
     model = indi_drivers.MountModel("OnStep", "LX200 OnStep", "driver", "Mount")
     monkeypatch.setattr(indi_drivers, "find_model", lambda _label: model)
@@ -1442,13 +1439,16 @@ def test_the_connect_waits_for_the_first_position(monkeypatch):
     def wait_for(predicate, _timeout):
         if predicate():
             return True
-        client.props["TELESCOPE_MOUNT_TYPE"].elements = {"ALTAZ": True, "EQ_GEM": False}
+        client.props["TELESCOPE_MOUNT_TYPE"].elements = {
+            "EQ_FORK": True,
+            "EQ_GEM": False,
+        }
         client.props["EQUATORIAL_EOD_COORD"].updates += 1
         return predicate()
 
     client.wait_for = wait_for
     assert mount.init_mount()
-    assert mount.is_altaz()
+    assert mount.mount_type() == "EQ_FORK"
 
 
 def test_simulator_and_empty_model_do_not_claim_usb_port():
@@ -1945,6 +1945,7 @@ def test_an_alt_az_mount_without_a_location_shows_no_rate():
         {**MOTION_DRIVER, "TELESCOPE_MOUNT_TYPE": {"ALTAZ": True, "EQ_GEM": False}}
     )
     mount = _mount(client, "usb")
+    mount.settings = replace(mount.settings, setup="altaz")
     mount.available_slew_rates = ["1x", "2x", "3x", "4x"]
     assert mount.mount_status().slew_rate == ""
 
