@@ -208,8 +208,14 @@ def test_the_first_slew_can_end_far_from_the_target():
 def test_a_refine_round_must_not_make_it_worse():
     guard = GotoGuard()
     assert not guard.fault(2.0)
-    assert not guard.fault(2.05)
-    assert guard.fault(2.4) == WORSE
+    assert guard.fault(3.1) == WORSE
+
+
+def test_a_touch_of_the_eyepiece_does_not_stop_the_refine():
+    guard = GotoGuard()
+    assert not guard.fault(0.02)
+    assert not guard.fault(0.25)
+    assert not guard.fault(0.02)
 
 
 def _goto(mount, az, alt, passes=12) -> None:

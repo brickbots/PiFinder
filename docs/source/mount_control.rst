@@ -859,7 +859,7 @@ Troubleshooting
 
 **Goto ended 24° off target**, **Correction made it 2.9° worse**
    A goto ended more than 10° from the object, or a refine round moved the telescope
-   away from it.  The number is the distance from the object.  The PiFinder stops its
+   more than 1° away from it.  The number is the distance from the object.  The PiFinder stops its
    corrections, and **Mount status** explains the fault.  Check **Mount setup** first.
    If it is correct, check the clutches, then start the goto again.
 

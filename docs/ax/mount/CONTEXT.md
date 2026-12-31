@@ -19,7 +19,7 @@ How the user set up the mount: `altaz` or `equatorial` (`mount_control_setup`). 
 _Avoid_: mount type (the display setting `mount_type`), mount mode, mount kind.
 
 **Goto guard**:
-`goto_guard.GotoGuard`. It stops a refine or a build when the mount goes to a wrong place: more than 10° from the target, or farther away after a refine round. The first slew after a connect is free.
+`goto_guard.GotoGuard`. It stops a refine or a build when the mount goes to a wrong place: more than 10° from the target, or more than 1° farther away after a refine round. The first slew after a connect is free.
 
 **Driver FIFO**:
 `/run/indi/fifo`. PiFinder writes `start <driver> -n "<device>"` and `stop ...` lines to it, and `indiserver` starts or stops the driver. PiFinder records the running driver in `/run/indi/running-driver`.
