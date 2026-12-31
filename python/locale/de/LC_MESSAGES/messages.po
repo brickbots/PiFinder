@@ -2627,20 +2627,56 @@ msgid "AP Mode"
 msgstr "Access Point"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: two lines, at most 18 characters each (128 px). The
-#. mount goes to a wrong place. "Mount setup" is a menu item.
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. A correction of the goto ended farther from the target, at this
+#. distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
 #: PiFinder/mount_client/control.py
+#, python-brace-format
 msgid ""
-"Wrong direction\n"
-"Check Mount setup"
+"Correction made\n"
+"it {angle} worse\n"
+"Mount setup OK?"
 msgstr ""
-"Falsche Richtung\n"
-"Aufstellung prüfen"
+"Korrektur ist\n"
+"{angle} daneben\n"
+"Aufstellung OK?"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. {angle} is for example 24°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Goto ended {angle}\n"
+"off target\n"
+"Mount setup OK?"
+msgstr ""
+"Goto endete\n"
+"{angle} daneben\n"
+"Aufstellung OK?"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py
-msgid "Check Mount setup"
-msgstr "Aufstellung prüfen"
+#, python-brace-format
+msgid "The correction made it {angle} worse."
+msgstr "Die Korrektur machte es schlechter: {angle}."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The goto ended {angle} from the target."
+msgstr "Das Goto endete {angle} neben dem Ziel."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "PiFinder stopped its corrections. Mount setup is {setup}. Is that correct? If yes, check the clutches and start the goto again."
+msgstr "PiFinder hat die Korrekturen gestoppt. Die Aufstellung ist {setup}. Stimmt das? Wenn ja, die Klemmungen prüfen und das Goto neu starten."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Mount setup OK?"
+msgstr "Aufstellung OK?"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: two lines, at most 18 characters each (128 px).

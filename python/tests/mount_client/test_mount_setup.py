@@ -1,6 +1,7 @@
 """The Mount setup setting (Alt/Az or Equatorial) and the stop of a mount that
 goes to wrong places."""
 
+import re
 from dataclasses import replace
 from queue import Queue
 from unittest.mock import Mock
@@ -11,10 +12,11 @@ from PiFinder.mount_client import indi_drivers, settings
 from PiFinder.mount_client import pointing_model as pm
 from PiFinder.mount_client.control import MountControlPhases
 from PiFinder.mount_client.control_indi import MountControlIndi
-from PiFinder.mount_client.goto_guard import GotoGuard
+from PiFinder.mount_client.goto_guard import FAR, WORSE, GotoGuard
+from PiFinder.mount_client.report import report_sections
 from PiFinder.mount_client.settings import MountSettings
 from PiFinder.state import SharedStateObj
-from PiFinder.types.mount import BUILD_FAILED
+from PiFinder.types.mount import BUILD_FAILED, MountInfo
 from PiFinder.ui import callbacks
 from tests.mount_client.test_pointing_model_build import (
     TRUTH,
@@ -28,7 +30,6 @@ from tests.mount_client.test_pointing_model_build import (
 pytestmark = pytest.mark.unit
 
 ALTAZ, EQUATORIAL = indi_drivers.SETUPS
-WRONG = "Wrong direction\nCheck Mount setup"
 
 DRIVERS_XML = """<driversList><devGroup group="Telescopes">
   <device label="LX200 OnStep" manufacturer="OnStep">
@@ -193,22 +194,22 @@ def test_turning_on_and_reconnect_ask_for_a_missing_setup(enabled, model, setup,
 
 def test_the_first_slew_can_end_far_from_the_target():
     guard = GotoGuard()
-    assert not guard.went_wrong(40.0)
-    assert not guard.went_wrong(0.2)
+    assert not guard.fault(40.0)
+    assert not guard.fault(0.2)
     guard.new_target()
-    assert not guard.went_wrong(9.0)
+    assert not guard.fault(9.0)
     guard.new_target()
-    assert guard.went_wrong(11.0)
+    assert guard.fault(11.0) == FAR
     # The next goto starts again.
     guard.new_target()
-    assert not guard.went_wrong(11.0)
+    assert not guard.fault(11.0)
 
 
 def test_a_refine_round_must_not_make_it_worse():
     guard = GotoGuard()
-    assert not guard.went_wrong(2.0)
-    assert not guard.went_wrong(2.05)
-    assert guard.went_wrong(2.4)
+    assert not guard.fault(2.0)
+    assert not guard.fault(2.05)
+    assert guard.fault(2.4) == WORSE
 
 
 def _goto(mount, az, alt, passes=12) -> None:
@@ -224,9 +225,10 @@ def test_a_mount_in_the_wrong_setup_stops():
     mount = FakeMount(mount_type="EQ_FORK")
     for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0)):
         _goto(mount, *place)
-        if WRONG in _warnings(mount):
+        if mount._fault_detail:
             break
-    assert WRONG in _warnings(mount)
+    assert _warnings(mount)[-1].endswith("Mount setup OK?")
+    assert "Mount setup is Equatorial. Is that correct?" in mount._fault_detail
     assert mount.state == MountControlPhases.MOUNT_TRACKING
     gotos = len(mount.gotos)
     for _i in range(5):
@@ -237,9 +239,10 @@ def test_a_mount_in_the_wrong_setup_stops():
 def test_a_build_in_the_wrong_setup_stops():
     mount = FakeMount(mount_type="EQ_FORK")
     _build(mount)
-    assert _warnings(mount) == [WRONG]
+    (warning,) = _warnings(mount)
+    assert re.fullmatch(r"Goto ended \d+°\noff target\nMount setup OK\?", warning)
     assert mount._build_result == BUILD_FAILED
-    assert mount._build_reason == "Check Mount setup"
+    assert mount._build_reason == "Mount setup OK?"
     assert mount.state == MountControlPhases.MOUNT_TRACKING
     assert len(mount.gotos) < 5
 
@@ -254,3 +257,38 @@ def test_the_correct_setup_gives_no_stop():
         for place in ((60.0, 30.0), (150.0, 65.0), (300.0, 45.0), (20.0, 40.0)):
             _goto(mount, *place)
         assert _warnings(mount) == []
+
+
+def test_the_messages_show_the_distance_from_the_target():
+    mount = FakeMount()
+    mount._warn_wrong_place(WORSE, 2.94)
+    mount._warn_wrong_place(FAR, 24.0)
+    assert _warnings(mount) == [
+        "Correction made\nit 2.9° worse\nMount setup OK?",
+        "Goto ended 24°\noff target\nMount setup OK?",
+    ]
+    # Another fault has no longer text.
+    assert mount._fault_detail
+    mount.warn("Goto failed!")
+    assert mount._fault_detail == ""
+
+
+def test_the_status_page_explains_the_fault():
+    mount = FakeMount()
+    mount._warn_wrong_place(WORSE, 2.9)
+    info = MountInfo(fault_detail=mount._fault_detail)
+    (section,) = [
+        s
+        for s in report_sections(
+            mount.mount_status(), info, MountSettings(True, "Wave 150i")
+        )
+        if s.header == "Faults"
+    ]
+    assert section.rows == [
+        (
+            "",
+            "The correction made it 2.9° worse. PiFinder stopped its corrections. "
+            "Mount setup is Alt/Az. Is that correct? If yes, check the clutches "
+            "and start the goto again.",
+        )
+    ]

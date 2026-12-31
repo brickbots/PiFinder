@@ -12,7 +12,7 @@ ADR 0066 measured the type from the plate solves. A tester had a Wave 150i in al
 - **The answer is the only source of the type** (`is_altaz`). The driver only tells a fork from a German mount.
 - **The answer selects the driver** for the SkyWatcher family (`indi_drivers.model_for_setup`), because only this family has one driver for each setup. Without an installed driver for the setup, PiFinder does not connect.
 - **The pointing model and the learned directions are stored for each setup.**
-- **A wrong answer stops the mount** (`GotoGuard`). A goto that ends more than 10° from its target, or a refine round that ends more than 0.1° farther away than the one before, stops the refine or the build and shows "Check Mount setup". The first goto after a connect can end far away, because the zero points of the mount are not known. After a stop, the next goto is a first goto again.
+- **A wrong answer stops the mount** (`GotoGuard`). A goto that ends more than 10° from its target, or a refine round that ends more than 0.1° farther away than the one before, stops the refine or the build and shows the distance and "Mount setup OK?". The first goto after a connect can end far away, because the zero points of the mount are not known. After a stop, the next goto is a first goto again.
 
 ## Result
 

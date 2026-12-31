@@ -10,6 +10,10 @@ FAR_DEG = 10.0
 # A refine round must not move the mount away from the target by more than this.
 WORSE_DEG = 0.1
 
+# What went wrong.
+FAR = "far"
+WORSE = "worse"
+
 
 class GotoGuard:
     """The distance from the target after each slew."""
@@ -26,8 +30,9 @@ class GotoGuard:
     def new_target(self) -> None:
         self._last = None
 
-    def went_wrong(self, distance: float) -> bool:
-        """True when the last slew ended at a wrong place. ``distance`` is the
+    def fault(self, distance: float) -> str:
+        """FAR or WORSE when the last slew ended at a wrong place, else "".
+        ``distance`` is the
         angle between the plate solve and the target (degrees). The next goto
         then starts as after a connect: the user can also have moved the
         telescope by hand."""
@@ -35,7 +40,7 @@ class GotoGuard:
         worse = self._last is not None and distance > self._last + WORSE_DEG
         if far or worse:
             self.reset()
-            return True
+            return WORSE if worse else FAR
         self._first_slew = False
         self._last = distance
-        return False
+        return ""

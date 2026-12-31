@@ -197,7 +197,8 @@ class MountInfo:
     example "TRACK_SIDEREAL") and ``track_mode_label`` its driver label.
     ``pier_side`` is "PIER_EAST" or "PIER_WEST". ``synced_at`` is the
     time.monotonic() of the last sync, ``fault_at`` the time of the last fault
-    (MountStatus.error). ``pointing_offset`` is the mount position minus
+    (MountStatus.error), and ``fault_detail`` a longer text of it, or empty.
+    ``pointing_offset`` is the mount position minus
     the plate solve (RA, Dec degrees) with the sync setting off, None with
     it on. ``pointing_model`` is None when PiFinder uses no pointing model.
     ``model_state`` is MODEL_*, or empty with the point model setting off.
@@ -227,6 +228,7 @@ class MountInfo:
     pier_side: str = ""
     synced_at: Optional[float] = None
     fault_at: Optional[float] = None
+    fault_detail: str = ""
     pointing_offset: Optional[tuple[float, float]] = None
     pointing_model: Optional[PointingModelInfo] = None
     model_state: str = ""

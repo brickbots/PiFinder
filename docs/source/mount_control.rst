@@ -857,9 +857,10 @@ Troubleshooting
 **No driver for this setup**
    The INDI driver for this mount in this setup is not installed.
 
-**Wrong direction, Check Mount setup**
+**Goto ended 24° off target**, **Correction made it 2.9° worse**
    A goto ended more than 10° from the object, or a refine round moved the telescope
-   away from it.  The PiFinder stops its corrections.  Check **Mount setup** first.
+   away from it.  The number is the distance from the object.  The PiFinder stops its
+   corrections, and **Mount status** explains the fault.  Check **Mount setup** first.
    If it is correct, check the clutches, then start the goto again.
 
 **No WiFi in driver**

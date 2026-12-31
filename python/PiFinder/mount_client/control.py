@@ -37,7 +37,7 @@ from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client import target_follow
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.events import MountEvents
-from PiFinder.mount_client.goto_guard import GotoGuard
+from PiFinder.mount_client.goto_guard import WORSE, GotoGuard
 from PiFinder.mount_client.target_follow import (
     SIDEREAL_DEG_PER_DAY,
     FollowStage,
@@ -715,8 +715,9 @@ class SiteReader:
 class WrongPlaceError(Exception):
     """A goto of a model build ended far from its place."""
 
-    def __init__(self, distance: float) -> None:
-        super().__init__(distance)
+    def __init__(self, fault: str, distance: float) -> None:
+        super().__init__(fault, distance)
+        self.fault = fault
         self.distance = distance
 
 
@@ -812,6 +813,8 @@ class MountControlBase:
 
         # The last fault, for the status (cleared by a good init).
         self._last_error = ""
+        # A longer text of the last fault for the status page, or "".
+        self._fault_detail = ""
         # The number of faults (warn) since the start.
         self._error_count = 0
         # When the running continuous move started (time.monotonic()), or
@@ -1819,8 +1822,8 @@ class MountControlBase:
         if solve is not None:
             self._goto_guard.new_target()
             distance = angular_distance(*solve, self.target_ra, self.target_dec)
-            if self._goto_guard.went_wrong(distance):
-                raise WrongPlaceError(distance)
+            if fault := self._goto_guard.fault(distance):
+                raise WrongPlaceError(fault, distance)
         return solve
 
     def _build_place(
@@ -2516,11 +2519,28 @@ class MountControlBase:
         self.state = MountControlPhases.MOUNT_TRACKING
         logger.debug("Phase: -> MOUNT_TRACKING")
 
-    @staticmethod
-    def _setup_fault() -> str:
-        # TRANSLATORS: two lines, at most 18 characters each (128 px). The
-        # mount goes to a wrong place. "Mount setup" is a menu item.
-        return _("Wrong direction\nCheck Mount setup")
+    def _warn_wrong_place(self, fault: str, distance: float) -> None:
+        """Tell the user how far from the target the mount is. ``fault`` is
+        FAR or WORSE. The status page explains more than the message."""
+        if fault == WORSE:
+            angle = f"{distance:.1f}°"
+            # TRANSLATORS: three lines, at most 15 characters each (128 px).
+            # A correction of the goto ended farther from the target, at this
+            # distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
+            text = _("Correction made\nit {angle} worse\nMount setup OK?")
+            detail = _("The correction made it {angle} worse.")
+        else:
+            angle = f"{distance:.0f}°"
+            # TRANSLATORS: three lines, at most 15 characters each (128 px).
+            # {angle} is for example 24°. "Mount setup" is a menu item.
+            text = _("Goto ended {angle}\noff target\nMount setup OK?")
+            detail = _("The goto ended {angle} from the target.")
+        advice = _(
+            "PiFinder stopped its corrections. Mount setup is {setup}. Is that "
+            "correct? If yes, check the clutches and start the goto again."
+        ).format(setup=_("Alt/Az") if self.is_altaz() else _("Equatorial"))
+        self.warn(text.format(angle=angle))
+        self._fault_detail = f"{detail.format(angle=angle)} {advice}"
 
     def _shown_refine_stop(self) -> Optional[RefineStop]:
         """The refine stop that the status shows, or None. Another state of
@@ -3415,6 +3435,7 @@ class MountControlBase:
             first_slew_deg=self._first_slew_deg,
             moved_at=self._moved_at,
             moved_deg=self._moved_deg,
+            fault_detail=self._fault_detail,
             tfov_deg=self.tfov_deg,
         )
 
@@ -3433,7 +3454,7 @@ class MountControlBase:
 
     def warn(self, text: str) -> None:
         """Show a fault on the screen and keep it for the status."""
-        self._last_error = text
+        self._last_error, self._fault_detail = text, ""
         self._error_count += 1
         self.events.add("fault", text=text)
         self.console_queue.put(["WARNING", text])
@@ -4819,8 +4840,8 @@ class MountControlBase:
             except WrongPlaceError as e:
                 logger.error("Pointing model: a goto ended %.1f° off", e.distance)
                 self._build_result = BUILD_FAILED
-                self._build_reason = _("Check Mount setup")
-                self.warn(self._setup_fault())
+                self._build_reason = _("Mount setup OK?")
+                self._warn_wrong_place(e.fault, e.distance)
                 self.state = MountControlPhases.MOUNT_TRACKING
             return
 
@@ -4908,9 +4929,11 @@ class MountControlBase:
             if self._sync_stale:
                 # The location or the time of the mount changed.
                 self._goto_guard.reset()
-            if self._goto_guard.went_wrong(off_target):
-                logger.error("Phase REFINE: the mount goes to a wrong place.")
-                self._stop_refine(self._setup_fault(), off_target)
+            if fault := self._goto_guard.fault(off_target):
+                logger.error("Phase REFINE: wrong place, %.1f° off", off_target)
+                self._warn_wrong_place(fault, off_target)
+                self._refine_stop = RefineStop(off_target)
+                self.state = MountControlPhases.MOUNT_TRACKING
                 self._end_recenter()
                 return
             if off_target <= REFINE_ON_TARGET_DEG and not self._sync_stale:

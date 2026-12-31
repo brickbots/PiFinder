@@ -328,7 +328,7 @@ def _faults(status: MountStatus, info: MountInfo, tz) -> Section:
         if info.fault_at is not None:
             summary = _clock(info.fault_at, tz)
             rows.append((_("Time"), _clock(info.fault_at, tz)))
-        rows.append(("", status.error))
+        rows.append(("", info.fault_detail or status.error))
     return Section(_("Faults"), summary, rows)
 
 
