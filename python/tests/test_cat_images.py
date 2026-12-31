@@ -1,7 +1,13 @@
 import math
 import pytest
+from types import SimpleNamespace
+
+from PIL import Image
+
+from PiFinder import cat_images
 from PiFinder.cat_images import (
     cardinal_vectors,
+    get_display_image,
     size_overlay_points,
     vertex_overlay_points,
 )
@@ -295,3 +301,59 @@ class TestVertexOverlayPoints:
         dy2 = pts2[0][1] - 64
         assert dx2 == pytest.approx(2 * dx1, abs=0.1)
         assert dy2 == pytest.approx(2 * dy1, abs=0.1)
+
+
+@pytest.mark.unit
+class TestGetDisplayImageClamp:
+    def test_wide_tfov_is_clamped_to_source_extent(self, tmp_path, monkeypatch):
+        """A TFOV wider than the 1 degree POSS source must not crop past it.
+
+        An out-of-bounds crop box makes PIL pad a multi-GB image, which hangs
+        the Pi. The spy below fails the test before any such crop happens.
+        """
+        source_path = tmp_path / "source.png"
+        Image.new("RGB", (1024, 1024), (128, 128, 128)).save(source_path)
+        monkeypatch.setattr(
+            cat_images, "resolve_image_name", lambda *args, **kwargs: str(source_path)
+        )
+
+        crop_boxes = []
+        original_crop = Image.Image.crop
+
+        def spy_crop(self, box=None):
+            crop_boxes.append(box)
+            if box is not None and (
+                min(box) < 0 or max(box[2], box[3]) > 1024 or box[0] > box[2]
+            ):
+                raise AssertionError(f"crop box {box} exceeds 1024px source")
+            return original_crop(self, box)
+
+        monkeypatch.setattr(Image.Image, "crop", spy_crop)
+
+        display_class = SimpleNamespace(
+            resolution=(128, 128),
+            resX=128,
+            resY=128,
+            fov_res=128,
+            titlebar_height=12,
+            colors=SimpleNamespace(
+                red_image=Image.new("RGB", (128, 128), (255, 0, 0)),
+                get=lambda value: (value, value, value),
+            ),
+        )
+        catalog_object = SimpleNamespace(size=SimpleNamespace(extents=None))
+
+        result = get_display_image(
+            catalog_object,
+            "",
+            fov=40.0,
+            roll=None,
+            display_class=display_class,
+            burn_in=False,
+            show_nsew=False,
+            show_bbox=False,
+        )
+
+        assert len(crop_boxes) == 1
+        assert crop_boxes[0] == (0, 0, 1024, 1024)
+        assert result.size == (128, 128)
