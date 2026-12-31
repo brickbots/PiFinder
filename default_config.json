@@ -33,6 +33,7 @@
     "gps_baud_rate": 9600,
     "mount_control": false,
     "mount_control_model": "",
+    "mount_control_setup": "",
     "mount_control_port": "auto",
     "mount_control_baud": 9600,
     "mount_control_connection": "usb",

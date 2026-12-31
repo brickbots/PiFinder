@@ -95,7 +95,7 @@ _mount_items = [
         "config_option": "mount_control_model",
         # One choice from the models of all manufacturers.
         "group": True,
-        "post_callback": callbacks.mount_settings_changed,
+        "post_callback": callbacks.mount_selected,
         "items": models,
     }
     for manufacturer, models in _mount_manufacturers.items()
@@ -118,7 +118,7 @@ _mount_control_menu = {
             "class": UITextMenu,
             "select": "single",
             "config_option": "mount_control",
-            "post_callback": callbacks.mount_settings_changed,
+            "post_callback": callbacks.mount_turned_on,
             "items": [
                 {"name": _("Off"), "value": False},
                 {"name": _("On"), "value": True},
@@ -129,6 +129,19 @@ _mount_control_menu = {
             "class": UITextMenu,
             "select": "single",
             "items": _mount_items,
+        },
+        {
+            # Only the user knows it, so it has no default.
+            "name": _("Mount setup"),
+            "class": UITextMenu,
+            "select": "single",
+            "label": "mount_setup",
+            "config_option": "mount_control_setup",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Alt/Az"), "value": indi_drivers.ALTAZ},
+                {"name": _("Equatorial"), "value": indi_drivers.EQUATORIAL},
+            ],
         },
         {
             # What the direction keys and the arrows move to: the direction

@@ -2,15 +2,12 @@
 the report, and the lines of the mount status page."""
 
 import datetime
-from dataclasses import replace
 from queue import Queue
 from unittest.mock import Mock
 
 import pytest
 
-from PiFinder.mount_client import pointing_model
 from PiFinder.mount_client.indi_client import IndiProperty
-from PiFinder.mount_client.learning_model import ModelLearner
 from PiFinder.mount_client.report import _clock, format_duration, report_sections
 from PiFinder.mount_client.settings import (
     MIN_ALT_OFF,
@@ -119,7 +116,7 @@ class Client:
 
 def _indi(driver: dict, label: str = "LX200 OnStep") -> MountControlIndi:
     shared_state = Mock(spec=SharedStateObj)
-    settings = MountSettings(True, label)
+    settings = MountSettings(True, label, setup="equatorial")
     mount = MountControlIndi(Queue(), Queue(), shared_state, None, settings)
     mount.client = Client(driver)  # type: ignore[assignment]
     mount.device = "Mount"
@@ -184,33 +181,9 @@ def test_the_info_of_a_network_link():
 def test_a_small_driver_leaves_the_values_empty():
     info = _indi(SMALL_DRIVER, "Telescope Simulator").mount_info()
     assert info.driver == "Telescope Simulator"
-    assert info.port == "" and info.firmware_name == "" and info.mount_type == ""
+    assert info.port == "" and info.firmware_name == ""
+    assert info.mount_type == "equatorial"
     assert info.tracking is None and info.track_mode == "" and info.pier_side == ""
-
-
-@pytest.mark.parametrize(
-    "kind, reported, shown",
-    [
-        (pointing_model.ALTAZ, "EQ_GEM", ("altaz", "ALTAZ")),
-        (pointing_model.EQUATORIAL, "ALTAZ", ("equatorial", "EQ_GEM")),
-        (pointing_model.EQUATORIAL_FLIPS, "ALTAZ", ("equatorial", "EQ_GEM")),
-    ],
-)
-def test_the_measured_mount_type_wins(kind, reported, shown):
-    """The plate solves show another type than the driver."""
-    types = {name: name == reported for name in ("ALTAZ", "EQ_FORK", "EQ_GEM")}
-    mount = _indi({**SMALL_DRIVER, "TELESCOPE_MOUNT_TYPE": ("switch", types)})
-    mount.settings = replace(mount.settings, pointing_model=MODEL_PIFINDER)
-    mount.shared_state.location.return_value = None
-    mount.shared_state.datetime.return_value = None
-    learner = ModelLearner(kind == pointing_model.ALTAZ, 51.0)
-    learner.kind, learner.driver_altaz = kind, reported == "ALTAZ"
-    mount._learner = learner
-    info = mount.mount_info()
-    assert (info.mount_type, mount.mount_type()) == shown
-    assert info.mount_type_measured
-    rows = _rows(report_sections(_status(), info, ON, _location(), None, None, NOW))
-    assert rows["Driver"]["Type from"] == "Plate solves"
 
 
 def test_no_driver_values_without_a_connected_mount():
@@ -328,7 +301,6 @@ def test_the_report_of_a_full_driver():
         "Firmware": "OnStepX 10.24c",
         "FW date": "Mar 10 2025",
         "Type": "Equatorial",
-        "Type from": "Driver",
     }
     assert rows["Tracking"] == {"State": "On", "Mode": "Lunar", "Pier side": "West"}
     position = rows["Position"]
@@ -364,14 +336,17 @@ def test_a_driver_without_the_optional_properties_gives_fewer_lines():
     status = _status(model="Telescope Simulator", ra_deg=10.0, dec_deg=20.0)
     sections = report_sections(status, info, ON, None, None, None, NOW)
     rows = _rows(sections)
-    # No link, no version, no firmware, no mount type, no tracking group,
+    # No link, no version, no firmware, no tracking group,
     # no altitude without a location, no target and no sync.
     assert rows["Connection"] == {
         "State": "Connected",
         "Uptime": "1h 02m",
         "Mount": "Telescope Simulator",
     }
-    assert rows["Driver"] == {"Driver": "Telescope Simulator"}
+    assert rows["Driver"] == {
+        "Driver": "Telescope Simulator",
+        "Type": "Equatorial",
+    }
     assert "Tracking" not in rows
     assert set(rows["Position"]) == {"RA", "Dec"}
     assert "Arrow rate" not in rows["Settings"]

@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from PIL import Image, ImageDraw
 
+from PiFinder.mount_client.settings import MountSettings
 from PiFinder.object_images.image_utils import cardinal_vectors
 from PiFinder.types.mount import (
     DISTANCE_PHASES,
@@ -46,6 +47,7 @@ from PiFinder.ui.layout import carousel_layout
 from PiFinder.ui.popup import PopupBox, popup_text_width
 
 if TYPE_CHECKING:
+    from PiFinder.ui.base import UIModule
 
     def _(a) -> Any:
         return a
@@ -109,6 +111,16 @@ STEP_OF_TFOV = 0.2
 
 # Phases that move the mount: the distance bar shows the progress.
 _MOVING_PHASES = ("MOUNT_TARGET_ACQUISITION_MOVE", "MOUNT_TARGET_ACQUISITION_REFINE")
+
+
+def ask_mount_setup(ui_module: "UIModule") -> bool:
+    """Open the Mount setup question when the answer is missing. The answer
+    then connects the mount. Return False when there is nothing to ask."""
+    settings = MountSettings.from_config(ui_module.config_object)
+    if not settings.enabled or not settings.model or settings.setup:
+        return False
+    ui_module.jump_to_label("mount_setup")
+    return True
 
 
 def key_labels(
