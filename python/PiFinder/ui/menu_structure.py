@@ -1034,7 +1034,9 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Mount Type"),
+                    # Only the axes of the Push-To numbers. The setup of a driven
+                    # mount is Mount setup, in Mount Control.
+                    "name": _("Push-To Axes"),
                     "class": UITextMenu,
                     "select": "single",
                     "config_option": "mount_type",

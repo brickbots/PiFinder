@@ -127,8 +127,8 @@ Mount setup
    the mount in the other setup.  Some mounts, for example the OnStep mounts and the
    ZWO AM5, have their own setting for this.  Set it to the same setup.
 
-   This is not the **Mount Type** setting in the Settings menu.  That one selects how
-   the PiFinder shows Push-To distances.
+   This is not the **Push-To Axes** setting in the Settings menu.  That one only selects
+   how the PiFinder shows Push-To distances.
 
 In the web interface
    In the menu of the web interface, open **Observe**, then **Mount**.  The page has the same settings
