@@ -21,7 +21,12 @@ from PiFinder.mount_client import control_indi as mountcontrol_indi
 from PiFinder.mount_client.rate_signs import RateSigns, RateSignStore
 from PiFinder.mount_client.settings import MountSettings, Preset
 from PiFinder.mount_client.indi_client import IndiProperty
-from PiFinder.mount_client.control_indi import MountControlIndi, split_address
+from PiFinder.mount_client.control_indi import (
+    SLEW_START_GRACE_S,
+    STILL_END_S,
+    MountControlIndi,
+    split_address,
+)
 from PiFinder.mount_client.control import MAX_MOTION_S, MountControlPhases
 from PiFinder.state import SharedStateObj
 
@@ -420,6 +425,78 @@ def test_slew_end_far_from_target_is_interrupted():
     mount.check_slew_end()
     assert mount.state == MountControlPhases.MOUNT_TRACKING
     assert mount.console_queue.empty()
+
+
+def _busy_at(mount, ra, dec, seconds_ago):
+    """The driver reports Busy at this position, and then sends no report."""
+    mount.device = "Mount"
+    mount.client.props["EQUATORIAL_EOD_COORD"] = IndiProperty(
+        "Mount", "EQUATORIAL_EOD_COORD", "number", state="Busy"
+    )
+    mount._mount_current_position(ra, dec, "Busy")
+    mount._slew_moved = (mount._slew_moved[0], time.monotonic() - seconds_ago)
+
+
+def test_a_mount_that_stands_still_near_its_target_ends_the_slew():
+    """LX200 Basic reports Busy until the mount is within 3 arcmin of the
+    target. The mount stopped 3.6 arcmin away."""
+    mount = _slewing_mount((84.0, 22.0))
+    _busy_at(mount, 84.0, 22.06, STILL_END_S - 1.0)
+    mount.check_slew_end()
+    assert not mount.target_reached
+    _busy_at(mount, 84.0, 22.06, STILL_END_S + 1.0)
+    mount.check_slew_end()
+    assert mount.target_reached
+    # The Busy that stays does not count, until a park starts.
+    assert not mount.is_mount_moving()
+    mount.park_mount()
+    assert mount.is_mount_moving()
+
+
+def test_the_abort_of_a_stale_slew_does_not_end_the_next_goto():
+    """The driver still slews for the old goto. It aborts that slew before
+    the new one, and reports Idle at the old position."""
+    mount = _slewing_mount((84.0, 22.0))
+    _busy_at(mount, 84.0, 22.06, STILL_END_S + 1.0)
+    mount.check_slew_end()
+    mount.target_reached = False
+    # The reply to the sync, then the old Busy again.
+    mount._mount_current_position(82.0, 21.0, "Ok")
+    mount._mount_current_position(82.0, 21.0, "Busy")
+    assert not mount.is_mount_moving()
+    mount.client.set_number = lambda *_args: True
+    assert mount._goto(84.0, 22.0)
+    for state in ("Busy", "Idle", "Busy"):
+        mount._mount_current_position(82.0, 21.0, state)
+    mount.check_slew_end()
+    assert mount.is_mount_moving()
+    # A short goto ends before the start wait is over, and the driver sends
+    # no other report.
+    mount._mount_current_position(84.0, 22.0, "Ok")
+    mount.check_slew_end()
+    assert not mount.target_reached
+    mount._slew_start -= SLEW_START_GRACE_S
+    mount.check_slew_end()
+    assert mount.target_reached
+
+
+def test_a_mount_that_stands_still_far_from_its_target_still_slews():
+    mount = _slewing_mount((84.0, 22.0))
+    _busy_at(mount, 90.0, 22.0, STILL_END_S + 1.0)
+    mount.check_slew_end()
+    assert not mount.target_reached
+    assert mount.is_mount_moving()
+
+
+def test_only_a_real_movement_starts_the_standstill_time_again():
+    mount = _slewing_mount((84.0, 22.0))
+    _busy_at(mount, 84.0, 22.5, STILL_END_S + 1.0)
+    moved = mount._slew_moved
+    mount._mount_current_position(84.0, 22.5 - 0.036, "Busy")
+    assert mount._slew_moved == moved
+    mount._mount_current_position(84.0, 22.4, "Busy")
+    mount.check_slew_end()
+    assert not mount.target_reached
 
 
 def test_a_stop_drops_the_failure_of_its_goto():

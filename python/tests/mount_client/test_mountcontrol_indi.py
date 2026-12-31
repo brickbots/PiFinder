@@ -50,7 +50,7 @@ from PiFinder.mount_client.target_follow import (
     SampledTarget,
     wrap_degrees,
 )
-from PiFinder.sky_sim import SkySimSettings, SkySimulator
+from PiFinder.sky_sim import MountSource, SkySimSettings, SkySimulator
 from PiFinder.pointing_model.mount_dead_reckoning import MountDeadReckoning, Site
 from PiFinder.types.coordinates import RaDecRoll
 from PiFinder.types.positioning import (
@@ -70,6 +70,7 @@ from PiFinder.types.mount import (
 )
 
 from tests.mount_client import onstep_fake
+from tests.mount_client.lx200_fake import FakeLx200
 from tests.mount_client.skywatcher_fake import FakeSkyWatcher
 
 pytestmark = [
@@ -104,6 +105,7 @@ TEST_DRIVERS = (
     "indi_simulator_telescope",
     "indi_lx200_OnStep",
     "indi_skywatcherAltAzMount",
+    "indi_lx200basic",
 )
 
 
@@ -1243,8 +1245,9 @@ def _closed_loop_goto(
     mounts: list,
     each_step: Optional[Callable[[MountControlIndi], None]] = None,
     on_sync: Optional[Callable[[], None]] = None,
+    settings: MountSettings = SIMULATOR_SETTINGS,
 ) -> tuple[MountControlIndi, SkySimulator]:
-    """Run the mount process with the INDI simulator and the sky simulator
+    """Run the mount process with the mount of ``settings`` and the sky simulator
     (pointing error POINTING_ERROR, telescope at TRUE_LOCATION). Goto
     CLOSED_LOOP_TARGET and wait for drift compensation. ``each_step`` runs
     in each step of the wait, ``on_sync`` after each sync of the mount. The
@@ -1267,7 +1270,7 @@ def _closed_loop_goto(
         Queue(),
         shared_state,
         None,
-        SIMULATOR_SETTINGS,
+        settings,
         indi_port=indi,
     )
     if on_sync is not None:
@@ -1327,6 +1330,48 @@ def _stop_closed_loop(mounts: list) -> None:
         runner.join(timeout=10)
         mount.disconnect_mount()
     indi_drivers.stop_driver()
+
+
+def test_goto_that_stops_beside_its_target_is_corrected(indi, monkeypatch):
+    """LX200 Basic reports Busy until the mount is within 3 arcmin of the
+    target. The mount stops 3.6 arcmin beside it: the plate solve and the
+    second goto still follow."""
+    fake = FakeLx200(stop_error_deg=0.06)
+    settings = MountSettings(
+        enabled=True,
+        model="LX200 Basic",
+        connection="wifi",
+        address=fake.address,
+        setup=indi_drivers.EQUATORIAL,
+        min_alt=MIN_ALT_OFF,
+    )
+    # The simulator blurs each frame while the driver reports Busy. A camera
+    # has no blur when the mount stands still.
+    position = MountSource.position
+
+    def position_and_blur(source, elapsed, dt):
+        reported = position(source, elapsed, dt)
+        return reported and (*reported[:2], fake.moving())
+
+    monkeypatch.setattr(MountSource, "position", position_and_blur)
+    mounts: list = []
+    started = time.monotonic()
+
+    def limit(_mount: MountControlIndi) -> None:
+        assert time.monotonic() - started < 45, "the slew did not end"
+
+    try:
+        mount, _sim = _closed_loop_goto(
+            indi, _shared_state(), mounts, each_step=limit, settings=settings
+        )
+        assert mount.state == MountControlPhases.MOUNT_DRIFT_COMPENSATION
+        assert fake.gotos >= 2
+        solve = mount.latest_solve()
+        assert solve is not None
+        assert angular_distance(*solve[:2], *CLOSED_LOOP_TARGET) < 0.05
+    finally:
+        _stop_closed_loop(mounts)
+        fake.close()
 
 
 def _assert_on_target_in_the_true_frame(
