@@ -1034,8 +1034,7 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    # Only the axes of the Push-To numbers. The setup of a driven
-                    # mount is Mount setup, in Mount Control.
+                    # Selects the axes of the Push-To numbers: Alt/Az or RA/Dec.
                     "name": _("Push-To Axes"),
                     "class": UITextMenu,
                     "select": "single",
