@@ -2,7 +2,7 @@
 Software Setup
 ==============
 
-Once you've built or otherwise obtained a PiFinder, set up a fresh SD card to run it.  The recommended way is to download the current prebuilt release image, then use the Raspberry Pi imager to write it to the card and set up your WiFi.  If you prefer, build an image from scratch by following the instructions below.
+Once you've built or otherwise obtained a PiFinder, set up a fresh SD card to run it.  The recommended way is to download the current prebuilt release image, then use the Raspberry Pi imager to write it to the card.  If you prefer, build an image from scratch by following the instructions below.
 
 Prebuilt Release Image
 ----------------------
@@ -23,22 +23,10 @@ The image files on our release pages bundle the correct Raspberry Pi OS version,
    :width: 47%
 
 
-* To let the PiFinder connect to your network, click the gear icon at the lower left and fill in:
-
-  * SSID: The name of your WiFi network
-  * Password: The password for your WiFi network
-  * Wireless LAN Country: Where you live, so WiFi follows local regulations
-
-* You can also set your locale and keyboard.  These affect only the underlying operating system, and the PiFinder software ignores them.
-
-.. image:: images/software/rpi_imager_003.png
-   :width: 47%
-
-.. image:: images/software/rpi_imager_004.png
-   :width: 47%
-
 .. important::
-   Do not set the hostname or username/password.  This image enables SSH by default.
+   Do not change any settings in the imager.  You cannot set up WiFi there for this
+   image.  A hostname, username or password set there can stop the PiFinder from working.
+   This image already has its own, and SSH is already enabled.
 
 * Click 'Select Storage' and select the SD card on your computer
 * Click 'Write' to start
@@ -49,6 +37,10 @@ The image files on our release pages bundle the correct Raspberry Pi OS version,
    image again and retry.
 
 Once the imager finishes writing, insert the SD card into your PiFinder and turn it on.  The first boot takes longer than usual, because the PiFinder expands the filesystem to fill the card.  Be patient.
+
+The PiFinder starts in Access Point mode, with its own WiFi network called PiFinderAP.  To
+connect the PiFinder to your WiFi network, follow the steps in
+:ref:`connectivity:connecting to a new wifi network`.
 
 Match the Settings to Your PiFinder
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
