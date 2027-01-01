@@ -144,6 +144,10 @@ GOTO_END_TOLERANCE_DEG = 1.0
 # STILL_DEG is an encoder step, or the sky for a mount that does not track.
 STILL_END_S = 6.0
 STILL_DEG = 0.05
+# In a model build, a mount that stands still for this time and reports Busy
+# ended its slew, also far from the target. The sky moves STILL_DEG in 12
+# seconds, so this time is shorter.
+BUILD_STILL_END_S = 10.0
 # A slew with no end report counts as ended after this time.
 SLEW_TIMEOUT_S = 300.0
 # A direction part above this (about 22.5° off the axis) moves that axis.
@@ -511,6 +515,8 @@ class MountControlIndi(MountControlBase):
         # The warning of a goto that ended without its target, from the
         # reader thread. The mount loop ends that goto (check_slew_end).
         self._slew_failed: Optional[str] = None
+        # The slew that failed ended away from its target.
+        self._slew_interrupted = False
         # The time.monotonic() at which the mount stores its new model.
         self._model_store_at: Optional[float] = None
         # MountModelInfo.stored.
@@ -818,6 +824,7 @@ class MountControlIndi(MountControlBase):
             if off > GOTO_END_TOLERANCE_DEG:
                 logger.warning("Slew ended %.2f° from its target: interrupted", off)
                 self._slew_failed = _("Goto interrupted")
+                self._slew_interrupted = True
                 return
         self._slewing = False
         logger.info(
@@ -2077,7 +2084,10 @@ class MountControlIndi(MountControlBase):
         ):
             return
         off = angular_distance(*position, *self._slew_target)
-        if off > GOTO_END_TOLERANCE_DEG:
+        if off > GOTO_END_TOLERANCE_DEG and (
+            self.state != MountControlPhases.MOUNT_MODEL_BUILD
+            or time.monotonic() - moved_at < BUILD_STILL_END_S
+        ):
             return
         logger.warning(
             "The mount stands still %.2f° from its target and reports Busy: "
@@ -2105,6 +2115,7 @@ class MountControlIndi(MountControlBase):
             logger.warning("Pointing model: goto failed: %s", warning)
             self.events.add("fault", text=warning)
             self._build_goto_failed = True
+            self._build_goto_interrupted = self._slew_interrupted
             return
         self.warn(warning)
         self.mount_stopped()
@@ -2161,6 +2172,7 @@ class MountControlIndi(MountControlBase):
         self._slew_start = time.monotonic()
         self._slew_target = (ra_deg % 360.0, dec_deg)
         self._slew_failed = None
+        self._slew_interrupted = False
         self._slew_messages_before = self.client.messages(self.device or "")
         self._slewing = True
         if not self._set_number(POSITION, {"RA": ra_deg / 15.0, "DEC": dec_deg}):

@@ -873,6 +873,88 @@ def test_a_zero_point_sync_of_a_skywatcher_is_correct_in_the_full_sky(
             assert angular_distance(*_sky(mount, fake, turn, lift), *target) < 0.1
 
 
+@pytest.mark.parametrize("lift", [90.04, 90.8])
+def test_the_altitude_of_a_skywatcher_can_be_90_degrees_off(skywatcher, lift) -> None:
+    """The SynScan app sets the zero of the altitude 90 degrees from the one of
+    the driver. The track rate is correct after the sync."""
+    mount, fake = skywatcher
+    _goto_altaz(mount, 20.0, -35.0)
+    true = _sky(mount, fake, 40.0, lift)
+    assert mount.sync_zero_points(*true)
+    assert _tracks(mount)
+    assert (mount.current_ra, mount.current_dec) == pytest.approx(true, abs=0.3)
+    frame = mount._mount_frame()
+    assert frame is not None
+    target = frame.to_radec(100.0, 40.0)
+    _goto_altaz(mount, 100.0, 40.0)
+    assert angular_distance(*_sky(mount, fake, 40.0, lift), *target) < 1.5
+    time.sleep(6.0)
+    before = _sky(mount, fake, 40.0, lift)
+    time.sleep(10.0)
+    # The uncorrected mount drifts 0.03 degrees in this time.
+    assert angular_distance(*before, *_sky(mount, fake, 40.0, lift)) < 0.01
+
+
+def test_an_altitude_that_the_driver_cannot_take_is_refused(skywatcher) -> None:
+    mount, fake = skywatcher
+    _goto_altaz(mount, 20.0, -50.0)
+    assert not mount.sync_zero_points(*_sky(mount, fake, 40.0, 95.0))
+    assert not mount.mount_parked()
+
+
+def _build_visit(mount, fake, az, alt) -> tuple:
+    """One point of a model build. Return its solve and the driven gotos."""
+    gotos = []
+    send = mount.move_mount_to_target
+
+    def record(ra, dec):
+        gotos.append((ra, dec))
+        return send(ra, dec)
+
+    mount.move_mount_to_target = record
+    mount.refine_solve_timeout_s = 8.0
+    mount.latest_solve = lambda: (
+        *_sky(mount, fake, 0.0, 0.0),
+        time.monotonic() - 0.1,
+    )
+    mount.state = MountControlPhases.MOUNT_MODEL_BUILD
+    visit = mount._build_visit(az, alt)
+    while True:
+        try:
+            next(visit)
+        except StopIteration as end:
+            return end.value, gotos
+        mount.note_motion()
+        mount.check_slew_end()
+        time.sleep(0.05)
+
+
+def test_a_build_goes_the_other_way_around_a_blocked_azimuth(skywatcher) -> None:
+    mount, fake = skywatcher
+    _goto_altaz(mount, 60.0, 40.0)
+    fake.block("1", 90.0)
+    solve, gotos = _build_visit(mount, fake, 150.0, 50.0)
+    frame = mount._mount_frame()
+    assert frame is not None
+    assert len(gotos) == 3
+    assert solve is not None
+    assert angular_distance(*solve, *frame.to_radec(150.0, 50.0)) < 0.5
+    # It turned back: 210 degrees to the other side.
+    assert fake.position()[0] == pytest.approx(-210.0, abs=0.5)
+
+
+def test_a_build_does_not_wait_for_a_mount_that_stands_still(skywatcher) -> None:
+    """The mount stands still away from the target and reports that it moves."""
+    mount, fake = skywatcher
+    _goto_altaz(mount, 60.0, 40.0)
+    fake.block("1", 98.0, stuck=True)
+    start = time.monotonic()
+    solve, gotos = _build_visit(mount, fake, 100.0, 40.0)
+    assert solve is None
+    assert len(gotos) == 1
+    assert time.monotonic() - start < 40.0
+
+
 def test_a_skywatcher_tracks_the_sky_after_the_sync(skywatcher) -> None:
     mount, fake = skywatcher
     _goto_altaz(mount, -120.0, 10.0)
