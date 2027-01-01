@@ -69,6 +69,13 @@ def show_advanced_message(ui_module: UIModule) -> None:
     return
 
 
+def apply_bluetooth_power(ui_module: UIModule) -> None:
+    """Turn the Bluetooth radio on or off after a change of the setting."""
+    sys_utils.set_bluetooth_power(
+        ui_module.config_object.get_option("bluetooth") == "On"
+    )
+
+
 def reset_filters(ui_module: UIModule) -> None:
     """
     Reset all filters to default

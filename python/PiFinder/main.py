@@ -258,6 +258,10 @@ def main(
             # trial. No-op outside systemd (development runs).
             utils.sd_notify("READY=1")
 
+            # The chip has no power after a boot.
+            if cfg.get_option("bluetooth") == "On":
+                utils.get_sys_utils().set_bluetooth_power(True)
+
             # Load the UI modules in the background. All child processes are
             # forked now, so a background import cannot deadlock a child. A start
             # before READY slows the catalog load, because both need the GIL.

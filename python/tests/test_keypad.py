@@ -227,7 +227,7 @@ def test_left_release_at_long_press_tick_still_sends_hold_end(
 
     q: Queue = Queue()
     kb = keyboard_pi_module.KeyboardPi(q)
-    kb.get_keyboard_key = lambda: 0
+    kb.send_external_keys = lambda: None
 
     left_idx = _code_of(K.LEFT)
     left_row, left_col = divmod(left_idx, len(keypad.MATRIX_COLS))
@@ -312,7 +312,7 @@ def _scan_key(keyboard_pi_module, monkeypatch, key, release_tick):
     a second), and return the codes it sends."""
     q: Queue = Queue()
     kb = keyboard_pi_module.KeyboardPi(q)
-    kb.get_keyboard_key = lambda: 0
+    kb.send_external_keys = lambda: None
     row, col = divmod(keypad.KEYMAP.index(key), len(keypad.MATRIX_COLS))
     active_row = [None]
     tick = [0]

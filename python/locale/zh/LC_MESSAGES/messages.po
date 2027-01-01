@@ -170,8 +170,8 @@ msgstr ""
 "性能下降\n"
 "检查状态"
 
-#: PiFinder/main.py:1250 PiFinder/ui/align.py:431 PiFinder/ui/align_daytime.py:312
-#: PiFinder/ui/object_details.py:890
+#: PiFinder/main.py:1250 PiFinder/ui/align.py:431
+#: PiFinder/ui/align_daytime.py:312 PiFinder/ui/object_details.py:890
 msgid "Aligned!"
 msgstr "已对齐！"
 
@@ -328,7 +328,8 @@ msgstr "名称"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:177 PiFinder/server.py:218 views/edit_eyepiece.html:26
-#: views/edit_instrument.html:27 views/equipment.html:68 views/equipment.html:116
+#: views/edit_instrument.html:27 views/equipment.html:68
+#: views/equipment.html:116
 msgid "Make"
 msgstr "品牌"
 
@@ -476,10 +477,12 @@ msgstr "误差须在0到10000米之间"
 #: PiFinder/server.py:778
 #, python-brace-format
 msgid ""
-"Network settings updated — no restart needed. This device is now reachable "
-"at http://{host}.local. If you changed the host name, the previous address "
-"stops working, so reconnect there."
-msgstr "网络设置已更新——无需重启。现在可通过 http://{host}.local 访问本设备。如果您更改了主机名，之前的地址将失效，请在新地址重新连接。"
+"Network settings updated — no restart needed. This device is now "
+"reachable at http://{host}.local. If you changed the host name, the "
+"previous address stops working, so reconnect there."
+msgstr ""
+"网络设置已更新——无需重启。现在可通过 http://{host}.local "
+"访问本设备。如果您更改了主机名，之前的地址将失效，请在新地址重新连接。"
 
 #: PiFinder/server.py:793 PiFinder/server.py:802 PiFinder/server.py:806
 #: PiFinder/server.py:810 PiFinder/server.py:1323
@@ -1128,8 +1131,9 @@ msgid "Mount settings applied"
 msgstr "支架设置已应用"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:397 PiFinder/mount_client/report.py:210
-#: PiFinder/ui/object_details.py:1136 PiFinder/ui/object_details.py:1198
+#: PiFinder/mount_client/control_indi.py:397
+#: PiFinder/mount_client/report.py:210 PiFinder/ui/object_details.py:1136
+#: PiFinder/ui/object_details.py:1198
 msgid "Mount control off"
 msgstr "支架控制已关闭"
 
@@ -1712,11 +1716,12 @@ msgstr "重试"
 #: PiFinder/ui/data_packs.py:86 PiFinder/ui/help/content.py:62
 #: PiFinder/ui/help/content.py:314 PiFinder/ui/menu_structure.py:343
 #: PiFinder/ui/menu_structure.py:1339 PiFinder/ui/menu_structure.py:1352
-#: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325 views/data.html:124
-#: views/data.html:151 views/dev_skysim.html:50 views/edit_eyepiece.html:67
-#: views/edit_instrument.html:113 views/equipment.html:58
-#: views/location_form.html:77 views/locations.html:187 views/locations.html:200
-#: views/network.html:76 views/network_item.html:19 views/tools.html:97
+#: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325
+#: views/data.html:124 views/data.html:151 views/dev_skysim.html:50
+#: views/edit_eyepiece.html:67 views/edit_instrument.html:113
+#: views/equipment.html:58 views/location_form.html:77 views/locations.html:187
+#: views/locations.html:200 views/network.html:76 views/network_item.html:19
+#: views/tools.html:97
 msgid "Cancel"
 msgstr "取消"
 
@@ -2761,7 +2766,9 @@ msgstr "GOTO 结束时偏离目标 {angle}。"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py
 #, python-brace-format
-msgid "PiFinder stopped its corrections. Mount setup is {setup}. Is that correct? If yes, check the clutches and start the goto again."
+msgid ""
+"PiFinder stopped its corrections. Mount setup is {setup}. Is that "
+"correct? If yes, check the clutches and start the goto again."
 msgstr "PiFinder 已停止修正。架台架设为{setup}。是否正确？如果正确，请检查离合器并重新开始 GOTO。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -2801,11 +2808,14 @@ msgstr "架台架设"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html
-msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgid ""
+"The mount does not connect. Select the mount setup below: Alt/Az or "
+"Equatorial."
 msgstr "架台未连接。请在下方选择架台架设方式：地平式或赤道式。"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or RA/Dec).
+#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or
+#. RA/Dec).
 #: PiFinder/ui/menu_structure.py
 msgid "Push-To Axes"
 msgstr "Push-To 轴"
@@ -4546,7 +4556,9 @@ msgstr "黄道光清晰可见且色彩丰富。对日照轻易可见。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/sqm.py:359
-msgid "The Scorpius and Sagittarius regions of the Milky Way cast obvious shadows."
+msgid ""
+"The Scorpius and Sagittarius regions of the Milky Way cast obvious "
+"shadows."
 msgstr "银河天蝎座和人马座区域投下明显的阴影。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4567,8 +4579,8 @@ msgstr "典型真正暗天空地点"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/sqm.py:372
 msgid ""
-"The zodiacal light is distinctly yellowish and bright enough to cast shadows"
-" at dusk and dawn."
+"The zodiacal light is distinctly yellowish and bright enough to cast "
+"shadows at dusk and dawn."
 msgstr "黄道光呈明显黄色，晨昏时亮度足以投影。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4625,7 +4637,9 @@ msgstr "多个方向可见光污染穹顶。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/sqm.py:405
-msgid "The Milky Way well above the horizon is still impressive, but lacks detail."
+msgid ""
+"The Milky Way well above the horizon is still impressive, but lacks "
+"detail."
 msgstr "地平线以上银河仍壮观，但缺乏细节。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4766,8 +4780,8 @@ msgstr "组成星座的众多恒星不可见。"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/sqm.py:485
 msgid ""
-"Only the Moon, planets, bright satellites, and a few of the brightest star "
-"clusters observable."
+"Only the Moon, planets, bright satellites, and a few of the brightest "
+"star clusters observable."
 msgstr "仅能观测月球、行星、亮卫星及少数最亮星团。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4881,8 +4895,8 @@ msgstr "重置"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:42
 msgid ""
-"The Align screen tells the PiFinder where in the sky your telescope points, "
-"so that objects end up in your eyepiece."
+"The Align screen tells the PiFinder where in the sky your telescope "
+"points, so that objects end up in your eyepiece."
 msgstr "对齐屏幕告诉 PiFinder 望远镜指向天空的位置，让目标出现在目镜中。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4891,10 +4905,12 @@ msgstr "对齐屏幕告诉 PiFinder 望远镜指向天空的位置，让目标�
 #: PiFinder/ui/help/content.py:47
 #, python-brace-format
 msgid ""
-"Point your telescope at a bright star. Press {square} to start. Use {updown}"
-" {left} {right} to select the star in your eyepiece. Press {square} again to"
-" set the alignment."
-msgstr "将望远镜对准一颗亮星。按 {square} 开始。用 {updown} {left} {right} 选择目镜中的星。再按 {square} 完成对齐。"
+"Point your telescope at a bright star. Press {square} to start. Use "
+"{updown} {left} {right} to select the star in your eyepiece. Press "
+"{square} again to set the alignment."
+msgstr ""
+"将望远镜对准一颗亮星。按 {square} 开始。用 {updown} {left} {right} 选择目镜中的星。再按 {square} "
+"完成对齐。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:59
@@ -4916,15 +4932,15 @@ msgstr "曝光"
 #: PiFinder/ui/help/content.py:70
 #, python-brace-format
 msgid ""
-"In daylight, center a far object in your eyepiece. Then press {square} to "
-"start."
+"In daylight, center a far object in your eyepiece. Then press {square} to"
+" start."
 msgstr "白天，把远处的物体放在目镜中央。然后按 {square} 开始。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:74
 msgid ""
-"Keys 7, 9, 1 and 3 select a quarter of the image. Do this up to three times."
-" Then move the mark with the arrow keys."
+"Keys 7, 9, 1 and 3 select a quarter of the image. Do this up to three "
+"times. Then move the mark with the arrow keys."
 msgstr "按键 7、9、1、3 选择图像的四分之一。最多重复三次。然后用方向键移动标记。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4944,19 +4960,19 @@ msgstr "对焦帮助"
 #: PiFinder/ui/help/content.py:101
 #, python-brace-format
 msgid ""
-"Shows the stars large for focusing. {square} cycles Stars, Single, Image and"
-" Stats. {plusminus} zooms in Stars and Single."
+"Shows the stars large for focusing. {square} cycles Stars, Single, Image "
+"and Stats. {plusminus} zooms in Stars and Single."
 msgstr ""
-"放大显示星点以便对焦。{square} 在 Stars、Single、Image、Stats 之间切换。{plusminus} 在 Stars 和 "
-"Single 中缩放。"
+"放大显示星点以便对焦。{square} 在 Stars、Single、Image、Stats 之间切换。{plusminus} 在 Stars 和"
+" Single 中缩放。"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {updown}. It shows a key icon.
 #: PiFinder/ui/help/content.py:106
 #, python-brace-format
 msgid ""
-"{updown} sets a longer or shorter exposure. The exposure goes back to normal"
-" when you leave."
+"{updown} sets a longer or shorter exposure. The exposure goes back to "
+"normal when you leave."
 msgstr "{updown} 设置更长或更短的曝光。离开时曝光恢复正常。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -4984,8 +5000,8 @@ msgstr "带星座连线和深空天体的星图"
 #: PiFinder/ui/help/content.py:129
 #, python-brace-format
 msgid ""
-"{right} opens the object in the center when the center object setting is on."
-" Hold {square} for the chart settings."
+"{right} opens the object in the center when the center object setting is "
+"on. Hold {square} for the chart settings."
 msgstr "开启中心目标设置时，{right} 打开中心的目标。长按 {square} 进入星图设置。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5013,8 +5029,8 @@ msgstr "返回"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:149
 msgid ""
-"Select your telescope and eyepiece to calculate magnification and field of "
-"view. This affects object visibility and targeting accuracy."
+"Select your telescope and eyepiece to calculate magnification and field "
+"of view. This affects object visibility and targeting accuracy."
 msgstr "选择望远镜和目镜以计算放大率和视场。这会影响目标的可见性和指向精度。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5054,8 +5070,8 @@ msgstr "恒星"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:191
 msgid ""
-"Writes an entry to the log of your observing session. Set ratings and choose"
-" SAVE"
+"Writes an entry to the log of your observing session. Set ratings and "
+"choose SAVE"
 msgstr "在观测日志中写入一条记录。设置评分后选择保存"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5131,8 +5147,8 @@ msgstr "{square} 确认归位或 GoTo。"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:235
 msgid ""
-"2, 4, 6, 8 and the arrows move the mount one step. Hold an arrow to keep it "
-"moving. The step sets its speed."
+"2, 4, 6, 8 and the arrows move the mount one step. Hold an arrow to keep "
+"it moving. The step sets its speed."
 msgstr "2、4、6、8 和方向键将支架移动一步。按住方向键可持续移动。步长决定速度。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5206,8 +5222,8 @@ msgstr "跳转"
 #: PiFinder/ui/help/content.py:295
 #, python-brace-format
 msgid ""
-"Hold {square} for the Quick Menu. It sorts the list by nearest or standard "
-"order and sets the filter."
+"Hold {square} for the Quick Menu. It sorts the list by nearest or "
+"standard order and sets the filter."
 msgstr "长按 {square} 打开快捷菜单。可按最近或标准顺序排序，并设置筛选。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5237,8 +5253,8 @@ msgstr "GoTo/转动"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:322
 msgid ""
-"Aligns the polar axis of an equatorial platform or mount. The first screen "
-"shows the mode."
+"Aligns the polar axis of an equatorial platform or mount. The first "
+"screen shows the mode."
 msgstr "对准赤道仪平台或支架的极轴。第一屏显示模式。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5252,9 +5268,9 @@ msgstr "平台极轴：旋转平台，进行两到三次解算。"
 #: PiFinder/ui/help/content.py:329
 #, python-brace-format
 msgid ""
-"MOUNT PA needs mount control on and an equatorial mount. 5 sends the mount "
-"to a good start. Press {square} for the first solve. The mount turns its RA "
-"axis and takes two more solves."
+"MOUNT PA needs mount control on and an equatorial mount. 5 sends the "
+"mount to a good start. Press {square} for the first solve. The mount "
+"turns its RA axis and takes two more solves."
 msgstr "支架极轴需要开启支架控制并连接赤道仪支架。按 5 让支架移到合适的起点。按 {square} 进行第一次解算。支架转动赤经轴，再进行两次解算。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5263,9 +5279,9 @@ msgstr "支架极轴需要开启支架控制并连接赤道仪支架。按 5 让
 #: PiFinder/ui/help/content.py:337
 #, python-brace-format
 msgid ""
-"Keep clear of the telescope while TURNING RA shows. {minus} stops the turn. "
-"{square} turns the rest, or captures there after 11° or more. 5 turns the "
-"rest."
+"Keep clear of the telescope while TURNING RA shows. {minus} stops the "
+"turn. {square} turns the rest, or captures there after 11° or more. 5 "
+"turns the rest."
 msgstr "显示正在转动赤经时，请远离望远镜。{minus} 停止转动。{square} 转完剩余部分，转动 11° 以上时也可在此拍摄。按 5 转完剩余部分。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5332,8 +5348,8 @@ msgstr "显示以 mag/arcsec² 为单位的天空亮度和波特尔等级。"
 #: PiFinder/ui/help/content.py:385
 #, python-brace-format
 msgid ""
-"Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It "
-"sets the noise floor and the exposure."
+"Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It"
+" sets the noise floor and the exposure."
 msgstr "长按 {square} 打开快捷菜单。校准会启动校准向导，设置噪声底和曝光。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5413,8 +5429,8 @@ msgstr "PiFinder支持页面"
 # AI-TRANSLATED (claude): needs human review
 #: views/data.html:71
 msgid ""
-"Browse the files the PiFinder saves: observing lists, captures, SQM sweeps, "
-"screenshots and more."
+"Browse the files the PiFinder saves: observing lists, captures, SQM "
+"sweeps, screenshots and more."
 msgstr "浏览 PiFinder 保存的文件：观测列表、拍摄图像、SQM 扫描、截图等。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5686,8 +5702,8 @@ msgstr "轨迹"
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:91
 msgid ""
-"A click on the map, or the RA and Dec below, points the simulated telescope."
-" It then tracks."
+"A click on the map, or the RA and Dec below, points the simulated "
+"telescope. It then tracks."
 msgstr "点击地图或输入下方赤经赤纬，使模拟望远镜指向该处，然后跟踪。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5743,8 +5759,8 @@ msgstr "巡游名称"
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:140
 msgid ""
-"Point, Trajectory and the tours use these values. The sky_sim settings of a "
-"tour or scenario win over them."
+"Point, Trajectory and the tours use these values. The sky_sim settings of"
+" a tour or scenario win over them."
 msgstr "指向、轨迹和巡游使用这些值。巡游或场景的 sky_sim 设置优先。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5971,7 +5987,9 @@ msgstr "正在跟踪。停止后解析交回相机。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:268
-msgid "It does not track: the sky drifts. Stop gives the solves back to the camera."
+msgid ""
+"It does not track: the sky drifts. Stop gives the solves back to the "
+"camera."
 msgstr "不跟踪：天空漂移。停止后解析交回相机。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -5999,8 +6017,8 @@ msgstr "结束时模拟器停止。"
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:275
 msgid ""
-"The earth turns: the telescope does not track, and the sky drifts through "
-"the view."
+"The earth turns: the telescope does not track, and the sky drifts through"
+" the view."
 msgstr "地球自转：望远镜不跟踪，天空在视野中漂移。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6515,8 +6533,8 @@ msgstr "上传失败:"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:7
 msgid ""
-"Experimental. PiFinder controls the mount through INDI. Saved settings apply"
-" at once."
+"Experimental. PiFinder controls the mount through INDI. Saved settings "
+"apply at once."
 msgstr "实验功能。PiFinder 通过 INDI 控制支架。保存的设置立即生效。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6560,8 +6578,8 @@ msgstr "最高高度（度，留空：关闭）"
 
 # AI-TRANSLATED (claude): needs human review
 msgid ""
-"PiFinder refuses a goto above the maximum altitude. It stops the mount at "
-"this altitude, also when the mount tracks an object."
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
 msgstr "PiFinder 拒绝高于最高高度的 GoTo。它会在该高度停止赤道仪，跟踪天体时也是如此。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6586,9 +6604,9 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:138
 msgid ""
-"After a goto, PiFinder centres the target again when two plate solves in a "
-"row show it more than a quarter of the field of view off centre. At most "
-"once a minute. A manual move or a sync ends it until the next goto."
+"After a goto, PiFinder centres the target again when two plate solves in "
+"a row show it more than a quarter of the field of view off centre. At "
+"most once a minute. A manual move or a sync ends it until the next goto."
 msgstr ""
 "GoTo 之后，当连续两次解析显示目标偏离中心超过视场的四分之一时，PiFinder "
 "会重新居中目标。每分钟最多一次。手动移动或同步会停止此功能，直到下一次 GoTo。"
@@ -6596,18 +6614,18 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:147
 msgid ""
-"Off: the mount does not track, also after a connect, an unpark or a goto. "
-"Drift compensation and keep centred do not run. A mount without a tracking "
-"switch keeps its own tracking."
+"Off: the mount does not track, also after a connect, an unpark or a goto."
+" Drift compensation and keep centred do not run. A mount without a "
+"tracking switch keeps its own tracking."
 msgstr "关闭：支架不跟踪，连接、解除归位或 GoTo 之后也不跟踪。漂移补偿和保持居中不运行。没有跟踪开关的支架保持其自身的跟踪。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:156
 msgid ""
 "Off: PiFinder never syncs the mount. It keeps the difference between the "
-"mount position and the plate solve, and adds it to each goto. Use Off with a"
-" pointing model in the mount, for example TPoint, or with a driver whose "
-"sync does not work."
+"mount position and the plate solve, and adds it to each goto. Use Off "
+"with a pointing model in the mount, for example TPoint, or with a driver "
+"whose sync does not work."
 msgstr ""
 "关：PiFinder 从不同步支架。它保存支架位置与解析位置之间的差值，并在每次 GoTo 时加上该差值。支架中有指向模型（例如 "
 "TPoint）时，或驱动程序的同步功能无效时，请选择关。"
@@ -6620,10 +6638,12 @@ msgstr "PiFinder WiFi 上的设备"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:171
 msgid ""
-"For a mount access point, join its WiFi network from Network Setup in client"
-" mode. A mount in station mode can join the PiFinder access point; it then "
-"shows in the list above."
-msgstr "若支架提供接入点，请在“网络设置”中以客户端模式加入其 WiFi 网络。处于站点模式的支架可以加入 PiFinder 的接入点，之后会显示在上方列表中。"
+"For a mount access point, join its WiFi network from Network Setup in "
+"client mode. A mount in station mode can join the PiFinder access point; "
+"it then shows in the list above."
+msgstr ""
+"若支架提供接入点，请在“网络设置”中以客户端模式加入其 WiFi 网络。处于站点模式的支架可以加入 PiFinder "
+"的接入点，之后会显示在上方列表中。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:178
@@ -6643,8 +6663,8 @@ msgstr "预设"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:190
 msgid ""
-"A preset sets the mount, the connection and the address. A preset of yours "
-"with the name of a built-in preset overrides it."
+"A preset sets the mount, the connection and the address. A preset of "
+"yours with the name of a built-in preset overrides it."
 msgstr "预设包含支架、连接方式和地址。若您的预设与内置预设同名，则会覆盖内置预设。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6755,16 +6775,16 @@ msgstr "正在重启系统"
 # AI-TRANSLATED (claude): needs human review
 #: views/restart.html:7
 msgid ""
-"This will take approximately 45 seconds and you should be redirected to the "
-"home page."
+"This will take approximately 45 seconds and you should be redirected to "
+"the home page."
 msgstr "此过程约需45秒,完成后将自动跳转到主页。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/restart.html:9
 msgid ""
-"You may need to change the URL above or connect to a different wifi network "
-"on your phone/tablet/computer depending on the changes you made to the "
-"PiFinder configuration."
+"You may need to change the URL above or connect to a different wifi "
+"network on your phone/tablet/computer depending on the changes you made "
+"to the PiFinder configuration."
 msgstr "根据你对PiFinder配置所做的更改,你可能需要修改上方的网址,或在手机/平板/电脑上连接到不同的WiFi网络。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6780,8 +6800,8 @@ msgstr "点击这里"
 # AI-TRANSLATED (claude): needs human review
 #: views/restart_pifinder.html:7
 msgid ""
-"This will take approximately 20 seconds and you should be redirected to the "
-"home page."
+"This will take approximately 20 seconds and you should be redirected to "
+"the home page."
 msgstr "此过程约需20秒,完成后将自动跳转到主页。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6792,8 +6812,8 @@ msgstr "修改密码"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:30
 msgid ""
-"This will change the password for this web interface and the user account "
-"pifinder for ssh and other tools"
+"This will change the password for this web interface and the user account"
+" pifinder for ssh and other tools"
 msgstr "这将修改此网页界面的密码,以及用于ssh和其他工具的pifinder用户账户密码"
 
 # AI-TRANSLATED (claude): needs human review
@@ -6819,8 +6839,8 @@ msgstr "用户数据与设置"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:60
 msgid ""
-"You can download a zip file of all your personal settings, observations and "
-"observing lists for safe keeping."
+"You can download a zip file of all your personal settings, observations "
+"and observing lists for safe keeping."
 msgstr "你可以下载一个zip文件,保存你所有的个人设置、观测记录和观测列表以作备份。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -7249,9 +7269,9 @@ msgstr "遥测服务器"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:94
 msgid ""
-"A computer on your network with rsyslog, for example mycomputer.local:5140. "
-"PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. "
-"The data is not encrypted."
+"A computer on your network with rsyslog, for example "
+"mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > "
+"Save to is Server or Both. The data is not encrypted."
 msgstr ""
 "您网络中运行 rsyslog 的计算机，例如 mycomputer.local:5140。当“遥测 > "
 "保存到”为“服务器”或“两者”时，PiFinder 会向其发送遥测数据。数据未加密。"
@@ -7432,10 +7452,10 @@ msgstr "没有新模型"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
 msgid ""
-"PiFinder: PiFinder corrects each goto for the tilt and the cone error of the"
-" mount. Mount: the mount does this with its own model (OnStep). Start Build "
-"model in the Mount Control menu of the PiFinder to measure the errors. With "
-"a point model, the Mount sync setting is not used."
+"PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
+"the mount. Mount: the mount does this with its own model (OnStep). Start "
+"Build model in the Mount Control menu of the PiFinder to measure the "
+"errors. With a point model, the Mount sync setting is not used."
 msgstr ""
 "PiFinder：PiFinder 为每次 GoTo 修正支架的倾斜和锥度误差。支架：支架用自己的模型修正（OnStep）。在 PiFinder "
 "的支架控制菜单中启动“建立模型”来测量误差。使用指向模型时，不使用“支架同步”设置。"
@@ -7695,11 +7715,12 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py
 msgid ""
-"PiFinder now sends a short report automatically after each software update.\n"
+"PiFinder now sends a short report automatically after each software "
+"update.\n"
 "\n"
 "WHEN\n"
-"Failed update: at once. Good update: after the restart. No internet: at a "
-"later start.\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
 "\n"
 "SENT\n"
 "Old and new version, result, last step, time and size of the update, Pi "
@@ -7726,22 +7747,22 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py
 msgid ""
-"PiFinder now sends a report automatically after each software update. After "
-"a failure it also sends the system logs.\n"
+"PiFinder now sends a report automatically after each software update. "
+"After a failure it also sends the system logs.\n"
 "\n"
 "WHEN\n"
-"Failed update: at once. Good update: after the restart. No internet: at a "
-"later start.\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
 "\n"
 "SENT\n"
 "Old and new version, result, last step, time and size of the update, Pi "
 "model, camera. Your nickname, if you set one.\n"
 "\n"
 "SENT AFTER A FAILURE\n"
-"Failed update or return to the old version: the diagnostics record, up to 1 "
-"MB. It has the errors and the system logs. The logs can contain WiFi names, "
-"network addresses and device names. The server deletes the record after 90 "
-"days.\n"
+"Failed update or return to the old version: the diagnostics record, up to"
+" 1 MB. It has the errors and the system logs. The logs can contain WiFi "
+"names, network addresses and device names. The server deletes the record "
+"after 90 days.\n"
 "\n"
 "NOT SENT\n"
 "WiFi passwords, pictures, observing log.\n"
@@ -7820,16 +7841,16 @@ msgstr "此登录码已过期。请重新扫描PiFinder上的二维码。"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:831
 msgid ""
-"The WiFi network name must have 1 to 32 bytes. A letter with an accent uses "
-"2 bytes."
+"The WiFi network name must have 1 to 32 bytes. A letter with an accent "
+"uses 2 bytes."
 msgstr "WiFi网络名称必须为1到32个字节。带重音的字母占2个字节，汉字占3个字节。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:836
 msgid ""
 "The WiFi password must have 8 to 63 characters: letters without accents, "
-"digits, spaces and symbols. A key of 64 hexadecimal digits is also correct. "
-"Leave it empty for an open network."
+"digits, spaces and symbols. A key of 64 hexadecimal digits is also "
+"correct. Leave it empty for an open network."
 msgstr "WiFi密码必须为8到63个字符：不带重音的字母、数字、空格和符号。64位十六进制密钥也可以。开放网络请留空。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8082,8 +8103,8 @@ msgstr "网页登录"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:404
 msgid ""
-"Point the camera of your phone at the QR code. It opens the web interface, "
-"and logs you in. Your phone must be on the same WiFi."
+"Point the camera of your phone at the QR code. It opens the web "
+"interface, and logs you in. Your phone must be on the same WiFi."
 msgstr "将手机摄像头对准二维码。它会打开网页界面并让您登录。您的手机必须连接到同一个WiFi。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8098,8 +8119,9 @@ msgstr "二维码中的代码只在几分钟内有效。它不是您的密码。
 #: PiFinder/ui/help/content.py:414
 #, python-brace-format
 msgid ""
-"Press {square} for the address and the password. You can change the password"
-" on the Tools page of the web interface. It is also the password for SSH."
+"Press {square} for the address and the password. You can change the "
+"password on the Tools page of the web interface. It is also the password "
+"for SSH."
 msgstr "按{square}查看地址和密码。您可以在网页界面的工具页面更改密码。它也是SSH的密码。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8120,8 +8142,8 @@ msgstr "下一页"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:437
 msgid ""
-"This report helps the PiFinder team find a fault. It has the version, the "
-"state of the parts and the last errors."
+"This report helps the PiFinder team find a fault. It has the version, the"
+" state of the parts and the last errors."
 msgstr "此报告帮助 PiFinder 团队查找故障。它包含版本、各部件状态和最近的错误。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8129,8 +8151,8 @@ msgstr "此报告帮助 PiFinder 团队查找故障。它包含版本、各部�
 #: PiFinder/ui/help/content.py:442
 #, python-brace-format
 msgid ""
-"Press {square} for QR codes. Take a photo of each page, from about 20 cm. "
-"Press {right} for the next page."
+"Press {square} for QR codes. Take a photo of each page, from about 20 cm."
+" Press {right} for the next page."
 msgstr "按 {square} 显示二维码。在约 20 厘米处拍下每一页。按 {right} 显示下一页。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8139,15 +8161,16 @@ msgstr "按 {square} 显示二维码。在约 20 厘米处拍下每一页。按 
 #, python-brace-format
 msgid ""
 "Press {square} again for the QR video. It has more of the log. Film the "
-"screen from about 15 cm for 10 seconds, until the bar under the code is full"
-" again."
+"screen from about 15 cm for 10 seconds, until the bar under the code is "
+"full again."
 msgstr "再按 {square} 显示二维码视频，它包含更多日志。在约 15 厘米处拍摄屏幕 10 秒，直到代码下方的进度条再次填满。"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:452
 msgid ""
 "Send the photos or the video by email or on Discord. Send the original "
-"files: some chat apps make them smaller, and the codes then cannot be read."
+"files: some chat apps make them smaller, and the codes then cannot be "
+"read."
 msgstr "通过电子邮件或 Discord 发送照片或视频。请发送原始文件：某些聊天应用会压缩文件，二维码将无法读取。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8235,7 +8258,9 @@ msgstr "高级：日志预设"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/logs.html:88
-msgid "A preset sets the log level of each part of the PiFinder. It applies at once."
+msgid ""
+"A preset sets the log level of each part of the PiFinder. It applies at "
+"once."
 msgstr "预设设置 PiFinder 各部分的日志级别。立即生效。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8266,8 +8291,8 @@ msgstr "接入点没有密码。请输入密码以保护它。"
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:41
 msgid ""
-"Leave this empty to keep the password. Start > Connect on the PiFinder shows"
-" it."
+"Leave this empty to keep the password. Start > Connect on the PiFinder "
+"shows it."
 msgstr "留空则保留当前密码。PiFinder上的“开始 > 连接”会显示密码。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8298,21 +8323,23 @@ msgstr "已保存"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:108
-msgid "The PiFinder has not seen any networks yet. Enter the name of your network."
+msgid ""
+"The PiFinder has not seen any networks yet. Enter the name of your "
+"network."
 msgstr "PiFinder还没有看到任何网络。请输入您的网络名称。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:29
 msgid ""
-"If the PiFinder has a problem, download this file. Send it to the PiFinder "
-"team by email or on Discord."
+"If the PiFinder has a problem, download this file. Send it to the "
+"PiFinder team by email or on Discord."
 msgstr "如果 PiFinder 出现问题，请下载此文件，并通过电子邮件或 Discord 发送给 PiFinder 团队。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:30
 msgid ""
-"The file has the logs and the state of the PiFinder. It has no passwords. "
-"The logs can contain your location."
+"The file has the logs and the state of the PiFinder. It has no passwords."
+" The logs can contain your location."
 msgstr "该文件包含 PiFinder 的日志和状态，不包含密码。日志中可能包含您的位置。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8323,16 +8350,216 @@ msgstr "实时日志"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:79
 msgid ""
-"The backup file holds your WiFi passwords and the passphrase of the PiFinder"
-" access point. Keep it in a safe place."
+"The backup file holds your WiFi passwords and the passphrase of the "
+"PiFinder access point. Keep it in a safe place."
 msgstr "备份文件包含您的 WiFi 密码和 PiFinder 热点的密码。请妥善保管。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:80
 msgid ""
-"Tools > Backup on the PiFinder writes a backup to the PiFinder_data share. "
-"That backup has no WiFi passwords."
+"Tools > Backup on the PiFinder writes a backup to the PiFinder_data "
+"share. That backup has no WiFi passwords."
 msgstr "PiFinder 上的 工具 > 备份 会将备份写入 PiFinder_data 共享文件夹。该备份不含 WiFi 密码。"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3328
+msgid "Only for a Nexus"
+msgstr "仅用于 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1071
+msgid "Nexus needs WiFi"
+msgstr "Nexus 需要 WiFi"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1082
+msgid "Align the Nexus"
+msgstr "请校准 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1160
+msgid "Nexus refused sync"
+msgstr "Nexus 拒绝同步"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1169
+msgid "Check Align Method"
+msgstr "检查校准方式"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3203
+msgid "Aligning"
+msgstr "校准中"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:818
+msgid "Aligning the Nexus"
+msgstr "正在校准 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:202
+msgid "Align Nexus"
+msgstr "校准 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:28
+msgid "ALIGN NEXUS"
+msgstr "校准 NEXUS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:41
+msgid "PUSH BY HAND"
+msgstr "用手推"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:43
+msgid "To 2 places"
+msgstr "到 2 个位置"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:44
+msgid "Any stars"
+msgstr "任意星空"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:45
+msgid "First: about 45°"
+msgstr "首先：约 45°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:46
+msgid "above horizon"
+msgstr "高度"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Too high"
+msgstr "太高"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Point lower"
+msgstr "请降低"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "Push sideways"
+msgstr "水平转动"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "60° or more"
+msgstr "60° 或更多"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:57
+msgid "Hold still"
+msgstr "保持不动"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:59
+#, python-brace-format
+msgid "Now: {n}°"
+msgstr "现在：{n}°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:60
+#, python-brace-format
+msgid "Place {n}/{total}"
+msgstr "位置 {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "Already aligned"
+msgstr "已校准"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "To do it again:"
+msgstr "重新校准："
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "restart Nexus"
+msgstr "重启 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Nexus aligned"
+msgstr "Nexus 已校准"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Gotos can start"
+msgstr "可以 GoTo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "2 syncs sent"
+msgstr "已发送 2 次同步"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "Check position"
+msgstr "检查位置"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "on the Nexus"
+msgstr "在 Nexus 上"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:76
+msgid "Not aligned"
+msgstr "未校准"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Disconnect"
+msgstr "断开"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Forget"
+msgstr "忘记"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Failed, try again"
+msgstr "失败，请重试"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Not paired"
+msgstr "未配对"
+
+#: PiFinder/ui/bluetooth.py
+msgid "BLUETOOTH"
+msgstr "蓝牙"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Bluetooth"
+msgstr "蓝牙"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is not available"
+msgstr "蓝牙不可用"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Devices"
+msgstr "设备"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is off"
+msgstr "蓝牙已关闭"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Searching..."
+msgstr "搜索中..."
+
+#: PiFinder/ui/bluetooth.py
+msgid "Set the device to pairing mode"
+msgstr "请将设备设为配对模式"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Type this code on the keyboard, then Enter:"
+msgstr "在键盘上输入此代码，然后按回车："
 
 #~ msgid "Integrator"
 #~ msgstr ""
@@ -8524,10 +8751,10 @@ msgstr "PiFinder 上的 工具 > 备份 会将备份写入 PiFinder_data 共享�
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid ""
-#~ "This will update the network settings "
-#~ "and restart the PiFinder. You may "
-#~ "have to adjust your network settings "
-#~ "to re-connect. Are you sure?"
+#~ "This will update the network settings"
+#~ " and restart the PiFinder. You may"
+#~ " have to adjust your network settings"
+#~ " to re-connect. Are you sure?"
 #~ msgstr "这将更新网络设置并重启PiFinder。你可能需要调整网络设置才能重新连接。确定继续吗?"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8626,9 +8853,9 @@ msgstr "PiFinder 上的 工具 > 备份 会将备份写入 PiFinder_data 共享�
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid ""
-#~ "Aligns an equatorial platform. Rotate the"
-#~ " platform and take two or three "
-#~ "solves."
+#~ "Aligns an equatorial platform. Rotate "
+#~ "the platform and take two or three"
+#~ " solves."
 #~ msgstr "校准赤道平台。转动平台并完成两到三次解算。"
 
 # AI-TRANSLATED (claude): needs human review
@@ -8639,153 +8866,3 @@ msgstr "PiFinder 上的 工具 > 备份 会将备份写入 PiFinder_data 共享�
 #~ msgid "Network Setup"
 #~ msgstr "网络设置"
 
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control.py:3328
-msgid "Only for a Nexus"
-msgstr "仅用于 Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1071
-msgid "Nexus needs WiFi"
-msgstr "Nexus 需要 WiFi"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1082
-msgid "Align the Nexus"
-msgstr "请校准 Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1160
-msgid "Nexus refused sync"
-msgstr "Nexus 拒绝同步"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1169
-msgid "Check Align Method"
-msgstr "检查校准方式"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control.py:3203
-msgid "Aligning"
-msgstr "校准中"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:818
-msgid "Aligning the Nexus"
-msgstr "正在校准 Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:202
-msgid "Align Nexus"
-msgstr "校准 Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:28
-msgid "ALIGN NEXUS"
-msgstr "校准 NEXUS"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:41
-msgid "PUSH BY HAND"
-msgstr "用手推"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:43
-msgid "To 2 places"
-msgstr "到 2 个位置"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:44
-msgid "Any stars"
-msgstr "任意星空"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:45
-msgid "First: about 45°"
-msgstr "首先：约 45°"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:46
-msgid "above horizon"
-msgstr "高度"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:55
-msgid "Too high"
-msgstr "太高"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:55
-msgid "Point lower"
-msgstr "请降低"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:56
-msgid "Push sideways"
-msgstr "水平转动"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:56
-msgid "60° or more"
-msgstr "60° 或更多"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:57
-msgid "Hold still"
-msgstr "保持不动"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:59
-msgid "Now: {n}°"
-msgstr "现在：{n}°"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:60
-msgid "Place {n}/{total}"
-msgstr "位置 {n}/{total}"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:66
-msgid "Already aligned"
-msgstr "已校准"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:66
-msgid "To do it again:"
-msgstr "重新校准："
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:66
-msgid "restart Nexus"
-msgstr "重启 Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:69
-msgid "Nexus aligned"
-msgstr "Nexus 已校准"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:69
-msgid "Gotos can start"
-msgstr "可以 GoTo"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:72
-msgid "2 syncs sent"
-msgstr "已发送 2 次同步"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:72
-msgid "Check position"
-msgstr "检查位置"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:72
-msgid "on the Nexus"
-msgstr "在 Nexus 上"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:76
-msgid "Not aligned"
-msgstr "未校准"

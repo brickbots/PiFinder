@@ -1131,3 +1131,9 @@ def set_power_led(on: bool) -> None:
     """
     (PWR_LED_PATH / "trigger").write_text("none")
     (PWR_LED_PATH / "brightness").write_text("1" if on else "0")
+
+
+def set_bluetooth_power(on: bool) -> None:
+    """Turn the Bluetooth chip on or off (docs/adr/0070-bluetooth-devices.md)."""
+    action = "start" if on else "stop"
+    _run(["sudo", "systemctl", action, "--no-block", "pifinder-bluetooth.service"])
