@@ -168,8 +168,8 @@ msgstr ""
 "Eingeschränkt\n"
 "Status checken"
 
-#: PiFinder/main.py:1250 PiFinder/ui/align.py:431 PiFinder/ui/align_daytime.py:312
-#: PiFinder/ui/object_details.py:890
+#: PiFinder/main.py:1250 PiFinder/ui/align.py:431
+#: PiFinder/ui/align_daytime.py:312 PiFinder/ui/object_details.py:890
 msgid "Aligned!"
 msgstr "Justiert!"
 
@@ -326,7 +326,8 @@ msgstr "Name"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:177 PiFinder/server.py:218 views/edit_eyepiece.html:26
-#: views/edit_instrument.html:27 views/equipment.html:68 views/equipment.html:116
+#: views/edit_instrument.html:27 views/equipment.html:68
+#: views/equipment.html:116
 msgid "Make"
 msgstr "Hersteller"
 
@@ -459,14 +460,14 @@ msgstr "Unsicherheit muss zwichen 0 und 10000 Metern liegen"
 #: PiFinder/server.py:778
 #, python-brace-format
 msgid ""
-"Network settings updated — no restart needed. This device is now reachable "
-"at http://{host}.local. If you changed the host name, the previous address "
-"stops working, so reconnect there."
+"Network settings updated — no restart needed. This device is now "
+"reachable at http://{host}.local. If you changed the host name, the "
+"previous address stops working, so reconnect there."
 msgstr ""
-"Netzwerkeinstellungen aktualisiert – kein Neustart nötig. Dieses Gerät ist "
-"jetzt unter http://{host}.local erreichbar. Wenn Sie den Hostnamen geändert "
-"haben, funktioniert die vorherige Adresse nicht mehr – verbinden Sie sich "
-"dort neu."
+"Netzwerkeinstellungen aktualisiert – kein Neustart nötig. Dieses Gerät "
+"ist jetzt unter http://{host}.local erreichbar. Wenn Sie den Hostnamen "
+"geändert haben, funktioniert die vorherige Adresse nicht mehr – verbinden"
+" Sie sich dort neu."
 
 #: PiFinder/server.py:793 PiFinder/server.py:802 PiFinder/server.py:806
 #: PiFinder/server.py:810 PiFinder/server.py:1323
@@ -527,8 +528,8 @@ msgstr "Ausrüstung importiert, bitte PiFinder neustarten"
 #, python-format
 msgid "%s entries were skipped because DeepskyLog had no usable values for them."
 msgstr ""
-"%s Einträge wurden übersprungen, weil DeepskyLog keine verwendbaren Werte "
-"dafür hatte."
+"%s Einträge wurden übersprungen, weil DeepskyLog keine verwendbaren Werte"
+" dafür hatte."
 
 #: PiFinder/server.py:1005 PiFinder/server.py:1022
 msgid "Edit Eyepiece"
@@ -1097,8 +1098,9 @@ msgid "Mount settings applied"
 msgstr "Montierung eingestellt"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:397 PiFinder/mount_client/report.py:210
-#: PiFinder/ui/object_details.py:1136 PiFinder/ui/object_details.py:1198
+#: PiFinder/mount_client/control_indi.py:397
+#: PiFinder/mount_client/report.py:210 PiFinder/ui/object_details.py:1136
+#: PiFinder/ui/object_details.py:1198
 msgid "Mount control off"
 msgstr "Teleskopsteuerung aus"
 
@@ -1679,11 +1681,12 @@ msgstr "Wiederholen"
 #: PiFinder/ui/data_packs.py:86 PiFinder/ui/help/content.py:62
 #: PiFinder/ui/help/content.py:314 PiFinder/ui/menu_structure.py:343
 #: PiFinder/ui/menu_structure.py:1339 PiFinder/ui/menu_structure.py:1352
-#: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325 views/data.html:124
-#: views/data.html:151 views/dev_skysim.html:50 views/edit_eyepiece.html:67
-#: views/edit_instrument.html:113 views/equipment.html:58
-#: views/location_form.html:77 views/locations.html:187 views/locations.html:200
-#: views/network.html:76 views/network_item.html:19 views/tools.html:97
+#: PiFinder/ui/radec_entry.py:919 PiFinder/ui/software.py:325
+#: views/data.html:124 views/data.html:151 views/dev_skysim.html:50
+#: views/edit_eyepiece.html:67 views/edit_instrument.html:113
+#: views/equipment.html:58 views/location_form.html:77 views/locations.html:187
+#: views/locations.html:200 views/network.html:76 views/network_item.html:19
+#: views/tools.html:97
 msgid "Cancel"
 msgstr "Abbrechen"
 
@@ -2691,8 +2694,12 @@ msgstr "Das Goto endete {angle} neben dem Ziel."
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py
 #, python-brace-format
-msgid "PiFinder stopped its corrections. Mount setup is {setup}. Is that correct? If yes, check the clutches and start the goto again."
-msgstr "PiFinder hat die Korrekturen gestoppt. Die Aufstellung ist {setup}. Stimmt das? Wenn ja, die Klemmungen prüfen und das Goto neu starten."
+msgid ""
+"PiFinder stopped its corrections. Mount setup is {setup}. Is that "
+"correct? If yes, check the clutches and start the goto again."
+msgstr ""
+"PiFinder hat die Korrekturen gestoppt. Die Aufstellung ist {setup}. "
+"Stimmt das? Wenn ja, die Klemmungen prüfen und das Goto neu starten."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py
@@ -2731,11 +2738,16 @@ msgstr "Aufstellung"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html
-msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
-msgstr "Die Montierung wird nicht verbunden. Unten die Aufstellung wählen: Alt/Az oder Parallaktisch."
+msgid ""
+"The mount does not connect. Select the mount setup below: Alt/Az or "
+"Equatorial."
+msgstr ""
+"Die Montierung wird nicht verbunden. Unten die Aufstellung wählen: Alt/Az"
+" oder Parallaktisch."
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or RA/Dec).
+#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or
+#. RA/Dec).
 #: PiFinder/ui/menu_structure.py
 msgid "Push-To Axes"
 msgstr "Push-To-Achsen"
@@ -4436,8 +4448,12 @@ msgid "The zodiacal light is visible and colorful. Gegenschein readily visible."
 msgstr "Das Zodiakallicht ist sichtbar und farbenfroh. Gegenschein gut sichtbar."
 
 #: PiFinder/ui/sqm.py:359
-msgid "The Scorpius and Sagittarius regions of the Milky Way cast obvious shadows."
-msgstr "Die Skorpion- und Schütze-Regionen der Milchstraße werfen deutliche Schatten."
+msgid ""
+"The Scorpius and Sagittarius regions of the Milky Way cast obvious "
+"shadows."
+msgstr ""
+"Die Skorpion- und Schütze-Regionen der Milchstraße werfen deutliche "
+"Schatten."
 
 #: PiFinder/ui/sqm.py:361
 msgid "M33 is a direct naked-eye object. Airglow readily visible."
@@ -4453,8 +4469,8 @@ msgstr "Typischer Wirklich Dunkler Himmel"
 
 #: PiFinder/ui/sqm.py:372
 msgid ""
-"The zodiacal light is distinctly yellowish and bright enough to cast shadows"
-" at dusk and dawn."
+"The zodiacal light is distinctly yellowish and bright enough to cast "
+"shadows at dusk and dawn."
 msgstr ""
 "Das Zodiakallicht ist deutlich gelblich und hell genug, um bei Dämmerung "
 "Schatten zu werfen."
@@ -4473,15 +4489,17 @@ msgstr "Ländlicher Himmel"
 
 #: PiFinder/ui/sqm.py:385
 msgid "The zodiacal light is striking in spring and autumn, color still visible."
-msgstr "Das Zodiakallicht ist im Frühling und Herbst auffällig, Farben noch sichtbar."
+msgstr ""
+"Das Zodiakallicht ist im Frühling und Herbst auffällig, Farben noch "
+"sichtbar."
 
 #: PiFinder/ui/sqm.py:388
 msgid ""
 "Some light pollution at horizon. Clouds illuminated near horizon, dark "
 "overhead."
 msgstr ""
-"Etwas Lichtverschmutzung am Horizont. Wolken am Horizont beleuchtet, dunkel "
-"im Zenit."
+"Etwas Lichtverschmutzung am Horizont. Wolken am Horizont beleuchtet, "
+"dunkel im Zenit."
 
 #: PiFinder/ui/sqm.py:390
 msgid "The summer Milky Way still appears complex."
@@ -4504,7 +4522,9 @@ msgid "Light pollution domes apparent in multiple directions."
 msgstr "Lichtverschmutzungskuppeln in mehreren Richtungen sichtbar."
 
 #: PiFinder/ui/sqm.py:405
-msgid "The Milky Way well above the horizon is still impressive, but lacks detail."
+msgid ""
+"The Milky Way well above the horizon is still impressive, but lacks "
+"detail."
 msgstr ""
 "Die Milchstraße hoch über dem Horizont ist noch beeindruckend, aber ohne "
 "Details."
@@ -4563,7 +4583,9 @@ msgstr "Das Zodiakallicht ist unsichtbar."
 
 #: PiFinder/ui/sqm.py:445
 msgid "Light pollution makes sky within 35° of horizon glow grayish white."
-msgstr "Lichtverschmutzung lässt Himmel innerhalb 35° vom Horizont grauweiß leuchten."
+msgstr ""
+"Lichtverschmutzung lässt Himmel innerhalb 35° vom Horizont grauweiß "
+"leuchten."
 
 #: PiFinder/ui/sqm.py:448
 msgid "The Milky Way is only visible near the zenith. M33 undetectable."
@@ -4623,11 +4645,11 @@ msgstr "Viele Sterne die Sternbilder bilden sind unsichtbar."
 
 #: PiFinder/ui/sqm.py:485
 msgid ""
-"Only the Moon, planets, bright satellites, and a few of the brightest star "
-"clusters observable."
+"Only the Moon, planets, bright satellites, and a few of the brightest "
+"star clusters observable."
 msgstr ""
-"Nur der Mond, Planeten, helle Satelliten und einige der hellsten Sternhaufen"
-" sind beobachtbar."
+"Nur der Mond, Planeten, helle Satelliten und einige der hellsten "
+"Sternhaufen sind beobachtbar."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/sqm_calibration.py:68 PiFinder/ui/sqm_calibration.py:223
@@ -4730,8 +4752,8 @@ msgstr "Reset"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:42
 msgid ""
-"The Align screen tells the PiFinder where in the sky your telescope points, "
-"so that objects end up in your eyepiece."
+"The Align screen tells the PiFinder where in the sky your telescope "
+"points, so that objects end up in your eyepiece."
 msgstr ""
 "Der Justieren-Bildschirm teilt dem PiFinder mit, wohin Ihr Teleskop am "
 "Himmel zeigt, damit Objekte in Ihrem Okular landen."
@@ -4742,13 +4764,13 @@ msgstr ""
 #: PiFinder/ui/help/content.py:47
 #, python-brace-format
 msgid ""
-"Point your telescope at a bright star. Press {square} to start. Use {updown}"
-" {left} {right} to select the star in your eyepiece. Press {square} again to"
-" set the alignment."
+"Point your telescope at a bright star. Press {square} to start. Use "
+"{updown} {left} {right} to select the star in your eyepiece. Press "
+"{square} again to set the alignment."
 msgstr ""
-"Richten Sie das Teleskop auf einen hellen Stern. Drücken Sie {square} zum "
-"Starten. Wählen Sie mit {updown} {left} {right} den Stern im Okular. Drücken"
-" Sie erneut {square}, um die Justage zu setzen."
+"Richten Sie das Teleskop auf einen hellen Stern. Drücken Sie {square} zum"
+" Starten. Wählen Sie mit {updown} {left} {right} den Stern im Okular. "
+"Drücken Sie erneut {square}, um die Justage zu setzen."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:59
@@ -4770,8 +4792,8 @@ msgstr "Belichtung"
 #: PiFinder/ui/help/content.py:70
 #, python-brace-format
 msgid ""
-"In daylight, center a far object in your eyepiece. Then press {square} to "
-"start."
+"In daylight, center a far object in your eyepiece. Then press {square} to"
+" start."
 msgstr ""
 "Zentrieren Sie bei Tag ein fernes Objekt im Okular. Drücken Sie dann "
 "{square} zum Starten."
@@ -4779,11 +4801,11 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:74
 msgid ""
-"Keys 7, 9, 1 and 3 select a quarter of the image. Do this up to three times."
-" Then move the mark with the arrow keys."
+"Keys 7, 9, 1 and 3 select a quarter of the image. Do this up to three "
+"times. Then move the mark with the arrow keys."
 msgstr ""
-"Die Tasten 7, 9, 1 und 3 wählen ein Viertel des Bildes. Wiederholen Sie das "
-"bis zu dreimal. Dann verschieben Sie die Marke mit den Pfeiltasten."
+"Die Tasten 7, 9, 1 und 3 wählen ein Viertel des Bildes. Wiederholen Sie "
+"das bis zu dreimal. Dann verschieben Sie die Marke mit den Pfeiltasten."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
@@ -4804,8 +4826,8 @@ msgstr "HILFE FOKUS"
 #: PiFinder/ui/help/content.py:101
 #, python-brace-format
 msgid ""
-"Shows the stars large for focusing. {square} cycles Stars, Single, Image and"
-" Stats. {plusminus} zooms in Stars and Single."
+"Shows the stars large for focusing. {square} cycles Stars, Single, Image "
+"and Stats. {plusminus} zooms in Stars and Single."
 msgstr ""
 "Zeigt die Sterne groß zum Fokussieren. {square} wechselt zwischen Stars, "
 "Single, Image und Stats. {plusminus} zoomt in Stars und Single."
@@ -4815,8 +4837,8 @@ msgstr ""
 #: PiFinder/ui/help/content.py:106
 #, python-brace-format
 msgid ""
-"{updown} sets a longer or shorter exposure. The exposure goes back to normal"
-" when you leave."
+"{updown} sets a longer or shorter exposure. The exposure goes back to "
+"normal when you leave."
 msgstr ""
 "{updown} wählt eine längere oder kürzere Belichtung. Beim Verlassen gilt "
 "wieder die normale Belichtung."
@@ -4844,8 +4866,8 @@ msgstr "Sternkarte mit Sternbildlinien und eingezeichneten DSOs"
 #: PiFinder/ui/help/content.py:129
 #, python-brace-format
 msgid ""
-"{right} opens the object in the center when the center object setting is on."
-" Hold {square} for the chart settings."
+"{right} opens the object in the center when the center object setting is "
+"on. Hold {square} for the chart settings."
 msgstr ""
 "{right} öffnet das Objekt in der Mitte, wenn die Einstellung für das "
 "Mittelobjekt an ist. Halten Sie {square} für die Karteneinstellungen."
@@ -4872,8 +4894,8 @@ msgstr "Zurück"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:149
 msgid ""
-"Select your telescope and eyepiece to calculate magnification and field of "
-"view. This affects object visibility and targeting accuracy."
+"Select your telescope and eyepiece to calculate magnification and field "
+"of view. This affects object visibility and targeting accuracy."
 msgstr ""
 "Wählen Sie Teleskop und Okular, um Vergrößerung und Gesichtsfeld zu "
 "berechnen. Das beeinflusst die Sichtbarkeit von Objekten und die "
@@ -4902,8 +4924,8 @@ msgid ""
 "Hold {square} for the Quick Menu. Save stores this location with a name. "
 "Lock keeps the current location."
 msgstr ""
-"Halten Sie {square} für das Schnellmenü. Speichern legt diesen Ort mit Namen"
-" ab. Sperren behält den aktuellen Ort."
+"Halten Sie {square} für das Schnellmenü. Speichern legt diesen Ort mit "
+"Namen ab. Sperren behält den aktuellen Ort."
 
 #: PiFinder/ui/help/content.py:182
 msgid "LOGGING HELP"
@@ -4915,8 +4937,8 @@ msgstr "Sterne"
 
 #: PiFinder/ui/help/content.py:191
 msgid ""
-"Writes an entry to the log of your observing session. Set ratings and choose"
-" SAVE"
+"Writes an entry to the log of your observing session. Set ratings and "
+"choose SAVE"
 msgstr ""
 "Schreibt einen Eintrag in das Log Ihrer Beobachtungssitzung. Bewertungen "
 "setzen und SAVE wählen"
@@ -4935,7 +4957,9 @@ msgstr "Scrollen"
 #: PiFinder/ui/help/content.py:210
 #, python-brace-format
 msgid "Hold {square} for the Quick Menu. Hold {left} to go to the top menu."
-msgstr "Halten Sie {square} für das Schnellmenü. Halten Sie {left} für das Hauptmenü."
+msgstr ""
+"Halten Sie {square} für das Schnellmenü. Halten Sie {left} für das "
+"Hauptmenü."
 
 #: PiFinder/ui/help/content.py:212
 msgid "Thank you for using a PiFinder"
@@ -4980,8 +5004,8 @@ msgstr "Schritt +"
 #: PiFinder/ui/help/content.py:231
 msgid "Hold 1 for the previous object. Hold 7 to turn tracking on or off."
 msgstr ""
-"Halten Sie 1 für das vorige Objekt. Halten Sie 7, um die Nachführung ein- "
-"oder auszuschalten."
+"Halten Sie 1 für das vorige Objekt. Halten Sie 7, um die Nachführung ein-"
+" oder auszuschalten."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
@@ -4993,11 +5017,11 @@ msgstr "{square} bestätigt Parken oder GoTo."
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:235
 msgid ""
-"2, 4, 6, 8 and the arrows move the mount one step. Hold an arrow to keep it "
-"moving. The step sets its speed."
+"2, 4, 6, 8 and the arrows move the mount one step. Hold an arrow to keep "
+"it moving. The step sets its speed."
 msgstr ""
-"2, 4, 6, 8 und die Pfeile bewegen die Montierung um einen Schritt. Halten "
-"Sie einen Pfeil, damit sie weiterläuft. Der Schritt setzt das Tempo."
+"2, 4, 6, 8 und die Pfeile bewegen die Montierung um einen Schritt. Halten"
+" Sie einen Pfeil, damit sie weiterläuft. Der Schritt setzt das Tempo."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon. SYNC, STATUS,
@@ -5008,9 +5032,9 @@ msgid ""
 "Hold {square} for the Quick Menu. SYNC: sync to the last solve. STATUS: "
 "mount status. SETUP: mount settings. HELP: this help."
 msgstr ""
-"Halten Sie {square} für das Schnellmenü. SYNC: Sync mit der letzten Lösung. "
-"STATUS: Status der Montierung. SETUP: Einstellungen der Montierung. HILFE: "
-"diese Hilfe."
+"Halten Sie {square} für das Schnellmenü. SYNC: Sync mit der letzten "
+"Lösung. STATUS: Status der Montierung. SETUP: Einstellungen der "
+"Montierung. HILFE: diese Hilfe."
 
 #: PiFinder/ui/help/content.py:254
 msgid "OBJECT DETAILS"
@@ -5071,8 +5095,8 @@ msgstr "Gehe zu"
 #: PiFinder/ui/help/content.py:295
 #, python-brace-format
 msgid ""
-"Hold {square} for the Quick Menu. It sorts the list by nearest or standard "
-"order and sets the filter."
+"Hold {square} for the Quick Menu. It sorts the list by nearest or "
+"standard order and sets the filter."
 msgstr ""
 "Halten Sie {square} für das Schnellmenü. Es sortiert die Liste nach Nähe "
 "oder Standard und setzt den Filter."
@@ -5106,11 +5130,11 @@ msgstr "GoTo/Drehen"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:322
 msgid ""
-"Aligns the polar axis of an equatorial platform or mount. The first screen "
-"shows the mode."
+"Aligns the polar axis of an equatorial platform or mount. The first "
+"screen shows the mode."
 msgstr ""
-"Richtet die Polachse einer äquatorialen Plattform oder Montierung aus. Der "
-"erste Bildschirm zeigt den Modus."
+"Richtet die Polachse einer äquatorialen Plattform oder Montierung aus. "
+"Der erste Bildschirm zeigt den Modus."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:325
@@ -5125,14 +5149,14 @@ msgstr ""
 #: PiFinder/ui/help/content.py:329
 #, python-brace-format
 msgid ""
-"MOUNT PA needs mount control on and an equatorial mount. 5 sends the mount "
-"to a good start. Press {square} for the first solve. The mount turns its RA "
-"axis and takes two more solves."
+"MOUNT PA needs mount control on and an equatorial mount. 5 sends the "
+"mount to a good start. Press {square} for the first solve. The mount "
+"turns its RA axis and takes two more solves."
 msgstr ""
-"MONT. PA braucht eingeschaltete Montierungssteuerung und eine äquatoriale "
-"Montierung. 5 fährt die Montierung zu einem guten Start. Drücken Sie "
-"{square} für die erste Lösung. Die Montierung dreht ihre RA-Achse und macht "
-"zwei weitere Lösungen."
+"MONT. PA braucht eingeschaltete Montierungssteuerung und eine äquatoriale"
+" Montierung. 5 fährt die Montierung zu einem guten Start. Drücken Sie "
+"{square} für die erste Lösung. Die Montierung dreht ihre RA-Achse und "
+"macht zwei weitere Lösungen."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square} and {minus}. They show key icons.
@@ -5140,13 +5164,13 @@ msgstr ""
 #: PiFinder/ui/help/content.py:337
 #, python-brace-format
 msgid ""
-"Keep clear of the telescope while TURNING RA shows. {minus} stops the turn. "
-"{square} turns the rest, or captures there after 11° or more. 5 turns the "
-"rest."
+"Keep clear of the telescope while TURNING RA shows. {minus} stops the "
+"turn. {square} turns the rest, or captures there after 11° or more. 5 "
+"turns the rest."
 msgstr ""
-"Halten Sie Abstand zum Teleskop, solange DREHE RA angezeigt wird. {minus} "
-"stoppt die Drehung. {square} dreht den Rest, oder nimmt dort ab 11° auf. 5 "
-"dreht den Rest."
+"Halten Sie Abstand zum Teleskop, solange DREHE RA angezeigt wird. {minus}"
+" stoppt die Drehung. {square} dreht den Rest, oder nimmt dort ab 11° auf."
+" 5 dreht den Rest."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:341
@@ -5190,7 +5214,9 @@ msgstr "Drücken Sie eine Zifferntaste mehrmals für ihre Buchstaben."
 #: PiFinder/ui/help/content.py:365
 #, python-brace-format
 msgid "Hold {square} and select Input to change the input method."
-msgstr "Halten Sie {square} und wählen Sie Eingabe, um die Eingabemethode zu ändern."
+msgstr ""
+"Halten Sie {square} und wählen Sie Eingabe, um die Eingabemethode zu "
+"ändern."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:374
@@ -5212,8 +5238,8 @@ msgstr "Zeigt die Himmelshelligkeit in mag/arcsec² und die Bortle-Klasse."
 #: PiFinder/ui/help/content.py:385
 #, python-brace-format
 msgid ""
-"Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It "
-"sets the noise floor and the exposure."
+"Hold {square} for the Quick Menu. CALIB starts the calibration wizard. It"
+" sets the noise floor and the exposure."
 msgstr ""
 "Halten Sie {square} für das Schnellmenü. KALIB startet den Kalibrier-"
 "Assistenten. Er setzt Rauschgrund und Belichtung."
@@ -5239,8 +5265,9 @@ msgid ""
 "Follow the steps on the screen. Put the lens cap on for the dark frames. "
 "Remove it for the sky frames."
 msgstr ""
-"Folgen Sie den Schritten auf dem Bildschirm. Setzen Sie für die Dunkelbilder"
-" den Objektivdeckel auf. Nehmen Sie ihn für die Himmelsbilder ab."
+"Folgen Sie den Schritten auf dem Bildschirm. Setzen Sie für die "
+"Dunkelbilder den Objektivdeckel auf. Nehmen Sie ihn für die Himmelsbilder"
+" ab."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {left}. It shows a key icon.
@@ -5296,8 +5323,8 @@ msgstr "PiFinder Support-Seite"
 # AI-TRANSLATED (claude): needs human review
 #: views/data.html:71
 msgid ""
-"Browse the files the PiFinder saves: observing lists, captures, SQM sweeps, "
-"screenshots and more."
+"Browse the files the PiFinder saves: observing lists, captures, SQM "
+"sweeps, screenshots and more."
 msgstr ""
 "Durchsuche die Dateien, die der PiFinder speichert: Beobachtungslisten, "
 "Aufnahmen, SQM-Sweeps, Screenshots und mehr."
@@ -5356,8 +5383,8 @@ msgstr "Dieser Ordner ist leer. Zieh Dateien hierher oder nutze Hochladen."
 #: views/data.html:120
 msgid "Folders are deleted with everything inside them. This cannot be undone."
 msgstr ""
-"Ordner werden mit ihrem gesamten Inhalt gelöscht. Das kann nicht rückgängig "
-"gemacht werden."
+"Ordner werden mit ihrem gesamten Inhalt gelöscht. Das kann nicht "
+"rückgängig gemacht werden."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/data.html:129 views/data.html:137
@@ -5573,8 +5600,8 @@ msgstr "Bahn"
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:91
 msgid ""
-"A click on the map, or the RA and Dec below, points the simulated telescope."
-" It then tracks."
+"A click on the map, or the RA and Dec below, points the simulated "
+"telescope. It then tracks."
 msgstr ""
 "Ein Klick auf die Karte oder RA und Dec unten richten das simulierte "
 "Teleskop aus. Dann führt es nach."
@@ -5632,11 +5659,11 @@ msgstr "Tourname"
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:140
 msgid ""
-"Point, Trajectory and the tours use these values. The sky_sim settings of a "
-"tour or scenario win over them."
+"Point, Trajectory and the tours use these values. The sky_sim settings of"
+" a tour or scenario win over them."
 msgstr ""
-"Zeigen, Bahn und die Touren nutzen diese Werte. Die sky_sim-Einstellungen "
-"einer Tour oder eines Szenarios haben Vorrang."
+"Zeigen, Bahn und die Touren nutzen diese Werte. Die sky_sim-Einstellungen"
+" einer Tour oder eines Szenarios haben Vorrang."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:144
@@ -5731,8 +5758,8 @@ msgid ""
 "A click starts the simulator with a tracking telescope at that point. It "
 "jumps there at once."
 msgstr ""
-"Ein Klick startet den Simulator mit einem nachführenden Teleskop auf diesem "
-"Punkt. Es springt sofort dorthin."
+"Ein Klick startet den Simulator mit einem nachführenden Teleskop auf "
+"diesem Punkt. Es springt sofort dorthin."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:245
@@ -5741,8 +5768,8 @@ msgid ""
 "A click moves the simulated telescope from its pointing to that point at "
 "{speed} °/s. Then it tracks."
 msgstr ""
-"Ein Klick bewegt das simulierte Teleskop von seiner Ausrichtung mit {speed} "
-"°/s zu diesem Punkt. Dann führt es nach."
+"Ein Klick bewegt das simulierte Teleskop von seiner Ausrichtung mit "
+"{speed} °/s zu diesem Punkt. Dann führt es nach."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:246
@@ -5775,7 +5802,8 @@ msgid ""
 "then slews. It refuses a target below the altitude limit."
 msgstr ""
 "Ein Klick sendet ein GoTo an die Montierung. Sie synchronisiert auf die "
-"aktuelle Lösung und schwenkt dann. Ziele unter der Höhengrenze lehnt sie ab."
+"aktuelle Lösung und schwenkt dann. Ziele unter der Höhengrenze lehnt sie "
+"ab."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:251
@@ -5872,7 +5900,9 @@ msgstr "Es führt nach. Stopp gibt die Lösungen an die Kamera zurück."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:268
-msgid "It does not track: the sky drifts. Stop gives the solves back to the camera."
+msgid ""
+"It does not track: the sky drifts. Stop gives the solves back to the "
+"camera."
 msgstr ""
 "Es führt nicht nach: der Himmel wandert. Stopp gibt die Lösungen an die "
 "Kamera zurück."
@@ -5902,11 +5932,11 @@ msgstr "Am Ende stoppt der Simulator."
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:275
 msgid ""
-"The earth turns: the telescope does not track, and the sky drifts through "
-"the view."
+"The earth turns: the telescope does not track, and the sky drifts through"
+" the view."
 msgstr ""
-"Die Erde dreht sich: das Teleskop führt nicht nach, und der Himmel wandert "
-"durch das Bild."
+"Die Erde dreht sich: das Teleskop führt nicht nach, und der Himmel "
+"wandert durch das Bild."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/dev_skysim.html:276
@@ -6090,8 +6120,8 @@ msgid ""
 "replace them with the instruments and eyepieces from DeepskyLog. Are you "
 "really sure?"
 msgstr ""
-"Dies löscht alle Instrumente und Okulare auf deinem PiFinder und ersetzt sie"
-" durch die aus DeepskyLog. Bist du wirklich sicher?"
+"Dies löscht alle Instrumente und Okulare auf deinem PiFinder und ersetzt "
+"sie durch die aus DeepskyLog. Bist du wirklich sicher?"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/equipment.html:50
@@ -6265,8 +6295,8 @@ msgstr "Softwareversion"
 #: views/index.html:63 views/remote.html:55
 msgid "PiFinder server is currently unavailable. Please try again later."
 msgstr ""
-"Der PiFinder-Server ist derzeit nicht erreichbar. Bitte versuche es später "
-"erneut."
+"Der PiFinder-Server ist derzeit nicht erreichbar. Bitte versuche es "
+"später erneut."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/location_form.html:59 views/locations.html:169
@@ -6426,8 +6456,8 @@ msgstr "Hochladen fehlgeschlagen:"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:7
 msgid ""
-"Experimental. PiFinder controls the mount through INDI. Saved settings apply"
-" at once."
+"Experimental. PiFinder controls the mount through INDI. Saved settings "
+"apply at once."
 msgstr ""
 "Experimentell. PiFinder steuert die Montierung über INDI. Gespeicherte "
 "Einstellungen gelten sofort."
@@ -6473,17 +6503,17 @@ msgstr "Maximale Höhe in Grad (leer: Aus)"
 
 # AI-TRANSLATED (claude): needs human review
 msgid ""
-"PiFinder refuses a goto above the maximum altitude. It stops the mount at "
-"this altitude, also when the mount tracks an object."
+"PiFinder refuses a goto above the maximum altitude. It stops the mount at"
+" this altitude, also when the mount tracks an object."
 msgstr ""
-"PiFinder lehnt ein Goto über der maximalen Höhe ab. Es stoppt die Montierung"
-" bei dieser Höhe, auch beim Nachführen eines Objekts."
+"PiFinder lehnt ein Goto über der maximalen Höhe ab. Es stoppt die "
+"Montierung bei dieser Höhe, auch beim Nachführen eines Objekts."
 
 # AI-TRANSLATED (claude): needs human review
 msgid "A held arrow slows down near an altitude limit and stops before it."
 msgstr ""
-"Eine gehaltene Pfeiltaste wird nahe einer Höhengrenze langsamer und stoppt "
-"davor."
+"Eine gehaltene Pfeiltaste wird nahe einer Höhengrenze langsamer und "
+"stoppt davor."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:123
@@ -6497,47 +6527,48 @@ msgid ""
 "down below it. With the override on, PiFinder also writes the minimum "
 "altitude to the mount (OnStep, LX200 classic, ZWO AM5, Pegasus NYX-101)."
 msgstr ""
-"PiFinder lehnt ein Goto unter der minimalen Höhe ab, und eine Bewegung, die "
-"darunter absinkt. Mit dieser Option schreibt PiFinder die minimale Höhe auch"
-" in die Montierung (OnStep, LX200 classic, ZWO AM5, Pegasus NYX-101)."
+"PiFinder lehnt ein Goto unter der minimalen Höhe ab, und eine Bewegung, "
+"die darunter absinkt. Mit dieser Option schreibt PiFinder die minimale "
+"Höhe auch in die Montierung (OnStep, LX200 classic, ZWO AM5, Pegasus "
+"NYX-101)."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:138
 msgid ""
-"After a goto, PiFinder centres the target again when two plate solves in a "
-"row show it more than a quarter of the field of view off centre. At most "
-"once a minute. A manual move or a sync ends it until the next goto."
+"After a goto, PiFinder centres the target again when two plate solves in "
+"a row show it more than a quarter of the field of view off centre. At "
+"most once a minute. A manual move or a sync ends it until the next goto."
 msgstr ""
-"Nach einem GoTo zentriert PiFinder das Ziel erneut, wenn zwei Plate Solves "
-"hintereinander es mehr als ein Viertel des Gesichtsfelds außerhalb der Mitte"
-" zeigen. Höchstens einmal pro Minute. Eine manuelle Bewegung oder ein Sync "
-"beendet es bis zum nächsten GoTo."
+"Nach einem GoTo zentriert PiFinder das Ziel erneut, wenn zwei Plate "
+"Solves hintereinander es mehr als ein Viertel des Gesichtsfelds außerhalb"
+" der Mitte zeigen. Höchstens einmal pro Minute. Eine manuelle Bewegung "
+"oder ein Sync beendet es bis zum nächsten GoTo."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:147
 msgid ""
-"Off: the mount does not track, also after a connect, an unpark or a goto. "
-"Drift compensation and keep centred do not run. A mount without a tracking "
-"switch keeps its own tracking."
+"Off: the mount does not track, also after a connect, an unpark or a goto."
+" Drift compensation and keep centred do not run. A mount without a "
+"tracking switch keeps its own tracking."
 msgstr ""
-"Aus: die Montierung führt nicht nach, auch nicht nach einem Verbinden, einem"
-" Entparken oder einem GoTo. Driftkorrektur und Zentriert halten laufen "
-"nicht. Eine Montierung ohne Nachführungsschalter behält ihre eigene "
-"Nachführung."
+"Aus: die Montierung führt nicht nach, auch nicht nach einem Verbinden, "
+"einem Entparken oder einem GoTo. Driftkorrektur und Zentriert halten "
+"laufen nicht. Eine Montierung ohne Nachführungsschalter behält ihre "
+"eigene Nachführung."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:156
 msgid ""
 "Off: PiFinder never syncs the mount. It keeps the difference between the "
-"mount position and the plate solve, and adds it to each goto. Use Off with a"
-" pointing model in the mount, for example TPoint, or with a driver whose "
-"sync does not work."
+"mount position and the plate solve, and adds it to each goto. Use Off "
+"with a pointing model in the mount, for example TPoint, or with a driver "
+"whose sync does not work."
 msgstr ""
 "Aus: PiFinder synchronisiert die Montierung nie. Er speichert den "
-"Unterschied zwischen der Position der Montierung und der Plate-Solve-Lösung "
-"und addiert ihn zu jedem GoTo. Verwenden Sie Aus mit einem Pointing-Modell "
-"in der Montierung, zum Beispiel TPoint, oder mit einem Treiber, dessen Sync "
-"nicht funktioniert."
+"Unterschied zwischen der Position der Montierung und der Plate-Solve-"
+"Lösung und addiert ihn zu jedem GoTo. Verwenden Sie Aus mit einem "
+"Pointing-Modell in der Montierung, zum Beispiel TPoint, oder mit einem "
+"Treiber, dessen Sync nicht funktioniert."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:162
@@ -6547,14 +6578,14 @@ msgstr "Geräte im PiFinder-WLAN"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:171
 msgid ""
-"For a mount access point, join its WiFi network from Network Setup in client"
-" mode. A mount in station mode can join the PiFinder access point; it then "
-"shows in the list above."
+"For a mount access point, join its WiFi network from Network Setup in "
+"client mode. A mount in station mode can join the PiFinder access point; "
+"it then shows in the list above."
 msgstr ""
 "Für einen Access Point der Montierung verbinden Sie sich unter Netzwerk-"
-"Setup im Client-Modus mit dessen WLAN. Eine Montierung im Station-Modus kann"
-" sich mit dem Access Point des PiFinder verbinden; sie erscheint dann in der"
-" Liste oben."
+"Setup im Client-Modus mit dessen WLAN. Eine Montierung im Station-Modus "
+"kann sich mit dem Access Point des PiFinder verbinden; sie erscheint dann"
+" in der Liste oben."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:178
@@ -6574,12 +6605,12 @@ msgstr "Voreinstellungen"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:190
 msgid ""
-"A preset sets the mount, the connection and the address. A preset of yours "
-"with the name of a built-in preset overrides it."
+"A preset sets the mount, the connection and the address. A preset of "
+"yours with the name of a built-in preset overrides it."
 msgstr ""
 "Eine Voreinstellung legt Montierung, Verbindung und Adresse fest. Eine "
-"eigene Voreinstellung mit dem Namen einer eingebauten Voreinstellung ersetzt"
-" diese."
+"eigene Voreinstellung mit dem Namen einer eingebauten Voreinstellung "
+"ersetzt diese."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:194
@@ -6645,8 +6676,8 @@ msgstr "Sicherheit"
 #: views/network_item.html:15
 msgid "This will take effect immediately and can not be undone. Are you sure?"
 msgstr ""
-"Dies wird sofort wirksam und kann nicht rückgängig gemacht werden. Bist du "
-"sicher?"
+"Dies wird sofort wirksam und kann nicht rückgängig gemacht werden. Bist "
+"du sicher?"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/obs_session_log.html:4
@@ -6691,20 +6722,20 @@ msgstr "System wird neu gestartet"
 # AI-TRANSLATED (claude): needs human review
 #: views/restart.html:7
 msgid ""
-"This will take approximately 45 seconds and you should be redirected to the "
-"home page."
+"This will take approximately 45 seconds and you should be redirected to "
+"the home page."
 msgstr "Dies dauert etwa 45 Sekunden und du wirst zur Startseite weitergeleitet."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/restart.html:9
 msgid ""
-"You may need to change the URL above or connect to a different wifi network "
-"on your phone/tablet/computer depending on the changes you made to the "
-"PiFinder configuration."
+"You may need to change the URL above or connect to a different wifi "
+"network on your phone/tablet/computer depending on the changes you made "
+"to the PiFinder configuration."
 msgstr ""
-"Je nach den Änderungen an der PiFinder-Konfiguration musst du eventuell die "
-"obige URL ändern oder dich mit einem anderen WLAN-Netzwerk auf deinem "
-"Telefon/Tablet/Computer verbinden."
+"Je nach den Änderungen an der PiFinder-Konfiguration musst du eventuell "
+"die obige URL ändern oder dich mit einem anderen WLAN-Netzwerk auf deinem"
+" Telefon/Tablet/Computer verbinden."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/restart.html:11 views/restart_pifinder.html:8
@@ -6719,8 +6750,8 @@ msgstr "Hier klicken"
 # AI-TRANSLATED (claude): needs human review
 #: views/restart_pifinder.html:7
 msgid ""
-"This will take approximately 20 seconds and you should be redirected to the "
-"home page."
+"This will take approximately 20 seconds and you should be redirected to "
+"the home page."
 msgstr "Dies dauert etwa 20 Sekunden und du wirst zur Startseite weitergeleitet."
 
 # AI-TRANSLATED (claude): needs human review
@@ -6731,8 +6762,8 @@ msgstr "Passwort ändern"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:30
 msgid ""
-"This will change the password for this web interface and the user account "
-"pifinder for ssh and other tools"
+"This will change the password for this web interface and the user account"
+" pifinder for ssh and other tools"
 msgstr ""
 "Dies ändert das Passwort für diese Weboberfläche und das Benutzerkonto "
 "pifinder für SSH und andere Tools"
@@ -6760,8 +6791,8 @@ msgstr "Benutzerdaten und Einstellungen"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:60
 msgid ""
-"You can download a zip file of all your personal settings, observations and "
-"observing lists for safe keeping."
+"You can download a zip file of all your personal settings, observations "
+"and observing lists for safe keeping."
 msgstr ""
 "Du kannst eine ZIP-Datei mit all deinen persönlichen Einstellungen, "
 "Beobachtungen und Beobachtungslisten zur Sicherung herunterladen."
@@ -6774,7 +6805,9 @@ msgstr "Backup-Datei herunterladen"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:69
 msgid "To restore a previously downloaded backup, upload it below"
-msgstr "Um ein zuvor heruntergeladenes Backup wiederherzustellen, lade es unten hoch"
+msgstr ""
+"Um ein zuvor heruntergeladenes Backup wiederherzustellen, lade es unten "
+"hoch"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:73
@@ -6803,8 +6836,8 @@ msgid ""
 "overwrite any existing preference and observations. Are you sure?"
 msgstr ""
 "Dies verwendet die angegebene Datei, um deine Benutzerdaten "
-"wiederherzustellen. Dabei werden vorhandene Einstellungen und Beobachtungen "
-"überschrieben. Bist du sicher?"
+"wiederherzustellen. Dabei werden vorhandene Einstellungen und "
+"Beobachtungen überschrieben. Bist du sicher?"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:96
@@ -7007,8 +7040,8 @@ msgid ""
 "Aligns an equatorial platform. Rotate the platform and take two or three "
 "solves."
 msgstr ""
-"Richtet eine äquatoriale Plattform aus. Drehen Sie die Plattform und machen "
-"Sie zwei oder drei Lösungen."
+"Richtet eine äquatoriale Plattform aus. Drehen Sie die Plattform und "
+"machen Sie zwei oder drei Lösungen."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/obs_macros.html:12
@@ -7204,9 +7237,9 @@ msgid ""
 "from you. They have the time of the PiFinder clock, which can be wrong. "
 "Enter the correct date and time of each one."
 msgstr ""
-"Diese Objekte wurden geloggt, bevor der PiFinder eine Zeit vom GPS oder von "
-"dir hatte. Sie haben die Zeit der PiFinder-Uhr, die falsch sein kann. Gib "
-"für jedes das richtige Datum und die richtige Uhrzeit ein."
+"Diese Objekte wurden geloggt, bevor der PiFinder eine Zeit vom GPS oder "
+"von dir hatte. Sie haben die Zeit der PiFinder-Uhr, die falsch sein kann."
+" Gib für jedes das richtige Datum und die richtige Uhrzeit ein."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:1181 views/obs_uncertain.html:12
@@ -7400,14 +7433,14 @@ msgstr "Telemetrie-Server"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:94
 msgid ""
-"A computer on your network with rsyslog, for example mycomputer.local:5140. "
-"PiFinder sends telemetry to it when Telemetry > Save to is Server or Both. "
-"The data is not encrypted."
+"A computer on your network with rsyslog, for example "
+"mycomputer.local:5140. PiFinder sends telemetry to it when Telemetry > "
+"Save to is Server or Both. The data is not encrypted."
 msgstr ""
 "Ein Computer in deinem Netzwerk mit rsyslog, zum Beispiel "
-"mycomputer.local:5140. PiFinder sendet Telemetrie dorthin, wenn Telemetrie >"
-" Speichern auf auf Server oder Beide steht. Die Daten sind nicht "
-"verschlüsselt."
+"mycomputer.local:5140. PiFinder sendet Telemetrie dorthin, wenn "
+"Telemetrie > Speichern auf auf Server oder Beide steht. Die Daten sind "
+"nicht verschlüsselt."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:100
@@ -7585,16 +7618,16 @@ msgstr "Kein neues Modell"
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html:169
 msgid ""
-"PiFinder: PiFinder corrects each goto for the tilt and the cone error of the"
-" mount. Mount: the mount does this with its own model (OnStep). Start Build "
-"model in the Mount Control menu of the PiFinder to measure the errors. With "
-"a point model, the Mount sync setting is not used."
+"PiFinder: PiFinder corrects each goto for the tilt and the cone error of "
+"the mount. Mount: the mount does this with its own model (OnStep). Start "
+"Build model in the Mount Control menu of the PiFinder to measure the "
+"errors. With a point model, the Mount sync setting is not used."
 msgstr ""
-"PiFinder: PiFinder korrigiert jedes GoTo für die Neigung und den Konusfehler"
-" der Montierung. Montierung: Die Montierung macht das mit ihrem eigenen "
-"Modell (OnStep). Starten Sie Modell erstellen im Menü Teleskopsteuerung des "
-"PiFinder, um die Fehler zu messen. Mit einem Pointing-Modell wird die "
-"Einstellung Sync Montierung nicht verwendet."
+"PiFinder: PiFinder korrigiert jedes GoTo für die Neigung und den "
+"Konusfehler der Montierung. Montierung: Die Montierung macht das mit "
+"ihrem eigenen Modell (OnStep). Starten Sie Modell erstellen im Menü "
+"Teleskopsteuerung des PiFinder, um die Fehler zu messen. Mit einem "
+"Pointing-Modell wird die Einstellung Sync Montierung nicht verwendet."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/point_model.py:129 PiFinder/ui/point_model.py:152
@@ -7906,11 +7939,12 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py
 msgid ""
-"PiFinder now sends a short report automatically after each software update.\n"
+"PiFinder now sends a short report automatically after each software "
+"update.\n"
 "\n"
 "WHEN\n"
-"Failed update: at once. Good update: after the restart. No internet: at a "
-"later start.\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
 "\n"
 "SENT\n"
 "Old and new version, result, last step, time and size of the update, Pi "
@@ -7921,8 +7955,8 @@ msgid ""
 "\n"
 "Set Reports to Off to stop."
 msgstr ""
-"PiFinder sendet jetzt nach jedem Software-Update einen kurzen Bericht. Das "
-"geschieht automatisch.\n"
+"PiFinder sendet jetzt nach jedem Software-Update einen kurzen Bericht. "
+"Das geschieht automatisch.\n"
 "\n"
 "WANN\n"
 "Update fehlgeschlagen: sofort. Update gelungen: nach dem Neustart. Kein "
@@ -7940,30 +7974,30 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/callbacks.py
 msgid ""
-"PiFinder now sends a report automatically after each software update. After "
-"a failure it also sends the system logs.\n"
+"PiFinder now sends a report automatically after each software update. "
+"After a failure it also sends the system logs.\n"
 "\n"
 "WHEN\n"
-"Failed update: at once. Good update: after the restart. No internet: at a "
-"later start.\n"
+"Failed update: at once. Good update: after the restart. No internet: at a"
+" later start.\n"
 "\n"
 "SENT\n"
 "Old and new version, result, last step, time and size of the update, Pi "
 "model, camera. Your nickname, if you set one.\n"
 "\n"
 "SENT AFTER A FAILURE\n"
-"Failed update or return to the old version: the diagnostics record, up to 1 "
-"MB. It has the errors and the system logs. The logs can contain WiFi names, "
-"network addresses and device names. The server deletes the record after 90 "
-"days.\n"
+"Failed update or return to the old version: the diagnostics record, up to"
+" 1 MB. It has the errors and the system logs. The logs can contain WiFi "
+"names, network addresses and device names. The server deletes the record "
+"after 90 days.\n"
 "\n"
 "NOT SENT\n"
 "WiFi passwords, pictures, observing log.\n"
 "\n"
 "Set Reports to Off to stop."
 msgstr ""
-"PiFinder sendet jetzt nach jedem Software-Update automatisch einen Bericht. "
-"Nach einem Fehler sendet er auch die Systemprotokolle.\n"
+"PiFinder sendet jetzt nach jedem Software-Update automatisch einen "
+"Bericht. Nach einem Fehler sendet er auch die Systemprotokolle.\n"
 "\n"
 "WANN\n"
 "Update fehlgeschlagen: sofort. Update gelungen: nach dem Neustart. Kein "
@@ -7974,10 +8008,10 @@ msgstr ""
 "Updates, Pi-Modell, Kamera. Spitzname, falls eingegeben.\n"
 "\n"
 "NACH EINEM FEHLER GESENDET\n"
-"Update fehlgeschlagen oder Rückkehr zur alten Version: der Diagnosebericht, "
-"bis zu 1 MB. Er enthält die Fehler und die Systemprotokolle. Die Protokolle "
-"können WLAN-Namen, Netzwerkadressen und Gerätenamen enthalten. Der Server "
-"löscht ihn nach 90 Tagen.\n"
+"Update fehlgeschlagen oder Rückkehr zur alten Version: der "
+"Diagnosebericht, bis zu 1 MB. Er enthält die Fehler und die "
+"Systemprotokolle. Die Protokolle können WLAN-Namen, Netzwerkadressen und "
+"Gerätenamen enthalten. Der Server löscht ihn nach 90 Tagen.\n"
 "\n"
 "NICHT GESENDET\n"
 "WLAN-Passwörter, Bilder, Beobachtungsliste.\n"
@@ -8039,7 +8073,9 @@ msgstr ""
 #: PiFinder/server.py:542 PiFinder/server.py:930
 #, python-brace-format
 msgid "Too many incorrect passwords. Try again in {seconds} seconds."
-msgstr "Zu viele falsche Passwörter. Versuchen Sie es in {seconds} Sekunden erneut."
+msgstr ""
+"Zu viele falsche Passwörter. Versuchen Sie es in {seconds} Sekunden "
+"erneut."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:564
@@ -8051,22 +8087,22 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:831
 msgid ""
-"The WiFi network name must have 1 to 32 bytes. A letter with an accent uses "
-"2 bytes."
+"The WiFi network name must have 1 to 32 bytes. A letter with an accent "
+"uses 2 bytes."
 msgstr ""
-"Der WLAN-Netzwerkname muss 1 bis 32 Bytes haben. Ein Buchstabe mit Akzent "
-"belegt 2 Bytes."
+"Der WLAN-Netzwerkname muss 1 bis 32 Bytes haben. Ein Buchstabe mit Akzent"
+" belegt 2 Bytes."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:836
 msgid ""
 "The WiFi password must have 8 to 63 characters: letters without accents, "
-"digits, spaces and symbols. A key of 64 hexadecimal digits is also correct. "
-"Leave it empty for an open network."
+"digits, spaces and symbols. A key of 64 hexadecimal digits is also "
+"correct. Leave it empty for an open network."
 msgstr ""
 "Das WLAN-Passwort muss 8 bis 63 Zeichen haben: Buchstaben ohne Umlaute, "
-"Ziffern, Leerzeichen und Symbole. Ein Schlüssel aus 64 Hexadezimalziffern "
-"ist auch korrekt. Lassen Sie es leer für ein offenes Netzwerk."
+"Ziffern, Leerzeichen und Symbole. Ein Schlüssel aus 64 Hexadezimalziffern"
+" ist auch korrekt. Lassen Sie es leer für ein offenes Netzwerk."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:872
@@ -8100,7 +8136,9 @@ msgstr "Das WLAN-Land wurde nicht gespeichert."
 # AI-TRANSLATED (Gemini): needs human review
 #: PiFinder/server.py:1402
 msgid "A diagnostics file is already being created. Please wait and try again."
-msgstr "Eine Diagnosedatei wird bereits erstellt. Bitte warten und erneut versuchen."
+msgstr ""
+"Eine Diagnosedatei wird bereits erstellt. Bitte warten und erneut "
+"versuchen."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:1419
@@ -8303,7 +8341,9 @@ msgstr ""
 #: PiFinder/ui/help/content.py:381
 #, python-brace-format
 msgid "Then press {right} to open the web interface on your phone."
-msgstr "Drücken Sie dann {right}, um die Weboberfläche auf Ihrem Telefon zu öffnen."
+msgstr ""
+"Drücken Sie dann {right}, um die Weboberfläche auf Ihrem Telefon zu "
+"öffnen."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
@@ -8324,8 +8364,8 @@ msgstr "WEB-ANMELDUNG"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:404
 msgid ""
-"Point the camera of your phone at the QR code. It opens the web interface, "
-"and logs you in. Your phone must be on the same WiFi."
+"Point the camera of your phone at the QR code. It opens the web "
+"interface, and logs you in. Your phone must be on the same WiFi."
 msgstr ""
 "Richten Sie die Kamera Ihres Telefons auf den QR-Code. Er öffnet die "
 "Weboberfläche und meldet Sie an. Ihr Telefon muss im selben WLAN sein."
@@ -8342,12 +8382,13 @@ msgstr "Der Code im QR-Code gilt nur wenige Minuten. Er ist nicht Ihr Passwort."
 #: PiFinder/ui/help/content.py:414
 #, python-brace-format
 msgid ""
-"Press {square} for the address and the password. You can change the password"
-" on the Tools page of the web interface. It is also the password for SSH."
+"Press {square} for the address and the password. You can change the "
+"password on the Tools page of the web interface. It is also the password "
+"for SSH."
 msgstr ""
 "Drücken Sie {square} für die Adresse und das Passwort. Sie können das "
-"Passwort auf der Seite Werkzeuge der Weboberfläche ändern. Es ist auch das "
-"Passwort für SSH."
+"Passwort auf der Seite Werkzeuge der Weboberfläche ändern. Es ist auch "
+"das Passwort für SSH."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:426
@@ -8367,22 +8408,22 @@ msgstr "Nächste Seite"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:437
 msgid ""
-"This report helps the PiFinder team find a fault. It has the version, the "
-"state of the parts and the last errors."
+"This report helps the PiFinder team find a fault. It has the version, the"
+" state of the parts and the last errors."
 msgstr ""
-"Dieser Bericht hilft dem PiFinder-Team, einen Fehler zu finden. Er enthält "
-"die Version, den Zustand der Teile und die letzten Fehler."
+"Dieser Bericht hilft dem PiFinder-Team, einen Fehler zu finden. Er "
+"enthält die Version, den Zustand der Teile und die letzten Fehler."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square} and {right}. They show key icons.
 #: PiFinder/ui/help/content.py:442
 #, python-brace-format
 msgid ""
-"Press {square} for QR codes. Take a photo of each page, from about 20 cm. "
-"Press {right} for the next page."
+"Press {square} for QR codes. Take a photo of each page, from about 20 cm."
+" Press {right} for the next page."
 msgstr ""
-"Drücken Sie {square} für QR-Codes. Fotografieren Sie jede Seite aus etwa 20 "
-"cm. Drücken Sie {right} für die nächste Seite."
+"Drücken Sie {square} für QR-Codes. Fotografieren Sie jede Seite aus etwa "
+"20 cm. Drücken Sie {right} für die nächste Seite."
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: keep {square}. It shows a key icon.
@@ -8390,8 +8431,8 @@ msgstr ""
 #, python-brace-format
 msgid ""
 "Press {square} again for the QR video. It has more of the log. Film the "
-"screen from about 15 cm for 10 seconds, until the bar under the code is full"
-" again."
+"screen from about 15 cm for 10 seconds, until the bar under the code is "
+"full again."
 msgstr ""
 "Drücken Sie {square} erneut für das QR-Video. Es enthält mehr vom Log. "
 "Filmen Sie den Bildschirm aus etwa 15 cm für 10 Sekunden, bis der Balken "
@@ -8401,11 +8442,12 @@ msgstr ""
 #: PiFinder/ui/help/content.py:452
 msgid ""
 "Send the photos or the video by email or on Discord. Send the original "
-"files: some chat apps make them smaller, and the codes then cannot be read."
+"files: some chat apps make them smaller, and the codes then cannot be "
+"read."
 msgstr ""
-"Senden Sie die Fotos oder das Video per E-Mail oder über Discord. Senden Sie"
-" die Originaldateien: Manche Chat-Apps verkleinern sie, und die Codes sind "
-"dann nicht lesbar."
+"Senden Sie die Fotos oder das Video per E-Mail oder über Discord. Senden "
+"Sie die Originaldateien: Manche Chat-Apps verkleinern sie, und die Codes "
+"sind dann nicht lesbar."
 
 # AI-TRANSLATED (claude): needs human review
 # AI-TRANSLATED (Gemini): needs human review
@@ -8500,10 +8542,12 @@ msgstr "Erweitert: Log-Voreinstellungen"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/logs.html:88
-msgid "A preset sets the log level of each part of the PiFinder. It applies at once."
+msgid ""
+"A preset sets the log level of each part of the PiFinder. It applies at "
+"once."
 msgstr ""
-"Eine Voreinstellung legt die Log-Stufe jedes Teils des PiFinder fest. Sie "
-"gilt sofort."
+"Eine Voreinstellung legt die Log-Stufe jedes Teils des PiFinder fest. Sie"
+" gilt sofort."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/logs.html:90
@@ -8528,13 +8572,15 @@ msgstr "Neues AP-Passwort"
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:39
 msgid "The access point has no password. Enter one to protect it."
-msgstr "Der Access Point hat kein Passwort. Geben Sie eines ein, um ihn zu schützen."
+msgstr ""
+"Der Access Point hat kein Passwort. Geben Sie eines ein, um ihn zu "
+"schützen."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:41
 msgid ""
-"Leave this empty to keep the password. Start > Connect on the PiFinder shows"
-" it."
+"Leave this empty to keep the password. Start > Connect on the PiFinder "
+"shows it."
 msgstr ""
 "Leer lassen, um das Passwort zu behalten. Start > Verbinden am PiFinder "
 "zeigt es."
@@ -8553,8 +8599,8 @@ msgstr "WLAN-Land"
 #: views/network.html:92
 msgid "Networks that the PiFinder sees. Select one, then enter its password."
 msgstr ""
-"Netzwerke, die der PiFinder sieht. Wählen Sie eines und geben Sie dann sein "
-"Passwort ein."
+"Netzwerke, die der PiFinder sieht. Wählen Sie eines und geben Sie dann "
+"sein Passwort ein."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:93
@@ -8569,7 +8615,9 @@ msgstr "Gespeichert"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/network.html:108
-msgid "The PiFinder has not seen any networks yet. Enter the name of your network."
+msgid ""
+"The PiFinder has not seen any networks yet. Enter the name of your "
+"network."
 msgstr ""
 "Der PiFinder hat noch keine Netzwerke gesehen. Geben Sie den Namen Ihres "
 "Netzwerks ein."
@@ -8577,20 +8625,20 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:29
 msgid ""
-"If the PiFinder has a problem, download this file. Send it to the PiFinder "
-"team by email or on Discord."
+"If the PiFinder has a problem, download this file. Send it to the "
+"PiFinder team by email or on Discord."
 msgstr ""
-"Wenn der PiFinder ein Problem hat, laden Sie diese Datei herunter. Senden "
-"Sie sie per E-Mail oder über Discord an das PiFinder-Team."
+"Wenn der PiFinder ein Problem hat, laden Sie diese Datei herunter. Senden"
+" Sie sie per E-Mail oder über Discord an das PiFinder-Team."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:30
 msgid ""
-"The file has the logs and the state of the PiFinder. It has no passwords. "
-"The logs can contain your location."
+"The file has the logs and the state of the PiFinder. It has no passwords."
+" The logs can contain your location."
 msgstr ""
-"Die Datei enthält die Logs und den Zustand des PiFinder. Sie enthält keine "
-"Passwörter. Die Logs können Ihren Standort enthalten."
+"Die Datei enthält die Logs und den Zustand des PiFinder. Sie enthält "
+"keine Passwörter. Die Logs können Ihren Standort enthalten."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:33
@@ -8600,8 +8648,8 @@ msgstr "Live-Logs"
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:79
 msgid ""
-"The backup file holds your WiFi passwords and the passphrase of the PiFinder"
-" access point. Keep it in a safe place."
+"The backup file holds your WiFi passwords and the passphrase of the "
+"PiFinder access point. Keep it in a safe place."
 msgstr ""
 "Die Sicherungsdatei enthält Ihre WLAN-Passwörter und die Passphrase des "
 "PiFinder-Zugangspunkts. Bewahren Sie sie sicher auf."
@@ -8609,11 +8657,211 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:80
 msgid ""
-"Tools > Backup on the PiFinder writes a backup to the PiFinder_data share. "
-"That backup has no WiFi passwords."
+"Tools > Backup on the PiFinder writes a backup to the PiFinder_data "
+"share. That backup has no WiFi passwords."
 msgstr ""
 "Werkzeuge > Sicherung auf dem PiFinder schreibt eine Sicherung in die "
 "Freigabe PiFinder_data. Diese Sicherung enthält keine WLAN-Passwörter."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3328
+msgid "Only for a Nexus"
+msgstr "Nur für Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1071
+msgid "Nexus needs WiFi"
+msgstr "Nexus: nur WLAN"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1082
+msgid "Align the Nexus"
+msgstr "Nexus ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1160
+msgid "Nexus refused sync"
+msgstr "Sync abgelehnt"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1169
+msgid "Check Align Method"
+msgstr "Align-Methode?"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3203
+msgid "Aligning"
+msgstr "Ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:818
+msgid "Aligning the Nexus"
+msgstr "Nexus wird ausgerichtet"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:202
+msgid "Align Nexus"
+msgstr "Nexus ausrichten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:28
+msgid "ALIGN NEXUS"
+msgstr "NEXUS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:41
+msgid "PUSH BY HAND"
+msgstr "VON HAND"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:43
+msgid "To 2 places"
+msgstr "An 2 Orte"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:44
+msgid "Any stars"
+msgstr "Beliebige Sterne"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:45
+msgid "First: about 45°"
+msgstr "Zuerst: ca. 45°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:46
+msgid "above horizon"
+msgstr "über Horizont"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Too high"
+msgstr "Zu hoch"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Point lower"
+msgstr "Tiefer richten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "Push sideways"
+msgstr "Seitlich drehen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "60° or more"
+msgstr "60° oder mehr"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:57
+msgid "Hold still"
+msgstr "Stillhalten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:59
+#, python-brace-format
+msgid "Now: {n}°"
+msgstr "Jetzt: {n}°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:60
+#, python-brace-format
+msgid "Place {n}/{total}"
+msgstr "Ort {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "Already aligned"
+msgstr "Schon bereit"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "To do it again:"
+msgstr "Noch einmal:"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "restart Nexus"
+msgstr "Nexus neu starten"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Nexus aligned"
+msgstr "Ausgerichtet"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Gotos can start"
+msgstr "GoTo ist bereit"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "2 syncs sent"
+msgstr "2 Syncs gesendet"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "Check position"
+msgstr "Position prüfen"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "on the Nexus"
+msgstr "am Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:76
+msgid "Not aligned"
+msgstr "Nicht bereit"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Disconnect"
+msgstr "Trennen"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Forget"
+msgstr "Entfernen"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Failed, try again"
+msgstr "Fehler, nochmal"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Not paired"
+msgstr "Nicht gekoppelt"
+
+#: PiFinder/ui/bluetooth.py
+msgid "BLUETOOTH"
+msgstr "BLUETOOTH"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is not available"
+msgstr "Bluetooth ist nicht verfügbar"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Devices"
+msgstr "Geräte"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is off"
+msgstr "Bluetooth ist aus"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Searching..."
+msgstr "Suche..."
+
+#: PiFinder/ui/bluetooth.py
+msgid "Set the device to pairing mode"
+msgstr "Gerät in den Kopplungsmodus setzen"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Type this code on the keyboard, then Enter:"
+msgstr "Diesen Code auf der Tastatur eingeben, dann Enter:"
 
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
@@ -8785,16 +9033,16 @@ msgstr ""
 
 # AI-TRANSLATED (claude): needs human review
 #~ msgid ""
-#~ "This will update the network settings "
-#~ "and restart the PiFinder. You may "
-#~ "have to adjust your network settings "
-#~ "to re-connect. Are you sure?"
+#~ "This will update the network settings"
+#~ " and restart the PiFinder. You may"
+#~ " have to adjust your network settings"
+#~ " to re-connect. Are you sure?"
 #~ msgstr ""
-#~ "Dies aktualisiert die Netzwerkeinstellungen und"
-#~ " startet den PiFinder neu. Eventuell "
-#~ "musst du deine Netzwerkeinstellungen anpassen,"
-#~ " um dich erneut zu verbinden. Bist "
-#~ "du sicher?"
+#~ "Dies aktualisiert die Netzwerkeinstellungen "
+#~ "und startet den PiFinder neu. Eventuell"
+#~ " musst du deine Netzwerkeinstellungen "
+#~ "anpassen, um dich erneut zu verbinden."
+#~ " Bist du sicher?"
 
 #~ msgid ""
 #~ "Catalogs\n"
@@ -8859,153 +9107,3 @@ msgstr ""
 #~ msgid "Network Setup"
 #~ msgstr "Netzwerk-Setup"
 
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control.py:3328
-msgid "Only for a Nexus"
-msgstr "Nur für Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1071
-msgid "Nexus needs WiFi"
-msgstr "Nexus: nur WLAN"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1082
-msgid "Align the Nexus"
-msgstr "Nexus ausrichten"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1160
-msgid "Nexus refused sync"
-msgstr "Sync abgelehnt"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control_indi.py:1169
-msgid "Check Align Method"
-msgstr "Align-Methode?"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/control.py:3203
-msgid "Aligning"
-msgstr "Ausrichten"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/mount_page.py:818
-msgid "Aligning the Nexus"
-msgstr "Nexus wird ausgerichtet"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:202
-msgid "Align Nexus"
-msgstr "Nexus ausrichten"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:28
-msgid "ALIGN NEXUS"
-msgstr "NEXUS"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:41
-msgid "PUSH BY HAND"
-msgstr "VON HAND"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:43
-msgid "To 2 places"
-msgstr "An 2 Orte"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:44
-msgid "Any stars"
-msgstr "Beliebige Sterne"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:45
-msgid "First: about 45°"
-msgstr "Zuerst: ca. 45°"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:46
-msgid "above horizon"
-msgstr "über Horizont"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:55
-msgid "Too high"
-msgstr "Zu hoch"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:55
-msgid "Point lower"
-msgstr "Tiefer richten"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:56
-msgid "Push sideways"
-msgstr "Seitlich drehen"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:56
-msgid "60° or more"
-msgstr "60° oder mehr"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:57
-msgid "Hold still"
-msgstr "Stillhalten"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:59
-msgid "Now: {n}°"
-msgstr "Jetzt: {n}°"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:60
-msgid "Place {n}/{total}"
-msgstr "Ort {n}/{total}"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:66
-msgid "Already aligned"
-msgstr "Schon bereit"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:66
-msgid "To do it again:"
-msgstr "Noch einmal:"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:66
-msgid "restart Nexus"
-msgstr "Nexus neu starten"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:69
-msgid "Nexus aligned"
-msgstr "Ausgerichtet"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:69
-msgid "Gotos can start"
-msgstr "GoTo ist bereit"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:72
-msgid "2 syncs sent"
-msgstr "2 Syncs gesendet"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:72
-msgid "Check position"
-msgstr "Position prüfen"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:72
-msgid "on the Nexus"
-msgstr "am Nexus"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/nexus_align.py:76
-msgid "Not aligned"
-msgstr "Nicht bereit"
