@@ -104,7 +104,11 @@ def dyn_menu_equipment(cfg):
         "items": telescope_menu_items,
     }
 
-    equipment_menu_item["items"] = [telescope_menu, eyepiece_menu]
+    equipment_menu_item["items"] = [
+        telescope_menu,
+        eyepiece_menu,
+        menu_structure.mount_menu,
+    ]
 
 
 # The most screens in the stack. LEFT goes back one screen at a time.

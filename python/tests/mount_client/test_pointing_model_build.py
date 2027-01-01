@@ -877,7 +877,7 @@ def test_the_web_form():
 
 
 def test_the_menu_opens_the_page_that_asks():
-    items = {i["name"]: i for i in menu_structure._mount_control_menu["items"]}
+    items = {i["name"]: i for i in menu_structure.mount_menu["items"]}
     entry = items["Point model"]
     assert entry["config_option"] == "mount_control_pointing_model"
     assert [i["value"] for i in entry["items"]] == list(mount_settings.MODEL_CHOICES)

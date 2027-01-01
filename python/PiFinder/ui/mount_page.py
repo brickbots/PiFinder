@@ -113,13 +113,12 @@ STEP_OF_TFOV = 0.2
 _MOVING_PHASES = ("MOUNT_TARGET_ACQUISITION_MOVE", "MOUNT_TARGET_ACQUISITION_REFINE")
 
 
-def ask_mount_setup(ui_module: "UIModule") -> bool:
-    """Open the Mount setup question when the answer is missing. The answer
+def ask_mount_type(ui_module: "UIModule") -> bool:
+    """Open the Mount Type question when the answer is missing. The answer
     then connects the mount. Return False when there is nothing to ask."""
-    settings = MountSettings.from_config(ui_module.config_object)
-    if not settings.enabled or not settings.model or settings.setup:
+    if not MountSettings.from_config(ui_module.config_object).type_missing:
         return False
-    ui_module.jump_to_label("mount_setup")
+    ui_module.jump_to_label("mount_type")
     return True
 
 

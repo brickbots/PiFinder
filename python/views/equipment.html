@@ -61,6 +61,7 @@
 
 <a href="/equipment/edit_instrument/-1" class="btn modal-trigger">{{ _('Add new instrument') }}</a>
 <a href="/equipment/edit_eyepiece/-1" class="btn modal-trigger">{{ _('Add new eyepiece') }}</a>
+<a href="/mount" class="btn" id="mount-link">{{ _('Mount') }}</a>
 
 <h5 class="grey-text" id="instruments-heading">{{ _('Instruments') }}</h5>
 <table id="instruments-table" class="grey darken-2 grey-text z-depth-1">
@@ -70,7 +71,6 @@
         <th>{{ _('Aperture') }}</th>
         <th>{{ _('Focal Length (mm)') }}</th>
         <th>{{ _('Obstruction %') }}</th>
-        <th>{{ _('Mount Type') }}</th>
         <th>{{ _('Flip') }}</th>
         <th>{{ _('Flop') }}</th>
         <th>{{ _('Reverse Arrow A') }}</th>
@@ -85,7 +85,6 @@
         <td>{{ instrument.aperture_mm|measurement }}</td>
         <td>{{ instrument.focal_length_mm|measurement }}</td>
         <td>{{ instrument.obstruction_perc|measurement }}</td>
-        <td>{{ instrument.mount_type }}</td>
         <td>{{ instrument.flip_image }}</td>
         <td>{{ instrument.flop_image }}</td>
         <td>{{ instrument.reverse_arrow_a }}</td>

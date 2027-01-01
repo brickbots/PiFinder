@@ -179,7 +179,7 @@ def test_the_web_form_checkbox():
 def test_the_menu_item():
     from PiFinder.ui import callbacks, menu_structure
 
-    items = menu_structure._mount_control_menu["items"]
+    items = menu_structure.mount_menu["items"]
     entry = next(i for i in items if i["name"] == "Tracking")
     assert entry["config_option"] == "mount_control_tracking"
     assert entry["post_callback"] is callbacks.mount_settings_changed

@@ -14,9 +14,13 @@ _Avoid_: mount thread, mount service (the service is `indiserver`).
 One `<device>` of the "Telescopes" group in the INDI driver XML files: a unique **label** (what the config stores, for example "SAL-33"), a manufacturer, the **driver** binary and the device name. Several models can share one driver; the SAL-33 uses `indi_lx200_OnStep`.
 _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binary only).
 
-**Mount setup**:
-How the user set up the mount: `altaz` or `equatorial` (`mount_control_setup`). The user must answer after each selection of a mount. It has no default, and the mount process does not connect without it. It is the only source for `is_altaz`, and it selects the driver of a SkyWatcher mount (`indi_drivers.model_for_setup`). See [ADR 0069](../../adr/0069-the-user-tells-the-mount-setup.md).
-_Avoid_: mount type (`mount_type`, the **Push-To Axes** setting, only selects the axes of the Push-To numbers), mount mode, mount kind.
+**Mount Type**:
+How the telescope stands: Alt/Az or Equatorial. One setting for the whole PiFinder (`mount_type`, "Alt/Az" or "EQ"): the Push-To numbers, the driver and the gotos use it. In code, `MountSettings.setup` holds it as `altaz` or `equatorial`. The user must answer after each selection of a mount (`mount_type_answered`). Without an answer `setup` is empty and the mount process does not connect. It is the only source for `is_altaz`, and it selects the driver of a SkyWatcher mount (`indi_drivers.model_for_setup`). See [ADR 0069](../../adr/0069-the-user-tells-the-mount-setup.md) and [ADR 0071](../../adr/0071-one-mount-type-in-equipment.md).
+_Avoid_: mount setup, Push-To axes, mount mode, mount kind. The `mount_type` of a telescope record is not used.
+
+**Mount Control**:
+The switch (`mount_control`) that is on when PiFinder drives the mount. It does not tell if the mount has motors.
+_Avoid_: motors, motor control.
 
 **Goto guard**:
 `goto_guard.GotoGuard`. It stops a refine or a build when the mount goes to a wrong place: more than 10° from the target, or more than 1° farther away after a refine round. The first slew after a connect is free.

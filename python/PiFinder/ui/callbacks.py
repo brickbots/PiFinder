@@ -20,6 +20,7 @@ from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
 from PiFinder.mount_client.settings import (
     OPTIONS,
+    TYPE_ANSWERED_OPTION,
     MountSettings,
     altitude_limits_fault,
 )
@@ -30,7 +31,7 @@ from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
 from PiFinder.ui.base import CurrentSnapshot, UIModule
 from PiFinder.ui.mount_page import (
-    ask_mount_setup,
+    ask_mount_type,
     step_command,
     step_reset_message,
 )
@@ -248,22 +249,42 @@ def mount_settings_changed(ui_module: UIModule) -> None:
 
 
 def mount_selected(ui_module: UIModule) -> None:
-    """The setup belongs to the mount, so the user must tell it for each mount
-    that they select. The mount process does not connect before that. A Nexus
+    """The Mount Type belongs to the mount, so the user must tell it for each
+    mount that they select. The mount process does not connect before that. A Nexus
     DSC has only one link to the PiFinder, its own WiFi."""
     cfg = ui_module.config_object
-    cfg.set_option(OPTIONS["setup"], "")
+    cfg.set_option(TYPE_ANSWERED_OPTION, False)
     if cfg.get_option(OPTIONS["model"]) == indi_drivers.NEXUS:
         cfg.set_option(OPTIONS["connection"], "wifi")
         cfg.set_option(OPTIONS["address"], indi_drivers.NEXUS_ADDRESS)
     mount_settings_changed(ui_module)
-    ui_module.jump_to_label("mount_setup")
+    ui_module.jump_to_label("mount_type")
+
+
+def mount_type_selected(ui_module: UIModule) -> None:
+    """The user told how the mount stands: Push-To and the mount use it."""
+    ui_module.config_object.set_option(TYPE_ANSWERED_OPTION, True)
+    mount_settings_changed(ui_module)
+
+
+def mount_type_missing(ui_module: UIModule) -> bool:
+    """True when the Mount Type has no answer for the selected mount."""
+    return MountSettings.from_config(ui_module.config_object).type_missing
+
+
+def mount_control_is_off(ui_module: UIModule) -> str:
+    """Why a mount setting has no effect with Mount Control off, or ""."""
+    if ui_module.config_object.get_option(OPTIONS["enabled"]):
+        return ""
+    # TRANSLATORS: "Mount Control" is a menu item. At most 15 characters on
+    # each line (128 px).
+    return _("Turn on\nMount Control\nfirst")
 
 
 def mount_turned_on(ui_module: UIModule) -> None:
-    """Mount control on or off, with the Mount setup question when needed."""
+    """Mount control on or off, with the Mount Type question when needed."""
     mount_settings_changed(ui_module)
-    ask_mount_setup(ui_module)
+    ask_mount_type(ui_module)
 
 
 def mount_altitude_fault(ui_module: UIModule, option: str, value: int) -> str:
@@ -276,6 +297,8 @@ def mount_altitude_fault(ui_module: UIModule, option: str, value: int) -> str:
 
 def mount_sync_not_used(ui_module: UIModule) -> str:
     """Why the Mount sync setting has no effect now, or ""."""
+    if reason := mount_control_is_off(ui_module):
+        return reason
     if MountSettings.from_config(ui_module.config_object).sync_used:
         return ""
     return _("Not used with\npoint model")
@@ -302,7 +325,7 @@ def mount_network_changed(ui_module: UIModule) -> None:
 def mount_reconnect(ui_module: UIModule) -> None:
     """Connect the mount again, for a mount that shows as connected but
     does not answer. A parked mount stays parked."""
-    if ask_mount_setup(ui_module):
+    if ask_mount_type(ui_module):
         return
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None:
