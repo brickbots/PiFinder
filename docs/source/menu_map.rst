@@ -232,6 +232,7 @@ The Settings menu holds every user-configurable item.  See
        Settings --> IM["Image"]
        Settings --> CE["Camera Exp"]
        Settings --> WM["WiFi Mode"]
+       Settings --> BT["Bluetooth"]
        Settings --> MT["Push-To Axes"]
        Settings --> ADV["Advanced"]
        Settings --> IMU["IMU Sensit."]
@@ -307,11 +308,29 @@ Camera Exp
 WiFi Mode
    Switch between Client Mode (join an existing network) and AP Mode (the
    PiFinder serves its own PiFinderAP network).  See :ref:`connectivity:wifi`.
+Bluetooth
+   Connect a Bluetooth keyboard or remote.  Bluetooth is off by default to save
+   power.  To turn it on, select Power, then On.  Next, select Devices.  Set the
+   keyboard to pairing mode, wait until it is in the list, and press **RIGHT**
+   two times.  Some keyboards ask for a code.  Type the code on the screen with
+   the keyboard, then press Enter.
+   A paired device connects again by itself.  A check mark shows a connected
+   device.  Disconnect and Forget are on the screen of the device.
+
+   The arrows, the digits, **+** and **-** act as the same keys of the PiFinder.
+   Enter and Space are **SQUARE**.  Esc and Backspace are **LEFT**.  A long press
+   works as on the PiFinder, with one difference.  To move a mount while you hold
+   an arrow, use the keys of the PiFinder.
+
+   You can also connect headsets and speakers, but the PiFinder does not play
+   sound through them yet.
+
 Push-To Axes
    The axes of the Push-To distances.  Values: Alt/Az, Equatorial (RA/Dec).
    Select the axes that you move by hand.  This does not change how the PiFinder
    drives a mount: see Mount setup in the Mount Control menu for that.  Changing
    this restarts the PiFinder.
+
 Advanced
    Hardware setup that you normally configure once on a DIY build.  Opening it
    shows a brief "Options for DIY PiFinders" reminder, because on a fully built

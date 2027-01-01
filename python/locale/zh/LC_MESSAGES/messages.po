@@ -9625,6 +9625,54 @@ msgstr "在 Nexus 上"
 msgid "Not aligned"
 msgstr "未校准"
 
+#: PiFinder/ui/bluetooth.py
+msgid "Disconnect"
+msgstr "断开"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Forget"
+msgstr "忘记"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Failed, try again"
+msgstr "失败，请重试"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Not paired"
+msgstr "未配对"
+
+#: PiFinder/ui/bluetooth.py
+msgid "BLUETOOTH"
+msgstr "蓝牙"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Bluetooth"
+msgstr "蓝牙"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is not available"
+msgstr "蓝牙不可用"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Devices"
+msgstr "设备"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is off"
+msgstr "蓝牙已关闭"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Searching..."
+msgstr "搜索中..."
+
+#: PiFinder/ui/bluetooth.py
+msgid "Set the device to pairing mode"
+msgstr "请将设备设为配对模式"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Type this code on the keyboard, then Enter:"
+msgstr "在键盘上输入此代码，然后按回车："
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
