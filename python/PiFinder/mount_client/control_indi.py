@@ -45,6 +45,7 @@ from PiFinder.mount_client import indi_drivers
 from PiFinder.mount_client import learning_model
 from PiFinder.mount_client import motion_signs
 from PiFinder.mount_client import mount_model
+from PiFinder.mount_client import nexus
 from PiFinder.mount_client import pointing_model
 
 from PiFinder.mount_client import service as mount_service
@@ -80,6 +81,8 @@ from PiFinder.mount_client.settings import (
     MountSettings,
 )
 from PiFinder.mount_client.control import (
+    GOTO_SYNC_MAX_AGE_S,
+    REST_DEG,
     MountControlBase,
     angular_distance,
     MountControlPhases,
@@ -93,11 +96,18 @@ from PiFinder.state import SharedStateObj
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
     MODEL_UNSUPPORTED,
     PIER_EAST,
     PIER_WEST,
     MountInfo,
     MountModelInfo,
+    NexusAlign,
+    WAIT_LOWER,
+    WAIT_PUSH,
+    WAIT_SOLVE,
+    WAIT_STILL,
 )
 
 if TYPE_CHECKING:
@@ -542,6 +552,14 @@ class MountControlIndi(MountControlBase):
         # TRACK_LUNAR or TRACK_SOLAR (see refresh_track_rate), or None.
         self._body_custom_rate: Optional[str] = None
         self._body_rate_time = 0.0
+        # The last alignment of a Nexus DSC, and the places of its syncs.
+        self._nexus_align: Optional[NexusAlign] = None
+        self._nexus_places: list[nexus.Place] = []
+        # True after the Nexus said that it is not aligned, and the
+        # time.monotonic() of the last question.
+        self._nexus_unaligned = False
+        self._nexus_asked = 0.0
+
         # The last drift adjustment and its standard error per axis
         # (ra, ra_se, dec, dec_se), to check the axis directions.
         self._last_drift: Optional[Tuple[float, float, float, float]] = None
@@ -587,6 +605,8 @@ class MountControlIndi(MountControlBase):
 
     @property
     def address(self) -> str:
+        if self._is_nexus():
+            return self.settings.address or indi_drivers.NEXUS_ADDRESS
         return self.settings.address
 
     def status_text(self) -> str:
@@ -1033,6 +1053,195 @@ class MountControlIndi(MountControlBase):
             self._set_switch("DEVICE_BAUD_RATE", baud)
         return True
 
+    #
+    # Nexus DSC (nexus.py)
+    #
+
+    def _is_nexus(self) -> bool:
+        return self.settings.model == indi_drivers.NEXUS
+
+    def _nexus_link(self) -> nexus.NexusLink:
+        host, port = split_address(self.address)
+        default_host, default_port = split_address(indi_drivers.NEXUS_ADDRESS)
+        return nexus.NexusLink(host or default_host, int(port or default_port))
+
+    def _nexus_ready(self) -> bool:
+        """False for a Nexus that is not aligned: the driver does not connect
+        before the alignment. A goto would go to a wrong place, and the first
+        automatic sync would be one of the two syncs of the alignment."""
+        if not self._is_nexus():
+            return True
+        if self.connection != "wifi":
+            self._last_error = _("Nexus needs WiFi")
+            self.init_final = True
+            return False
+        try:
+            with self._nexus_link() as link:
+                aligned = link.aligned()
+        except OSError as e:
+            logger.error("No connection to the Nexus at %s: %s", self.address, e)
+            self._last_error = _("Mount not found")
+            return False
+        self._nexus_unaligned = aligned is False
+        if self._nexus_unaligned:
+            self._last_error = _("Align the Nexus")
+            self.init_final = True
+            return False
+        return True
+
+    def _connect_aligned_nexus(self) -> None:
+        """Connect when the user aligned the Nexus with its own menu."""
+        now = time.monotonic()
+        if (
+            not self._nexus_unaligned
+            or self.state != MountControlPhases.MOUNT_UNKNOWN
+            or not self._is_nexus()
+            or not self.settings.enabled
+            or now - self._nexus_asked < nexus.ASK_PERIOD_S
+        ):
+            return
+        try:
+            with self._nexus_link() as link:
+                aligned = link.aligned()
+        except OSError as e:
+            # The user can restart the Nexus to align it again.
+            logger.debug("No answer from the Nexus: %s", e)
+            aligned = False
+        self._nexus_asked = time.monotonic()
+        if aligned:
+            logger.info("The Nexus is aligned now")
+            self._nexus_unaligned = False
+            self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+    def start_nexus_align(self) -> None:
+        """Disconnect the driver and start the alignment. The telescope moves
+        only by hand."""
+        location = self.site.location()
+        if not self.settings.enabled:
+            self.warn(_("Mount control off"))
+        elif not self._is_nexus():
+            super().start_nexus_align()
+        elif self.connection != "wifi":
+            self.warn(_("Nexus needs WiFi"))
+        elif self.slew_active():
+            self.warn(_("Mount slewing: wait"))
+        elif location is None or not location.lock:
+            self.warn(_("No location"))
+        elif self.site.datetime() is None:
+            self.warn(_("No time"))
+        else:
+            logger.info("Nexus alignment starts")
+            self.disconnect_mount()
+            self.device = None
+            self._auto_reconnect = False
+            self._last_error = ""
+            self._nexus_places = []
+            self._nexus_align = NexusAlign(BUILD_RUNNING, 1)
+            self.state = MountControlPhases.MOUNT_NEXUS_ALIGN
+
+    def nexus_align_status(self) -> Optional[NexusAlign]:
+        align = self._nexus_align
+        if (
+            align is not None
+            and align.state == BUILD_RUNNING
+            and self.state != MountControlPhases.MOUNT_NEXUS_ALIGN
+        ):
+            # A command ended it.
+            self._nexus_align = align = replace(align, state=BUILD_STOPPED)
+        return align
+
+    def nexus_align(self) -> Iterator[None]:
+        """Sync the Nexus to a plate solve at each place, until it is aligned.
+        Then connect the driver."""
+        try:
+            reason, confirmed = yield from self._align_nexus()
+        except OSError as e:
+            logger.error("No connection to the Nexus at %s: %s", self.address, e)
+            reason, confirmed = _("Mount not found"), False
+        places = len(self._nexus_places)
+        self._nexus_align = NexusAlign(
+            BUILD_FAILED if reason else BUILD_DONE,
+            places,
+            confirmed=confirmed,
+            reason=reason,
+        )
+        self.events.add("nexus_align", places=places, reason=reason or None)
+        if reason:
+            self.warn(reason)
+            self.state = MountControlPhases.MOUNT_UNKNOWN
+        else:
+            logger.info("Nexus aligned after %d syncs", places)
+            self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
+
+    def _align_nexus(self) -> Generator[None, None, tuple[str, bool]]:
+        """Returns why the alignment failed, or "", and if the Nexus told that
+        it is aligned."""
+        # The driver can need a moment to close its connection.
+        yield from self._yield_for(nexus.SETTLE_S)
+        with self._nexus_link() as link:
+            aligned = link.aligned()
+        if aligned:
+            return "", True
+        # After a stop or a failure, the user can align on the Nexus itself.
+        self._nexus_unaligned = aligned is False
+        places = self._nexus_places
+        while True:
+            place = yield from self._next_nexus_place()
+            with self._nexus_link() as link:
+                if not link.sync(place.ra, place.dec):
+                    return _("Nexus refused sync"), False
+            places.append(place)
+            logger.info("Nexus sync %d", len(places))
+            yield from self._yield_for(nexus.SETTLE_S)
+            with self._nexus_link() as link:
+                aligned = link.aligned()
+            if aligned or (aligned is None and len(places) >= nexus.NORMAL_PLACES):
+                return "", bool(aligned)
+            if len(places) >= nexus.MAX_PLACES:
+                return _("Check Align Method"), False
+
+    def _next_nexus_place(self) -> Generator[None, None, nexus.Place]:
+        """Wait until the telescope stands still at a good place: two plate
+        solves in a row at the same position. The status tells what the
+        alignment waits for."""
+        places = self._nexus_places
+        started = time.monotonic()
+        last: Optional[tuple[float, float, float]] = None
+        wait, azimuth = WAIT_SOLVE, 0.0
+        while True:
+            self._nexus_align = NexusAlign(
+                BUILD_RUNNING, len(places) + 1, wait, round(azimuth)
+            )
+            yield
+            solve = self.latest_solve()
+            if solve is None or solve[2] <= started or solve == last:
+                seen = started if last is None else last[2]
+                if time.monotonic() - seen > GOTO_SYNC_MAX_AGE_S:
+                    wait = WAIT_SOLVE
+                continue
+            ra, dec, _solve_time = solve
+            still = last is not None and angular_distance(ra, dec, *last[:2]) < REST_DEG
+            last = solve
+            altaz = self.altaz_deg(ra, dec)
+            if altaz is None or altaz[1] is None:
+                continue
+            place = nexus.Place(ra, dec, altaz[0], altaz[1])
+            azimuth = nexus.azimuth_from(places, place)
+            if place.alt > nexus.MAX_ALTITUDE_DEG:
+                wait = WAIT_LOWER
+            elif not nexus.far_enough(places, place):
+                wait = WAIT_PUSH
+            elif not still:
+                wait = WAIT_STILL
+            else:
+                return place
+
+    @staticmethod
+    def _yield_for(seconds: float) -> Iterator[None]:
+        end = time.monotonic() + seconds
+        while time.monotonic() < end:
+            yield
+
     def _wait_for_port(self) -> Optional[str]:
         """The serial port of this connect. Wait up to port_wait_s until the
         port exists and PiFinder can open it. At the end of the wait, return
@@ -1188,7 +1397,7 @@ class MountControlIndi(MountControlBase):
         self.motion_signs.load(self.model_key())
 
         connects = not self._switch_on("CONNECTION", "CONNECT")
-        if connects and not self._connect_driver():
+        if connects and not (self._nexus_ready() and self._connect_driver()):
             return False
         if self._wait_property(POSITION, 5.0) is None:
             logger.error("Mount has no %s", POSITION)
@@ -2928,6 +3137,7 @@ class MountControlIndi(MountControlBase):
         self.sync_mount_location_and_time()
 
     def periodic_mount_task(self) -> None:
+        self._connect_aligned_nexus()
         self._check_alignment()
         self._store_mount_model()
         if self._site_send_blocked():

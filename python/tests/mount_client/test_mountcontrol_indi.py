@@ -70,7 +70,7 @@ from PiFinder.types.mount import (
 )
 
 from tests.mount_client import onstep_fake
-from tests.mount_client.lx200_fake import FakeLx200
+from tests.mount_client.lx200_fake import FakeLx200, FakeNexus
 from tests.mount_client.skywatcher_fake import FakeSkyWatcher
 
 pytestmark = [
@@ -1371,6 +1371,54 @@ def test_goto_that_stops_beside_its_target_is_corrected(indi, monkeypatch):
         assert angular_distance(*solve[:2], *CLOSED_LOOP_TARGET) < 0.05
     finally:
         _stop_closed_loop(mounts)
+        fake.close()
+
+
+@pytest.mark.parametrize("on_the_nexus", [False, True])
+def test_the_driver_connects_after_the_nexus_alignment(indi, on_the_nexus):
+    """PiFinder does not connect a Nexus that is not aligned. Two syncs align
+    it, and then the real LX200 Basic driver connects to it."""
+    fake = FakeNexus()
+    settings = MountSettings(
+        enabled=True,
+        model=indi_drivers.NEXUS,
+        connection="wifi",
+        address=fake.address,
+        setup=indi_drivers.ALTAZ,
+        min_alt=MIN_ALT_OFF,
+    )
+    shared_state = _shared_state()
+    mount = MountControlIndi(
+        Queue(), Queue(), shared_state, None, settings, indi_port=indi
+    )
+    # The telescope stands still at (azimuth, altitude).
+    place = [10.0, 45.0]
+
+    def altaz(ra: float, dec: float, alt_only: bool = False):
+        return dec, ra
+
+    mount.latest_solve = lambda: (*place, time.monotonic())  # type: ignore
+    mount.altaz_deg = altaz  # type: ignore[method-assign]
+    runner = threading.Thread(target=mount.run, daemon=True)
+    runner.start()
+    try:
+        assert _wait(lambda: mount._last_error == "Align the Nexus", 60)
+        assert _wait(lambda: mount.state == MountControlPhases.MOUNT_UNKNOWN, 10)
+        assert fake.syncs == []
+        if on_the_nexus:
+            # The user aligns it with its own menu.
+            fake.syncs.extend([(0.0, 0.0), (90.0, 0.0)])
+        else:
+            mount.mount_queue.put({"type": "align_nexus"})
+            assert _wait(lambda: len(fake.syncs) == 1, 30)
+            place[0] = 100.0
+        assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 60)
+        if not on_the_nexus:
+            status = mount.nexus_align_status()
+            assert status is not None and (status.state, status.place) == ("done", 2)
+        assert mount.mount_connected()
+    finally:
+        _stop_closed_loop([(mount, runner)])
         fake.close()
 
 

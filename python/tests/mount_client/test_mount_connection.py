@@ -322,6 +322,7 @@ def test_builtin_presets_use_installed_models():
     labels = {
         "LX200 OnStep",
         "AZ-GTi Alt-Az WiFi",
+        indi_drivers.NEXUS,
         indi_drivers.SIMULATOR,
     }
     assert {p.model for p in mount_settings.BUILTIN_PRESETS} <= labels

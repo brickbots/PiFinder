@@ -89,7 +89,8 @@ ENTRY_PHRASES += [
 # each key press: SQUARE twice starts it, 22 presses take the 10 bias and
 # 10 dark frames, "0" skips the sky frames, SQUARE closes the result. The
 # phrases with a mount do the whole task of the screen with the simulated
-# mount: a goto, the polar alignment, a build of the point model.
+# mount: a goto, the polar alignment, a build of the point model, the alignment
+# of a Nexus.
 SCREEN_PHRASES = {
     "UIObjectDetails": [["@MOUNT_ON", "5", "@MOUNT_DONE", "2", "8", "0"]],
     "UIPolarAlign": [
@@ -98,6 +99,7 @@ SCREEN_PHRASES = {
         + ["@MOUNT_DONE", "UP"] * 6,
     ],
     "UIPointModel": [["@MOUNT_ON", "SQUARE", "UP", "@MOUNT_DONE", "SQUARE"]],
+    "UINexusAlign": [["@MOUNT_ON", "SQUARE", "UP", "@MOUNT_DONE", "SQUARE"]],
     "UISQMCalibration": [
         ["SQUARE", "SQUARE", *["UP"] * 22, "0", "UP", "UP", "SQUARE"],
     ],

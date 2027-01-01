@@ -1,8 +1,11 @@
 """A fake mount with the basic LX200 commands on TCP, for the LX200 Basic driver."""
 
+import math
 import socket
 import threading
 import time
+
+from PiFinder.mount_client.target_follow import wrap_degrees
 
 RATE_DEG_S = 60.0
 # A goto that is longer than this stops beside its target.
@@ -62,7 +65,13 @@ class FakeLx200:
         self._read_at = now
         if self._goal is not None:
             ra, dec = self._goal
-            self.ra_deg += max(-step, min(step, ra - self.ra_deg))
+            # The short way, also through 0h. It ends exactly on the goal.
+            way = wrap_degrees(ra - self.ra_deg)
+            self.ra_deg = (
+                ra
+                if abs(way) <= step
+                else (self.ra_deg + math.copysign(step, way)) % 360.0
+            )
             self.dec_deg += max(-step, min(step, dec - self.dec_deg))
 
     def _reply(self, command: str) -> str:
@@ -83,7 +92,7 @@ class FakeLx200:
         if command == "MS":
             self.gotos += 1
             ra, dec = self._object
-            distance = max(abs(ra - self.ra_deg), abs(dec - self.dec_deg))
+            distance = max(abs(wrap_degrees(ra - self.ra_deg)), abs(dec - self.dec_deg))
             error = self.stop_error_deg if distance > LONG_GOTO_DEG else 0.0
             self._goal = (ra, dec + error)
             return "0"
@@ -94,3 +103,22 @@ class FakeLx200:
         if command.startswith("Q"):
             self._goal = None
         return ""
+
+
+class FakeNexus(FakeLx200):
+    """A Nexus DSC: aligned after ``syncs_to_align`` syncs. None: it does not
+    tell if it is aligned. It serves one client at a time."""
+
+    def __init__(self, syncs_to_align: int | None = 2, **kwargs):
+        self.syncs_to_align = syncs_to_align
+        self.syncs: list[tuple[float, float]] = []
+        super().__init__(**kwargs)
+
+    def _reply(self, command: str) -> str:
+        if command == "GW":
+            if self.syncs_to_align is None:
+                return "#"
+            return "AT2#" if len(self.syncs) >= self.syncs_to_align else "AN0#"
+        if command == "CM":
+            self.syncs.append(self._object)
+        return super()._reply(command)

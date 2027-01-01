@@ -67,6 +67,19 @@ def test_mount_models_reads_only_telescopes_from_all_files(data_dir):
     assert indi_drivers.find_model("Some Camera", data_dir) is None
 
 
+def test_the_nexus_uses_the_lx200_basic_driver(tmp_path):
+    (tmp_path / "drivers.xml").write_text(
+        DRIVERS_XML.replace("No Maker", "LX200 Basic").replace(
+            "indi_nomaker", "indi_lx200basic"
+        )
+    )
+    assert indi_drivers.find_model(indi_drivers.NEXUS, tmp_path) == (
+        indi_drivers.MountModel(
+            "Astro Devices", "Nexus DSC", "indi_lx200basic", "LX200 Basic"
+        )
+    )
+
+
 def test_mount_models_empty_without_indi(tmp_path):
     assert indi_drivers.mount_models(tmp_path / "missing") == []
 
