@@ -62,11 +62,13 @@ from PiFinder.types.mount import (
     ROTATION_TURNING,
     MountInfo,
     MountStatus,
+    NexusAlign,
     PointingModelInfo,
     MODEL_LEARNING,
     MODEL_NO_LOCATION,
     MODEL_NO_TIME,
     MODEL_READY,
+    UNCONNECTED_PHASES,
     compass_letter,
     format_distance,
     format_step,
@@ -129,6 +131,10 @@ class MountControlPhases(Enum):
             The mount goes to some places in the sky, and a plate solve at each
             one gives a point of the pointing model
             (see mount_client/pointing_model.py).
+        MOUNT_NEXUS_ALIGN:
+            The user pushes the telescope to two places, and a plate solve at
+            each one aligns a Nexus DSC (see mount_client/nexus.py). The
+            driver is not connected during this phase.
 
     Note that a user interaction may at any time move the mount back to MOUNT_STOPPED, or put it into MOUNT_TRACKING.
     Once in drift compensation mode, the user may also select a new target, which will move the phase to MOUNT_TARGET_ACQUISITION_MOVE.
@@ -148,6 +154,11 @@ class MountControlPhases(Enum):
     MOUNT_TARGET_FOLLOW = auto()
     MOUNT_RA_ROTATION = auto()
     MOUNT_MODEL_BUILD = auto()
+    MOUNT_NEXUS_ALIGN = auto()
+
+
+# The phases without a connected mount.
+UNCONNECTED_STATES = tuple(MountControlPhases[name] for name in UNCONNECTED_PHASES)
 
 
 class MountDirections(Enum):
@@ -257,6 +268,7 @@ MOVING_COMMANDS = (
     "follow_target",
     "rotate_ra",
     "build_model",
+    "align_nexus",
 )
 # Before a goto, PiFinder syncs the mount to a plate solve that is not older
 # than this (seconds).
@@ -321,6 +333,7 @@ RECENTER_ENDING_COMMANDS = (
     "set_track_rate",
     "rotate_ra",
     "build_model",
+    "align_nexus",
     "sync",
     "stop_movement",
     "park",
@@ -1948,10 +1961,7 @@ class MountControlBase:
         after a connect."""
         self._pointing_offset = (0.0, 0.0)
         self._end_recenter()
-        if self.state not in (
-            MountControlPhases.MOUNT_UNKNOWN,
-            MountControlPhases.MOUNT_INIT_TELESCOPE,
-        ):
+        if self.state not in UNCONNECTED_STATES:
             self._sync_after_init = time.monotonic()
         logger.info("Sync %s", "on" if self.sync_enabled() else "off")
 
@@ -2257,11 +2267,7 @@ class MountControlBase:
         if not self.tracking_enabled():
             self._end_recenter()
         if (
-            self.state
-            in (
-                MountControlPhases.MOUNT_UNKNOWN,
-                MountControlPhases.MOUNT_INIT_TELESCOPE,
-            )
+            self.state in UNCONNECTED_STATES
             or self._follow is not None
             or not self.mount_connected()
             or self.mount_parked()
@@ -2344,7 +2350,16 @@ class MountControlBase:
 
     def altitude_deg(self, ra_deg: float, dec_deg: float) -> Optional[float]:
         """The altitude (degrees) of a JNow position now, or None without a
-        location lock or a time.
+        location lock or a time."""
+        altaz = self.altaz_deg(ra_deg, dec_deg, alt_only=True)
+        return None if altaz is None else altaz[0]
+
+    def altaz_deg(
+        self, ra_deg: float, dec_deg: float, alt_only: bool = False
+    ) -> Optional[tuple[float, Optional[float]]]:
+        """The altitude and the azimuth (degrees) of a JNow position now, or
+        None without a location lock or a time. ``alt_only`` leaves the azimuth
+        out.
 
         FastAltAz takes coordinates of date, as the mount process has them.
         It ignores nutation and aberration. These are below 0.01°, which
@@ -2357,8 +2372,7 @@ class MountControlBase:
         if dt is None:
             return None
         altaz = calc_utils.FastAltAz(location.lat, location.lon, dt)
-        alt, _az = altaz.radec_to_altaz(ra_deg, dec_deg, alt_only=True)
-        return alt
+        return altaz.radec_to_altaz(ra_deg, dec_deg, alt_only=alt_only)
 
     def _target_past_limit(
         self, action: str, ra: float, dec: float, altitude: Optional[float] = None
@@ -3186,6 +3200,7 @@ class MountControlBase:
             MountControlPhases.MOUNT_SPIRAL_SEARCH: _("Searching"),
             MountControlPhases.MOUNT_RA_ROTATION: _("Turning RA"),
             MountControlPhases.MOUNT_MODEL_BUILD: _("Model"),
+            MountControlPhases.MOUNT_NEXUS_ALIGN: _("Aligning"),
         }
         if self._motion_started is not None and self._rotation is None:
             return _("Moving")
@@ -3305,7 +3320,20 @@ class MountControlBase:
             event_count=self.events.count,
             position_at=self._last_position_time or None,
             synced_at=self._synced_at,
+            nexus_align=self.nexus_align_status(),
         )
+
+    def start_nexus_align(self) -> None:
+        """Start the alignment of a Nexus DSC. Override in subclasses."""
+        self.warn(_("Only for a Nexus"))
+
+    def nexus_align(self) -> Iterator[None]:
+        """The work of MOUNT_NEXUS_ALIGN. Override in subclasses."""
+        yield from ()
+
+    def nexus_align_status(self) -> Optional[NexusAlign]:
+        """The last alignment of a Nexus DSC. Override in subclasses."""
+        return None
 
     def _model_build(self) -> Optional[ModelBuild]:
         """The last build of a point model, for the status."""
@@ -3382,6 +3410,7 @@ class MountControlBase:
             status.build,
             status.moving,
             status.event_count,
+            status.nexus_align,
         )
         age = now - self._status_written
         # The distance changes at each position update.
@@ -3409,10 +3438,7 @@ class MountControlBase:
     def mount_info(self) -> MountInfo:
         """The details for the mount status page. Subclasses add the
         values of the driver."""
-        connected = self.state not in (
-            MountControlPhases.MOUNT_UNKNOWN,
-            MountControlPhases.MOUNT_INIT_TELESCOPE,
-        )
+        connected = self.state not in UNCONNECTED_STATES
         offset = None if self.sync_enabled() else self._pointing_offset
         active = self._active_model()
         model = None
@@ -4044,10 +4070,7 @@ class MountControlBase:
             return _("Mount parked: unpark first")
         if self.is_altaz():
             return _("Alt-az mount: turn by hand")
-        if self.state in (
-            MountControlPhases.MOUNT_UNKNOWN,
-            MountControlPhases.MOUNT_INIT_TELESCOPE,
-        ):
+        if self.state in UNCONNECTED_STATES:
             return _("Mount not ready: wait")
         if (
             self.state == MountControlPhases.MOUNT_TARGET_ACQUISITION_MOVE
@@ -4432,6 +4455,11 @@ class MountControlBase:
                 # closed the INIT step, and it must not start again.
                 logger.info("Mount connect ended by STOP")
                 self.state = MountControlPhases.MOUNT_UNKNOWN
+            if self.state == MountControlPhases.MOUNT_NEXUS_ALIGN:
+                # No driver is connected, and the telescope moves by hand.
+                logger.info("Nexus alignment ended by STOP")
+                self.state = MountControlPhases.MOUNT_UNKNOWN
+                return
             if not self.mount_connected():
                 self.warn(_("Mount not connected"))
                 return
@@ -4523,6 +4551,9 @@ class MountControlBase:
             if self._refused_while_unconnected() or self._refused_while_parked():
                 return
             self._start_model_build()
+
+        elif command["type"] == "align_nexus":
+            self.start_nexus_align()
 
         elif command["type"] == "end_rotation_tracking":
             self._end_rotation_tracking()
@@ -4833,6 +4864,10 @@ class MountControlBase:
 
         elif self.state == MountControlPhases.MOUNT_RA_ROTATION:
             # check_motion_timeout watches the rotation in every phase.
+            return
+
+        elif self.state == MountControlPhases.MOUNT_NEXUS_ALIGN:
+            yield from self.nexus_align()
             return
 
         elif self.state == MountControlPhases.MOUNT_MODEL_BUILD:

@@ -814,6 +814,8 @@ def draw_connect_page(
     # Why: the last fault, or the next step.
     if connecting:
         reason = _("Starting the driver and the mount")
+    elif answering and status is not None and status.phase == "MOUNT_NEXUS_ALIGN":
+        reason = _("Aligning the Nexus")
     elif not answering:
         reason = _("Mount control does not answer")
     elif status is not None and status.error:

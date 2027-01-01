@@ -70,6 +70,30 @@ class ModelBuild:
     reason: str = ""
 
 
+# Why the alignment of a Nexus DSC waits (NexusAlign.wait).
+WAIT_SOLVE = "solve"
+WAIT_LOWER = "lower"
+WAIT_PUSH = "push"
+WAIT_STILL = "still"
+
+
+@dataclass(frozen=True)
+class NexusAlign:
+    """The last alignment of a Nexus DSC (mount_client.nexus). ``state`` is
+    BUILD_*. ``place`` is the place (from 1) that it waits for, and after the
+    end the number of syncs: 0 when the Nexus was aligned before.
+    ``azimuth_deg`` is the azimuth angle from the nearest earlier place, in
+    whole degrees. ``confirmed`` is False when the Nexus does not tell if it
+    is aligned. ``reason`` tells why it failed, already translated."""
+
+    state: str
+    place: int = 0
+    wait: str = WAIT_SOLVE
+    azimuth_deg: int = 0
+    confirmed: bool = True
+    reason: str = ""
+
+
 @dataclass(frozen=True)
 class MountStatus:
     """What the mount does now, for the screen and the web page.
@@ -107,6 +131,7 @@ class MountStatus:
     itself reports, without the point model and the pointing offset.
     ``position_at`` is the time.monotonic() of that report, and ``synced_at``
     of the last sync, which changes the position without a movement.
+    ``nexus_align`` is the last alignment of a Nexus DSC, None before one.
     ``moving`` is True during a goto or another slew. ``event_count`` is the
     number of mount events up to now (mount_client.events).
     """
@@ -140,6 +165,7 @@ class MountStatus:
     event_count: int = 0
     position_at: Optional[float] = None
     synced_at: Optional[float] = None
+    nexus_align: Optional[NexusAlign] = None
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -252,7 +278,11 @@ DISTANCE_PHASES = (
 
 
 # Phases without a connected mount.
-UNCONNECTED_PHASES = ("MOUNT_UNKNOWN", "MOUNT_INIT_TELESCOPE")
+UNCONNECTED_PHASES = (
+    "MOUNT_UNKNOWN",
+    "MOUNT_INIT_TELESCOPE",
+    "MOUNT_NEXUS_ALIGN",
+)
 
 
 def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
@@ -267,12 +297,13 @@ def is_connected(status: Optional[MountStatus], now: Optional[float] = None) -> 
 
 
 # Phases in which the PiFinder must not sleep. The camera takes only one frame
-# in 30 seconds during a sleep, and a goto and a model build wait for a plate
-# solve.
+# in 30 seconds during a sleep, and a goto, a model build and an alignment wait
+# for a plate solve.
 AWAKE_PHASES = (
     "MOUNT_TARGET_ACQUISITION_MOVE",
     "MOUNT_TARGET_ACQUISITION_REFINE",
     "MOUNT_MODEL_BUILD",
+    "MOUNT_NEXUS_ALIGN",
 )
 
 

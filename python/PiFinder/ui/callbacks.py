@@ -15,7 +15,7 @@ import time
 import pytz
 
 from typing import Any, Callable, TYPE_CHECKING
-from PiFinder.mount_client import track_rates
+from PiFinder.mount_client import indi_drivers, track_rates
 from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
 from PiFinder.mount_client.settings import (
@@ -252,8 +252,13 @@ def mount_settings_changed(ui_module: UIModule) -> None:
 
 def mount_selected(ui_module: UIModule) -> None:
     """The setup belongs to the mount, so the user must tell it for each mount
-    that they select. The mount process does not connect before that."""
-    ui_module.config_object.set_option(OPTIONS["setup"], "")
+    that they select. The mount process does not connect before that. A Nexus
+    DSC has only one link to the PiFinder, its own WiFi."""
+    cfg = ui_module.config_object
+    cfg.set_option(OPTIONS["setup"], "")
+    if cfg.get_option(OPTIONS["model"]) == indi_drivers.NEXUS:
+        cfg.set_option(OPTIONS["connection"], "wifi")
+        cfg.set_option(OPTIONS["address"], indi_drivers.NEXUS_ADDRESS)
     mount_settings_changed(ui_module)
     ui_module.jump_to_label("mount_setup")
 

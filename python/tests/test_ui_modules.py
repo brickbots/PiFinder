@@ -89,6 +89,7 @@ from PiFinder.ui import callbacks, menu_structure, mount_page, object_details
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.menu_manager import MenuManager, find_menu_by_label
 from PiFinder.ui.mount_status import UIMountStatus
+from PiFinder.ui.nexus_align import UINexusAlign
 from PiFinder.ui.point_model import UIPointModel
 
 # Dynamic-only module classes (pushed at runtime, never as static tree nodes).
@@ -99,23 +100,28 @@ from PiFinder.object_sequence import ObjectSequence
 from PiFinder.state_snapshot import StateSnapshot
 from PiFinder.mount_client.control import local_sidereal_deg
 from PiFinder.types.mount import (
+    BUILD_DONE,
+    BUILD_FAILED,
+    BUILD_RUNNING,
+    BUILD_STOPPED,
+    MODEL_LEARNING,
+    MODEL_READY,
+    ModelBuild,
+    MountInfo,
+    MountStatus,
+    NexusAlign,
     PIER_EAST,
     PIER_WEST,
+    PointingModelInfo,
     ROTATION_DONE,
     ROTATION_REFUSED,
     ROTATION_STALE,
     ROTATION_STOPPED,
     ROTATION_TURNING,
-    BUILD_DONE,
-    MODEL_LEARNING,
-    MODEL_READY,
-    BUILD_FAILED,
-    BUILD_RUNNING,
-    BUILD_STOPPED,
-    ModelBuild,
-    MountInfo,
-    PointingModelInfo,
-    MountStatus,
+    WAIT_LOWER,
+    WAIT_PUSH,
+    WAIT_SOLVE,
+    WAIT_STILL,
 )
 from PiFinder.ui import polar_align
 from PiFinder.ui.log import UILog
@@ -157,6 +163,7 @@ _SWEEP_SKIP: dict[str, str] = {
 # UIModule subclasses that are intentionally *not* exercised, with the reason.
 # Keeps the completeness guard (test_all_ui_modules_covered) honest.
 _COVERAGE_SKIP: dict[str, str] = {
+    "UIMountTask": "base of UIPointModel and UINexusAlign",
     "UIReleaseNotes": (
         "Pushed onto the stack by UISoftware's Notes action with a "
         "notes-payload item_definition; not reachable from the menu tree "
@@ -1868,6 +1875,102 @@ def test_the_build_model_page(display, camera_image, catalogs, monkeypatch):
     closed.assert_not_called()
     module.key_square()
     closed.assert_called_once()
+
+
+@pytest.mark.integration
+def test_the_align_nexus_page(display, camera_image, catalogs, monkeypatch):
+    """The page works without a connected mount. It tells what the user does
+    at each place, and the end."""
+    monkeypatch.setattr(UIModule, "snapshot", UIModule.snapshot)
+    monkeypatch.setattr(builtins, "_", lambda text: text)
+    item = find_menu_by_label("nexus_align")
+    queues = _make_command_queues()
+    queues["mountcontrol"] = queue.Queue()
+    module = item["class"](
+        display,
+        camera_image,
+        _make_shared_state("warm"),
+        queues,
+        Config(),
+        catalogs,
+        item_definition=item,
+        remove_from_stack=Mock(),
+    )
+    assert isinstance(module, UINexusAlign)
+    texts: list[str] = []
+    draw_lines = module._lines
+
+    def record(title, lines):
+        # Each line fits on the screen.
+        width = display.resX - 10
+        assert module.draw.textlength(title, font=module.fonts.bold.font) <= width
+        for line in lines:
+            assert module.draw.textlength(line, font=module.fonts.base.font) <= width
+        texts.extend([title, *lines])
+        return draw_lines(title, lines)
+
+    module._lines = record
+
+    def show(align, phase="MOUNT_NEXUS_ALIGN", faults=0, error=""):
+        status = MountStatus(
+            phase,
+            "",
+            None,
+            0.25,
+            "",
+            time.monotonic(),
+            error=error,
+            error_count=faults,
+            nexus_align=align,
+        )
+        UIModule.snapshot = StateSnapshot({"mount_status": status})
+        texts.clear()
+        module.update()
+        return list(texts)
+
+    def commands():
+        out = []
+        while not queues["mountcontrol"].empty():
+            out.append(queues["mountcontrol"].get_nowait()["type"])
+        return out
+
+    assert show(None, "MOUNT_UNKNOWN")[:2] == ["PUSH BY HAND", "To 2 places"]
+    module.key_square()
+    assert commands() == ["align_nexus"]
+    refused = show(None, "MOUNT_UNKNOWN", 1, "Only for a Nexus")
+    assert refused == ["Not started", "Only for a Nexus"]
+    module.key_square()
+    assert commands() == ["align_nexus"]
+
+    def running(place, wait, azimuth=0):
+        return show(NexusAlign(BUILD_RUNNING, place, wait, azimuth), faults=1)
+
+    assert running(1, WAIT_SOLVE) == ["Place 1/2", "Plate solve", "Please wait"]
+    assert running(1, WAIT_LOWER) == ["Place 1/2", "Too high", "Point lower"]
+    assert running(2, WAIT_PUSH, 35) == [
+        "Place 2/2",
+        "Push sideways",
+        "60° or more",
+        "Now: 35°",
+    ]
+    assert running(2, WAIT_STILL, 70) == ["Place 2/2", "Hold still", "Now: 70°"]
+    assert running(3, WAIT_PUSH)[0] == "Place 3/3"
+    module.key_number(0)
+    assert commands() == ["stop_movement"]
+
+    def end(*args, **kwargs):
+        return show(NexusAlign(*args, **kwargs), "MOUNT_UNKNOWN", 1)
+
+    assert end(BUILD_DONE, 2) == ["Nexus aligned", "Gotos can start"]
+    assert end(BUILD_DONE, 2, confirmed=False)[0] == "2 syncs sent"
+    assert end(BUILD_DONE, 0)[0] == "Already aligned"
+    assert end(BUILD_FAILED, 3, reason="Check Align Method") == [
+        "Failed",
+        "Check Align Method",
+    ]
+    assert end(BUILD_STOPPED, 1) == ["Stopped", "Not aligned"]
+    module.key_square()
+    module.remove_from_stack.assert_called_once()
 
 
 @pytest.mark.integration
