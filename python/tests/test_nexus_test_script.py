@@ -100,7 +100,7 @@ def test_goto_reports_how_far_it_ended(run):
 
     nexus_test.watch_move, log = watch, ""
     try:
-        log = run(fake, ["2", "Betelgeuse", "GO", enter, "north", "0"])
+        log = run(fake, ["3", "Betelgeuse", "GO", enter, "north", "0"])
     finally:
         nexus_test.watch_move = original
     assert "RESULT: the goto ended 6.0'" in log
@@ -112,22 +112,22 @@ def test_enter_stops_the_telescope(run):
     fake = FakeNexus()
     enter = threading.Event()
     _when(enter, fake.moving)
-    log = run(fake, ["2", "Vega", "GO", enter, "", "0"])
+    log = run(fake, ["3", "Vega", "GO", enter, "", "0"])
     assert fake.stops == 1
     assert "after the stop command" in log
 
 
 def test_no_goto_without_go_or_without_an_alignment(run):
     fake = FakeNexus()
-    run(fake, ["2", "Vega", "yes", "0"])
+    run(fake, ["3", "Vega", "yes", "0"])
     assert fake.gotos == 0
     fake = FakeNexus(syncs_to_align=2)
-    assert "not aligned" in run(fake, ["2", "0"])
+    assert "not aligned" in run(fake, ["3", "0"])
     assert fake.gotos == 0
 
 
 def test_two_syncs_align(run):
     fake = FakeNexus(syncs_to_align=2)
-    log = run(fake, ["3", "Rigel", "y", "3", "Capella", "y", "0"])
+    log = run(fake, ["2", "Rigel", "y", "2", "Capella", "y", "0"])
     assert "aligned before: False, after: False" in log
     assert "aligned before: False, after: True" in log

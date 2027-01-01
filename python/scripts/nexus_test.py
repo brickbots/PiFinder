@@ -23,23 +23,23 @@ The program shows a menu. Type a number and press ENTER. Use this order:
    shows if the Nexus is aligned, and then the position for 10 seconds. Push
    the telescope by hand and look if the position changes.
 
-3  Sync on a star. Do this two times if the Nexus is not aligned. Put a
+2  Sync on a star. Do this two times if the Nexus is not aligned. Put a
    bright star in the centre of the eyepiece and type its name. Use a star in
    another part of the sky for the second sync. The program shows if the
    Nexus is aligned after it. If not, align the Nexus in the usual way.
 
-2  Goto. THE TELESCOPE MOVES. Type the name of a bright star that is well
+3  Goto. THE TELESCOPE MOVES. Type the name of a bright star that is well
    above the horizon. Start with a star near the telescope position. The
    program shows how far the telescope will move, and waits until you type GO.
    It then shows the distance to the star until the telescope stops. At the
    end, type where you see the star in the eyepiece, for example "centre" or
    "not visible".
 
-2  Goto again, to test the stop. Press ENTER while the telescope moves. Look
+3  Goto again, to test the stop. Press ENTER while the telescope moves. Look
    if it stops. If it does not stop, switch off the ServoCat.
 
-3  Sync on the star of a goto: put it in the centre first. Then do a goto to
-   the same star again. Look if the star is now closer to the centre.
+2  Sync on the star of a goto: put it in the centre first. Then do a goto (3)
+   to the same star again. Look if the star is now closer to the centre.
 
 0  End. Send us the file nexus_test_log.txt.
 
@@ -355,7 +355,7 @@ def check(nexus: Nexus, log: Log, j2000: bool) -> None:
 
 def goto(nexus: Nexus, log: Log, j2000: bool) -> None:
     if nexus.aligned() is False:
-        log.say("The Nexus is not aligned. Align it first, or use 3 two times.")
+        log.say("The Nexus is not aligned. Sync on two stars first (menu 2).")
         return
     target = choose_target(log, j2000)
     position = nexus.position()
@@ -413,7 +413,7 @@ def sync(nexus: Nexus, log: Log, j2000: bool) -> None:
         log.say(f"RESULT: the Nexus is {error:.1f}' from the star after the sync.")
 
 
-ACTIONS = {"1": check, "2": goto, "3": sync}
+ACTIONS = {"1": check, "2": sync, "3": goto}
 
 
 def main(arguments: Optional[List[str]] = None) -> int:
@@ -444,8 +444,8 @@ def main(arguments: Optional[List[str]] = None) -> int:
         try:
             while True:
                 print("\n1 Check the connection (no movement)")
-                print("2 Goto, with a stop key")
-                print("3 Sync on a star in the centre (two syncs can align the Nexus)")
+                print("2 Sync on a star in the centre (two syncs can align the Nexus)")
+                print("3 Goto, with a stop key")
                 print("0 End")
                 choice = ask_user(log, "> ")
                 if choice == "0":
