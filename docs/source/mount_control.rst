@@ -508,7 +508,7 @@ Keep centred
    interface), the PiFinder keeps watching the object after **On target**.  When two
    plate solves in a row show the object at the same place, more than a quarter of the
    eyepiece field of view from the center (0.1° without an eyepiece), the PiFinder shows
-   **Re-centring**.
+   **Re-centring**.  The PiFinder does not sleep while the object is off center.
    It then syncs the mount and moves it back to the object in one refine round.  It
    does this at most once a minute, and not while the mount moves or is parked.  When
    the object is below the altitude limit, the PiFinder shows **Target too low** and
@@ -653,6 +653,8 @@ Point model
    distance to it, the minutes left and the number of places with a solve.  When you leave the page, the build goes on,
    and the band of the mount page shows **MODEL 3/6**.  A place without
    a plate solve, for example behind a tree, gets a second try 15° higher.
+   When an alt-az mount stops on its way to a place, for example at a limit of the
+   mount, the PiFinder goes there the other way around.
 
    Trees can hide a large part of the sky.  The PiFinder then looks for other places
    near the ones that had a plate solve, and the total number of places can change.

@@ -294,3 +294,32 @@ def test_a_lunar_track_rate_does_not_arm_it():
     _solve(mount, OFF, T0 + 2)
     _solve(mount, OFF, T0 + 3)
     assert not _recentring(mount)
+
+
+def test_the_status_tells_that_the_target_is_off_centre():
+    mount = _mount()
+    assert not mount.mount_status().off_centre
+    # Two solves during a sleep: the target drifts 6' between them.
+    _solve(mount, OFF, T0 + 1)
+    assert mount.mount_status().off_centre
+    _solve(mount, (OFF[0], OFF[1] + 0.1), T0 + 31)
+    assert not _recentring(mount)
+    assert mount.mount_status().off_centre
+    # Awake, the next solve is at the same place.
+    _solve(mount, (OFF[0], OFF[1] + 0.102), T0 + 31.5)
+    assert _recentring(mount)
+    assert not mount.mount_status().off_centre
+
+
+@pytest.mark.parametrize("change", ["centre", "off", "arrow"])
+def test_no_off_centre_status_without_a_re_centre(change):
+    mount = _mount()
+    _solve(mount, OFF, T0 + 1)
+    assert mount.mount_status().off_centre
+    if change == "centre":
+        _solve(mount, TARGET, T0 + 2)
+    elif change == "off":
+        mount.recenter_enabled.return_value = False
+    else:
+        _command(mount, {"type": "motion_start", "north": 1.0, "east": 0.0})
+    assert not mount.mount_status().off_centre
