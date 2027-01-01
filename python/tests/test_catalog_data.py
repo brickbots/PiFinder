@@ -597,6 +597,53 @@ def test_collinder_names_hold_no_raw_column_text():
     assert raw == []
 
 
+# The catalog fixes of #762.
+
+
+@pytest.mark.unit
+def test_ngc_1265_is_ugc_2651_and_not_ic_312():
+    db = objects_db.ObjectsDatabase()
+    ngc1265 = listing_object(db, "NGC", 1265)
+    assert object_listings(db, ngc1265["id"]) == {"NGC 1265"}
+    assert object_names(db, ngc1265["id"]) == ["NGC 1265"]
+    # NED's UGC 2651, 03 18 15.66 +41 51 27.9, with RC3's V.
+    assert ngc1265["ra"] == pytest.approx(49.5653, abs=0.0005)
+    assert ngc1265["dec"] == pytest.approx(41.8577, abs=0.0005)
+    assert ngc1265["const"] == "Per"
+    assert json.loads(ngc1265["mag"])["filter_mag"] == 12.1
+    assert json.loads(ngc1265["size"])["e"] == [114.0, 96.0]
+    description = db.get_catalog_object_by_sequence("NGC", 1265)["description"]
+    assert "UGC 2651" in description
+    assert "D(z)" not in description  # Steinicke's distance is IC 312's
+
+    # IC 312 keeps Steinicke's values.
+    ic312 = listing_object(db, "IC", 312)
+    assert object_listings(db, ic312["id"]) == {"IC 312"}
+    assert object_names(db, ic312["id"]) == ["IC 312"]
+    assert ic312["ra"] == pytest.approx(49.535, abs=0.0005)
+    assert ic312["dec"] == pytest.approx(41.7544, abs=0.0005)
+    assert json.loads(ic312["mag"])["filter_mag"] == 13.4
+    assert json.loads(ic312["size"])["e"] == [60.0, 30.0]
+
+
+@pytest.mark.unit
+def test_ngc_2175_is_a_cluster_with_nebulosity():
+    db = objects_db.ObjectsDatabase()
+    ngc2175 = listing_object(db, "NGC", 2175)
+    assert ngc2175["obj_type"] == "C+N"
+    assert listing_object(db, "Col", 84)["id"] == ngc2175["id"]
+
+
+@pytest.mark.unit
+def test_caldwell_9_is_the_cave_nebula():
+    db = objects_db.ObjectsDatabase()
+    c9 = listing_object(db, "C", 9)
+    assert object_listings(db, c9["id"]) == {"C 9", "Sh2 155"}
+    names = object_names(db, c9["id"])
+    assert "Cave Nebula" in names
+    assert "CAVE" not in names
+
+
 @pytest.mark.unit
 def test_background_loader():
     """
