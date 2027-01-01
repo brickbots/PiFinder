@@ -38,8 +38,13 @@ ZERO_ERROR_DEG = 0.05
 # The azimuth of the sync. Near 0, a small clock error of the driver changes
 # it to 360.
 SYNC_AZ_DEG = 5.0
-# Near the zenith, RA and Dec do not give a sure altitude.
-MAX_ALT_DEG = 88.0
+# The sync angle is at most this. At the zenith, a small clock error of the
+# driver gives any azimuth.
+MAX_ALT_DEG = 89.8
+# A larger angle than MAX_ALT_DEG by up to this uses MAX_ALT_DEG. The rest
+# stays as an error of the altitude. The SynScan app sets its zero 90 degrees
+# from the one of the driver, so the angle can be 90 degrees and a little more.
+OVER_ALT_DEG = 1.2
 # Time for the driver to do one step. It reads the mount each second.
 STEP_WAIT_S = 5.0
 
@@ -114,16 +119,21 @@ class ParkedSync:
     def _move_zero(self, by_deg: float, to_radec: ToRaDec) -> bool:
         first = self._zero()
         assert first is not None
-        wanted = first - by_deg
+        start = 0.0
+        goal = first - by_deg
 
         def error() -> float:
             zero = self._zero()
-            return math.inf if zero is None else zero - wanted
+            return math.inf if zero is None else zero - goal
 
-        start = 0.0
         for _try in range(2):
-            alt = start - wanted
-            if abs(alt) > MAX_ALT_DEG or not self._sync(*to_radec(SYNC_AZ_DEG, alt)):
+            exact = start - (first - by_deg)
+            alt = max(-MAX_ALT_DEG, min(MAX_ALT_DEG, exact))
+            if abs(exact - alt) > OVER_ALT_DEG:
+                logger.warning("The altitude is %.1f degrees off: no sync", by_deg)
+                return False
+            goal = start - alt
+            if not self._sync(*to_radec(SYNC_AZ_DEG, alt)):
                 return False
             if self._client.wait_for(
                 lambda: abs(error()) < ZERO_ERROR_DEG, STEP_WAIT_S

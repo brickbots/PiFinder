@@ -314,6 +314,9 @@ SIDEREAL_REFRESH_S = 600.0
 # house.
 MODEL_LIMIT_MARGIN_DEG = 5.0
 MODEL_RETRY_UP_DEG = 15.0
+# An azimuth axis that stopped more than this before its target is blocked, for
+# example by a limit of the mount or a cable.
+MODEL_BLOCKED_DEG = 5.0
 # Keep centred: the target is off centre when a solve is more than this part
 # of the true field of view from it, or RECENTER_DEFAULT_DEG without a field
 # of view.
@@ -1039,6 +1042,8 @@ class MountControlBase:
         self._build_point_count = 0
         # True when the goto of a build point ended without its target.
         self._build_goto_failed = False
+        # It ended away from its target.
+        self._build_goto_interrupted = False
 
         # System time of the last position report of the mount, 0 if none.
         self.current_time: float = 0.0
@@ -1840,6 +1845,49 @@ class MountControlBase:
                 return None
             yield
 
+    def _build_goto(
+        self, sky: tuple[float, float], position: tuple[float, float]
+    ) -> Generator[None, None, bool]:
+        """Send a goto of a build and wait for its end. True when the mount
+        got to ``position``."""
+        self._build_goto_failed = self._build_goto_interrupted = False
+        self.target_reached = False
+        if not self._send_goto(sky, position):
+            return False
+        self._last_motion = time.monotonic()
+        while (
+            not self._build_goto_failed
+            and not self.target_reached
+            and self.is_mount_moving()
+        ):
+            yield
+        self.target_reached = False
+        return not self._build_goto_failed
+
+    def _way_around(
+        self, position: tuple[float, float]
+    ) -> Optional[tuple[float, float]]:
+        """A place on the other way around to ``position``, after an interrupted
+        goto of an alt-az mount whose azimuth axis is blocked. It is half of
+        that way, so the mount turns away from the block in both gotos. None
+        when the azimuth axis is not blocked."""
+        frame = self._mount_frame()
+        if (
+            not self._build_goto_interrupted
+            or frame is None
+            or not frame.altaz
+            or self.current_ra is None
+            or self.current_dec is None
+        ):
+            return None
+        stopped = frame.from_radec(self.current_ra, self.current_dec)[0]
+        az, alt = frame.from_radec(*position)
+        rest = pointing_model.wrap180(az - stopped)
+        if abs(rest) < MODEL_BLOCKED_DEG:
+            return None
+        half = (360.0 - abs(rest)) / 2.0
+        return frame.to_radec(stopped - math.copysign(half, rest), alt)
+
     def _build_visit(
         self,
         az: float,
@@ -1861,18 +1909,15 @@ class MountControlBase:
         log_position(
             logger, logging.INFO, "Pointing model: goto", {"az": az, "alt": alt}
         )
-        self._build_goto_failed = False
-        self.target_reached = False
-        if not self._send_goto((self.target_ra, self.target_dec), target):
+        sky = (self.target_ra, self.target_dec)
+        reached = yield from self._build_goto(sky, target)
+        if not reached and (way := self._way_around(target)) is not None:
+            logger.warning("Pointing model: the azimuth is blocked, other way around")
+            reached = yield from self._build_goto(sky, way)
+            if reached:
+                reached = yield from self._build_goto(sky, target)
+        if not reached:
             return None
-        self._last_motion = time.monotonic()
-        while not self.target_reached and self.is_mount_moving():
-            if self._build_goto_failed:
-                return None
-            yield
-        if self._build_goto_failed:
-            return None
-        self.target_reached = False
         self._refine_after = time.monotonic() + self.refine_settle_s
         solve = yield from self._wait_build_solve()
         if solve is not None:
@@ -2616,6 +2661,16 @@ class MountControlBase:
         ):
             return None
         return self._refine_stop
+
+    def _waits_to_recenter(self) -> bool:
+        """The last plate solve was off centre, and keep centred acts when the
+        next ones agree with it."""
+        return (
+            self._recenter_armed
+            and self._recenter_off > 0
+            and self.recenter_enabled()
+            and not self.tracking_off()
+        )
 
     def _recenter_due(self) -> bool:
         """True when the target needs a re-centre.
@@ -3372,6 +3427,7 @@ class MountControlBase:
             position_at=self._last_position_time or None,
             synced_at=self._synced_at,
             nexus_align=self.nexus_align_status(),
+            off_centre=self._waits_to_recenter(),
         )
 
     def start_nexus_align(self) -> None:
@@ -3462,6 +3518,7 @@ class MountControlBase:
             status.moving,
             status.event_count,
             status.nexus_align,
+            status.off_centre,
         )
         age = now - self._status_written
         # The distance changes at each position update.

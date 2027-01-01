@@ -134,6 +134,8 @@ class MountStatus:
     ``nexus_align`` is the last alignment of a Nexus DSC, None before one.
     ``moving`` is True during a goto or another slew. ``event_count`` is the
     number of mount events up to now (mount_client.events).
+    ``off_centre`` is True while keep centred waits for more plate solves to
+    bring the target back to the centre.
     """
 
     phase: str
@@ -166,6 +168,7 @@ class MountStatus:
     position_at: Optional[float] = None
     synced_at: Optional[float] = None
     nexus_align: Optional[NexusAlign] = None
+    off_centre: bool = False
 
     def is_stale(self, now: Optional[float] = None) -> bool:
         now = time.monotonic() if now is None else now
@@ -310,9 +313,14 @@ AWAKE_PHASES = (
 
 
 def keeps_awake(status: Optional[MountStatus], now: Optional[float] = None) -> bool:
-    """True when the mount status says that the PiFinder must stay awake."""
+    """True when the mount status says that the PiFinder must stay awake: in
+    AWAKE_PHASES, and while a target is off centre. Keep centred needs two plate
+    solves at the same place. With 30 seconds between them, a target that
+    drifts fast is never at the same place."""
     return (
-        status is not None and not status.is_stale(now) and status.phase in AWAKE_PHASES
+        status is not None
+        and not status.is_stale(now)
+        and (status.phase in AWAKE_PHASES or status.off_centre)
     )
 
 
