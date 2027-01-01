@@ -232,3 +232,34 @@ def test_nav_pvt_field_offsets(parser):
     assert result["hAcc"] == pytest.approx(3.5)
     assert result["vAcc"] == pytest.approx(5.2)
     assert result["pDOP"] == pytest.approx(1.45)
+
+
+class BacklogReader:
+    """A stream with unread bytes: one read returns at most the asked size."""
+
+    def __init__(self, data):
+        self.data = data
+        self.reads = 0
+
+    async def read(self, n):
+        self.reads += 1
+        chunk, self.data = self.data[:n], self.data[n:]
+        return chunk
+
+
+def backlog_of(size):
+    frame = make_frame(0x01, 0x61, b"\x00" * 4)
+    return frame * (size // len(frame))
+
+
+@pytest.mark.unit
+def test_one_read_takes_a_full_second_of_the_fastest_receiver(registered_parser):
+    """11.5 KB is one second at 115200 baud. One read per READ_INTERVAL must
+    take it, or the socket buffers fill and gpsd closes the connection."""
+    reader = BacklogReader(backlog_of(11_500))
+    registered_parser.reader = reader
+
+    events = drain(registered_parser)
+
+    assert len(events) == 11_500 // 12
+    assert reader.reads == 2  # the data, then the end of the stream

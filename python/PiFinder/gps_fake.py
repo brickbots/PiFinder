@@ -41,7 +41,6 @@ async def emit(f_path: str, gps_queue: Queue, console_queue: Queue, filename: st
             gps_queue,
             console_queue,
             error_info,
-            wait=0,
             info=filename,
         )
         while gps_queue.qsize() > 20:

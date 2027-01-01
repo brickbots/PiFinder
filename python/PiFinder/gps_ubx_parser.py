@@ -25,6 +25,14 @@ QUALITY_CODE_LOCKED = 4
 MARKER_PREFIX = "?"
 CHECKSUM_MARKER = f"{MARKER_PREFIX}CKSUM"
 
+# parse_messages reads once per READ_INTERVAL and takes all that gpsd sent in
+# that time. A receiver at 115200 baud sends up to 11.5 KB/s, so the limit of
+# one read must be far above 1.2 KB. When the reads are slower than the
+# receiver, the socket buffers fill, the messages get minutes old, and gpsd
+# closes the connection.
+READ_INTERVAL = 0.1  # seconds
+READ_SIZE = 65536  # bytes
+
 
 class UBXClass(IntEnum):
     NAV = 0x01
@@ -63,13 +71,11 @@ class UBXParser:
         log_queue,
         reader: Optional[asyncio.StreamReader] = None,
         writer: Optional[asyncio.StreamWriter] = None,
-        file_path: Optional[str] = None,
     ):
         if log_queue is not None:
             MultiprocLogging.configurer(log_queue)
         self.reader = reader
         self.writer = writer
-        self.file_path = file_path
         self.config = ParserConfig()
         self.message_parsers: Dict[Tuple[int, int], Callable[[bytes], dict]] = {}
         self.buffer = bytearray()
@@ -172,7 +178,7 @@ class UBXParser:
     async def from_file(cls, file_path: str):
         """Create a UBXParser instance from a file."""
         f = await aiofiles.open(file_path, "rb")
-        return cls(log_queue=None, reader=f, file_path=file_path)  # type:ignore[arg-type]
+        return cls(log_queue=None, reader=f)  # type:ignore[arg-type]
 
     async def close(self):
         """Clean up resources and close the connection."""
@@ -203,7 +209,7 @@ class UBXParser:
                     logger.error("Reader not available")
                     break
 
-                data = await self.reader.read(1024)
+                data = await self.reader.read(READ_SIZE)
                 if not data:
                     logger.warning("Read failed. Connection closed by server")
                     break
@@ -249,7 +255,7 @@ class UBXParser:
                 logger.exception("Error reading data.")
                 break
 
-            await asyncio.sleep(0.1)  # Prevent tight loop
+            await asyncio.sleep(READ_INTERVAL)
 
         # Ensure cleanup when loop ends
         await self.close()

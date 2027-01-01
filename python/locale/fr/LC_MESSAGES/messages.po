@@ -9775,6 +9775,54 @@ msgstr "sur le Nexus"
 msgid "Not aligned"
 msgstr "Pas aligné"
 
+#: PiFinder/ui/bluetooth.py
+msgid "Disconnect"
+msgstr "Déconnecter"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Forget"
+msgstr "Oublier"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Failed, try again"
+msgstr "Échec, réessayez"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Not paired"
+msgstr "Non appairé"
+
+#: PiFinder/ui/bluetooth.py
+msgid "BLUETOOTH"
+msgstr "BLUETOOTH"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is not available"
+msgstr "Bluetooth n'est pas disponible"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Devices"
+msgstr "Appareils"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is off"
+msgstr "Le Bluetooth est désactivé"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Searching..."
+msgstr "Recherche..."
+
+#: PiFinder/ui/bluetooth.py
+msgid "Set the device to pairing mode"
+msgstr "Mettez l'appareil en mode appairage"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Type this code on the keyboard, then Enter:"
+msgstr "Tapez ce code sur le clavier, puis Entrée :"
+
 #~ msgid "Integrator"
 #~ msgstr ""
 
