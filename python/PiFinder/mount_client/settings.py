@@ -45,11 +45,18 @@ MODEL_OFF = "off"
 MODEL_PIFINDER = "pifinder"
 MODEL_MOUNT = "mount"
 MODEL_CHOICES = (MODEL_OFF, MODEL_PIFINDER, MODEL_MOUNT)
-# Config option of each MountSettings field.
+# The Mount Type setting of the whole PiFinder: the Push-To numbers, the driver
+# and the gotos use it. Its two values, and the MountSettings.setup of each.
+TYPE_OPTION = "mount_type"
+SETUP_OF_TYPE = {"Alt/Az": indi_drivers.ALTAZ, "EQ": indi_drivers.EQUATORIAL}
+# True when the user answered the Mount Type for the selected mount. Alt/Az is
+# the default of TYPE_OPTION, so the value alone is not an answer.
+TYPE_ANSWERED_OPTION = "mount_type_answered"
+# Config option of each MountSettings field. ``setup`` comes from TYPE_OPTION
+# and TYPE_ANSWERED_OPTION.
 OPTIONS = {
     "enabled": "mount_control",
     "model": "mount_control_model",
-    "setup": "mount_control_setup",
     "connection": "mount_control_connection",
     "port": "mount_control_port",
     "baud": "mount_control_baud",
@@ -94,8 +101,8 @@ def max_wait_min(cfg) -> float:
 class MountSettings:
     """The mount control settings.
 
-    ``setup`` tells how the user set up the mount: indi_drivers.ALTAZ or
-    EQUATORIAL. It is empty until the user answers, and PiFinder does not
+    ``setup`` is the Mount Type: indi_drivers.ALTAZ or EQUATORIAL. It is empty
+    until the user answers for the selected mount, and PiFinder does not
     connect the mount before that. ``min_alt`` is the lowest altitude (degrees)
     of a goto or a manual move, or MIN_ALT_OFF. PiFinder checks it in addition
     to the limits of the mount. With ``limit_override``, PiFinder also writes
@@ -132,12 +139,20 @@ class MountSettings:
     @classmethod
     def from_config(cls, cfg) -> "MountSettings":
         default = cls()
+        answered = cfg.get_option(TYPE_ANSWERED_OPTION, False)
+        mount_type = cfg.get_option(TYPE_OPTION, "")
         return cls(
+            setup=SETUP_OF_TYPE.get(mount_type, "") if answered else "",
             **{
                 field: cfg.get_option(option, getattr(default, field))
                 for field, option in OPTIONS.items()
-            }
+            },
         )
+
+    @property
+    def type_missing(self) -> bool:
+        """True when the mount waits for the answer to the Mount Type."""
+        return bool(self.enabled and self.model and not self.setup)
 
     @property
     def sync_used(self) -> bool:
@@ -166,7 +181,15 @@ class MountSettings:
         return asdict(self)
 
     def options(self) -> dict:
-        return {OPTIONS[field]: value for field, value in asdict(self).items()}
+        """The config options. Without an answer, the Mount Type stays as it
+        is: Push-To uses it too."""
+        values = asdict(self)
+        options = {option: values[field] for field, option in OPTIONS.items()}
+        options[TYPE_ANSWERED_OPTION] = bool(self.setup)
+        for mount_type, setup in SETUP_OF_TYPE.items():
+            if setup == self.setup:
+                options[TYPE_OPTION] = mount_type
+        return options
 
 
 @dataclass(frozen=True)
@@ -414,7 +437,7 @@ def settings_from_form(form: Mapping[str, str]) -> MountSettings:
     setup = form.get("setup", "")
     if setup not in indi_drivers.SETUPS:
         if setup or form.get("enabled") == "on":
-            raise ValueError(_("Select the setup of the mount: Alt/Az or Equatorial"))
+            raise ValueError(_("Select the Mount Type: Alt/Az or Equatorial"))
     port = form.get("port", "").strip() or AUTO_PORT
     if port != AUTO_PORT and not PORT_RE.match(port):
         raise ValueError(

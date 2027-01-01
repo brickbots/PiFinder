@@ -234,7 +234,6 @@ The Settings menu holds every user-configurable item.  See
        Settings --> CE["Camera Exp"]
        Settings --> WM["WiFi Mode"]
        Settings --> BT["Bluetooth"]
-       Settings --> MT["Push-To Axes"]
        Settings --> ADV["Advanced"]
        Settings --> IMU["IMU Sensit."]
        ADV --> PFT["PiFinder Type"]
@@ -326,12 +325,6 @@ Bluetooth
    You can also connect headsets and speakers, but the PiFinder does not play
    sound through them yet.
 
-Push-To Axes
-   The axes of the Push-To distances.  Values: Alt/Az, Equatorial (RA/Dec).
-   Select the axes that you move by hand.  This does not change how the PiFinder
-   drives a mount: see Mount setup in the Mount Control menu for that.  Changing
-   this restarts the PiFinder.
-
 Advanced
    Hardware setup that you normally configure once on a DIY build.  Opening it
    shows a brief "Options for DIY PiFinders" reminder, because on a fully built
@@ -390,6 +383,7 @@ information or perform actions.  See :ref:`user_guide:tools`.
    flowchart LR
        Tools --> Status
        Tools --> Equipment
+       Equipment --> Mount
        Tools --> PnT["Place & Time"]
        Tools --> Console
        Tools --> SU["Software Upd"]
@@ -405,7 +399,6 @@ information or perform actions.  See :ref:`user_guide:tools`.
        SL --> EC["Enter Coords"]
        SL --> LL["Load Location"]
        SL --> SV["Save Location"]
-       Exp --> MC["Mount Control"]
        Exp --> PA["Polar Align"]
        Exp --> DT["Dev Tools"]
        DT --> DM["Dev Mode"]
@@ -421,66 +414,27 @@ Status
    The PiFinder's current state: solver status, WiFi mode and address, GPS, and
    more.  See :ref:`user_guide:status screen`.
 Equipment
-   Select your active telescope and eyepiece.  The screen shows the resulting
-   magnification and field of view.  See :doc:`equipment`.
-Place & Time
-   Manage your observing location and the clock.
+   Select your active telescope and eyepiece, and set up the mount.  The screen
+   shows the resulting magnification and field of view, and the Mount Type.  See
+   :doc:`equipment`.
 
-   GPS Status
-      The current GPS fix (the same screen as Start, GPS Status).
-   Set Location
-      Set your observing location.
+   Mount
+      How the telescope stands, and the settings of a GoTo mount.  With Mount
+      Control off, only the first two items have an effect.  The others are
+      dark.  See :doc:`mount_control`.
 
-      Enter Coords
-         Type your latitude and longitude by hand.
-      Load Location
-         Select one of your saved locations.
-      Save Location
-         Save the current location to recall later.
-   Set Time/Date
-      Set the clock by hand when there's no GPS fix.
-   Reset Location
-      Discard the current location.
-   Reset Time/Date
-      Discard the current time and date.
-Console
-   A running log of messages from the PiFinder's subsystems.  Use it when you
-   troubleshoot.
-Software Upd
-   Download and install software updates over WiFi.  See
-   :ref:`user_guide:update software`.
-Diagnostics
-   Information for the PiFinder team when you ask for help.  See
-   :ref:`troubleshooting:sending diagnostics to the pifinder team`.
-
-   Report
-      A summary of the state of the PiFinder and the last errors.  **SQUARE**
-      shows it as QR codes.  Take a photo of each page and send the photos.
-      Press **SQUARE** again for a QR video with more of the log.  Film it for
-      10 seconds and send the video.
-   Debug Log
-      On or Off.  On records more detail in the log.  It stops when you switch
-      off or reboot the PiFinder.
-Test Mode
-   A demo/debug mode that solves a saved image from disk.  It blocks real use at
-   night but lets you explore the PiFinder's features indoors.
-Experimental
-   Features still under development.
-
-   Mount Control
-      Move a GoTo mount through INDI.  See :doc:`mount_control`.
-
+      Mount Type
+         Values: Alt/Az, Equatorial.  Push-To shows its distances in Alt/Az or
+         in RA/Dec, and a GoTo mount moves with this type.  The PiFinder asks
+         for it when you turn Mount Control on or select another mount.
+      Mount Control
+         Values: Off (default), On.  On: the PiFinder drives the mount.
       Mount status
          The status page of the mount: connection, driver, tracking,
          position, settings and the last fault.  Up and down scroll.
-      Mount on/off
-         Values: Off, On.
       Select mount
          The mount model, by manufacturer, from the installed INDI drivers.  The
-         PiFinder then asks for the Mount setup.
-      Mount setup
-         Values: Alt/Az, Equatorial.  No default: the PiFinder does not connect
-         the mount without it.
+         PiFinder then asks for the Mount Type.
       Arrows
          Values: Eyepiece view (default), Compass.  What the direction keys and
          the arrows move to on the mount page.
@@ -532,6 +486,50 @@ Experimental
          Values: Off (default), On.  On: after a goto, the PiFinder centres
          the object again when it drifts more than a quarter of the field
          of view off centre.
+Place & Time
+   Manage your observing location and the clock.
+
+   GPS Status
+      The current GPS fix (the same screen as Start, GPS Status).
+   Set Location
+      Set your observing location.
+
+      Enter Coords
+         Type your latitude and longitude by hand.
+      Load Location
+         Select one of your saved locations.
+      Save Location
+         Save the current location to recall later.
+   Set Time/Date
+      Set the clock by hand when there's no GPS fix.
+   Reset Location
+      Discard the current location.
+   Reset Time/Date
+      Discard the current time and date.
+Console
+   A running log of messages from the PiFinder's subsystems.  Use it when you
+   troubleshoot.
+Software Upd
+   Download and install software updates over WiFi.  See
+   :ref:`user_guide:update software`.
+Diagnostics
+   Information for the PiFinder team when you ask for help.  See
+   :ref:`troubleshooting:sending diagnostics to the pifinder team`.
+
+   Report
+      A summary of the state of the PiFinder and the last errors.  **SQUARE**
+      shows it as QR codes.  Take a photo of each page and send the photos.
+      Press **SQUARE** again for a QR video with more of the log.  Film it for
+      10 seconds and send the video.
+   Debug Log
+      On or Off.  On records more detail in the log.  It stops when you switch
+      off or reboot the PiFinder.
+Test Mode
+   A demo/debug mode that solves a saved image from disk.  It blocks real use at
+   night but lets you explore the PiFinder's features indoors.
+Experimental
+   Features still under development.
+
    Polar Align
       For equatorial platforms: capture two or three solves while rotating the
       platform, then use the platform's altitude and azimuth adjusters until the

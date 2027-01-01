@@ -2135,6 +2135,11 @@ def test_reconnect_menu_entry_sends_init():
     ui_module = Mock()
     mount_queue = Queue()
     ui_module.command_queues = {"mountcontrol": mount_queue}
+    # The Mount Type has an answer.
+    options = {"mount_type": "EQ", "mount_type_answered": True}
+    ui_module.config_object.get_option = lambda key, default=None: options.get(
+        key, default
+    )
     callbacks.mount_reconnect(ui_module)
     assert mount_queue.get_nowait() == {"type": "init"}
     ui_module.message.assert_called_once()
@@ -2143,7 +2148,7 @@ def test_reconnect_menu_entry_sends_init():
 def test_reconnect_is_in_the_mount_settings_menu():
     from PiFinder.ui import callbacks, menu_structure
 
-    items = menu_structure._mount_control_menu["items"]
+    items = menu_structure.mount_menu["items"]
     entry = next(i for i in items if i["name"] == "Reconnect")
     assert entry["callback"] is callbacks.mount_reconnect
     names = [i["name"] for i in items]

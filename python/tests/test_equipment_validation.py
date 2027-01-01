@@ -42,7 +42,6 @@ def instrument_form(**overrides):
         "aperture": "279.4",
         "focal_length_mm": "2800",
         "obstruction_perc": "34",
-        "mount_type": "alt/az",
     }
     form.update(overrides)
     return form
@@ -190,12 +189,6 @@ def test_instrument_blank_obstruction_means_none():
     assert (
         telescope_from_form(instrument_form(obstruction_perc="")).obstruction_perc == 0
     )
-
-
-@pytest.mark.unit
-def test_instrument_rejects_unknown_mount_type():
-    with pytest.raises(ValueError, match="mount type"):
-        telescope_from_form(instrument_form(mount_type="dobsonian"))
 
 
 @pytest.mark.unit

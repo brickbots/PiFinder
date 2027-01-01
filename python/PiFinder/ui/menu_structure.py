@@ -1,4 +1,5 @@
 from typing import Any
+from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.settings import MODEL_MOUNT, MODEL_OFF, MODEL_PIFINDER
 from PiFinder.obj_types import OBJ_TYPES
 from PiFinder.catalog_names import SATELLITES, catalog_menu_items
@@ -35,7 +36,6 @@ import PiFinder.ui.callbacks as callbacks
 import PiFinder.ui.sat_groups as sat_groups
 from PiFinder.mount_client import track_rates
 from PiFinder.mount_client import indi_drivers
-from PiFinder.mount_client import settings as mount_settings
 from PiFinder.mount_client.settings import (
     ALT_RANGE,
     AUTO_PORT,
@@ -111,7 +111,7 @@ def _altitude_limit(name: str, option: str, off_value: int) -> dict:
     }
 
 
-# Experimental > Mount Control. The mount list comes from the installed INDI
+# Equipment > Mount. The mount list comes from the installed INDI
 # driver files, grouped by manufacturer.
 _mount_manufacturers: dict[str, list[dict]] = {}
 for _mount_model in indi_drivers.mount_models():
@@ -131,21 +131,31 @@ _mount_items = [
     }
     for manufacturer, models in _mount_manufacturers.items()
 ] or [{"name": _("No INDI drivers")}]
-_mount_control_menu = {
-    "name": _("Mount Control"),
+mount_menu = {
+    "name": _("Mount"),
     "class": UITextMenu,
     "select": "single",
     # The connection screen of Object Details jumps here.
     "label": "mount_settings",
     "items": [
         {
-            # The quick menu of the mount page jumps here (STATUS).
-            "name": _("Mount status"),
-            "class": UIMountStatus,
-            "label": "mount_status",
+            # How the telescope stands, for the Push-To numbers, the driver
+            # and the gotos.
+            "name": _("Mount Type"),
+            "class": UITextMenu,
+            "select": "single",
+            "label": "mount_type",
+            "config_option": mount_settings.TYPE_OPTION,
+            "unanswered_callback": callbacks.mount_type_missing,
+            "post_callback": callbacks.mount_type_selected,
+            "items": [
+                {"name": _("Alt/Az"), "value": "Alt/Az"},
+                {"name": _("Equatorial"), "value": "EQ"},
+            ],
         },
         {
-            "name": _("Mount on/off"),
+            # On: PiFinder drives the mount.
+            "name": _("Mount Control"),
             "class": UITextMenu,
             "select": "single",
             "config_option": "mount_control",
@@ -156,23 +166,16 @@ _mount_control_menu = {
             ],
         },
         {
+            # The quick menu of the mount page jumps here (STATUS).
+            "name": _("Mount status"),
+            "class": UIMountStatus,
+            "label": "mount_status",
+        },
+        {
             "name": _("Select mount"),
             "class": UITextMenu,
             "select": "single",
             "items": _mount_items,
-        },
-        {
-            # Only the user knows it, so it has no default.
-            "name": _("Mount setup"),
-            "class": UITextMenu,
-            "select": "single",
-            "label": "mount_setup",
-            "config_option": "mount_control_setup",
-            "post_callback": callbacks.mount_settings_changed,
-            "items": [
-                {"name": _("Alt/Az"), "value": indi_drivers.ALTAZ},
-                {"name": _("Equatorial"), "value": indi_drivers.EQUATORIAL},
-            ],
         },
         {
             # What the direction keys and the arrows move to: the direction
@@ -364,6 +367,9 @@ _mount_control_menu = {
         },
     ],
 }
+# The other settings have no effect while PiFinder does not drive the mount.
+for _mount_item in mount_menu["items"][2:]:
+    _mount_item.setdefault("not_used_callback", callbacks.mount_control_is_off)
 
 
 pifinder_menu = {
@@ -1266,24 +1272,6 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    # Selects the axes of the Push-To numbers: Alt/Az or RA/Dec.
-                    "name": _("Push-To Axes"),
-                    "class": UITextMenu,
-                    "select": "single",
-                    "config_option": "mount_type",
-                    "post_callback": callbacks.restart_pifinder,
-                    "items": [
-                        {
-                            "name": _("Alt/Az"),
-                            "value": "Alt/Az",
-                        },
-                        {
-                            "name": _("Equatorial"),
-                            "value": "EQ",
-                        },
-                    ],
-                },
-                {
                     "name": _("Advanced"),
                     "class": UITextMenu,
                     "select": "single",
@@ -1497,7 +1485,13 @@ pifinder_menu = {
             "select": "single",
             "items": [
                 {"name": _("Status"), "class": UIStatus},
-                {"name": _("Equipment"), "class": UIEquipment, "label": "equipment"},
+                {
+                    "name": _("Equipment"),
+                    "class": UIEquipment,
+                    "label": "equipment",
+                    # The Equipment screen opens these menus by their labels.
+                    "items": [mount_menu],
+                },
                 {
                     "name": _("Place & Time"),
                     "class": UITextMenu,
@@ -1591,7 +1585,6 @@ pifinder_menu = {
                     "class": UITextMenu,
                     "select": "Single",
                     "items": [
-                        _mount_control_menu,
                         {
                             "name": _("Polar Align"),
                             "class": UIPolarAlign,

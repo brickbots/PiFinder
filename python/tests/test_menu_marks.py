@@ -67,16 +67,18 @@ def test_a_setting_without_effect_has_a_dash_and_tells_the_reason():
 
 def test_mount_sync_is_not_used_with_a_point_model():
     item = next(
-        i
-        for i in menu_structure._mount_control_menu["items"]
-        if i["name"] == "Mount sync"
+        i for i in menu_structure.mount_menu["items"] if i["name"] == "Mount sync"
     )
     for model, mark in (
         ("off", Mark(Kind.CHECKBOX, checked=True)),
         ("pifinder", menu_marks.NOT_USED),
         ("mount", menu_marks.NOT_USED),
     ):
-        stored = {"mount_control_sync": True, "mount_control_pointing_model": model}
+        stored = {
+            "mount_control": True,
+            "mount_control_sync": True,
+            "mount_control_pointing_model": model,
+        }
         menu = SimpleNamespace(
             config_object=SimpleNamespace(
                 get_option=lambda key, default=None: stored.get(key, default)
