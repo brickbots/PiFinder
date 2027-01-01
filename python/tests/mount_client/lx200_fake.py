@@ -31,6 +31,7 @@ class FakeLx200:
         self.stop_error_deg = stop_error_deg
         self.ra_deg, self.dec_deg = 75.0, 20.0
         self.gotos = 0
+        self.stops = 0
         self._object = (0.0, 0.0)
         self._goal: tuple[float, float] | None = None
         self._read_at = time.monotonic()
@@ -101,6 +102,7 @@ class FakeLx200:
             self._goal = None
             return "ok#"
         if command.startswith("Q"):
+            self.stops += 1
             self._goal = None
         return ""
 

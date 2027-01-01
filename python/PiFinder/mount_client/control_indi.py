@@ -1457,7 +1457,11 @@ class MountControlIndi(MountControlBase):
         if not self._auto_reconnect:
             self.apply_tracking()
 
-        if solve_ra_deg is not None and solve_dec_deg is not None:
+        if (
+            solve_ra_deg is not None
+            and solve_dec_deg is not None
+            and self.sync_enabled()
+        ):
             if not self.sync_mount(solve_ra_deg, solve_dec_deg):
                 logger.warning("Failed to sync mount to the solve during init")
         return True
@@ -1470,7 +1474,17 @@ class MountControlIndi(MountControlBase):
         # without syncs.
         # The mount takes a sync during an open alignment as a point, and does
         # not correct its position.
-        return self._syncs_wanted() and not self._alignment_open
+        return (
+            self._syncs_wanted()
+            and self._driver_can_sync()
+            and not self._alignment_open
+        )
+
+    def _driver_can_sync(self) -> bool:
+        """False for a driver without a sync, for example ServoCat. Only a
+        connected driver shows this: before the connection it is True."""
+        prop = self.client.get_property(self.device or "", "ON_COORD_SET")
+        return prop is None or "SYNC" in prop.elements
 
     def _syncs_wanted(self) -> bool:
         return self.settings.sync and self.settings.sync_used

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<driversList>
+  <devGroup group="Telescopes">
+    <device label="ServoCat" manufacturer="StellarCAT">
+      <driver name="ServoCat">indi_servocat_telescope</driver>
+      <version>0.1</version>
+    </device>
+  </devGroup>
+</driversList>

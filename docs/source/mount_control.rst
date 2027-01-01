@@ -65,6 +65,45 @@ WiFi, mount in station mode
    its address.
 
 
+ServoCat
+~~~~~~~~
+
+.. note::
+
+   We tested the two ways below only with a simulated mount.  Stay near the telescope,
+   and send the logs if it does not work (see :doc:`troubleshooting`).
+
+The ServoCat moves the motors.  It does not know where the telescope points.  A digital
+setting circle on its **DSC** port, for example a Nexus DSC, tells it the position and the
+tracking rates.  So the Nexus stays connected, and it must be aligned before a goto.  The
+alignment does not have to be exact: the PiFinder plate solves after each goto and removes
+the error.
+
+Before the first goto
+   - On the Nexus, select **Find**, then **From Planetarium**.
+   - On the hand controller of the ServoCat, turn **Local Sync** off.  It adds its own
+     offset to each goto.  This also turns off **AutoLOCK**.
+
+Through the Nexus (try this first)
+   The PiFinder sends the goto to the Nexus over WiFi, as SkySafari does.  The Nexus sends
+   it to the ServoCat through its USB port.  So two cables are necessary: the serial cable
+   to the **DSC** port, and the USB cable from the Nexus to the **PC** port.  Select the
+   mount **Nexus DSC**.  The PiFinder can align the Nexus for you: see `Nexus DSC`_.  This
+   way has no arrow control: use the hand controller for small moves.  Connect SkySafari to
+   the PiFinder, not to the Nexus.  A Nexus DSC Pro possibly accepts only one WiFi device.
+
+Directly to the ServoCat
+   Connect the **PC** port of the ServoCat to the PiFinder with USB, at 9600 baud, and
+   select the mount **ServoCat** (StellarCAT).  A ServoCat without a USB port needs a
+   USB-serial cable.  The ServoCat needs firmware 6.1 or later.  The PC port is then not
+   free for the Nexus, so the Nexus cannot send the gotos of SkySafari.  Send them through
+   the PiFinder.  The ServoCat has no sync: the PiFinder keeps an offset, as with **Mount
+   sync** Off.
+
+In both ways the PiFinder cannot set the track rates, so it cannot follow a satellite.
+When an object drifts away, turn on **Keep centred**.
+
+
 Set up the mount
 ----------------
 
@@ -844,14 +883,14 @@ PiFinder does not center the object.
 Nexus DSC
 ---------
 
-The PiFinder can move a telescope with a Nexus DSC and a ServoCat.  The PiFinder sends
-the goto to the Nexus over WiFi, and the Nexus controls the ServoCat.  We tested this
-only with a simulated Nexus.  Stay near the telescope, and keep a hand on the power
-switch of the ServoCat.
+The PiFinder sends the goto to the Nexus DSC over WiFi, and the Nexus controls the
+`ServoCat`_.  We tested this only with a simulated Nexus.  Stay near the telescope, and
+keep a hand on the power switch of the ServoCat.
 
 Before you start
    #. Connect the USB port of the Nexus to the PC port of the ServoCat.  On the Nexus,
-      set **Settings > Communications > USB** to ServoCAT, 9600 baud.
+      set **Settings > Communications > USB** to ServoCAT, 9600 baud, and the WiFi
+      protocol to **LX200** with the epoch **JNow**.
    #. On the Nexus, select an alignment method with two stars and without the altitude
       reference.
    #. On the Nexus, select **Find > From Planetarium**.
