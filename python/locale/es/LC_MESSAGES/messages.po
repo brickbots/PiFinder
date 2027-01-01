@@ -353,12 +353,6 @@ msgid "Field stop"
 msgstr "Diafragma de campo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/server.py:215
-#, python-format
-msgid "%s is not a valid mount type"
-msgstr "%s no es un tipo de montura válido"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/server.py:219
 msgid "Instrument name"
 msgstr "Nombre del instrumento"
@@ -1905,16 +1899,6 @@ msgstr "Ningún telescopio seleccionado"
 msgid "No eyepiece selected"
 msgstr "Ningún ocular seleccionado"
 
-#: PiFinder/ui/equipment.py:75
-#, python-brace-format
-msgid "Mag: {mag:.0f}x"
-msgstr "Mag: {mag:.0f}x"
-
-#: PiFinder/ui/equipment.py:88
-#, python-brace-format
-msgid "TFOV: {tfov_degrees:.0f}°{tfov_minutes:02.0f}'"
-msgstr "CVC: {tfov_degrees:.0f}°{tfov_minutes:02.0f}'"
-
 #: PiFinder/ui/equipment.py:105
 msgid "Telescope..."
 msgstr "Telescopio..."
@@ -1922,6 +1906,11 @@ msgstr "Telescopio..."
 #: PiFinder/ui/equipment.py:116 PiFinder/ui/log.py:230
 msgid "Eyepiece..."
 msgstr "Ocular..."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/equipment.py
+msgid "Mount..."
+msgstr "Montura..."
 
 #: PiFinder/ui/gpsstatus.py:32
 msgid "Limited"
@@ -2291,6 +2280,17 @@ msgstr "Sin drivers INDI"
 #: views/mount.html:6
 msgid "Mount Control"
 msgstr "Control montura"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/callbacks.py
+msgid ""
+"Turn on\n"
+"Mount Control\n"
+"first"
+msgstr ""
+"Primero active\n"
+"el control de\n"
+"montura"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:72 PiFinder/ui/mount_status.py:27
@@ -2698,31 +2698,31 @@ msgstr "Modo PA"
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: three lines, at most 15 characters each (128 px).
 #. A correction of the goto ended farther from the target, at this
-#. distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
+#. distance. {angle} is for example 2.9°. "Mount Type" is a menu item.
 #: PiFinder/mount_client/control.py
 #, python-brace-format
 msgid ""
 "Correction made\n"
 "it {angle} worse\n"
-"Mount setup OK?"
+"Mount Type OK?"
 msgstr ""
 "Corrección peor\n"
 "{angle}\n"
-"¿Montaje OK?"
+"¿Tipo correcto?"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: three lines, at most 15 characters each (128 px).
-#. {angle} is for example 24°. "Mount setup" is a menu item.
+#. {angle} is for example 24°. "Mount Type" is a menu item.
 #: PiFinder/mount_client/control.py
 #, python-brace-format
 msgid ""
 "Goto ended {angle}\n"
 "off target\n"
-"Mount setup OK?"
+"Mount Type OK?"
 msgstr ""
 "Goto terminó a\n"
 "{angle}\n"
-"¿Montaje OK?"
+"¿Tipo correcto?"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py
@@ -2740,27 +2740,27 @@ msgstr "El goto terminó a {angle} del objetivo."
 #: PiFinder/mount_client/control.py
 #, python-brace-format
 msgid ""
-"PiFinder stopped its corrections. Mount setup is {setup}. Is that "
+"PiFinder stopped its corrections. Mount Type is {setup}. Is that "
 "correct? If yes, check the clutches and start the goto again."
 msgstr ""
-"PiFinder detuvo sus correcciones. El montaje es {setup}. ¿Es correcto? Si"
-" lo es, revise los embragues y repita el goto."
+"PiFinder detuvo sus correcciones. El tipo de montura es {setup}. ¿Es "
+"correcto? Si es así, revise los frenos e inicie el goto de nuevo."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control.py
-msgid "Mount setup OK?"
-msgstr "¿Montaje OK?"
+msgid "Mount Type OK?"
+msgstr "¿Tipo correcto?"
 
 # AI-TRANSLATED (claude): needs human review
 #. TRANSLATORS: two lines, at most 18 characters each (128 px).
-#. "Mount setup" is the menu item with this setting.
+#. "Mount Type" is the menu item with this setting.
 #: PiFinder/mount_client/control_indi.py
 msgid ""
 "Select\n"
-"Mount setup"
+"Mount Type"
 msgstr ""
-"Elija\n"
-"Montaje"
+"Elegir\n"
+"Tipo Montura"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/control_indi.py
@@ -2773,27 +2773,17 @@ msgstr ""
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/settings.py
-msgid "Select the setup of the mount: Alt/Az or Equatorial"
-msgstr "Elija el montaje de la montura: Alt/Az o Ecuatorial"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py views/mount.html
-msgid "Mount setup"
-msgstr "Montaje"
+msgid "Select the Mount Type: Alt/Az or Equatorial"
+msgstr "Elija el tipo de montura: Alt/Az o Ecuatorial"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/mount.html
 msgid ""
-"The mount does not connect. Select the mount setup below: Alt/Az or "
+"The mount does not connect. Select the Mount Type below: Alt/Az or "
 "Equatorial."
-msgstr "La montura no se conecta. Elija abajo el montaje: Alt/Az o Ecuatorial."
-
-# AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or
-#. RA/Dec).
-#: PiFinder/ui/menu_structure.py
-msgid "Push-To Axes"
-msgstr "Ejes Push-To"
+msgstr ""
+"La montura no se conecta. Elija abajo el tipo de montura: Alt/Az o "
+"Ecuatorial."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/edit_instrument.html:66 views/equipment.html:73
@@ -2801,9 +2791,19 @@ msgid "Mount Type"
 msgstr "Tipo Montura"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/equipment.py
+msgid "Mount Type?"
+msgstr "¿Tipo de montura?"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:949 views/edit_instrument.html:62
 msgid "Alt/Az"
 msgstr "Alt/Az"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/equipment.py
+msgid "{mount_type}, control on"
+msgstr "{mount_type}, activo"
 
 #: PiFinder/ui/menu_structure.py:965
 msgid "PiFinder Type"
@@ -4975,11 +4975,13 @@ msgstr "Atrás"
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:149
 msgid ""
-"Select your telescope and eyepiece to calculate magnification and field "
-"of view. This affects object visibility and targeting accuracy."
+"Telescope and Eyepiece give the magnification and the field of view. "
+"Mount tells how the telescope stands, and if the PiFinder drives the "
+"mount."
 msgstr ""
-"Elija su telescopio y ocular para calcular el aumento y el campo de "
-"visión. Esto afecta a la visibilidad de los objetos y a la precisión."
+"Telescopio y Ocular dan los aumentos y el campo de visión. Montura "
+"indica cómo está montado el telescopio y si el PiFinder mueve la "
+"montura."
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:160
@@ -7844,11 +7846,6 @@ msgstr "Modelo PiFinder"
 #: PiFinder/mount_client/report.py:206
 msgid "OnStep model"
 msgstr "Modelo OnStep"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:81
-msgid "Mount on/off"
-msgstr "Montura sí/no"
 
 # AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/menu_structure.py:92

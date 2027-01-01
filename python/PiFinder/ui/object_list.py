@@ -176,7 +176,6 @@ class UIObjectList(UITextMenu):
 
         super().__init__(*args, **kwargs)
         self.screen_direction = self.config_object.get_option("screen_direction")
-        self.mount_type = self.config_object.get_option("mount_type")
 
         self._menu_items: ObjectSequence = ObjectSequence()
         self._menu_items_sorted: ObjectSequence = ObjectSequence()
@@ -268,6 +267,11 @@ class UIObjectList(UITextMenu):
         # Force update because this is the first time and we
         # need to get the object list always
         self.refresh_object_list(force_update=True)
+
+    @property
+    def mount_type(self) -> str:
+        """The Mount Type setting, which can change while this list is open."""
+        return self.config_object.get_option("mount_type")
 
     def _init_display_mode(self) -> None:
         """

@@ -630,11 +630,11 @@ consulting the object image can make all the difference.
 
 .. note::
    By default the Push-To arrows guide you in altitude and azimuth, the way an Alt/Az or
-   Dobsonian mount moves.  On an equatorial mount, set Push-To Axes to Equatorial in the
-   :ref:`user_guide:settings menu`.  The guidance then switches to right ascension and
+   Dobsonian mount moves.  On an equatorial mount, set Mount Type to Equatorial: open
+   Tools, then :doc:`Equipment <equipment>`, then Mount.  The guidance then switches to right ascension and
    declination to match your mount's axes.
 
-   Leave Push-To Axes on Alt/Az if you use an alt-az telescope on an equatorial tracking
+   Leave Mount Type on Alt/Az if you use an alt-az telescope on an equatorial tracking
    platform.  You still move the telescope in altitude and azimuth, and the PiFinder
    corrects for the platform's rotation on its own.
 

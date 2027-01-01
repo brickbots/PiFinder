@@ -40,7 +40,7 @@ from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.follow_command import follow_command
 from PiFinder.mount_client.settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
-    ask_mount_setup,
+    ask_mount_type,
     ARROW_KEYS,
     CONNECT_ITEM,
     GOTO_KEY,
@@ -221,7 +221,6 @@ class UIObjectDetails(ListWrap):
 
         self.contrast = None
         self.screen_direction = self.config_object.get_option("screen_direction")
-        self.mount_type = self.config_object.get_option("mount_type")
         self._chart_gen = None  # Cached chart generator instance
         self.object = self.item_definition["object"]
         self.object_list = self.item_definition["object_list"]
@@ -449,6 +448,11 @@ class UIObjectDetails(ListWrap):
                     desc
                 )
         return out
+
+    @property
+    def mount_type(self) -> str:
+        """The Mount Type setting, which can change while this page is open."""
+        return self.config_object.get_option("mount_type")
 
     def update_object_info(self):
         """
@@ -1727,7 +1731,7 @@ class UIObjectDetails(ListWrap):
         Settings opens the mount settings."""
         self._mount_page_state.cancel()
         if self._mount_page_state.connect_item == CONNECT_ITEM:
-            if not ask_mount_setup(self):
+            if not ask_mount_type(self):
                 self._mount_command({"type": "init"})
         else:
             self.jump_to_label("mount_settings")
@@ -2002,7 +2006,7 @@ class UIObjectDetails(ListWrap):
             if is_connected(self.snapshot.mount_status()):
                 self._mount_page_state.press(number)
                 self._step_list(1)
-            elif not ask_mount_setup(self):
+            elif not ask_mount_type(self):
                 self._mount_command({"type": "init"})
                 self._key_feedback(number, _("Init mount"))
         elif number == GOTO_KEY:

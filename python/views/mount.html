@@ -36,7 +36,7 @@
 {% if values.enabled and values.model and not values.setup %}
 <div class="row">
   <div class="col s12">
-    <p class="red-text" id="mount_setup_missing">{{ _('The mount does not connect. Select the mount setup below: Alt/Az or Equatorial.') }}</p>
+    <p class="red-text" id="mount_type_missing">{{ _('The mount does not connect. Select the Mount Type below: Alt/Az or Equatorial.') }}</p>
   </div>
 </div>
 {% endif %}
@@ -87,7 +87,7 @@
       </div>
       <div class="row">
         <div class="col s12">
-          <span class="grey-text">{{ _('Mount setup') }}</span>
+          <span class="grey-text">{{ _('Mount Type') }}</span>
           <label style="margin-left: 1rem;">
             <input type="radio" name="setup" value="altaz" id="setup_altaz" {% if values.setup == 'altaz' %}checked{% endif %}/>
             <span>{{ _('Alt/Az') }}</span>

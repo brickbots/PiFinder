@@ -31,7 +31,7 @@ from PiFinder.db.observations_db import (
 from PiFinder import web_observations
 from PiFinder.equipment import (
     EYEPIECE_LIMITS,
-    MOUNT_TYPES,
+    DEFAULT_MOUNT_TYPE,
     NAME_MAX_LENGTH,
     TELESCOPE_LIMITS,
     Eyepiece,
@@ -172,7 +172,6 @@ def submitted_telescope(form):
         "aperture_mm": form.get("aperture", ""),
         "focal_length_mm": form.get("focal_length_mm", ""),
         "obstruction_perc": form.get("obstruction_perc", ""),
-        "mount_type": form.get("mount_type", ""),
         "flip_image": bool(form.get("flip")),
         "flop_image": bool(form.get("flop")),
         "reverse_arrow_a": bool(form.get("reverse_arrow_a")),
@@ -211,8 +210,10 @@ def replace_telescope(equipment, index: int, telescope: Telescope) -> None:
 
     The edit form has no alignment field, so the record it builds has no
     alignment point; carry the existing one over, or saving an edit would
-    silently un-align the telescope.  Raises IndexError for a bad index.
+    silently un-align the telescope.  The unused ``mount_type`` has no field
+    either and keeps its value.  Raises IndexError for a bad index.
     """
+    telescope.mount_type = equipment.telescopes[index].mount_type
     telescope.target_pixel = equipment.telescopes[index].target_pixel
     equipment.telescopes[index] = telescope
 
@@ -223,10 +224,6 @@ def telescope_from_form(form) -> Telescope:
     Raises ValueError — with a message meant for the user — if any field
     is missing, unparseable or out of range.
     """
-    mount_type = (form.get("mount_type") or MOUNT_TYPES[0]).strip().lower()
-    if mount_type not in MOUNT_TYPES:
-        raise ValueError(_("%s is not a valid mount type") % mount_type)
-
     return Telescope(
         make=parse_name(form.get("make"), _("Make"), required=False),
         name=parse_name(form.get("name"), _("Instrument name")),
@@ -244,7 +241,7 @@ def telescope_from_form(form) -> Telescope:
             TELESCOPE_LIMITS["obstruction_perc"],
             default=0.0,
         ),
-        mount_type=mount_type,
+        mount_type=DEFAULT_MOUNT_TYPE,
         flip_image=bool(form.get("flip")),
         flop_image=bool(form.get("flop")),
         reverse_arrow_a=bool(form.get("reverse_arrow_a")),
@@ -1240,7 +1237,7 @@ class Server:
             else:
                 # A new instrument starts blank rather than pre-filled with
                 # zeros, which are not values any instrument may keep.
-                telescope = submitted_telescope({"mount_type": MOUNT_TYPES[0]})
+                telescope = submitted_telescope({})
 
             return app.jinja_env.get_template("edit_instrument.html").render(
                 title=_("Edit Instrument"),

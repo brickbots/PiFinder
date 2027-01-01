@@ -151,11 +151,13 @@ def test_the_page_asks_for_a_missing_setup(mount_client):
     cfg.set_option("mount_control", True)
     cfg.set_option("mount_control_model", "LX200 OnStep")
     html = client.get("/mount").get_data(as_text=True)
-    assert 'id="mount_setup_missing"' in html
+    assert 'id="mount_type_missing"' in html
     # No answer is selected.
     assert re.search(r'id="setup_altaz" *(checked)?/>', html).group(1) is None
     assert re.search(r'id="setup_equatorial" *(checked)?/>', html).group(1) is None
-    config.Config().set_option("mount_control_setup", "altaz")
+    # Alt/Az is the default of the Push-To numbers, which is not an answer.
+    assert cfg.get_option("mount_type") == "Alt/Az"
+    config.Config().set_option("mount_type_answered", True)
     html = client.get("/mount").get_data(as_text=True)
-    assert 'id="mount_setup_missing"' not in html
+    assert 'id="mount_type_missing"' not in html
     assert re.search(r'id="setup_altaz" *(checked)?/>', html).group(1) == "checked"

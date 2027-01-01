@@ -8,6 +8,8 @@
 - A line that acts at once (``acts_at_once`` in the menu) has a flash.
 - A setting without effect now (``not_used_callback`` gives the reason) has a
   dash, and its line is darker.
+- A setting that waits for the answer of the user (``unanswered_callback``) has
+  the select icon, and its menu has no check mark.
 - A line that opens a menu or a page has no mark. A ``group`` is a menu with
   a part of the values of one setting, so it has no mark too.
 """
@@ -206,6 +208,12 @@ def not_used_reason(item: Optional[dict], menu) -> str:
     return callback(menu) if callback else ""
 
 
+def is_unanswered(item: dict, menu) -> bool:
+    """True when the user must still select the value of a setting."""
+    callback = item.get("unanswered_callback")
+    return bool(callback and callback(menu))
+
+
 def has_live_value(item: dict) -> bool:
     """True when only the value_callback of the setting knows its value. It
     can be slow, so a menu calls it once when it opens."""
@@ -217,6 +225,8 @@ def mark_of(item: dict, menu, live_value: Any = None) -> Optional[Mark]:
     is the result of the value_callback of the setting."""
     if not_used_reason(item, menu):
         return NOT_USED
+    if is_unanswered(item, menu):
+        return SELECT
     if checked := item.get("checked_callback"):
         return Mark(Kind.CHECKBOX, checked=bool(checked(menu)))
     if item.get("acts_at_once"):
