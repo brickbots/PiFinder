@@ -37,6 +37,23 @@ let
     &uart3 { status = "okay"; };
   '';
 
+  # Bluetooth chip on UART0, GPIO30-33 (the same on the Pi 4B and the CM4).
+  # The kernel DTB gives the port only TXD and RXD (GPIO32/33) and expects the
+  # Pi firmware to add CTS and RTS (GPIO30/31) to bt_pins. U-Boot loads this
+  # DTB from the card and does not copy that change, so the pins are set here.
+  # Without them the port waits for CTS: each command to the chip times out
+  # and hci0 does not start. See docs/adr/0070-bluetooth-devices.md.
+  bluetoothUartDtbo = compileOverlay "bluetooth-uart" ''
+    /dts-v1/;
+    /plugin/;
+    / { compatible = "brcm,bcm2711"; };
+    &bt_pins {
+      brcm,pins = <30 31>;
+      brcm,function = <7 7>;  /* ALT3 = CTS0, RTS0 */
+      brcm,pull = <2 0>;      /* CTS0 up, RTS0 none */
+    };
+  '';
+
   # Peripheral I2C (BNO055 IMU, rev-4 BQ25895 charger) as a bit-banged
   # i2c-gpio bus on the standard SDA/SCL pins (GPIO2/GPIO3). The BCM2711
   # hardware I2C block corrupts transfers when a slave stretches the clock
@@ -233,6 +250,47 @@ in {
     hardware.enableRedistributableFirmware = lib.mkForce false;
     hardware.firmware = [ pkgs.raspberrypiWirelessFirmware ];
 
+    # Bluetooth keyboards and remotes. The app pairs them over D-Bus
+    # (PiFinder/bluetooth.py) and reads their keys through libinput.
+    # With the BlueZ defaults nobody can find the PiFinder, and a pairing is only
+    # possible while the Bluetooth screen is open.
+    hardware.bluetooth.enable = true;
+
+    # The chip has power only while its driver is loaded. Bluetooth is off by
+    # default, so the driver does not load at boot. The app starts this unit
+    # when the setting is On (PiFinder.sys_utils.set_bluetooth_power). BlueZ
+    # and BlueALSA start when the adapter appears.
+    boot.blacklistedKernelModules = [ "hci_uart" ];
+    systemd.services.pifinder-bluetooth = {
+      description = "PiFinder Bluetooth chip";
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        ExecStart = "${pkgs.kmod}/bin/modprobe hci_uart";
+        ExecStop = "${pkgs.kmod}/bin/modprobe -r hci_uart";
+      };
+    };
+
+    # Sound of Bluetooth headsets and speakers. BlueALSA makes each one an ALSA
+    # device ("bluealsa") without a sound server or a user session. The app does
+    # not use sound devices yet; without this service a headset cannot connect.
+    # The unit and the D-Bus policy of the package need the bluealsa user.
+    services.dbus.packages = [ pkgs.bluez-alsa ];
+    systemd.packages = [ pkgs.bluez-alsa ];
+    systemd.services.bluealsa = {
+      wantedBy = [ "bluetooth.target" ];
+      # a2dp-source: music and speech to a headset or speaker.
+      # hfp-ag, hsp-ag: a call, which is the only mode with a microphone.
+      serviceConfig.ExecStart = [
+        ""
+        "${pkgs.bluez-alsa}/bin/bluealsa -S -p a2dp-source -p hfp-ag -p hsp-ag"
+      ];
+    };
+    users.users.bluealsa = { isSystemUser = true; group = "bluealsa"; };
+    users.groups.bluealsa = { };
+    environment.etc."alsa/conf.d/20-bluealsa.conf".source =
+      "${pkgs.bluez-alsa}/etc/alsa/conf.d/20-bluealsa.conf";
+
     # I2C enabled (loads i2c-dev module, creates i2c group)
     hardware.i2c.enable = true;
     # The bit-banged bus driver (DT modalias autoload also works when built
@@ -272,7 +330,7 @@ in {
         esac
         fdtoverlay -i "$dtb" \
           -o "$out/broadcom/$(basename $dtb)" \
-          ${i2cGpioDtbo} ${spi0Dtbo} ${uart3Dtbo} ${pwmDtbo} $poweroffDtbo $usbDtbo ${cameraDtbo} \
+          ${i2cGpioDtbo} ${spi0Dtbo} ${uart3Dtbo} ${bluetoothUartDtbo} ${pwmDtbo} $poweroffDtbo $usbDtbo ${cameraDtbo} \
           ${lib.optionalString (cfg.cameraType == "imx462") cameraClockDtbo}
       done
     '');
@@ -304,7 +362,7 @@ in {
       # persists; hashedPassword would re-enforce "solveit" on every activation
       # and silently revert the user's password on the next upgrade.
       initialPassword = "solveit";
-      extraGroups = [ "wheel" "spi" "i2c" "gpio" "dialout" "video" "networkmanager" "systemd-journal" "input" ];
+      extraGroups = [ "wheel" "spi" "i2c" "gpio" "dialout" "video" "networkmanager" "systemd-journal" "input" "audio" ];
     };
     users.groups = {
       spi = {};

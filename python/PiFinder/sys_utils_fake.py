@@ -197,3 +197,8 @@ def set_power_led(on: bool) -> None:
     Turn the Raspberry Pi's red PWR LED on or off (no-op off-hardware).
     """
     logger.info("SYS: Power LED %s", "on" if on else "off")
+
+
+def set_bluetooth_power(on: bool) -> None:
+    """Leave the Bluetooth adapter of a development machine as it is."""
+    logger.info("SYS: Bluetooth power %s", "on" if on else "off")

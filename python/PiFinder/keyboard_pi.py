@@ -6,9 +6,10 @@ and adds keys to the provided queue
 
 """
 
-from time import sleep, time
+from time import monotonic, sleep, time
 import libinput
 from PiFinder import keypad, stop_request
+from PiFinder.external_keyboard import ExternalKeyboard
 from PiFinder.keyboard_interface import KeyboardInterface
 import RPi.GPIO as GPIO
 import logging
@@ -51,36 +52,24 @@ class KeyboardPi(KeyboardInterface):
         # physical keyboard support init
         self.li_kb = libinput.LibInput(context_type=libinput.ContextType.UDEV)
         self.li_kb.assign_seat("seat0")
+        self.external = ExternalKeyboard()
 
-    def get_keyboard_key(self) -> int:
-        """
-        Checks libinput keyboard, if keyrelesed
-        map to our keycode and return
-
-        Returns 0 for no key registered
-        """
-        key_mapping: dict[int, int] = {
-            103: self.UP,
-            108: self.DOWN,
-            105: self.LEFT,
-            106: self.RIGHT,
-            28: self.SQUARE,
-            78: self.MINUS,
-            74: self.PLUS,
-        }
-
-        while True:
-            while True:
-                self.li_kb._libinput.libinput_dispatch(self.li_kb._li)
-                hevent = self.li_kb._libinput.libinput_get_event(self.li_kb._li)
-                if not hevent:
-                    return 0
-                type_ = self.li_kb._libinput.libinput_event_get_type(hevent)
-
-                if type_.is_keyboard():
-                    kbev = libinput.KeyboardEvent(hevent, self.li_kb._libinput)
-                    if kbev.key_state == libinput.constant.KeyState.RELEASED:
-                        return key_mapping.get(kbev.key, 0)
+    def send_external_keys(self) -> None:
+        """Send the keys of an external keyboard (USB or Bluetooth)."""
+        lib = self.li_kb._libinput
+        now = monotonic()
+        lib.libinput_dispatch(self.li_kb._li)
+        while hevent := lib.libinput_get_event(self.li_kb._li):
+            if not lib.libinput_event_get_type(hevent).is_keyboard():
+                # libinput keeps an event until its wrapper is deleted.
+                libinput.event.Event(hevent, lib)
+                continue
+            event = libinput.KeyboardEvent(hevent, lib)
+            pressed = event.key_state == libinput.constant.KeyState.PRESSED
+            for key in self.external.event(event.key, pressed, now):
+                self.q.put(key)
+        for key in self.external.tick(now):
+            self.q.put(key)
 
     def run_keyboard(self, log_queue):
         """
@@ -101,9 +90,7 @@ class KeyboardPi(KeyboardInterface):
         hold_sent = False
         scan_freq = 60
         while True:
-            # Check physical keyboard
-            if keyboard_key := self.get_keyboard_key():
-                self.q.put(keyboard_key)
+            self.send_external_keys()
 
             sleep(1 / scan_freq)
             if len(pressed) > 0:

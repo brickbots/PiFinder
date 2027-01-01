@@ -7,6 +7,7 @@ from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
+from PiFinder.ui.bluetooth import UIBluetooth
 from PiFinder.ui.data_packs import UIDataPacks
 from PiFinder.ui.gpsstatus import UIGPSStatus
 from PiFinder.ui.chart import UIChart
@@ -762,6 +763,26 @@ pifinder_menu = {
                             "value": "AP",
                             "callback": callbacks.go_wifi_ap,
                         },
+                    ],
+                },
+                {
+                    "name": _("Bluetooth"),
+                    "class": UITextMenu,
+                    "select": "single",
+                    "label": "bluetooth",
+                    "items": [
+                        {
+                            "name": _("Power"),
+                            "class": UITextMenu,
+                            "select": "single",
+                            "config_option": "bluetooth",
+                            "post_callback": callbacks.apply_bluetooth_power,
+                            "items": [
+                                {"name": _("Off"), "value": "Off"},
+                                {"name": _("On"), "value": "On"},
+                            ],
+                        },
+                        {"name": _("Devices"), "class": UIBluetooth},
                     ],
                 },
                 {

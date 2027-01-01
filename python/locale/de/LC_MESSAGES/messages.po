@@ -5019,6 +5019,70 @@ msgstr "Spitzname"
 msgid "No nickname"
 msgstr "Kein Spitzname"
 
+#: PiFinder/ui/bluetooth.py
+msgid "Connect"
+msgstr "Verbinden"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Disconnect"
+msgstr "Trennen"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Forget"
+msgstr "Entfernen"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Please wait"
+msgstr "Bitte warten"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Failed, try again"
+msgstr "Fehler, nochmal"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Connected"
+msgstr "Verbunden"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Not connected"
+msgstr "Nicht verbunden"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Not paired"
+msgstr "Nicht gekoppelt"
+
+#: PiFinder/ui/bluetooth.py
+msgid "BLUETOOTH"
+msgstr "BLUETOOTH"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is not available"
+msgstr "Bluetooth ist nicht verfügbar"
+
+#: PiFinder/ui/menu_structure.py
+msgid "Devices"
+msgstr "Geräte"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Bluetooth is off"
+msgstr "Bluetooth ist aus"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Searching..."
+msgstr "Suche..."
+
+#: PiFinder/ui/bluetooth.py
+msgid "Set the device to pairing mode"
+msgstr "Gerät in den Kopplungsmodus setzen"
+
+#: PiFinder/ui/bluetooth.py
+msgid "Type this code on the keyboard, then Enter:"
+msgstr "Diesen Code auf der Tastatur eingeben, dann Enter:"
+
 #~ msgid "AE Algo"
 #~ msgstr "Autom. BLZ"
 
@@ -5213,4 +5277,3 @@ msgstr "Kein Spitzname"
 #~ msgstr ""
 #~ "Kataloge\n"
 #~ "geladen"
-
