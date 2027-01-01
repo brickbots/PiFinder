@@ -39,12 +39,14 @@ def make_module(cls, display, level=0):
     return module
 
 
-def make_login(display_cls, address="10.10.10.1"):
+def make_login(display_cls, address="10.10.10.1", name="pifinder.local"):
     screen = make_module(UIWebLogin, display_cls())
-    screen.net = SimpleNamespace(local_ip=lambda: address)
+    screen.net = SimpleNamespace(local_ip=lambda: address, get_local_name=lambda: name)
     screen.shared_state = MagicMock()
     screen._read_time = 0.0
     screen._address = ""
+    screen._local_name = ""
+    screen._scrollers = {}
     screen._code = None
     screen._password_ready = False
     screen._password = None
@@ -54,9 +56,10 @@ def make_login(display_cls, address="10.10.10.1"):
 
 
 @pytest.mark.parametrize("password", ["abcd-efgh-jkmn", None])
+@pytest.mark.parametrize("name", ["pifinder.local", "x" * 63 + ".local"])
 @pytest.mark.parametrize("display_cls", DISPLAYS)
-def test_the_values_fit_on_the_screen(display_cls, password):
-    screen = make_login(display_cls, "192.168.100.200")
+def test_the_values_fit_on_the_screen(display_cls, name, password):
+    screen = make_login(display_cls, "192.168.100.200", name)
     screen.display_mode = "text"
     screen._password = password
     screen._password_ready = True
@@ -64,6 +67,18 @@ def test_the_values_fit_on_the_screen(display_cls, password):
     display = screen.display_class
     _left, _top, right, bottom = screen.screen.getbbox()
     assert right < display.resX and bottom < display.resY
+
+
+@pytest.mark.parametrize("display_cls", DISPLAYS)
+def test_the_text_has_the_name_and_the_ip_address(display_cls, monkeypatch):
+    screen = make_login(display_cls, "192.168.100.200")
+    screen.display_mode = "text"
+    drawn = []
+    monkeypatch.setattr(
+        screen.draw, "text", lambda _xy, text, **_kwargs: drawn.append(text)
+    )
+    screen.update()
+    assert "pifinder.local" in drawn and "192.168.100.200" in drawn
 
 
 @pytest.mark.parametrize("display_cls", DISPLAYS)

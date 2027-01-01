@@ -8372,6 +8372,11 @@ msgid "Set by you"
 msgstr "La suya"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/web_login.py
+msgid "IP Address"
+msgstr "Dirección IP"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/help/content.py:370 PiFinder/ui/wifi_connect.py:102
 msgid "Web Login"
 msgstr "Acceso web"
