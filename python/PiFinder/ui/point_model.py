@@ -12,14 +12,13 @@ from PiFinder.mount_client.settings import MountSettings
 from PiFinder.types.mount import (
     BUILD_DONE,
     BUILD_FAILED,
-    BUILD_RUNNING,
     MODEL_LEARNING,
     ModelBuild,
     MountStatus,
     format_distance,
     is_connected,
 )
-from PiFinder.ui.base import UIModule
+from PiFinder.ui.mount_task import UIMountTask
 
 if TYPE_CHECKING:
 
@@ -27,8 +26,6 @@ if TYPE_CHECKING:
         return a
 
 
-# Without an answer of the mount process after this time, the page asks again.
-ANSWER_SECS = 5.0
 # Nearer to the place than this, the mount waits for the plate solve.
 AT_PLACE_DEG = 1.0
 
@@ -38,86 +35,32 @@ def minutes_left(seconds: float) -> int:
     return max(1, math.ceil(seconds / 60.0))
 
 
-class UIPointModel(UIModule):
+class UIPointModel(UIMountTask[ModelBuild]):
     """Build the point model. SQUARE starts it, 0 stops the mount."""
 
     __title__ = N_("BUILD MODEL")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        # The time and the fault count of the last start command.
-        self._sent: Optional[float] = None
-        self._sent_faults = 0
-        # Why the last start command did not start a build.
-        self._refusal = ""
-        # True after this page showed a running build.
-        self._was_running = False
+    COMMAND = "build_model"
 
     def _status(self) -> Optional[MountStatus]:
         status = self.snapshot.mount_status()
         return status if is_connected(status) else None
 
-    def _build(self) -> Optional[ModelBuild]:
-        """The build to show: a running one, or the end of one that this
-        page showed. None: the page asks."""
-        status = self._status()
-        build = None if status is None else status.build
-        if build is not None and build.state == BUILD_RUNNING:
-            self._sent = None
-            self._was_running = True
-            return build
-        return build if self._was_running else None
-
-    def _waiting(self) -> bool:
-        """True from the start command until the mount process answers."""
-        status = self._status()
-        if self._sent is None or status is None:
-            return False
-        if status.error_count != self._sent_faults:
-            # It refused. The message with the reason goes away after a few
-            # seconds, so the page keeps the reason.
-            self._sent = None
-            self._refusal = status.error
-            return False
-        return time.monotonic() - self._sent < ANSWER_SECS
-
-    def _lines(self, title: str, lines: list[str]) -> int:
-        """Draw a bold title and lines below it. Return the y below them."""
-        y = self.display_class.titlebar_height + 4
-        self.draw.text(
-            (10, y), title, font=self.fonts.bold.font, fill=self.colors.get(255)
-        )
-        y += self.fonts.bold.height + 4
-        for line in lines:
-            self.draw.text(
-                (10, y), line, font=self.fonts.base.font, fill=self.colors.get(192)
-            )
-            y += self.fonts.base.height + 2
-        return y
-
-    def _hint(self, text: str) -> None:
-        y = self.display_class.resY - self.fonts.base.height - 2
-        self.draw.text(
-            (10, y), text, font=self.fonts.base.font, fill=self.colors.get(255)
-        )
+    def _task_of(self, status: MountStatus) -> Optional[ModelBuild]:
+        return status.build
 
     def _draw_ask(self) -> None:
         places = pointing_model.PLAN_POINTS
         minutes = minutes_left(places * pointing_model.PLACE_SECS)
-        if self._refusal:
-            self._lines(_("Not started"), [self._refusal])
-        else:
-            self._lines(
-                _("SCOPE WILL MOVE"),
-                [
-                    _("To {n} places").format(n=places),
-                    _("around the sky"),
-                    _("About {n} min").format(n=minutes),
-                    _("Check cables"),
-                ],
-            )
-        # TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
-        self._hint(_("{icon} START  0 CANCEL").format(icon=self._SQUARE_))
+        self._lines(
+            _("SCOPE WILL MOVE"),
+            [
+                _("To {n} places").format(n=places),
+                _("around the sky"),
+                _("About {n} min").format(n=minutes),
+                _("Check cables"),
+            ],
+        )
 
     def _draw_running(self, build: ModelBuild) -> None:
         status = self._status()
@@ -148,7 +91,6 @@ class UIPointModel(UIModule):
                 (10, y, 10 + round((right - 10) * done), y + height),
                 fill=self.colors.get(192),
             )
-        self._hint(_("0 STOP"))
 
     def _draw_end(self, build: ModelBuild) -> None:
         name = model_name(MountSettings.from_config(self.config_object).pointing_model)
@@ -173,56 +115,3 @@ class UIPointModel(UIModule):
             self._lines(name, lines)
         else:
             self._lines(_("Stopped"), [_("No new model")])
-        # TRANSLATORS: hint bar; {icon} is the SQUARE button glyph
-        self._hint(_("{icon} BACK").format(icon=self._SQUARE_))
-
-    def update(self, force=False):
-        self.clear_screen()
-        build = self._build()
-        if build is None:
-            if self._waiting():
-                self._lines(_("Starting"), [_("Please wait")])
-                self._hint(_("0 STOP"))
-            else:
-                self._draw_ask()
-        elif build.state == BUILD_RUNNING:
-            self._draw_running(build)
-        else:
-            self._draw_end(build)
-        return self.screen_update()
-
-    def _send(self, command: str) -> None:
-        queue = self.command_queues.get("mountcontrol")
-        if queue is not None:
-            queue.put({"type": command})
-
-    def _close(self) -> None:
-        if self.remove_from_stack:
-            self.remove_from_stack()
-
-    def key_square(self):
-        build = self._build()
-        if build is not None:
-            if build.state != BUILD_RUNNING:
-                self._close()
-            return
-        if self._waiting():
-            return
-        status = self._status()
-        if status is None:
-            self.message(_("Not connected"), 2)
-            return
-        self._refusal = ""
-        self._sent = time.monotonic()
-        self._sent_faults = status.error_count
-        self._send("build_model")
-        self.update(force=True)
-
-    def key_number(self, number):
-        if number != 0:
-            return
-        build = self._build()
-        if self._waiting() or (build is not None and build.state == BUILD_RUNNING):
-            self._send("stop_movement")
-        else:
-            self._close()

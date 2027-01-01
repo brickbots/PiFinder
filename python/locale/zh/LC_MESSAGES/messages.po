@@ -8639,3 +8639,153 @@ msgstr "PiFinder 上的 工具 > 备份 会将备份写入 PiFinder_data 共享�
 #~ msgid "Network Setup"
 #~ msgstr "网络设置"
 
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3328
+msgid "Only for a Nexus"
+msgstr "仅用于 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1071
+msgid "Nexus needs WiFi"
+msgstr "Nexus 需要 WiFi"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1082
+msgid "Align the Nexus"
+msgstr "请校准 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1160
+msgid "Nexus refused sync"
+msgstr "Nexus 拒绝同步"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1169
+msgid "Check Align Method"
+msgstr "检查校准方式"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3203
+msgid "Aligning"
+msgstr "校准中"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:818
+msgid "Aligning the Nexus"
+msgstr "正在校准 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:202
+msgid "Align Nexus"
+msgstr "校准 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:28
+msgid "ALIGN NEXUS"
+msgstr "校准 NEXUS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:41
+msgid "PUSH BY HAND"
+msgstr "用手推"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:43
+msgid "To 2 places"
+msgstr "到 2 个位置"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:44
+msgid "Any stars"
+msgstr "任意星空"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:45
+msgid "First: about 45°"
+msgstr "首先：约 45°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:46
+msgid "above horizon"
+msgstr "高度"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Too high"
+msgstr "太高"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Point lower"
+msgstr "请降低"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "Push sideways"
+msgstr "水平转动"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "60° or more"
+msgstr "60° 或更多"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:57
+msgid "Hold still"
+msgstr "保持不动"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:59
+msgid "Now: {n}°"
+msgstr "现在：{n}°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:60
+msgid "Place {n}/{total}"
+msgstr "位置 {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "Already aligned"
+msgstr "已校准"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "To do it again:"
+msgstr "重新校准："
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "restart Nexus"
+msgstr "重启 Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Nexus aligned"
+msgstr "Nexus 已校准"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Gotos can start"
+msgstr "可以 GoTo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "2 syncs sent"
+msgstr "已发送 2 次同步"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "Check position"
+msgstr "检查位置"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "on the Nexus"
+msgstr "在 Nexus 上"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:76
+msgid "Not aligned"
+msgstr "未校准"

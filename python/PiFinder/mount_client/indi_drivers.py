@@ -25,6 +25,12 @@ FIFO_ATTEMPTS = 5
 FIFO_RETRY_S = 0.1
 
 SIMULATOR = "Telescope Simulator"
+# A Nexus DSC speaks LX200, so it uses this INDI driver. It has its own entry in
+# the mount list, because PiFinder aligns it first (nexus.py).
+LX200_BASIC = "LX200 Basic"
+NEXUS = "Nexus DSC"
+# The address of the Nexus on its own WiFi.
+NEXUS_ADDRESS = "10.0.0.1:4060"
 
 # How the user set up the mount.
 ALTAZ = "altaz"
@@ -91,6 +97,10 @@ def mount_models(directory: Optional[Path] = None) -> list[MountModel]:
                     driver=driver.text.strip(),
                     device_name=driver.get("name") or label,
                 )
+    if LX200_BASIC in models:
+        models[NEXUS] = replace(
+            models[LX200_BASIC], manufacturer="Astro Devices", label=NEXUS
+        )
     return sorted(models.values(), key=lambda m: (m.manufacturer.lower(), m.label))
 
 

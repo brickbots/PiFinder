@@ -94,3 +94,22 @@ class FakeLx200:
         if command.startswith("Q"):
             self._goal = None
         return ""
+
+
+class FakeNexus(FakeLx200):
+    """A Nexus DSC: aligned after ``syncs_to_align`` syncs. None: it does not
+    tell if it is aligned. It serves one client at a time."""
+
+    def __init__(self, syncs_to_align: int | None = 2, **kwargs):
+        self.syncs_to_align = syncs_to_align
+        self.syncs: list[tuple[float, float]] = []
+        super().__init__(**kwargs)
+
+    def _reply(self, command: str) -> str:
+        if command == "GW":
+            if self.syncs_to_align is None:
+                return "#"
+            return "AT2#" if len(self.syncs) >= self.syncs_to_align else "AN0#"
+        if command == "CM":
+            self.syncs.append(self._object)
+        return super()._reply(command)
