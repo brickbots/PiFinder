@@ -264,3 +264,54 @@ def test_the_coordinates_have_the_lx200_format():
     assert nexus.ra_text(82.5) == "05:30:00"
     assert nexus.dec_text(-0.5) == "-00*30:00"
     assert nexus.dec_text(20.25) == "+20*15:00"
+
+
+def _align_by_hand(r) -> None:
+    """The user aligns with the menu of the Nexus."""
+    r.fake.syncs.extend([(0.0, 0.0), (90.0, 0.0)])
+
+
+def test_pifinder_connects_after_an_alignment_on_the_nexus(rig, monkeypatch):
+    monkeypatch.setattr(nexus, "ASK_PERIOD_S", 0.0)
+    r = rig()
+    r.mount.periodic_mount_task()
+    assert not r.mount._nexus_ready()
+    r.mount.periodic_mount_task()
+    assert r.mount.state == MountControlPhases.MOUNT_UNKNOWN
+    _align_by_hand(r)
+    r.mount.periodic_mount_task()
+    assert r.mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_it_also_connects_after_a_stop_of_the_alignment(rig, monkeypatch):
+    monkeypatch.setattr(nexus, "ASK_PERIOD_S", 0.0)
+    r = rig()
+    r.command("align_nexus")
+    r.run_to(2, WAIT_PUSH)
+    r.command("stop_movement")
+    _align_by_hand(r)
+    r.mount.periodic_mount_task()
+    assert r.mount.state == MountControlPhases.MOUNT_INIT_TELESCOPE
+
+
+def test_it_asks_only_a_nexus_that_was_not_aligned(rig, monkeypatch):
+    """A failed connect or a user without mount control gets no new connect."""
+    monkeypatch.setattr(nexus, "ASK_PERIOD_S", 0.0)
+    r = rig(syncs_to_align=0)
+    assert r.mount._nexus_ready()
+    r.mount.periodic_mount_task()
+    assert r.mount.state == MountControlPhases.MOUNT_UNKNOWN
+
+
+def test_the_fake_mount_goes_the_short_way_through_0h():
+    fake = FakeNexus()
+    fake.ra_deg, fake.dec_deg = 359.0, 20.0
+    for command in ("Sr00:04:00", "Sd+20*00:00", "MS"):
+        fake._reply(command)
+    fake._read_at -= 0.02  # 1.2 of the 2 degrees
+    fake._move()
+    assert fake.ra_deg > 359.0 or fake.ra_deg < 1.0
+    fake._read_at -= 1.0
+    fake._move()
+    assert fake.ra_deg == 1.0 and not fake.moving()
+    fake.close()

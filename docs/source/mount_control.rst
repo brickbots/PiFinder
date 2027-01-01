@@ -873,7 +873,7 @@ Align the Nexus
 
    Press **0** to stop.  The PiFinder does not connect a Nexus that is not aligned,
    because a goto would go to a wrong place.  You can also align the Nexus with its own
-   menu, and then select **Reconnect**.
+   menu.  The PiFinder then connects the mount by itself after a few seconds.
 
    **Already aligned** means that the Nexus has an alignment.  To align it again, restart
    the Nexus.  The page shows **Place 3/3** when the Nexus needs a third place, for example
@@ -894,7 +894,7 @@ Troubleshooting
 
 **Align the Nexus**
    The Nexus DSC is not aligned, so the PiFinder does not connect it.  Open **Align
-   Nexus** (see `Nexus DSC`_).
+   Nexus** (see `Nexus DSC`_), or align the Nexus with its own menu.
 
 **Check Align Method**
    The Nexus is not aligned after three places.  Select another alignment method on the

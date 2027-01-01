@@ -25,6 +25,9 @@ CONNECT_TIMEOUT_S = 3.0
 REPLY_TIMEOUT_S = 3.0
 # The Nexus calculates its alignment after the sync.
 SETTLE_S = 1.0
+# The user can also align on the Nexus itself. PiFinder asks a Nexus that was not
+# aligned this often, and connects when it is.
+ASK_PERIOD_S = 5.0
 # The second place must be this far from each earlier place: in azimuth, and
 # on the sky. Near the zenith, a large azimuth angle is a small move.
 MIN_AZIMUTH_DEG = 60.0

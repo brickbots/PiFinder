@@ -1374,7 +1374,8 @@ def test_goto_that_stops_beside_its_target_is_corrected(indi, monkeypatch):
         fake.close()
 
 
-def test_the_driver_connects_after_the_nexus_alignment(indi):
+@pytest.mark.parametrize("on_the_nexus", [False, True])
+def test_the_driver_connects_after_the_nexus_alignment(indi, on_the_nexus):
     """PiFinder does not connect a Nexus that is not aligned. Two syncs align
     it, and then the real LX200 Basic driver connects to it."""
     fake = FakeNexus()
@@ -1404,12 +1405,17 @@ def test_the_driver_connects_after_the_nexus_alignment(indi):
         assert _wait(lambda: mount._last_error == "Align the Nexus", 60)
         assert _wait(lambda: mount.state == MountControlPhases.MOUNT_UNKNOWN, 10)
         assert fake.syncs == []
-        mount.mount_queue.put({"type": "align_nexus"})
-        assert _wait(lambda: len(fake.syncs) == 1, 30)
-        place[0] = 100.0
+        if on_the_nexus:
+            # The user aligns it with its own menu.
+            fake.syncs.extend([(0.0, 0.0), (90.0, 0.0)])
+        else:
+            mount.mount_queue.put({"type": "align_nexus"})
+            assert _wait(lambda: len(fake.syncs) == 1, 30)
+            place[0] = 100.0
         assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 60)
-        status = mount.nexus_align_status()
-        assert status is not None and (status.state, status.place) == ("done", 2)
+        if not on_the_nexus:
+            status = mount.nexus_align_status()
+            assert status is not None and (status.state, status.place) == ("done", 2)
         assert mount.mount_connected()
     finally:
         _stop_closed_loop([(mount, runner)])

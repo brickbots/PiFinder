@@ -555,6 +555,10 @@ class MountControlIndi(MountControlBase):
         # The last alignment of a Nexus DSC, and the places of its syncs.
         self._nexus_align: Optional[NexusAlign] = None
         self._nexus_places: list[nexus.Place] = []
+        # True after the Nexus said that it is not aligned, and the
+        # time.monotonic() of the last question.
+        self._nexus_unaligned = False
+        self._nexus_asked = 0.0
 
         # The last drift adjustment and its standard error per axis
         # (ra, ra_se, dec, dec_se), to check the axis directions.
@@ -1078,11 +1082,36 @@ class MountControlIndi(MountControlBase):
             logger.error("No connection to the Nexus at %s: %s", self.address, e)
             self._last_error = _("Mount not found")
             return False
-        if aligned is False:
+        self._nexus_unaligned = aligned is False
+        if self._nexus_unaligned:
             self._last_error = _("Align the Nexus")
             self.init_final = True
             return False
         return True
+
+    def _connect_aligned_nexus(self) -> None:
+        """Connect when the user aligned the Nexus with its own menu."""
+        now = time.monotonic()
+        if (
+            not self._nexus_unaligned
+            or self.state != MountControlPhases.MOUNT_UNKNOWN
+            or not self._is_nexus()
+            or not self.settings.enabled
+            or now - self._nexus_asked < nexus.ASK_PERIOD_S
+        ):
+            return
+        try:
+            with self._nexus_link() as link:
+                aligned = link.aligned()
+        except OSError as e:
+            # The user can restart the Nexus to align it again.
+            logger.debug("No answer from the Nexus: %s", e)
+            aligned = False
+        self._nexus_asked = time.monotonic()
+        if aligned:
+            logger.info("The Nexus is aligned now")
+            self._nexus_unaligned = False
+            self.state = MountControlPhases.MOUNT_INIT_TELESCOPE
 
     def start_nexus_align(self) -> None:
         """Disconnect the driver and start the alignment. The telescope moves
@@ -1150,8 +1179,11 @@ class MountControlIndi(MountControlBase):
         # The driver can need a moment to close its connection.
         yield from self._yield_for(nexus.SETTLE_S)
         with self._nexus_link() as link:
-            if link.aligned():
-                return "", True
+            aligned = link.aligned()
+        if aligned:
+            return "", True
+        # After a stop or a failure, the user can align on the Nexus itself.
+        self._nexus_unaligned = aligned is False
         places = self._nexus_places
         while True:
             place = yield from self._next_nexus_place()
@@ -3105,6 +3137,7 @@ class MountControlIndi(MountControlBase):
         self.sync_mount_location_and_time()
 
     def periodic_mount_task(self) -> None:
+        self._connect_aligned_nexus()
         self._check_alignment()
         self._store_mount_model()
         if self._site_send_blocked():
