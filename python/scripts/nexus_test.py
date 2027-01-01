@@ -15,8 +15,14 @@ Before you start:
 4. Close SkySafari and each other program that uses the Nexus.
 5. On the Nexus, select Find > From Planetarium.
 
-Start:  python nexus_test.py
-        python nexus_test.py --host 192.168.1.50   (another address)
+To start, open a terminal in the folder of this file and type:
+
+    python nexus_test.py
+
+Only if your Nexus is on your home WiFi, and not on its own WiFi: add the IP
+address that the Nexus has there. For example, for the address 192.168.1.50:
+
+    python nexus_test.py --host 192.168.1.50
 
 The program writes each command and each reply to nexus_test_log.txt. The file
 has no location.
@@ -384,7 +390,11 @@ ACTIONS = {"1": check, "2": goto, "3": sync}
 
 def main(arguments: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Test a Nexus DSC with a ServoCat.")
-    parser.add_argument("--host", default="10.0.0.1")
+    parser.add_argument(
+        "--host",
+        default="10.0.0.1",
+        help="IP address of the Nexus, only when it is on your home WiFi",
+    )
     parser.add_argument("--port", type=int, default=4060)
     parser.add_argument(
         "--j2000", action="store_true", help="the Nexus uses J2000, not JNow"
@@ -401,6 +411,7 @@ def main(arguments: Optional[List[str]] = None) -> int:
             nexus = Nexus(options.host, options.port, log)
         except OSError as error:
             log.say(f"No connection to {options.host}:{options.port}: {error}")
+            log.say("Is the laptop on the WiFi of the Nexus?")
             return 1
         try:
             while True:
