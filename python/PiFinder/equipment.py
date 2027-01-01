@@ -33,10 +33,11 @@ EYEPIECE_LIMITS = {
     "field_stop": Limits(0, 100),
 }
 
-# The mount types the instrument form offers.  Not consumed at runtime —
-# push-to arrows read the global ``mount_type`` option, not this one — but
-# a value outside this set has no meaning, so the form rejects it.
-MOUNT_TYPES = ("alt/az", "equatorial")
+# The ``mount_type`` of a new telescope record.  Nothing uses this field: the
+# Mount Type is one setting for the whole PiFinder (the ``mount_type``
+# option).  The field stays because a PiFinder on an older version cannot load
+# a telescope without it.
+DEFAULT_MOUNT_TYPE = "alt/az"
 
 # Names longer than this overflow the on-device menu and the web tables.
 NAME_MAX_LENGTH = 64

@@ -1,4 +1,4 @@
-"""The Mount setup setting (Alt/Az or Equatorial) and the stop of a mount that
+"""The Mount Type setting (Alt/Az or Equatorial) and the stop of a mount that
 goes to wrong places."""
 
 import re
@@ -110,7 +110,7 @@ def test_the_mount_does_not_connect_without_a_setup(drivers, monkeypatch, setup)
     _run(mount._process_phase(retry_count=3, delay=0.0))
     start.assert_not_called()
     # One warning, and no more tries.
-    assert _warnings(mount) == ["Select\nMount setup"]
+    assert _warnings(mount) == ["Select\nMount Type"]
     assert mount.state == MountControlPhases.MOUNT_UNKNOWN
 
 
@@ -155,17 +155,18 @@ class Config(dict):
         self[option] = value
 
 
-def _module(**options):
+def _module(answered=False, mount_type="Alt/Az", **options):
     config = Config({f"mount_control{k}": v for k, v in options.items()})
+    config.update({"mount_type": mount_type, "mount_type_answered": answered})
     queue: Queue = Queue()
     return Mock(config_object=config, command_queues={"mountcontrol": queue}), queue
 
 
 def test_a_new_mount_opens_the_question():
-    module, queue = _module(**{"": True, "_model": "Wave 150i", "_setup": ALTAZ})
+    module, queue = _module(True, **{"": True, "_model": "Wave 150i"})
     callbacks.mount_selected(module)
-    assert module.config_object["mount_control_setup"] == ""
-    module.jump_to_label.assert_called_once_with("mount_setup")
+    assert MountSettings.from_config(module.config_object).type_missing
+    module.jump_to_label.assert_called_once_with("mount_type")
     assert queue.get_nowait() == {"type": "reload_config"}
 
 
@@ -186,14 +187,36 @@ def test_a_nexus_uses_its_own_wifi():
     ],
 )
 def test_turning_on_and_reconnect_ask_for_a_missing_setup(enabled, model, setup, asks):
-    options = {"": enabled, "_model": model, "_setup": setup}
-    module, _queue = _module(**options)
+    options = {"": enabled, "_model": model}
+    module, _queue = _module(bool(setup), **options)
     callbacks.mount_turned_on(module)
     assert module.jump_to_label.called is asks
-    module, queue = _module(**options)
+    module, queue = _module(bool(setup), **options)
     callbacks.mount_reconnect(module)
     assert module.jump_to_label.called is asks
     assert queue.empty() is asks
+
+
+@pytest.mark.parametrize("mount_type, setup", [("Alt/Az", ALTAZ), ("EQ", EQUATORIAL)])
+def test_the_answer_connects_the_mount(mount_type, setup):
+    module, queue = _module(mount_type=mount_type, **{"": True, "_model": "Wave 150i"})
+    assert MountSettings.from_config(module.config_object).setup == ""
+    callbacks.mount_type_selected(module)
+    assert MountSettings.from_config(module.config_object).setup == setup
+    assert queue.get_nowait() == {"type": "reload_config"}
+
+
+@pytest.mark.parametrize("setup, mount_type", [(ALTAZ, "Alt/Az"), (EQUATORIAL, "EQ")])
+def test_the_options_hold_one_type(setup, mount_type):
+    options = MountSettings(True, "Wave 150i", setup=setup).options()
+    assert options["mount_type"] == mount_type
+    assert MountSettings.from_config(Config(options)).setup == setup
+
+
+def test_the_options_without_an_answer_keep_the_push_to_type():
+    options = MountSettings(True, "Wave 150i").options()
+    assert options["mount_type_answered"] is False
+    assert "mount_type" not in options
 
 
 # The stop
@@ -255,8 +278,8 @@ def test_a_goto_to_a_wrong_place_stops():
     # No refine round after the first slew.
     assert len(mount.gotos) == before + 1
     (warning,) = _warnings(mount)
-    assert re.fullmatch(r"Goto ended \d+°\noff target\nMount setup OK\?", warning)
-    assert "Mount setup is Alt/Az. Is that correct?" in mount._fault_detail
+    assert re.fullmatch(r"Goto ended \d+°\noff target\nMount Type OK\?", warning)
+    assert "Mount Type is Alt/Az. Is that correct?" in mount._fault_detail
     assert mount.state == MountControlPhases.MOUNT_TRACKING
 
 
@@ -265,9 +288,9 @@ def test_a_build_with_a_goto_to_a_wrong_place_stops():
     _build(mount)
     assert len(mount.gotos) == 3
     (warning,) = _warnings(mount)
-    assert re.fullmatch(r"Goto ended \d+°\noff target\nMount setup OK\?", warning)
+    assert re.fullmatch(r"Goto ended \d+°\noff target\nMount Type OK\?", warning)
     assert mount._build_result == BUILD_FAILED
-    assert mount._build_reason == "Mount setup OK?"
+    assert mount._build_reason == "Mount Type OK?"
     assert mount.state == MountControlPhases.MOUNT_TRACKING
 
 
@@ -288,8 +311,8 @@ def test_the_messages_show_the_distance_from_the_target():
     mount._warn_wrong_place(WORSE, 2.94)
     mount._warn_wrong_place(FAR, 24.0)
     assert _warnings(mount) == [
-        "Correction made\nit 2.9° worse\nMount setup OK?",
-        "Goto ended 24°\noff target\nMount setup OK?",
+        "Correction made\nit 2.9° worse\nMount Type OK?",
+        "Goto ended 24°\noff target\nMount Type OK?",
     ]
     # Another fault has no longer text.
     assert mount._fault_detail
@@ -312,7 +335,7 @@ def test_the_status_page_explains_the_fault():
         (
             "",
             "The correction made it 2.9° worse. PiFinder stopped its corrections. "
-            "Mount setup is Alt/Az. Is that correct? If yes, check the clutches "
+            "Mount Type is Alt/Az. Is that correct? If yes, check the clutches "
             "and start the goto again.",
         )
     ]

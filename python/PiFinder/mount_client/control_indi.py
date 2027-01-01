@@ -1353,10 +1353,10 @@ class MountControlIndi(MountControlBase):
             self.warn(_("Select a mount"))
             return False
         if self.settings.setup not in indi_drivers.SETUPS:
-            logger.error("The setup of the mount is not set")
+            logger.error("The Mount Type has no answer")
             # TRANSLATORS: two lines, at most 18 characters each (128 px).
-            # "Mount setup" is the menu item with this setting.
-            self._last_error = _("Select\nMount setup")
+            # "Mount Type" is the menu item with this setting.
+            self._last_error = _("Select\nMount Type")
             self.init_final = True
             return False
         model = indi_drivers.model_for_setup(model, self.settings.setup)

@@ -91,7 +91,6 @@ def instrument_form(**overrides):
         "aperture": "279.4",
         "focal_length_mm": "2800",
         "obstruction_perc": "34",
-        "mount_type": "alt/az",
     }
     form.update(overrides)
     return form
@@ -179,14 +178,12 @@ def test_invalid_eyepiece_is_rejected_not_reported_as_added(
         {"aperture": "abc"},
         {"obstruction_perc": "120"},
         {"focal_length_mm": ""},
-        {"mount_type": "hammock"},
     ],
     ids=[
         "blank-name",
         "garbage",
         "obstruction-over-100",
         "blank-focal-length",
-        "bad-mount",
     ],
 )
 def test_invalid_instrument_is_rejected_not_reported_as_added(

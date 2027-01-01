@@ -58,17 +58,6 @@
         </div>
         <div class="row">
             <div class="input-field col s12">
-                <select name="mount_type">
-                    <option value="alt/az" {% if telescope.mount_type == "alt/az" %}selected{% endif %}>{{ _('Alt/Az') }}</option>
-                    <option value="equatorial" {% if telescope.mount_type == "equatorial" %}selected{% endif %}>{{ _('Equatorial') }}</option>
-                </select>
-                <label>
-                    {{ _('Mount Type') }}
-                </label>
-            </div>
-        </div>
-        <div class="row">
-            <div class="input-field col s12">
                 <label>
                     <input type="checkbox" id="flip" {% if telescope.flip_image %}checked{% endif %} name="flip" />
                     <span>{{ _('Flip image (upside down)') }}</span>

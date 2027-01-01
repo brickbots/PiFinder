@@ -1,6 +1,6 @@
 """Find a mount that does not go where PiFinder sends it.
 
-The usual cause is a wrong Mount setup setting. The driver then turns the axes
+The usual cause is a wrong Mount Type setting. The driver then turns the axes
 to other places than PiFinder expects, and a refine round can make it worse."""
 
 from typing import Optional

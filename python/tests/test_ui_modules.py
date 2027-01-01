@@ -913,12 +913,12 @@ def test_object_details_mount_keys(
     options = module.config_object._config_dict
     monkeypatch.setitem(options, "mount_control", True)
     monkeypatch.setitem(options, "mount_control_model", "SAL-33")
-    monkeypatch.setitem(options, "mount_control_setup", "")
+    monkeypatch.setitem(options, "mount_type_answered", False)
     module.key_right()
-    module.jump_to_label.assert_called_once_with("mount_setup")
+    module.jump_to_label.assert_called_once_with("mount_type")
     assert mount_queue.empty()
     module.jump_to_label.reset_mock()
-    monkeypatch.setitem(options, "mount_control_setup", "altaz")
+    monkeypatch.setitem(options, "mount_type_answered", True)
     # UP and DOWN move the selection and stop at the ends, as in a text
     # menu. They do not move the mount or step through the objects.
     shown = module.object
@@ -1471,9 +1471,9 @@ def test_object_details_long_press_seven_without_a_mount(
 @pytest.mark.integration
 def test_reset_step_in_the_mount_settings(monkeypatch):
     monkeypatch.setattr(builtins, "_", lambda text: text)
-    items = menu_structure._mount_control_menu["items"]
+    items = menu_structure.mount_menu["items"]
     names = [item["name"] for item in items]
-    assert names[0] == "Mount status"
+    assert names[:3] == ["Mount Type", "Mount Control", "Mount status"]
     assert "Arrows" in names
     reset = items[names.index("Reset step")]
     assert reset["callback"] is callbacks.mount_reset_step
@@ -1502,9 +1502,7 @@ def altitude_entry(display, camera_image, catalogs, monkeypatch):
     def open_entry(name, **options):
         cfg._config_dict.update(options)
         node = next(
-            item
-            for item in menu_structure._mount_control_menu["items"]
-            if item["name"] == name
+            item for item in menu_structure.mount_menu["items"] if item["name"] == name
         )
         module = node["class"](
             display,

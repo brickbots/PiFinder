@@ -1,6 +1,6 @@
 # The user tells how the mount is set up
 
-Status: accepted. Replaces [ADR 0066](0066-measure-the-mount-type.md).
+Status: accepted. Replaces [ADR 0066](0066-measure-the-mount-type.md). [ADR 0071](0071-one-mount-type-in-equipment.md) changes the name and the place of the setting: Mount setup is **Mount Type**.
 
 Many mounts can stand in alt-az or in equatorial setup. The driver, the pointing model and the direction keys need the correct one. INDI does not always know it. The EQMod driver always calculates for an equatorial mount and reports no type. INDI has a second driver for the same SkyWatcher mounts in alt-az setup. Other drivers report a wrong type.
 

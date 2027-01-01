@@ -146,9 +146,9 @@ def equipment() -> List[Page]:
         ),
         TextPage(
             _(
-                "Select your telescope and eyepiece to calculate magnification "
-                "and field of view. This affects object visibility and "
-                "targeting accuracy."
+                "Telescope and Eyepiece give the magnification and the field of "
+                "view. Mount tells how the telescope stands, and if the "
+                "PiFinder drives the mount."
             )
         ),
     ]

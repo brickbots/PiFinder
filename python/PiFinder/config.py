@@ -22,6 +22,8 @@ _LEGACY_SCREEN_DIRECTIONS = {
     "v4_straight": "rev4_straight",
 }
 
+_LEGACY_MOUNT_SETUPS = {"altaz": "Alt/Az", "equatorial": "EQ"}
+
 # The screen_direction of a new rev4 PiFinder, which ships in the Right
 # position. The other boards use the value in default_config.json.
 REV4_SCREEN_DIRECTION = "rev4_right"
@@ -258,6 +260,13 @@ class Config:
         if not isinstance(on_disk, dict):
             logger.warning("%s is not a JSON object", self.config_file_path)
             return None
+        # A file with this key has one type for Push-To and another for the
+        # mount. The answer for the mount is then the Mount Type, and without
+        # an answer the Push-To type stays. The next save removes the key.
+        old_setup = on_disk.pop("mount_control_setup", None)
+        if old_setup in _LEGACY_MOUNT_SETUPS:
+            on_disk["mount_type"] = _LEGACY_MOUNT_SETUPS[old_setup]
+            on_disk["mount_type_answered"] = True
         return on_disk
 
     def _write_config_file(self, settings: dict) -> None:
