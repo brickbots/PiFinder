@@ -121,7 +121,6 @@ def test_equipment_instruments_table_structure(driver):
         "Aperture",
         "Focal Length (mm)",
         "Obstruction %",
-        "Mount Type",
         "Flip",
         "Flop",
         "Reverse Arrow A",
@@ -193,7 +192,6 @@ def test_equipment_add_instrument_functionality(driver):
         "aperture": "200",
         "focal_length": "1000",
         "obstruction": "35",
-        "mount_type": "equatorial",  # Use the actual option value from template
     }
 
     # Navigate and login to equipment page
@@ -578,31 +576,6 @@ def _fill_instrument_form(driver, instrument_data):
     obstruction_field = driver.find_element(By.ID, "obstruction_perc")
     obstruction_field.clear()
     obstruction_field.send_keys(instrument_data["obstruction"])
-
-    # Mount type dropdown - handle Materialize select
-    # Click the Materialize dropdown trigger
-    dropdown_trigger = WebDriverWait(driver, 10).until(
-        EC.element_to_be_clickable(
-            (By.CSS_SELECTOR, ".select-dropdown.dropdown-trigger")
-        )
-    )
-    dropdown_trigger.click()
-
-    # Wait for dropdown options to appear and select the desired option
-    option_xpath = f"//li/span[contains(text(), '{_get_mount_type_display_text(instrument_data['mount_type'])}')]"
-    option_element = WebDriverWait(driver, 10).until(
-        EC.element_to_be_clickable((By.XPATH, option_xpath))
-    )
-    option_element.click()
-
-
-def _get_mount_type_display_text(value):
-    """Convert mount type value to display text"""
-    if value == "alt/az":
-        return "Alt/Az"
-    elif value == "equatorial":
-        return "Equatorial"
-    return value
 
 
 def _fill_eyepiece_form(driver, eyepiece_data):

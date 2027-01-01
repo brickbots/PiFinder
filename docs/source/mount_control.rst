@@ -110,19 +110,21 @@ Set up the mount
 You can set up the mount on the PiFinder or in the web interface.  The settings
 apply at once.  The PiFinder does not restart.
 
-With **Mount on/off** set to Off, the PiFinder runs no INDI software, and a USB GPS on
+With **Mount Control** set to Off, the PiFinder runs no INDI software, and a USB GPS on
 any USB port works as usual.
 
 On the PiFinder
-   From the main menu, select Tools, then Experimental, then Mount Control.  The
-   menu has these items:
+   From the main menu, select Tools, then Equipment, then Mount.  With **Mount
+   Control** set to Off, only the first two items have an effect.  The others are
+   dark.  The menu has these items:
 
+   - **Mount Type**: Alt/Az or Equatorial (see **Mount Type** below).
+   - **Mount Control**: On or Off.  On: the PiFinder drives the mount.  Leave it Off
+     when you push the telescope or drive the mount with its own hand controller.
    - **Mount status**: the status page of the mount (see **Mount status**
      below).
-   - **Mount on/off**: On or Off.
    - **Select mount**: select the manufacturer, then the model.  The PiFinder then
-     asks for the **Mount setup**.
-   - **Mount setup**: Alt/Az or Equatorial (see **Mount setup** below).
+     asks for the **Mount Type**.
    - **Arrows**: what the direction keys move to, the eyepiece view or the
      compass (see `Use the mount`_).
    - **Reset step**: the step goes back to 20% of the eyepiece field of view.
@@ -158,20 +160,18 @@ On the PiFinder
    - **Keep centred**: On or Off (default).  On: the PiFinder centres the object
      again when it drifts away after a goto (see **Keep centred** below).
 
-Mount setup
-   Tell the PiFinder how your mount stands now:
+Mount Type
+   Tell the PiFinder how your telescope stands now:
 
    - **Alt/Az**: one axis points straight up.
    - **Equatorial**: one axis points at the celestial pole.
 
-   There is no default, and the PiFinder does not connect the mount without an
-   answer.  For a SkyWatcher mount, the answer also selects the INDI driver.  With
+   The Push-To numbers use this setting too.  The PiFinder asks for the Mount Type
+   when you turn **Mount Control** on or select another mount.  It does not connect the
+   mount without an answer.  For a SkyWatcher mount, the answer also selects the INDI driver.  With
    the wrong answer, the mount goes to wrong places.  Change the answer when you put
-   the mount in the other setup.  Some mounts, for example the OnStep mounts and the
-   ZWO AM5, have their own setting for this.  Set it to the same setup.
-
-   This is not the **Push-To Axes** setting in the Settings menu.  That one only selects
-   how the PiFinder shows Push-To distances.
+   the mount in the other position.  Some mounts, for example the OnStep mounts and the
+   ZWO AM5, have their own setting for this.  Set it to the same type.
 
 In the web interface
    In the menu of the web interface, open **Observe**, then **Mount**.  The page has the same settings
@@ -333,7 +333,7 @@ Status band
       :caption: The texts of the status band and the events that change them.
 
       flowchart TD
-          NC["NOT CONNECTED"] -->|select Connect, boot, Mount on/off On| CON["CONNECTING"]
+          NC["NOT CONNECTED"] -->|select Connect, boot, Mount Control On| CON["CONNECTING"]
           CON -->|connect fails, warning| NC
           CON -->|mount connected| TR["TRACKING or NO TRACKING"]
           CON -->|mount is parked| PK["PARKED"]
@@ -433,7 +433,7 @@ Mount status
      **Parked**), the time since the connect, the mount, the USB port or the network
      address, and the baud rate of a USB mount.
    - **Driver**: the INDI driver and its version, the firmware name, number and date
-     (OnStep), and the mount setup (alt-az or equatorial).
+     (OnStep), and the Mount Type (alt-az or equatorial).
    - **Tracking**: tracking on or off as the mount reports it, the track mode
      (sidereal, lunar, solar or a custom rate) and the pier side.
    - **Position**: the RA and Dec of the mount (of date), the altitude and the
@@ -617,7 +617,7 @@ Point model
    **PiFinder**, the PiFinder deletes them before it learns or builds its model.
    With **Off** or **OnStep**, the PiFinder does not delete sync points.
 
-   The model uses the **Mount setup**, and each setup has its own model.
+   The model uses the **Mount Type**, and each type has its own model.
 
    This model learns from each goto.  You do not have to build it: after about four
    gotos to different parts of the sky, the first slew ends close.  A build is a
@@ -954,8 +954,8 @@ Troubleshooting
    that the PiFinder is on the mount's network, and that no other app (for example
    OnStep Controller 2) is still connected to the mount.
 
-**Select Mount setup**
-   The PiFinder does not know how your mount stands.  Open **Mount setup** and select
+**Select Mount Type**
+   The PiFinder does not know how your mount stands.  Open **Mount Type** and select
    Alt/Az or Equatorial.
 
 **Align the Nexus**
@@ -972,7 +972,7 @@ Troubleshooting
 **Goto ended 24° off target**, **Correction made it 2.9° worse**
    A goto ended more than 10° from the object, or a refine round moved the telescope
    more than 1° away from it.  The number is the distance from the object.  The PiFinder stops its
-   corrections, and **Mount status** explains the fault.  Check **Mount setup** first.
+   corrections, and **Mount status** explains the fault.  Check **Mount Type** first.
    If it is correct, check the clutches, then start the goto again.
 
 **No WiFi in driver**

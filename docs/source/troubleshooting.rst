@@ -480,10 +480,10 @@ Frequently Asked Questions
 
 **Can I use the PiFinder on an EQ mount?**
    Yes.  The PiFinder works with any mount, and plate solving behaves the same whatever the
-   mount type.  Switch it to EQ mode in the :ref:`user_guide:settings menu` by setting
-   "Push-To Axes" to Equatorial, which presents Push-To distances in RA/Dec instead of Alt/Az.
+   mount type.  Open Tools, then :doc:`Equipment <equipment>`, then Mount, and set "Mount
+   Type" to Equatorial.  Push-To then shows its distances in RA/Dec instead of Alt/Az.
 
-   An equatorial *platform* is the exception.  Leave "Push-To Axes" on Alt/Az when you put an
+   An equatorial *platform* is the exception.  Leave "Mount Type" on Alt/Az when you put an
    alt-az telescope, such as a Dobsonian, on a tracking platform.  You still move the
    telescope in altitude and azimuth, and the PiFinder corrects for the platform's rotation
    on its own.  Setting EQ mode there is what makes the Push-To corrections jump around.

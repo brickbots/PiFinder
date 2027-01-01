@@ -10,13 +10,14 @@ lets the push-to arrows follow the way your setup moves.
 
 You manage equipment from two places. Use the :ref:`connectivity:web interface`
 to add and edit telescopes and eyepieces. Use the Equipment screen on the
-PiFinder to select which ones are active for tonight's session.
+PiFinder to select which ones are active for tonight's session, and to set up the
+mount.
 
 Telescopes and eyepieces
 ------------------------
 
 A **telescope** records the optical details of one instrument. It stores the
-make and name, aperture, focal length, central obstruction, and mount type,
+make and name, aperture, focal length, and central obstruction,
 plus a few display options covered below. The PiFinder uses the focal length for
 the magnification and field-of-view calculations, and the aperture for the
 :ref:`contrast reserve <user_guide:contrast reserve>`.
@@ -60,7 +61,8 @@ place:
 * **On the PiFinder**, open the :ref:`user_guide:tools` menu and select
   Equipment. The Equipment screen shows the active telescope and eyepiece. When
   both are set, it also shows the resulting magnification and true field of
-  view. Select "Telescope..." or "Eyepiece..." to change either one.
+  view. Select "Telescope..." or "Eyepiece..." to change either one. "Mount..." opens
+  the settings of the :ref:`mount <equipment:mount>`.
 * **In the web interface**, open the Equipment page and mark a telescope or
   eyepiece active.
 
@@ -88,6 +90,19 @@ again.
 
 With no active telescope or eyepiece, the PiFinder skips the magnification and
 field-of-view figures. It shows the object image in its default orientation.
+
+Mount
+-----
+
+The mount is separate from the telescope: it does not change when you select another
+telescope. On the PiFinder, select "Mount..." on the Equipment screen.
+
+* **Mount Type** tells how the telescope stands: Alt/Az, or Equatorial when one axis
+  points at the celestial pole. The push-to numbers and a GoTo mount use it. Leave it on
+  Alt/Az for an alt-az telescope on an equatorial platform.
+* **Mount Control** is on when the PiFinder drives a GoTo mount. Leave it off when you
+  push the telescope, or when you drive the mount with its own hand controller. The other
+  lines of the menu are dark while it is off. See :doc:`mount_control`.
 
 Magnification and true field of view
 -------------------------------------

@@ -117,10 +117,10 @@ def test_status_and_restart_menu_entries_exist():
 
 @pytest.mark.smoke
 def test_mount_control_menu_has_the_max_wait_setting():
-    """Tools > Experimental > Mount Control > Max wait sets the longest wait
-    of a satellite follow at its meet point."""
+    """Tools > Equipment > Mount > Max wait sets the longest wait of a
+    satellite follow at its meet point."""
     menu = menu_structure.pifinder_menu
-    for name in ("Tools", "Experimental", "Mount Control"):
+    for name in ("Tools", "Equipment", "Mount"):
         menu = next(item for item in menu["items"] if item["name"] == name)
     names = [item["name"] for item in menu["items"]]
     assert names.index("Max wait") == names.index("Track Rate") + 1

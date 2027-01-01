@@ -2634,17 +2634,17 @@ class MountControlBase:
             angle = f"{distance:.1f}°"
             # TRANSLATORS: three lines, at most 15 characters each (128 px).
             # A correction of the goto ended farther from the target, at this
-            # distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
-            text = _("Correction made\nit {angle} worse\nMount setup OK?")
+            # distance. {angle} is for example 2.9°. "Mount Type" is a menu item.
+            text = _("Correction made\nit {angle} worse\nMount Type OK?")
             detail = _("The correction made it {angle} worse.")
         else:
             angle = f"{distance:.0f}°"
             # TRANSLATORS: three lines, at most 15 characters each (128 px).
-            # {angle} is for example 24°. "Mount setup" is a menu item.
-            text = _("Goto ended {angle}\noff target\nMount setup OK?")
+            # {angle} is for example 24°. "Mount Type" is a menu item.
+            text = _("Goto ended {angle}\noff target\nMount Type OK?")
             detail = _("The goto ended {angle} from the target.")
         advice = _(
-            "PiFinder stopped its corrections. Mount setup is {setup}. Is that "
+            "PiFinder stopped its corrections. Mount Type is {setup}. Is that "
             "correct? If yes, check the clutches and start the goto again."
         ).format(setup=_("Alt/Az") if self.is_altaz() else _("Equatorial"))
         self.warn(text.format(angle=angle))
@@ -5149,7 +5149,7 @@ class MountControlBase:
             except WrongPlaceError as e:
                 logger.error("Pointing model: a goto ended %.1f° off", e.distance)
                 self._build_result = BUILD_FAILED
-                self._build_reason = _("Mount setup OK?")
+                self._build_reason = _("Mount Type OK?")
                 self._warn_wrong_place(e.fault, e.distance)
                 self.state = MountControlPhases.MOUNT_TRACKING
             return

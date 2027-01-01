@@ -104,6 +104,8 @@ class UITextMenu(ListWrap):
         for i, _item in enumerate(self.item_definition["items"]):
             if _item.get("value") == self._selected_values[0]:
                 self._current_item_index = i
+        if menu_marks.is_unanswered(self.item_definition, self):
+            self._selected_values = []
 
     def active(self):
         super().active()
