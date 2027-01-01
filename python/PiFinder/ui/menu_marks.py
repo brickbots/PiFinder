@@ -117,6 +117,7 @@ SHORT_VALUES = {
     "Driver default": N_("Def"),
     "OnStep 192.168.0.1": "OnS",
     "SkyWatcher 192.168.4.1": "SkW",
+    "Nexus 10.0.0.1": "Nex",
     "/dev/ttyUSB0": "U0",
     "/dev/ttyUSB1": "U1",
     "/dev/ttyACM0": "A0",

@@ -211,6 +211,13 @@ BUILTIN_PRESETS = (
         builtin=True,
     ),
     Preset(
+        "Nexus DSC WiFi",
+        indi_drivers.NEXUS,
+        "wifi",
+        address=indi_drivers.NEXUS_ADDRESS,
+        builtin=True,
+    ),
+    Preset(
         "Simulator",
         indi_drivers.SIMULATOR,
         "usb",
