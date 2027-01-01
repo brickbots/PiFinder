@@ -46,6 +46,9 @@ let
     sourceRoot = "${thirdPartySrc.name}/indi-tyr";
     buildInputs = old.buildInputs ++ [ pkgs.nlohmann_json ];
   });
+
+  # INDI has no ServoCat driver. This one is in our tree.
+  indi-servocat = pkgs.callPackage ./indi-servocat { inherit indilib; };
 in
 pkgs.indi-with-drivers.override {
   inherit indilib;
@@ -58,5 +61,5 @@ pkgs.indi-with-drivers.override {
     indi-eqmod
     indi-starbook
     indi-starbook-ten
-  ]) ++ [ indi-tyr ];
+  ]) ++ [ indi-tyr indi-servocat ];
 }

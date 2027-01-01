@@ -137,7 +137,7 @@ camera points to your right and that suits your telescope, go to step 5.
 #. Hold the foot and turn the body firmly. You do not need to loosen anything. It can be
    stiff.
 #. The body turns through 180° only. If it stops, turn it the other way. Do not force it.
-#. From the main menu, select Settings, scroll down to Advanced (not Mount Type), then
+#. From the main menu, select Settings, scroll down to Advanced, then
    select PiFinder Type. Advanced first shows "Options for DIY PiFinders" for two seconds.
 
    .. image:: images/quick_start/pifinder_type_select.png

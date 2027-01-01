@@ -169,6 +169,13 @@ def test_a_new_mount_opens_the_question():
     assert queue.get_nowait() == {"type": "reload_config"}
 
 
+def test_a_nexus_uses_its_own_wifi():
+    module, _queue = _module(**{"": True, "_model": indi_drivers.NEXUS})
+    callbacks.mount_selected(module)
+    assert module.config_object["mount_control_connection"] == "wifi"
+    assert module.config_object["mount_control_address"] == "10.0.0.1:4060"
+
+
 @pytest.mark.parametrize(
     "enabled, model, setup, asks",
     [

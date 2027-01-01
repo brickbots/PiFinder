@@ -232,7 +232,7 @@ The Settings menu holds every user-configurable item.  See
        Settings --> IM["Image"]
        Settings --> CE["Camera Exp"]
        Settings --> WM["WiFi Mode"]
-       Settings --> MT["Mount Type"]
+       Settings --> MT["Push-To Axes"]
        Settings --> ADV["Advanced"]
        Settings --> IMU["IMU Sensit."]
        ADV --> PFT["PiFinder Type"]
@@ -307,8 +307,10 @@ Camera Exp
 WiFi Mode
    Switch between Client Mode (join an existing network) and AP Mode (the
    PiFinder serves its own PiFinderAP network).  See :ref:`connectivity:wifi`.
-Mount Type
-   Tell the PiFinder whether your telescope is Alt/Az or Equatorial.  Changing
+Push-To Axes
+   The axes of the Push-To distances.  Values: Alt/Az, Equatorial (RA/Dec).
+   Select the axes that you move by hand.  This does not change how the PiFinder
+   drives a mount: see Mount setup in the Mount Control menu for that.  Changing
    this restarts the PiFinder.
 Advanced
    Hardware setup that you normally configure once on a DIY build.  Opening it
