@@ -56,6 +56,9 @@ DEFAULT_PASSWORD = "solveit"
 # Upper limit of main-context iterations for one cache refresh.
 NM_REFRESH_MAX_ITERATIONS = 100
 
+# Seconds to wait for the answer of avahi. The UI waits for it.
+AVAHI_TIMEOUT = 0.5
+
 logger = logging.getLogger("SysUtils.NixOS")
 
 
@@ -534,6 +537,24 @@ class Network(NetworkBase):
         return wifi_spec.ssid_text(ssid_bytes.get_data())
 
     _HOSTNAME_RE = re.compile(r"^[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$")
+
+    def get_local_name(self) -> str:
+        """The name that avahi announces. It is not always the hostname: with
+        two devices of one name on a network, avahi calls the second one
+        "pifinder-2.local"."""
+        try:
+            avahi = _get_system_bus().get_object(
+                "org.freedesktop.Avahi", "/", introspect=False
+            )
+            return str(
+                avahi.GetHostNameFqdn(
+                    dbus_interface="org.freedesktop.Avahi.Server",
+                    timeout=AVAHI_TIMEOUT,
+                )
+            )
+        except dbus.DBusException as e:
+            logger.warning("avahi did not give its name: %s", e)
+            return super().get_local_name()
 
     def set_host_name(self, hostname: str) -> None:
         """Set kernel hostname and update avahi mDNS announcement.

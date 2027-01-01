@@ -2,7 +2,7 @@
 # -*- coding:utf-8 -*-
 """
 The Web Login screen: a QR code that opens the web interface on a phone and
-logs it in, or the address and the password as text.
+logs it in, or the name, the IP address and the password as text.
 
 The QR code holds a short-lived code, not the password (login_code.py). The
 screen keeps a valid code in the shared state while it is open.
@@ -46,6 +46,7 @@ class UIWebLogin(UIValueScreen):
         self.net = sys_utils.Network()
         self._read_time = 0.0
         self._address = ""
+        self._local_name = ""
         self._code: Optional[LoginCode] = None
         self._password_ready = False
         self._password: Optional[str] = None
@@ -77,13 +78,14 @@ class UIWebLogin(UIValueScreen):
             self._password_ready = True
 
     def _read_address(self) -> None:
-        """Reads the address again after REFRESH_SECONDS."""
+        """Reads the name and the IP address again after REFRESH_SECONDS."""
         now = time.monotonic()
         if self._read_time and now - self._read_time < REFRESH_SECONDS:
             return
         self._read_time = now
         address = self.net.local_ip()
         self._address = "" if address == "NONE" else address
+        self._local_name = self.net.get_local_name()
 
     def _renew_code(self) -> None:
         now = time.monotonic()
@@ -115,8 +117,10 @@ class UIWebLogin(UIValueScreen):
             )
             self._draw_pairs(
                 [
-                    (_("Address"), self._address),
+                    (_("Address"), self._local_name),
+                    (_("IP Address"), self._address),
                     (_("Password"), password_text),
-                ]
+                ],
+                scroll=(_("Address"),),
             )
         return self.screen_update()
