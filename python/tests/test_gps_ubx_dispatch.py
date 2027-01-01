@@ -220,3 +220,45 @@ def test_rate_cap_releases_once_the_interval_passes():
     )
 
     assert len(published) == 4
+
+
+class DepthQueue(FakeQueue):
+    """A queue that nobody reads: qsize is the number of entries."""
+
+    def qsize(self):
+        return len(self.items)
+
+
+def run_with_blocked_main_loop(monkeypatch):
+    """300 fixes while the main loop takes nothing from the queue. Returns the
+    queue and the time that the dispatcher slept."""
+    slept = []
+
+    async def record_sleep(seconds):
+        slept.append(seconds)
+
+    monkeypatch.setattr(gps_ubx.asyncio, "sleep", record_sleep)
+    gps_queue = DepthQueue()
+
+    async def iterator():
+        for _ in range(300):
+            yield nav_sat(9, 7)
+
+    coro = gps_ubx.process_messages(
+        iterator,
+        gps_queue,
+        FakeQueue(),
+        error_info={},
+        clock=TickingClock(),
+    )
+    asyncio.run(coro)
+    return gps_queue, sum(slept)
+
+
+@pytest.mark.unit
+def test_the_receiver_is_never_held_back(monkeypatch):
+    gps_queue, slept = run_with_blocked_main_loop(monkeypatch)
+
+    assert slept == 0
+    # One event can add two entries: its name and its content.
+    assert gps_queue.qsize() <= gps_ubx.MAX_QUEUE + 1

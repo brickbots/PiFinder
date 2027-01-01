@@ -24,6 +24,12 @@ MAX_GPS_ERROR = 50000  # 50 km
 # counts at whatever that last NAV-SAT said.
 NAV_SAT_PREFERENCE_TIMEOUT = 5.0  # seconds
 
+# A message is dropped while this many entries wait in gps_queue. The main loop takes the whole queue in one pass, 5 times per
+# second when the screen sleeps, so the queue is this long only when the main
+# loop is blocked. A wait here would leave the messages in the gpsd socket,
+# where they get old.
+MAX_QUEUE = 200
+
 
 def _publish_sats(gps_queue, seen=None, used=None):
     """Publish the (seen, used) satellite counts, holding seen >= used.
@@ -47,15 +53,18 @@ async def process_messages(
     gps_queue,
     console_queue,
     error_info,
-    wait=0,
     info=None,
     clock=time.monotonic,
 ):
+    """Publish the events of a parser on gps_queue. Never waits for the queue."""
     gps_locked = False
     last_nav_sat = None  # monotonic stamp of the most recent NAV-SAT message
     comms = CommsPublisher(gps_queue, clock=clock)
 
     async for msg in parser_iterator():
+        if gps_queue.qsize() >= MAX_QUEUE:
+            continue
+
         msg_class = msg.get("class", "")
         logger.debug("GPS: %s: %s", msg_class, quality(msg))
 
@@ -162,25 +171,15 @@ async def process_messages(
                 )
                 log_position(logger, logging.DEBUG, "GPS fix", msg)
 
-        # Wait a bit more on processing, if messages pile up in the queue
-        if gps_queue.qsize() > 50:
-            await asyncio.sleep(0.7)
-        elif gps_queue.qsize() > 10:
-            await asyncio.sleep(0.1)
-        await asyncio.sleep(wait)
 
-
-async def gps_main(gps_queue, console_queue, log_queue, inject_parser=None):
+async def gps_main(gps_queue, console_queue, log_queue):
     MultiprocLogging.configurer(log_queue)
     logger.info("Using UBX GPS code")
     error_info = {"error_2d": 123_456, "error_3d": 123_456}
 
     while True:
         try:
-            if inject_parser:  # dependency injection for testing, see gps_fake.py
-                parser = inject_parser
-            else:
-                parser = await UBXParser.connect(log_queue, host="127.0.0.1", port=2947)
+            parser = await UBXParser.connect(log_queue, host="127.0.0.1", port=2947)
             await process_messages(
                 parser.parse_messages, gps_queue, console_queue, error_info
             )

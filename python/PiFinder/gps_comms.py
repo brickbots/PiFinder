@@ -20,9 +20,8 @@ import time
 from typing import Optional
 
 # How often comms events are forwarded onto gps_queue, at most. A resync storm
-# can yield markers far faster than real messages arrive, and the .ubx replay
-# path runs with wait=0, so an uncapped publish would put the queue depth at
-# the mercy of how badly the link is behaving. 20 Hz is well past perceptible
+# can yield markers far faster than real messages arrive, so an uncapped publish
+# would put the queue depth at the mercy of how badly the link is behaving. 20 Hz is well past perceptible
 # against a 30 fps redraw. This caps *reporting*, not parsing.
 MAX_COMMS_RATE_HZ = 20
 
