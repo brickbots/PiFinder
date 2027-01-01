@@ -778,10 +778,14 @@ identification, Corwin's decides; an identification Corwin leaves open
 ("?", "??") stays as the sources give it. Corwin is not a vendored
 source, so his identifications enter as corrections.
 
-NGC 1265 is an exception (#762): Corwin and Steinicke make it IC 312, but
+NGC 1265 is one exception (#762): Corwin and Steinicke make it IC 312, but
 the literature and NED use the number for UGC 2651, 6′ north, as Corwin's
 own notes say. A correction puts it there, so that a push-to finds the
 galaxy an observer's other sources mean.
+
+NGC 3911 and NGC 3920 are the other exception (#762): they follow NED, RC3
+and OpenNGC, where Corwin has the two the other way round but says that his
+choice "verges on the arbitrary".
 
 ### 9.4 Supplementary sources
 

@@ -1418,3 +1418,74 @@ ra = "20 12 00"
 dec = "+26 30 12"
 was.ra = "20 11 40.60"
 was.dec = "+26 32 54.0"
+
+["IC 872"]
+why = "Steinicke takes UGC 8361. Corwin prefers UGC 8349 ('I think that UGC 8349 is IC 872', listed 'IC 872:') and keeps UGC 8361 as a possibility ('IC 872?'); NED and OpenNGC also have UGC 8349, and OpenNGC notes that the identity is not certain. Size: OpenNGC 1.16'x0.93'. No V was found for UGC 8349, and Steinicke's is UGC 8361's, so it is cleared; the distance and surface brightness in the description are UGC 8361's too."
+sources = [
+    "https://ned.ipac.caltech.edu/byname?objname=IC%20872",
+    "http://haroldcorwin.net/ngcic/icnotes.all",
+    "http://haroldcorwin.net/ngcic/iconly.txt",
+    "https://github.com/mattiaverga/OpenNGC/blob/master/database_files/NGC.csv",
+]
+ra = "13 17 01.6"
+dec = "+06 21 25"
+size = "1.2'x0.9'"
+mag = ""
+description = "eeF, pS, R, lbM\nUGC 8349. The number may belong to UGC 8361, 19' E."
+was.ra = "13 18 18.60"
+was.dec = "+06 20 10.0"
+was.size = "0.9'x0.3'"
+was.mag = 14.4
+was.description = "eeF, pS, R, lbM\nD(z)=97.5 Mpc,SB=12.8 mag/arcmin²"
+
+["NGC 3911"]
+why = "NED, OpenNGC and RC3 have NGC 3911 as UGC 6795, the western of two galaxies 10' apart, and NGC 3920 as UGC 6803, the eastern; this also fits Dreyer's 'p of 2' and 'f of 2'. Corwin's own choice, the reverse, by his note 'verges on the arbitrary'. Steinicke has the reverse too, but his magnitude for NGC 3911 (B 15.3) is the western galaxy's (OpenNGC: UGC 6795 B 15.31, UGC 6803 B 14.11), so they stay. The distance in the description is the other galaxy's and is exchanged (#762)."
+sources = [
+    "https://ned.ipac.caltech.edu/byname?objname=NGC%203911",
+    "RC3, de Vaucouleurs et al. 1991 (VizieR VII/155): https://vizier.idia.ac.za/viz-bin/asu-tsv?-source=VII/155/rc3&-c=177.3421+24.9386&-c.rm=1.5&-out.all",
+    "https://github.com/mattiaverga/OpenNGC/blob/master/database_files/NGC.csv",
+    "http://haroldcorwin.net/ngcic/ngcnotes.all",
+    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: N 3911, N 3920)",
+]
+ra = "11 49 22.1"
+dec = "+24 56 19"
+description = "vF, S, p of 2\nD(z)=83.9 Mpc,SB=14.1 mag/arcmin²"
+was.ra = "11 50 05.90"
+was.dec = "+24 55 13.0"
+was.description = "vF, S, p of 2\nD(z)=51.2 Mpc,SB=14.1 mag/arcmin²"
+
+["NGC 3920"]
+why = "The other half of the NGC 3911 exchange: NED, OpenNGC and RC3 have NGC 3920 as UGC 6803, the eastern galaxy. Corwin's own choice, the reverse, by his note 'verges on the arbitrary'. Steinicke has the reverse too, but his magnitude for NGC 3920 (B 14.1) is the eastern galaxy's (OpenNGC: UGC 6803 B 14.11, UGC 6795 B 15.31), so they stay. The distance in the description is the other galaxy's and is exchanged (#762)."
+sources = [
+    "https://ned.ipac.caltech.edu/byname?objname=NGC%203920",
+    "RC3, de Vaucouleurs et al. 1991 (VizieR VII/155): https://vizier.idia.ac.za/viz-bin/asu-tsv?-source=VII/155/rc3&-c=177.5246+24.9203&-c.rm=1.5&-out.all",
+    "https://github.com/mattiaverga/OpenNGC/blob/master/database_files/NGC.csv",
+    "http://haroldcorwin.net/ngcic/ngcnotes.all",
+    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: N 3911, N 3920)",
+]
+ra = "11 50 05.9"
+dec = "+24 55 12"
+description = "neb, f of 2\nD(z)=51.2 Mpc,SB=13.2 mag/arcmin²"
+was.ra = "11 49 22.10"
+was.dec = "+24 56 19.0"
+was.description = "neb, f of 2\nD(z)=83.9 Mpc,SB=13.2 mag/arcmin²"
+
+["NGC 6164"]
+why = "Nothing in the entry says that it is one part of a larger nebula. NGC 6164 and NGC 6165 are 'the two brightest lobes of the bipolar nebula associated with HD 148937' (Corwin); Steinicke's remarks call NGC 6164 the north-preceding and NGC 6165 the south-following condensation. The whole is 6'x6' (arXiv:2312.03211). The sizes stay each lobe's own, because the whole nebula is centred on the star, not on a lobe (#762)."
+sources = [
+    "http://haroldcorwin.net/ngcic/ngcnotes.all",
+    "https://arxiv.org/abs/2312.03211",
+    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: N 6164, N 6165)",
+]
+description = "eF (strongly susp), D* f nr\nNW lobe of a 6' nebula round the star HD 148937; NGC 6165 is the SE lobe."
+was.description = "eF (strongly susp), D* f nr"
+
+["NGC 6165"]
+why = "Nothing in the entry says that it is one part of a larger nebula. NGC 6165 and NGC 6164 are 'the two brightest lobes of the bipolar nebula associated with HD 148937' (Corwin); Steinicke's remarks call NGC 6164 the north-preceding and NGC 6165 the south-following condensation. The whole is 6'x6' (arXiv:2312.03211). The sizes stay each lobe's own, because the whole nebula is centred on the star, not on a lobe (#762)."
+sources = [
+    "http://haroldcorwin.net/ngcic/ngcnotes.all",
+    "https://arxiv.org/abs/2312.03211",
+    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: N 6164, N 6165)",
+]
+description = "F, cS, lE, vglbM, D* p\nSE lobe of a 6' nebula round the star HD 148937; NGC 6164 is the NW lobe."
+was.description = "F, cS, lE, vglbM, D* p"

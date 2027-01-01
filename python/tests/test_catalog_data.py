@@ -645,6 +645,44 @@ def test_caldwell_9_is_the_cave_nebula():
 
 
 @pytest.mark.unit
+@pytest.mark.parametrize(
+    "catalog, sequence, ra, dec, filter_mag, extents",
+    [
+        # Corwin's and NED's IC 872, UGC 8349; no V is known for it.
+        ("IC", 872, 199.2567, 6.3571, 99, [72.0, 54.0]),
+        # NED's NGC 3911 is the western, fainter galaxy of the pair.
+        ("NGC", 3911, 177.3421, 24.9385, 14.5, [60.0, 48.0]),
+        ("NGC", 3920, 177.5249, 24.9200, 13.3, [60.0, 60.0]),
+        # These two stay where Steinicke has them.
+        ("IC", 3986, 195.2533, -32.4414, 11.9, [114.0, 90.0]),
+        ("NGC", 6534, 268.7188, 64.4019, 14.7, [42.0]),
+    ],
+)
+def test_galaxies_where_ned_and_steinicke_differ(
+    catalog, sequence, ra, dec, filter_mag, extents
+):
+    db = objects_db.ObjectsDatabase()
+    galaxy = listing_object(db, catalog, sequence)
+    assert galaxy["ra"] == pytest.approx(ra, abs=0.0005)
+    assert galaxy["dec"] == pytest.approx(dec, abs=0.0005)
+    assert json.loads(galaxy["mag"])["filter_mag"] == filter_mag
+    assert json.loads(galaxy["size"])["e"] == extents
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "sequence, other, extents",
+    [(6164, 6165, [60.0, 18.0]), (6165, 6164, [150.0, 30.0])],
+)
+def test_ngc_6164_and_6165_say_they_are_lobes(sequence, other, extents):
+    db = objects_db.ObjectsDatabase()
+    description = db.get_catalog_object_by_sequence("NGC", sequence)["description"]
+    assert "lobe of a 6' nebula" in description
+    assert f"NGC {other}" in description
+    assert json.loads(listing_object(db, "NGC", sequence)["size"])["e"] == extents
+
+
+@pytest.mark.unit
 def test_background_loader():
     """
     Test that CatalogBackgroundLoader correctly loads objects in background.
