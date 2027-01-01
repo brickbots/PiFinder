@@ -25,7 +25,7 @@ address that the Nexus has there. For example, for the address 192.168.1.50:
     python nexus_test.py --host 192.168.1.50
 
 The program writes each command and each reply to nexus_test_log.txt. The file
-has no location.
+doesn't store your GPS location.
 """
 
 import argparse
