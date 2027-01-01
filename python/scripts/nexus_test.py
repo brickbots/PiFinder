@@ -15,6 +15,34 @@ Before you start:
 4. Close SkySafari and each other program that uses the Nexus.
 5. On the Nexus, select Find > From Planetarium.
 
+What the program does, and what you do:
+
+The program shows a menu. Type a number and press ENTER. Use this order:
+
+1  Check the connection. The telescope does not move by itself. The program
+   shows if the Nexus is aligned, and then the position for 10 seconds. Push
+   the telescope by hand and look if the position changes.
+
+3  Sync on a star. Do this two times if the Nexus is not aligned. Put a
+   bright star in the centre of the eyepiece and type its name. Use a star in
+   another part of the sky for the second sync. The program shows if the
+   Nexus is aligned after it. If not, align the Nexus in the usual way.
+
+2  Goto. THE TELESCOPE MOVES. Type the name of a bright star that is well
+   above the horizon. Start with a star near the telescope position. The
+   program shows how far the telescope will move, and waits until you type GO.
+   It then shows the distance to the star until the telescope stops. At the
+   end, type where you see the star in the eyepiece, for example "centre" or
+   "not visible".
+
+2  Goto again, to test the stop. Press ENTER while the telescope moves. Look
+   if it stops. If it does not stop, switch off the ServoCat.
+
+3  Sync on the star of a goto: put it in the centre first. Then do a goto to
+   the same star again. Look if the star is now closer to the centre.
+
+0  End. Send us the file nexus_test_log.txt.
+
 To start, open a terminal in the folder of this file and type:
 
     python nexus_test.py
