@@ -5110,6 +5110,11 @@ msgid "Set by you"
 msgstr "Selbst gesetzt"
 
 # AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/web_login.py
+msgid "IP Address"
+msgstr "IP-Adresse"
+
+# AI-TRANSLATED (claude): needs human review
 #: PiFinder/ui/web_login.py:118
 msgid "Address"
 msgstr "Adresse"

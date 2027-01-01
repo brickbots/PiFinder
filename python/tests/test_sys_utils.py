@@ -132,6 +132,27 @@ def test_wifi_networks_bad_or_missing_ssid(sys_utils):
     assert [n["uuid"] for n in net._wifi_networks] == ["uuid-bad", "uuid-none"]
 
 
+def test_local_name_is_the_name_that_avahi_announces(sys_utils, monkeypatch):
+    bus = mock.MagicMock()
+    bus.get_object.return_value.GetHostNameFqdn.return_value = "pifinder-2.local"
+    monkeypatch.setattr(sys_utils, "_get_system_bus", lambda: bus)
+    assert _network(sys_utils).get_local_name() == "pifinder-2.local"
+
+
+def test_local_name_without_avahi_is_the_hostname(sys_utils, monkeypatch):
+    class DBusException(Exception):
+        pass
+
+    def no_bus():
+        raise DBusException("no answer")
+
+    monkeypatch.setattr(sys_utils.dbus, "DBusException", DBusException)
+    monkeypatch.setattr(sys_utils, "_get_system_bus", no_bus)
+    net = _network(sys_utils)
+    monkeypatch.setattr(net, "get_host_name", lambda: "myscope")
+    assert net.get_local_name() == "myscope.local"
+
+
 @pytest.fixture
 def host_name_calls(sys_utils, monkeypatch, tmp_path):
     """Record the commands set_host_name runs and keep its file in tmp_path."""

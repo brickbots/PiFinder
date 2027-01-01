@@ -4,11 +4,12 @@
 The first screen of Start > Connect: gets a phone, tablet or computer onto the
 WiFi of the PiFinder. In AP mode it shows a QR code that a phone camera can join
 with, or the name and the password as text. In Client mode it shows the
-network that the PiFinder uses. RIGHT opens the next step, Web Login.
+network that the PiFinder uses. The text also has the address of the PiFinder,
+such as "pifinder.local". RIGHT opens the next step, Web Login.
 """
 
 import time
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, List, Optional, Tuple
 
 from PiFinder import utils
 from PiFinder.ui.marking_menus import MarkingMenu, MarkingMenuOption
@@ -56,6 +57,7 @@ class UIWiFiConnect(UIValueScreen):
         self.ap_name = ""
         self.ap_passphrase: Optional[str] = None
         self.connected_to = ""
+        self.local_name = ""
 
         self.marking_menu = MarkingMenu(
             left=MarkingMenuOption(),
@@ -78,23 +80,37 @@ class UIWiFiConnect(UIValueScreen):
             return
         self._read_time = now
         self.wifi_mode = self.net.wifi_mode()
+        self.local_name = self.net.get_local_name()
         if self.wifi_mode == "AP":
             self.ap_name = self.net.get_ap_name()
             self.ap_passphrase = self.net.get_ap_passphrase()
         else:
             self.connected_to = self.net.get_active_label()
 
+    def _draw_with_address(self, pairs: List[Tuple[str, str]]) -> None:
+        """
+        Draws the pairs and the address of the PiFinder. Without the address
+        if a long password needs its room: Web Login has it too.
+        """
+        next_text = _("Web Login")
+        scroll = (_("Connected to"), _("Address"))
+        with_address = [*pairs, (_("Address"), self.local_name)]
+        if self._pairs_fit(with_address, self.fonts.base, next_text, scroll):
+            pairs = with_address
+        self._draw_pairs(pairs, next_text, scroll)
+
     def update(self, force=False):
         self._read_network()
         self.clear_screen()
         if self.wifi_mode != "AP":
-            self._draw_pairs(
-                [
-                    (_("WiFi Mode"), _("Client")),
-                    (_("Connected to"), self.connected_to or _("No network")),
-                ],
-                next_text=_("Web Login") if self.connected_to else "",
-            )
+            pairs = [
+                (_("WiFi Mode"), _("Client")),
+                (_("Connected to"), self.connected_to or _("No network")),
+            ]
+            if self.connected_to:
+                self._draw_with_address(pairs)
+            else:
+                self._draw_pairs(pairs)
         elif self.ap_passphrase == "":
             self.draw_gate_message(_("Password\nnot available"))
         elif self.display_mode == "qr":
@@ -109,11 +125,10 @@ class UIWiFiConnect(UIValueScreen):
                 next_arrow=True,
             )
         else:
-            self._draw_pairs(
+            self._draw_with_address(
                 [
                     (_("Network"), self.ap_name),
                     (_("Password"), self.ap_passphrase or _("None")),
-                ],
-                next_text=_("Web Login"),
+                ]
             )
         return self.screen_update()

@@ -68,6 +68,11 @@ class NetworkBase(ABC):
     def get_host_name(self) -> str:
         return socket.gethostname()
 
+    def get_local_name(self) -> str:
+        """The name that other devices on the network can open, such as
+        "pifinder.local"."""
+        return f"{self.get_host_name()}.local"
+
     def is_wired_connected(self) -> bool:
         """True when a wired (ethernet) link is the active uplink. Overridden
         on hardware; the base default assumes no wired link."""

@@ -71,11 +71,12 @@ GPS Status
 Connect
    A QR code that connects your phone to the WiFi of the PiFinder.  Press
    **SQUARE** to see the name and the password as text.  In Client mode, it
-   shows the network that the PiFinder uses.  See :doc:`connectivity`.
+   shows the network that the PiFinder uses.  The text also shows the address
+   of the PiFinder, such as ``pifinder.local``.  See :doc:`connectivity`.
 
    **RIGHT** opens **Web Login**: a QR code that opens the web interface on your
    phone and logs you in.  The code in it works for a few minutes only.  Press **SQUARE** to see the
-   address and the password.  After you change the password, the screen does
+   address, the IP address and the password.  After you change the password, the screen does
    not show it.  The web interface and screenshots do not show these two
    screens.
 

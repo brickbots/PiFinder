@@ -29,11 +29,13 @@ The name and the password of the access point depend on how the PiFinder got its
 To connect a phone or a tablet, select **Start > Connect** on the PiFinder.  The screen
 shows a QR code.  Point the camera of your phone at the code, and join the network that the
 phone shows.  Press **SQUARE** to see the name and the password as text.  In Client mode this
-screen shows the network that the PiFinder uses.
+screen shows the network that the PiFinder uses.  The text also shows the address of the
+PiFinder, such as ``pifinder.local``.
 
 Then press **RIGHT** to go to **Web Login**.  Its QR code opens the web interface on
 your phone and logs you in.  The code in this QR code is not your password, and it works for
-a few minutes only.  Press **SQUARE** to see the address and the password as text.
+a few minutes only.  Press **SQUARE** to see the address, the IP address and the
+password as text.
 
 To use Client mode, add the WiFi network you want the PiFinder to join.  Add it from the web
 interface, as described in :ref:`connectivity:connecting to a new wifi network`.
@@ -67,9 +69,15 @@ Select your country if the PiFinder does not find your WiFi network.
 PiFinder address
 -----------------
 
-In most cases you can reach the PiFinder at ``pifinder.local``.  On older computers, or
-those without zeroconf networking, use the IP address shown on the
-:ref:`Status<user_guide:status screen>` screen.  You can connect via:
+In most cases you can reach the PiFinder at ``pifinder.local``.  You can change the first part
+of this name with 'Host Name' on the 'Network Setup' page.  If two PiFinders on one network
+have the same name, the second one gets a number, such as ``pifinder-2.local``.
+
+To see the address, select **Start > Connect** and press **SQUARE** if the screen shows a QR
+code.  A name that is too long for the screen scrolls.
+
+On older computers, or those without zeroconf networking, use the IP address.  **Web Login**
+and the :ref:`Status<user_guide:status screen>` screen show it.  You can connect via:
 
 
 * A web browser, for the :ref:`connectivity:web interface` (remote control, WiFi setup, and configuration changes)

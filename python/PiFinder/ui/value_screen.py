@@ -6,7 +6,7 @@ name or a password, or the same values in a QR code.
 """
 
 import textwrap
-from typing import List, Optional, Sequence, Tuple
+from typing import Collection, Dict, List, Optional, Sequence, Tuple
 
 import qrcode
 from PIL import Image
@@ -14,6 +14,7 @@ from qrcode.util import QRData
 
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.fonts import Font
+from PiFinder.ui.ui_utils import TextLayouterScroll
 
 # Empty modules around a QR code. The standard asks for 4. Phones also read a
 # code with 2, and bigger modules help more on a small screen.
@@ -87,6 +88,12 @@ class UIValueScreen(UIModule):
 
     _qr_text = ""
     _qr: Optional[Image.Image] = None
+    # The scrollers of the values that are too long for their line, by label.
+    _scrollers: Dict[str, TextLayouterScroll]
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._scrollers = {}
 
     def _draw_qr(
         self,
@@ -157,11 +164,10 @@ class UIValueScreen(UIModule):
             y += int(font.height) + 1
         return y
 
-    def _draw_next(self, text: str) -> int:
+    def _draw_next(self, text: str) -> None:
         """
         Draws the hint for the screen that RIGHT opens, on the bottom line:
-        ``text``, and the arrow at the right edge. Returns the height that
-        this takes.
+        ``text``, and the arrow at the right edge.
         """
         font = self.fonts.base
         self.draw.text(
@@ -171,36 +177,87 @@ class UIValueScreen(UIModule):
             fill=self.colors.get(255),
             anchor="rd",
         )
-        return int(font.height) + 5
+
+    def _value_lines(
+        self, pair: Tuple[str, str], font: Font, scroll: Collection[str]
+    ) -> List[str]:
+        label, value = pair
+        if label in scroll:
+            return [value]
+        return break_text(value, (self.display_class.resX - 4) // font.width)
+
+    def _pairs_fit(
+        self,
+        pairs: Sequence[Tuple[str, str]],
+        font: Font,
+        next_text: str = "",
+        scroll: Collection[str] = (),
+    ) -> bool:
+        """True if the screen has room for all of ``pairs`` in this font."""
+        base_height = self.fonts.base.height
+        space = self.display_class.resY - self.display_class.titlebar_height - 2
+        space -= len(pairs) * (base_height + 5)
+        if next_text:
+            space -= int(base_height) + 5
+        count = sum(len(self._value_lines(pair, font, scroll)) for pair in pairs)
+        return count * (font.height + 1) <= space
+
+    def _draw_scrolled(
+        self, y: int, label: str, value: str, fonts: Sequence[Font]
+    ) -> int:
+        """
+        Draws a value on one line, in the first of ``fonts`` in which it fits.
+        A value that fits in none of them scrolls, in the first font. Returns
+        the position after it.
+        """
+        width = self.display_class.resX - 4
+        for font in fonts:
+            if len(value) <= width // font.width:
+                return self._draw_lines(y, [value], font, 255)
+        font = fonts[0]
+        scroller = self._scrollers.get(label)
+        if scroller is None or scroller.text != value or scroller.font is not font:
+            scroller = self._scrollers[label] = TextLayouterScroll(
+                value,
+                draw=self.draw,
+                color=self.colors.get(255),
+                font=font,
+                width=width // font.width,
+            )
+        scroller.layout()
+        return self._draw_lines(y, scroller.object_text, font, 255)
 
     def _draw_pairs(
-        self, pairs: Sequence[Tuple[str, str]], next_text: str = ""
+        self,
+        pairs: Sequence[Tuple[str, str]],
+        next_text: str = "",
+        scroll: Collection[str] = (),
     ) -> None:
         """
         Draws (label, value) pairs, with the values in the largest font that
         fits on the screen. A value goes to a smaller font if its last line
         would have only 1 to 3 characters. ``next_text`` names the screen
-        that RIGHT opens.
+        that RIGHT opens. A value with its label in ``scroll`` has one line, and
+        scrolls if it is too long.
         """
         width = self.display_class.resX - 4
-        top = self.display_class.titlebar_height + 2
-        label_font = self.fonts.base
-        space = self.display_class.resY - top - len(pairs) * (label_font.height + 5)
         if next_text:
-            space -= self._draw_next(next_text)
+            self._draw_next(next_text)
         fonts = (self.fonts.large, self.fonts.bold, self.fonts.base)
         for number, font in enumerate(fonts):
-            lines = [break_text(value, width // font.width) for _label, value in pairs]
-            if sum(map(len, lines)) * (font.height + 1) <= space:
+            if self._pairs_fit(pairs, font, next_text, scroll):
                 break
-        y: int = top
-        for (label, value), value_lines in zip(pairs, lines):
+        y: int = self.display_class.titlebar_height + 2
+        for label, value in pairs:
+            y = self._draw_lines(y, [label], self.fonts.base, 128)
+            if label in scroll:
+                y = self._draw_scrolled(y, label, value, fonts[number:]) + 4
+                continue
             value_font = font
+            value_lines = self._value_lines((label, value), font, scroll)
             for smaller in fonts[number + 1 :]:
                 if len(value_lines) <= 1 or len(value_lines[-1]) > 3:
                     break
                 value_font = smaller
                 value_lines = break_text(value, width // smaller.width)
-            y = self._draw_lines(y, [label], label_font, 128)
-            y = self._draw_lines(y, value_lines, value_font, 255)
-            y += 4
+            y = self._draw_lines(y, value_lines, value_font, 255) + 4
