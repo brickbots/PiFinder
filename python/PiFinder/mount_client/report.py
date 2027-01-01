@@ -139,9 +139,6 @@ def _driver(info: MountInfo) -> Section:
         rows.append((_("Type"), _("Alt-az")))
     elif info.mount_type == "equatorial":
         rows.append((_("Type"), _("Equatorial")))
-    if info.mount_type:
-        source = _("Plate solves") if info.mount_type_measured else _("Driver")
-        rows.append((_("Type from"), source))
     return Section(_("Driver"), info.firmware_name or info.driver_version, rows)
 
 
@@ -331,7 +328,7 @@ def _faults(status: MountStatus, info: MountInfo, tz) -> Section:
         if info.fault_at is not None:
             summary = _clock(info.fault_at, tz)
             rows.append((_("Time"), _clock(info.fault_at, tz)))
-        rows.append(("", status.error))
+        rows.append(("", info.fault_detail or status.error))
     return Section(_("Faults"), summary, rows)
 
 

@@ -70,7 +70,7 @@ from PiFinder.types.mount import (
 )
 
 from tests.mount_client import onstep_fake
-from tests.mount_client.lx200_fake import FakeLx200
+from tests.mount_client.lx200_fake import FakeLx200, FakeNexus
 from tests.mount_client.servocat_fake import FakeServoCat, STOP_GOTO
 from tests.mount_client.skywatcher_fake import FakeSkyWatcher
 
@@ -83,7 +83,10 @@ pytestmark = [
 # The tests goto fixed RA/Dec positions at the time of the run, so the
 # altitude limit is off: a target can be below the horizon.
 SIMULATOR_SETTINGS = MountSettings(
-    enabled=True, model=indi_drivers.SIMULATOR, min_alt=MIN_ALT_OFF
+    enabled=True,
+    model=indi_drivers.SIMULATOR,
+    min_alt=MIN_ALT_OFF,
+    setup=indi_drivers.EQUATORIAL,
 )
 
 
@@ -348,7 +351,11 @@ def test_onstep_over_wifi(indi: int, fake: dict, kind: str, custom: bool) -> Non
     an OnStep that is not OnStepX."""
     onstep = onstep_fake.FakeOnStep(**fake)
     settings = MountSettings(
-        enabled=True, model="LX200 OnStep", connection="wifi", address=onstep.address
+        enabled=True,
+        model="LX200 OnStep",
+        connection="wifi",
+        address=onstep.address,
+        setup=indi_drivers.ALTAZ if kind == "ALTAZ" else indi_drivers.EQUATORIAL,
     )
     mount = MountControlIndi(
         Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
@@ -660,6 +667,32 @@ def test_the_mount_takes_a_zero_point_sync(indi: int) -> None:
         indi_drivers.stop_driver()
 
 
+def test_the_setup_selects_the_skywatcher_driver(indi: int) -> None:
+    """The label Wave 150i names the equatorial driver of INDI."""
+    fake = FakeSkyWatcher()
+    settings = MountSettings(
+        enabled=True,
+        model="Wave 150i",
+        connection="wifi",
+        address=fake.address,
+        min_alt=MIN_ALT_OFF,
+        setup=indi_drivers.ALTAZ,
+    )
+    mount = MountControlIndi(
+        Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
+    )
+    try:
+        assert mount.init_mount()
+        driver = mount.client.get_value(
+            mount.device or "", "DRIVER_INFO", "DRIVER_EXEC"
+        )
+        assert driver == "indi_skywatcherAltAzMount"
+        assert mount.mount_type() == "ALTAZ"
+    finally:
+        mount.disconnect_mount()
+        indi_drivers.stop_driver()
+
+
 @pytest.fixture
 def skywatcher(indi: int) -> Iterator[tuple[MountControlIndi, FakeSkyWatcher]]:
     """A SkyWatcher alt-az mount with the PiFinder point model, connected."""
@@ -671,6 +704,7 @@ def skywatcher(indi: int) -> Iterator[tuple[MountControlIndi, FakeSkyWatcher]]:
         address=fake.address,
         min_alt=MIN_ALT_OFF,
         pointing_model=MODEL_PIFINDER,
+        setup=indi_drivers.ALTAZ,
     )
     mount = MountControlIndi(
         Queue(), Queue(), _shared_state(), None, settings, indi_port=indi
@@ -1310,6 +1344,7 @@ def test_goto_that_stops_beside_its_target_is_corrected(indi, monkeypatch):
         model="LX200 Basic",
         connection="wifi",
         address=fake.address,
+        setup=indi_drivers.EQUATORIAL,
         min_alt=MIN_ALT_OFF,
     )
     # The simulator blurs each frame while the driver reports Busy. A camera
@@ -1338,6 +1373,54 @@ def test_goto_that_stops_beside_its_target_is_corrected(indi, monkeypatch):
         assert angular_distance(*solve[:2], *CLOSED_LOOP_TARGET) < 0.05
     finally:
         _stop_closed_loop(mounts)
+        fake.close()
+
+
+@pytest.mark.parametrize("on_the_nexus", [False, True])
+def test_the_driver_connects_after_the_nexus_alignment(indi, on_the_nexus):
+    """PiFinder does not connect a Nexus that is not aligned. Two syncs align
+    it, and then the real LX200 Basic driver connects to it."""
+    fake = FakeNexus()
+    settings = MountSettings(
+        enabled=True,
+        model=indi_drivers.NEXUS,
+        connection="wifi",
+        address=fake.address,
+        setup=indi_drivers.ALTAZ,
+        min_alt=MIN_ALT_OFF,
+    )
+    shared_state = _shared_state()
+    mount = MountControlIndi(
+        Queue(), Queue(), shared_state, None, settings, indi_port=indi
+    )
+    # The telescope stands still at (azimuth, altitude).
+    place = [10.0, 45.0]
+
+    def altaz(ra: float, dec: float, alt_only: bool = False):
+        return dec, ra
+
+    mount.latest_solve = lambda: (*place, time.monotonic())  # type: ignore
+    mount.altaz_deg = altaz  # type: ignore[method-assign]
+    runner = threading.Thread(target=mount.run, daemon=True)
+    runner.start()
+    try:
+        assert _wait(lambda: mount._last_error == "Align the Nexus", 60)
+        assert _wait(lambda: mount.state == MountControlPhases.MOUNT_UNKNOWN, 10)
+        assert fake.syncs == []
+        if on_the_nexus:
+            # The user aligns it with its own menu.
+            fake.syncs.extend([(0.0, 0.0), (90.0, 0.0)])
+        else:
+            mount.mount_queue.put({"type": "align_nexus"})
+            assert _wait(lambda: len(fake.syncs) == 1, 30)
+            place[0] = 100.0
+        assert _wait(lambda: mount.state == MountControlPhases.MOUNT_TRACKING, 60)
+        if not on_the_nexus:
+            status = mount.nexus_align_status()
+            assert status is not None and (status.state, status.place) == ("done", 2)
+        assert mount.mount_connected()
+    finally:
+        _stop_closed_loop([(mount, runner)])
         fake.close()
 
 
@@ -1393,6 +1476,7 @@ def _servocat_settings(fake: FakeServoCat) -> MountSettings:
         connection="wifi" if fake.address else "usb",
         address=fake.address,
         port=fake.port,
+        setup=indi_drivers.ALTAZ,
         min_alt=MIN_ALT_OFF,
     )
 
@@ -1709,7 +1793,8 @@ def test_a_held_arrow_moves_an_altaz_mount_in_the_sky_direction(
         assert mount.set_tracking(False)
         assert _wait(lambda: mount._switch_on("TELESCOPE_TRACK_STATE", "TRACK_OFF"), 5)
         assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
-        assert _wait(mount.is_altaz, 5)
+        assert _wait(lambda: mount._switch_on("TELESCOPE_MOUNT_TYPE", "ALTAZ"), 5)
+        mount.settings = replace(mount.settings, setup=indi_drivers.ALTAZ)
         _goto_hour_angle(mount, 10.0, 20.0)
         # In alt-az tracking, the simulator of INDI pulls the axes back to
         # the tracked target during a held move. The move then stops after 0.7°.
@@ -1804,7 +1889,7 @@ def test_fast_dec_rate_has_one_sign_for_each_pier_side(
             assert mount.pier_side() == pier
             # Wrong for at most the first second, then 0.1°/s north.
             assert decs[-1] - decs[1] == pytest.approx(0.4, abs=0.05), (pier, decs)
-        stored = store.load(indi_drivers.SIMULATOR)
+        stored = store.load(mount.model_key())
         # The RA rate is zero, so only the Dec sign is known.
         assert stored == {"PIER_WEST": [None, -1.0], "PIER_EAST": [None, 1.0]}
         # Back on the west side: the stored sign at once.
@@ -2286,7 +2371,8 @@ def test_ra_rotation_is_refused_for_an_altaz_mount(indi: int) -> None:
         assert not mount.is_altaz()
         mount.start_motion = Mock(wraps=mount.start_motion)
         assert mount.client.set_switch(mount.device, "TELESCOPE_MOUNT_TYPE", "ALTAZ")
-        assert _wait(mount.is_altaz, 5)
+        assert _wait(lambda: mount._switch_on("TELESCOPE_MOUNT_TYPE", "ALTAZ"), 5)
+        mount.settings = replace(mount.settings, setup=indi_drivers.ALTAZ)
         assert mount.mount_status().altaz
         assert _rotate(mount, -20.0, 9) == ROTATION_REFUSED
         assert mount.console_queue.get_nowait() == [

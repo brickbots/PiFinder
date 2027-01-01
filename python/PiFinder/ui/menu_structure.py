@@ -8,6 +8,7 @@ from PiFinder.ui.number_setting import UINumberEntry
 from PiFinder.ui.object_list import UIObjectList
 from PiFinder.ui.status import UIStatus
 from PiFinder.ui.mount_status import UIMountStatus
+from PiFinder.ui.nexus_align import UINexusAlign
 from PiFinder.ui.point_model import UIPointModel
 from PiFinder.ui.console import UIConsole
 from PiFinder.ui.software import UISoftware
@@ -82,7 +83,7 @@ _mount_items = [
         "config_option": "mount_control_model",
         # One choice from the models of all manufacturers.
         "group": True,
-        "post_callback": callbacks.mount_settings_changed,
+        "post_callback": callbacks.mount_selected,
         "items": models,
     }
     for manufacturer, models in _mount_manufacturers.items()
@@ -105,7 +106,7 @@ _mount_control_menu = {
             "class": UITextMenu,
             "select": "single",
             "config_option": "mount_control",
-            "post_callback": callbacks.mount_settings_changed,
+            "post_callback": callbacks.mount_turned_on,
             "items": [
                 {"name": _("Off"), "value": False},
                 {"name": _("On"), "value": True},
@@ -116,6 +117,19 @@ _mount_control_menu = {
             "class": UITextMenu,
             "select": "single",
             "items": _mount_items,
+        },
+        {
+            # Only the user knows it, so it has no default.
+            "name": _("Mount setup"),
+            "class": UITextMenu,
+            "select": "single",
+            "label": "mount_setup",
+            "config_option": "mount_control_setup",
+            "post_callback": callbacks.mount_settings_changed,
+            "items": [
+                {"name": _("Alt/Az"), "value": indi_drivers.ALTAZ},
+                {"name": _("Equatorial"), "value": indi_drivers.EQUATORIAL},
+            ],
         },
         {
             # What the direction keys and the arrows move to: the direction
@@ -184,6 +198,12 @@ _mount_control_menu = {
             "class": UIPointModel,
         },
         {
+            # Only for a Nexus DSC. The user pushes the telescope.
+            "name": _("Align Nexus"),
+            "class": UINexusAlign,
+            "label": "nexus_align",
+        },
+        {
             # Auto: the lunar rate for the Moon, sidereal for the rest.
             "name": _("Track Rate"),
             "class": UITextMenu,
@@ -220,6 +240,7 @@ _mount_control_menu = {
                 {"name": _("Driver default"), "value": ""},
                 {"name": "OnStep 192.168.0.1", "value": "192.168.0.1:9999"},
                 {"name": "SkyWatcher 192.168.4.1", "value": "192.168.4.1:11880"},
+                {"name": "Nexus 10.0.0.1", "value": indi_drivers.NEXUS_ADDRESS},
             ],
         },
         {
@@ -1021,7 +1042,8 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Mount Type"),
+                    # Selects the axes of the Push-To numbers: Alt/Az or RA/Dec.
+                    "name": _("Push-To Axes"),
                     "class": UITextMenu,
                     "select": "single",
                     "config_option": "mount_type",

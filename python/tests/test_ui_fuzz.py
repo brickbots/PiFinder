@@ -34,6 +34,7 @@ from PiFinder.types.positioning import AlignOnRaDec
 from PiFinder.ui import menu_structure
 from PiFinder.ui.base import UIModule
 from PiFinder.ui.list_wrap import ListWrap
+from PiFinder.ui.nexus_align import UINexusAlign
 from PiFinder.ui.point_model import UIPointModel
 from PiFinder.ui.polar_align import PAState, UIPolarAlign
 from tools.ui_fuzz.coverage import BranchCoverage, Coverage, LineCoverage
@@ -514,6 +515,16 @@ def test_point_model_phrase_builds_a_model(harness):
     for key in SCREEN_PHRASES["UIPointModel"][0][:-1]:
         harness.press(key)
     assert harness.shared_state.mount_status().build.state == BUILD_DONE
+
+
+@pytest.mark.integration
+def test_nexus_phrase_aligns_the_nexus(harness):
+    harness.reset(warm=True)
+    page = _find_page(menu_structure.pifinder_menu, UINexusAlign)
+    harness.menu_manager.add_to_stack(page)
+    for key in SCREEN_PHRASES["UINexusAlign"][0][:-1]:
+        harness.press(key)
+    assert harness.shared_state.mount_status().nexus_align.state == BUILD_DONE
 
 
 @pytest.mark.integration

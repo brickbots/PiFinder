@@ -67,10 +67,12 @@ from PiFinder.types.mount import (
     ROTATION_STALE,
     ROTATION_STOPPED,
     ROTATION_TURNING,
+    WAIT_PUSH,
     ModelBuild,
     MountInfo,
     MountModelInfo,
     MountStatus,
+    NexusAlign,
     PointingModelInfo,
     is_connected,
 )
@@ -558,6 +560,14 @@ class _MountQueue(queue.Queue):
     def finish(self) -> None:
         """The motion ends at its target. The camera then has a new solve."""
         status = self._status
+        align = status.nexus_align
+        if align is not None and align.state == BUILD_RUNNING:
+            self._publish(
+                phase="MOUNT_TRACKING",
+                text="Tracking",
+                nexus_align=NexusAlign(BUILD_DONE, 2),
+            )
+            return
         if not is_connected(status):
             return
         ra, dec = status.ra_deg, status.dec_deg
@@ -595,7 +605,10 @@ class _MountQueue(queue.Queue):
         if not is_connected(self._status):
             return
         command = item["type"]
-        if command == "goto_target":
+        if command == "align_nexus":
+            # The mount stays connected here, so the other screens go on.
+            self._publish(nexus_align=NexusAlign(BUILD_RUNNING, 2, WAIT_PUSH, 20))
+        elif command == "goto_target":
             self._publish(
                 phase="MOUNT_TARGET_ACQUISITION_MOVE",
                 text="Slewing",
@@ -629,7 +642,10 @@ class _MountQueue(queue.Queue):
             build = ModelBuild(state, 2, 6, 0.0, 1, time.monotonic(), "Goto failed!")
         if self._status.rotation == ROTATION_TURNING:
             self._status = replace(self._status, rotation=rotation)
-        self._status = replace(self._status, build=build)
+        align = self._status.nexus_align
+        if align is not None and align.state == BUILD_RUNNING:
+            align = NexusAlign(BUILD_STOPPED, 1)
+        self._status = replace(self._status, build=build, nexus_align=align)
 
     def _publish(self, **changes: Any) -> None:
         self._status = replace(self._status, updated=time.monotonic(), **changes)

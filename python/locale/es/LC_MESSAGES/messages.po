@@ -1222,16 +1222,6 @@ msgid "Type"
 msgstr "Tipo"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Plate solves"
-msgstr "Resoluciones"
-
-# AI-TRANSLATED (claude): needs human review
-#: PiFinder/mount_client/report.py
-msgid "Type from"
-msgstr "Tipo según"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:114
 msgid "Alt-az"
 msgstr "Altazimutal"
@@ -2681,8 +2671,100 @@ msgid "AP Mode"
 msgstr "Modo PA"
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
-#: views/equipment.html:73
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. A correction of the goto ended farther from the target, at this
+#. distance. {angle} is for example 2.9°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Correction made\n"
+"it {angle} worse\n"
+"Mount setup OK?"
+msgstr ""
+"Corrección peor\n"
+"{angle}\n"
+"¿Montaje OK?"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: three lines, at most 15 characters each (128 px).
+#. {angle} is for example 24°. "Mount setup" is a menu item.
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid ""
+"Goto ended {angle}\n"
+"off target\n"
+"Mount setup OK?"
+msgstr ""
+"Goto terminó a\n"
+"{angle}\n"
+"¿Montaje OK?"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The correction made it {angle} worse."
+msgstr "La corrección lo empeoró: {angle}."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "The goto ended {angle} from the target."
+msgstr "El goto terminó a {angle} del objetivo."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+#, python-brace-format
+msgid "PiFinder stopped its corrections. Mount setup is {setup}. Is that correct? If yes, check the clutches and start the goto again."
+msgstr "PiFinder detuvo sus correcciones. El montaje es {setup}. ¿Es correcto? Si lo es, revise los embragues y repita el goto."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py
+msgid "Mount setup OK?"
+msgstr "¿Montaje OK?"
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: two lines, at most 18 characters each (128 px).
+#. "Mount setup" is the menu item with this setting.
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"Select\n"
+"Mount setup"
+msgstr ""
+"Elija\n"
+"Montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py
+msgid ""
+"No driver for\n"
+"this setup"
+msgstr ""
+"Sin driver para\n"
+"este montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/settings.py
+msgid "Select the setup of the mount: Alt/Az or Equatorial"
+msgstr "Elija el montaje de la montura: Alt/Az o Ecuatorial"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py views/mount.html
+msgid "Mount setup"
+msgstr "Montaje"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/mount.html
+msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
+msgstr "La montura no se conecta. Elija abajo el montaje: Alt/Az o Ecuatorial."
+
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or RA/Dec).
+#: PiFinder/ui/menu_structure.py
+msgid "Push-To Axes"
+msgstr "Ejes Push-To"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/edit_instrument.html:66 views/equipment.html:73
 msgid "Mount Type"
 msgstr "Tipo Montura"
 
@@ -7532,18 +7614,6 @@ msgid "Moved at"
 msgstr "Movida a las"
 
 # AI-TRANSLATED (claude): needs human review
-#. TRANSLATORS: two lines, at most 18 characters each (128 px).
-#. {angle} is for example 5.2°.
-#: PiFinder/mount_client/control.py:1504
-#, python-brace-format
-msgid ""
-"Mount moved {angle}\n"
-"Check the clutches"
-msgstr ""
-"Montura movida {angle}\n"
-"Revise los frenos"
-
-# AI-TRANSLATED (claude): needs human review
 #: PiFinder/mount_client/report.py:295
 msgid "Not used"
 msgstr "Sin uso"
@@ -8604,3 +8674,153 @@ msgstr ""
 #~ msgid "Network Setup"
 #~ msgstr "Configurar red"
 
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3328
+msgid "Only for a Nexus"
+msgstr "Solo para Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1071
+msgid "Nexus needs WiFi"
+msgstr "Nexus: solo WiFi"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1082
+msgid "Align the Nexus"
+msgstr "Alinee el Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1160
+msgid "Nexus refused sync"
+msgstr "Sync rechazado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control_indi.py:1169
+msgid "Check Align Method"
+msgstr "¿Método Align?"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/mount_client/control.py:3203
+msgid "Aligning"
+msgstr "Alineando"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/mount_page.py:818
+msgid "Aligning the Nexus"
+msgstr "Alineando el Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/menu_structure.py:202
+msgid "Align Nexus"
+msgstr "Alinear Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:28
+msgid "ALIGN NEXUS"
+msgstr "NEXUS"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:41
+msgid "PUSH BY HAND"
+msgstr "A MANO"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:43
+msgid "To 2 places"
+msgstr "A 2 lugares"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:44
+msgid "Any stars"
+msgstr "Sin buscar nada"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:45
+msgid "First: about 45°"
+msgstr "Primero: 45°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:46
+msgid "above horizon"
+msgstr "de altura"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Too high"
+msgstr "Muy alto"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:55
+msgid "Point lower"
+msgstr "Apunte más bajo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "Push sideways"
+msgstr "Gire al lado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:56
+msgid "60° or more"
+msgstr "60° o más"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:57
+msgid "Hold still"
+msgstr "No lo mueva"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:59
+msgid "Now: {n}°"
+msgstr "Ahora: {n}°"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:60
+msgid "Place {n}/{total}"
+msgstr "Lugar {n}/{total}"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "Already aligned"
+msgstr "Ya alineado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "To do it again:"
+msgstr "Para repetir:"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:66
+msgid "restart Nexus"
+msgstr "reinicie Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Nexus aligned"
+msgstr "Nexus alineado"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:69
+msgid "Gotos can start"
+msgstr "GoTo está listo"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "2 syncs sent"
+msgstr "2 syncs enviados"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "Check position"
+msgstr "Compruebe pos."
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:72
+msgid "on the Nexus"
+msgstr "en el Nexus"
+
+# AI-TRANSLATED (claude): needs human review
+#: PiFinder/ui/nexus_align.py:76
+msgid "Not aligned"
+msgstr "No alineado"

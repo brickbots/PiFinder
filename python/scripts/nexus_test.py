@@ -13,7 +13,9 @@ Before you start:
 2. On the Nexus, set Settings > Communications > USB to ServoCAT, 9600 baud.
 3. Connect the laptop to the WiFi of the Nexus.
 4. Close SkySafari and each other program that uses the Nexus.
-5. On the Nexus, select Find > From Planetarium.
+5. On the Nexus, select an alignment method with two stars and without the
+   altitude reference (Settings > Align > Alignment Method).
+6. On the Nexus, select Find > From Planetarium.
 
 What the program does, and what you do:
 
@@ -23,10 +25,13 @@ The program shows a menu. Type a number and press ENTER. Use this order:
    shows if the Nexus is aligned, and then the position for 10 seconds. Push
    the telescope by hand and look if the position changes.
 
-2  Sync on a star. Do this two times if the Nexus is not aligned. Put a
-   bright star in the centre of the eyepiece and type its name. Use a star in
-   another part of the sky for the second sync. The program shows if the
-   Nexus is aligned after it. If not, align the Nexus in the usual way.
+2  Align the Nexus with two stars. Put a bright star in the centre of the
+   eyepiece and type its name. The first star must be about 45 degrees above
+   the horizon. Then select 2 again for the second star, at least 60 degrees
+   to the side of the first one. The program shows if the Nexus is aligned
+   after each star. A PiFinder sends the same commands, but it uses plate
+   solves, so you do not have to find a star. If the Nexus is not aligned
+   after two stars, align it in the usual way and tell us.
 
 3  Goto. THE TELESCOPE MOVES. Type the name of a bright star that is well
    above the horizon. Start with a star near the telescope position. The
@@ -38,7 +43,7 @@ The program shows a menu. Type a number and press ENTER. Use this order:
 3  Goto again, to test the stop. Press ENTER while the telescope moves. Look
    if it stops. If it does not stop, switch off the ServoCat.
 
-2  Sync on the star of a goto: put it in the centre first. Then do a goto (3)
+2  One more star, after a goto: put it in the centre first. Then do a goto (3)
    to the same star again. Look if the star is now closer to the centre.
 
 0  End. Send us the file nexus_test_log.txt.
@@ -178,11 +183,18 @@ class Nexus:
     """One connection to the Nexus, as the INDI driver has."""
 
     def __init__(self, host: str, port: int, log: Log):
-        self._socket = socket.create_connection((host, port), timeout=5)
+        self._address = (host, port)
+        self._socket = socket.create_connection(self._address, timeout=5)
         self._log = log
 
     def close(self) -> None:
         self._socket.close()
+
+    def reconnect(self) -> None:
+        """A PiFinder uses a new connection for each step of the alignment."""
+        self.close()
+        self._socket = socket.create_connection(self._address, timeout=5)
+        self._log.detail("new connection")
 
     def _discard_old_input(self) -> None:
         self._socket.settimeout(0.01)
@@ -355,7 +367,7 @@ def check(nexus: Nexus, log: Log, j2000: bool) -> None:
 
 def goto(nexus: Nexus, log: Log, j2000: bool) -> None:
     if nexus.aligned() is False:
-        log.say("The Nexus is not aligned. Sync on two stars first (menu 2).")
+        log.say("The Nexus is not aligned. Align it first (menu 2).")
         return
     target = choose_target(log, j2000)
     position = nexus.position()
@@ -405,12 +417,18 @@ def sync(nexus: Nexus, log: Log, j2000: bool) -> None:
         return
     before = nexus.aligned()
     reply = nexus.sync(target)
+    nexus.reconnect()
     time.sleep(1.0)
     after, position = nexus.aligned(), nexus.position()
     log.say(f"RESULT: reply {reply!r}, aligned before: {before}, after: {after}")
     if position is not None:
         error = distance_deg(position, target) * 60
         log.say(f"RESULT: the Nexus is {error:.1f}' from the star after the sync.")
+    if after:
+        log.say("The Nexus is aligned. You can start a goto (menu 3).")
+    elif after is False:
+        log.say("The Nexus is not aligned yet. Select 2 again, with a star at least")
+        log.say("60 degrees to the side of this one.")
 
 
 ACTIONS = {"1": check, "2": sync, "3": goto}
@@ -444,7 +462,7 @@ def main(arguments: Optional[List[str]] = None) -> int:
         try:
             while True:
                 print("\n1 Check the connection (no movement)")
-                print("2 Sync on a star in the centre (two syncs can align the Nexus)")
+                print("2 Align: sync on a star in the centre (do this for two stars)")
                 print("3 Goto, with a stop key")
                 print("0 End")
                 choice = ask_user(log, "> ")

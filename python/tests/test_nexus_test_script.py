@@ -7,27 +7,9 @@ import threading
 import pytest
 
 from scripts import nexus_test
-from tests.mount_client.lx200_fake import FakeLx200
+from tests.mount_client.lx200_fake import FakeNexus
 
 pytestmark = pytest.mark.unit
-
-
-class FakeNexus(FakeLx200):
-    """The fake mount, aligned after ``syncs_to_align`` syncs."""
-
-    def __init__(self, syncs_to_align: int = 0, **kwargs):
-        self.syncs_left = syncs_to_align
-        self.stops = 0
-        super().__init__(**kwargs)
-
-    def _reply(self, command: str) -> str:
-        if command == "GW":
-            return "AN0#" if self.syncs_left else "AT2#"
-        if command == "CM":
-            self.syncs_left = max(0, self.syncs_left - 1)
-        if command == "Q":
-            self.stops += 1
-        return super()._reply(command)
 
 
 @pytest.fixture
@@ -89,7 +71,7 @@ def test_coordinates_of_both_precisions(text, value):
 
 
 def test_goto_reports_how_far_it_ended(run):
-    fake = FakeNexus(stop_error_deg=0.1)
+    fake = FakeNexus(syncs_to_align=0, stop_error_deg=0.1)
     enter = threading.Event()
     # The mount stands still: the user presses ENTER after the result.
     original = nexus_test.watch_move
@@ -109,7 +91,7 @@ def test_goto_reports_how_far_it_ended(run):
 
 
 def test_enter_stops_the_telescope(run):
-    fake = FakeNexus()
+    fake = FakeNexus(syncs_to_align=0)
     enter = threading.Event()
     _when(enter, fake.moving)
     log = run(fake, ["3", "Vega", "GO", enter, "", "0"])
@@ -118,7 +100,7 @@ def test_enter_stops_the_telescope(run):
 
 
 def test_no_goto_without_go_or_without_an_alignment(run):
-    fake = FakeNexus()
+    fake = FakeNexus(syncs_to_align=0)
     run(fake, ["3", "Vega", "yes", "0"])
     assert fake.gotos == 0
     fake = FakeNexus(syncs_to_align=2)
@@ -131,3 +113,6 @@ def test_two_syncs_align(run):
     log = run(fake, ["2", "Rigel", "y", "2", "Capella", "y", "0"])
     assert "aligned before: False, after: False" in log
     assert "aligned before: False, after: True" in log
+    assert log.count("new connection") == 2
+    assert log.count("Select 2 again") == 1
+    assert log.count("You can start a goto") == 1

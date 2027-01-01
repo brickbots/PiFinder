@@ -6,7 +6,7 @@ import os
 import subprocess
 import time
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Optional
 
@@ -25,6 +25,25 @@ FIFO_ATTEMPTS = 5
 FIFO_RETRY_S = 0.1
 
 SIMULATOR = "Telescope Simulator"
+# A Nexus DSC speaks LX200, so it uses this INDI driver. It has its own entry in
+# the mount list, because PiFinder aligns it first (nexus.py).
+LX200_BASIC = "LX200 Basic"
+NEXUS = "Nexus DSC"
+# The address of the Nexus on its own WiFi.
+NEXUS_ADDRESS = "10.0.0.1:4060"
+
+# How the user set up the mount.
+ALTAZ = "altaz"
+EQUATORIAL = "equatorial"
+SETUPS = (ALTAZ, EQUATORIAL)
+# INDI has two drivers for the same SkyWatcher mounts, one for each setup. A
+# driver that calculates for the other setup sends the telescope to wrong places.
+SKYWATCHER_DRIVERS = {
+    ALTAZ: "indi_skywatcherAltAzMount",
+    EQUATORIAL: "indi_eqmod_telescope",
+}
+# More drivers for the equatorial setup of these mounts.
+SKYWATCHER_EQUATORIAL = ("indi_eqmod_telescope", "indi_azgti_telescope")
 # The systemd service of the mount indiserver (nixos/indi.nix).
 SERVER_SERVICE = "indiserver.service"
 
@@ -78,6 +97,10 @@ def mount_models(directory: Optional[Path] = None) -> list[MountModel]:
                     driver=driver.text.strip(),
                     device_name=driver.get("name") or label,
                 )
+    if LX200_BASIC in models:
+        models[NEXUS] = replace(
+            models[LX200_BASIC], manufacturer="Astro Devices", label=NEXUS
+        )
     return sorted(models.values(), key=lambda m: (m.manufacturer.lower(), m.label))
 
 
@@ -85,6 +108,27 @@ def find_model(label: str, directory: Optional[Path] = None) -> Optional[MountMo
     for model in mount_models(directory):
         if model.label == label:
             return model
+    return None
+
+
+def model_for_setup(
+    model: MountModel, setup: str, directory: Optional[Path] = None
+) -> Optional[MountModel]:
+    """The model with the driver for this setup (ALTAZ or EQUATORIAL). Only the
+    SkyWatcher mounts have two drivers. None when the driver is not
+    installed."""
+    if model.driver in SKYWATCHER_EQUATORIAL:
+        fits = setup == EQUATORIAL
+    elif model.driver == SKYWATCHER_DRIVERS[ALTAZ]:
+        fits = setup == ALTAZ
+    else:
+        fits = True
+    if fits:
+        return model
+    driver = SKYWATCHER_DRIVERS[setup]
+    for other in mount_models(directory):
+        if other.driver == driver:
+            return replace(model, driver=driver, device_name=other.device_name)
     return None
 
 

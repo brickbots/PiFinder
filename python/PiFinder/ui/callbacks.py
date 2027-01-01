@@ -15,7 +15,7 @@ import time
 import pytz
 
 from typing import Any, Callable, TYPE_CHECKING
-from PiFinder.mount_client import track_rates
+from PiFinder.mount_client import indi_drivers, track_rates
 from PiFinder import utils, calc_utils
 from PiFinder.mount_client import network as mount_network
 from PiFinder.mount_client.settings import (
@@ -29,7 +29,11 @@ from PiFinder.locations import Location as SavedLocation
 from PiFinder.optics import resolve_camera_profile, resolve_lens
 from PiFinder.state import Location
 from PiFinder.ui.base import CurrentSnapshot, UIModule
-from PiFinder.ui.mount_page import step_command, step_reset_message
+from PiFinder.ui.mount_page import (
+    ask_mount_setup,
+    step_command,
+    step_reset_message,
+)
 from PiFinder.ui.software import UIReleaseNotes
 from PiFinder.ui.textentry import UITextEntry
 from PiFinder.catalogs import CatalogFilter
@@ -236,6 +240,25 @@ def mount_settings_changed(ui_module: UIModule) -> None:
         mount_queue.put({"type": "reload_config"})
 
 
+def mount_selected(ui_module: UIModule) -> None:
+    """The setup belongs to the mount, so the user must tell it for each mount
+    that they select. The mount process does not connect before that. A Nexus
+    DSC has only one link to the PiFinder, its own WiFi."""
+    cfg = ui_module.config_object
+    cfg.set_option(OPTIONS["setup"], "")
+    if cfg.get_option(OPTIONS["model"]) == indi_drivers.NEXUS:
+        cfg.set_option(OPTIONS["connection"], "wifi")
+        cfg.set_option(OPTIONS["address"], indi_drivers.NEXUS_ADDRESS)
+    mount_settings_changed(ui_module)
+    ui_module.jump_to_label("mount_setup")
+
+
+def mount_turned_on(ui_module: UIModule) -> None:
+    """Mount control on or off, with the Mount setup question when needed."""
+    mount_settings_changed(ui_module)
+    ask_mount_setup(ui_module)
+
+
 def mount_altitude_fault(ui_module: UIModule, option: str, value: int) -> str:
     """Why the mount cannot use the new altitude limit, or ""."""
     settings = MountSettings.from_config(ui_module.config_object)
@@ -272,6 +295,8 @@ def mount_network_changed(ui_module: UIModule) -> None:
 def mount_reconnect(ui_module: UIModule) -> None:
     """Connect the mount again, for a mount that shows as connected but
     does not answer. A parked mount stays parked."""
+    if ask_mount_setup(ui_module):
+        return
     mount_queue = ui_module.command_queues.get("mountcontrol")
     if mount_queue is not None:
         mount_queue.put({"type": "init"})

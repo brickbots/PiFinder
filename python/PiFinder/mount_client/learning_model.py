@@ -29,7 +29,7 @@ from typing import Optional, Sequence
 
 import numpy as np
 
-from PiFinder.mount_client.pointing_model import ALTAZ, Point, PointingModel, wrap180
+from PiFinder.mount_client.pointing_model import Point, PointingModel, wrap180
 
 logger = logging.getLogger("MountControl")
 
@@ -137,10 +137,6 @@ class ModelLearner:
         self.altaz = altaz
         self.lat = lat
         self._noise_deg = noise_deg
-        # The kind of the mount that the solves show (mount_kind.py), or "",
-        # and what the driver reported then.
-        self.kind = ""
-        self.driver_altaz = altaz
         self._x = np.zeros(len(_TERMS))
         self._cov = np.diag(_USUAL**2)
         # The points since the last new setup.
@@ -516,8 +512,6 @@ class ModelLearner:
         return {
             "altaz": self.altaz,
             "lat": self.lat,
-            "kind": self.kind,
-            "driver_altaz": self.driver_altaz,
             "terms": dict(zip(_NAMES, (float(v) for v in self._x))),
             "covariance": self._cov.tolist(),
             "points": self.points,
@@ -532,11 +526,6 @@ class ModelLearner:
         cov = np.array(data["covariance"], dtype=float)
         if cov.shape != learner._cov.shape:
             raise ValueError("covariance has a bad shape")
-        # A file from before the measured kind has none.
-        kind = str(data.get("kind", ""))
-        if kind and (kind == ALTAZ) == learner.altaz:
-            learner.kind = kind
-            learner.driver_altaz = data.get("driver_altaz") is True
         learner.points = int(data["points"])
         learner.learned = float(data["learned"])
         if not (
@@ -569,7 +558,6 @@ def learner_of(
     learner.forget_early()
     learner.new_setup()
     fresh = ModelLearner(known.altaz, known.lat, known._noise_deg)
-    fresh.kind, fresh.driver_altaz = known.kind, known.driver_altaz
     for point in points:
         learner.learn(point, now)
         fresh.learn(point, now)

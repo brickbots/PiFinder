@@ -35,6 +35,7 @@ from PiFinder.mount_client import track_rates
 from PiFinder.mount_client.follow_command import follow_command
 from PiFinder.mount_client.settings import AUTO_PORT, OPTIONS, MountSettings
 from PiFinder.ui.mount_page import (
+    ask_mount_setup,
     ARROW_KEYS,
     CONNECT_ITEM,
     GOTO_KEY,
@@ -914,7 +915,8 @@ class UIObjectDetails(ListWrap):
         Settings opens the mount settings."""
         self._mount_page_state.cancel()
         if self._mount_page_state.connect_item == CONNECT_ITEM:
-            self._mount_command({"type": "init"})
+            if not ask_mount_setup(self):
+                self._mount_command({"type": "init"})
         else:
             self.jump_to_label("mount_settings")
 
@@ -1165,7 +1167,7 @@ class UIObjectDetails(ListWrap):
             if is_connected(self.snapshot.mount_status()):
                 self._mount_page_state.press(number)
                 self._step_list(1)
-            else:
+            elif not ask_mount_setup(self):
                 self._mount_command({"type": "init"})
                 self._key_feedback(number, _("Init mount"))
         elif number == GOTO_KEY:
