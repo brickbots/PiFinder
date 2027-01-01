@@ -75,6 +75,18 @@ was.obj_type = "OC"
 was.ra = "06 32 19.00"
 was.dec = "+04 51 24.0"
 
+["NGC 2175"]
+why = "A large emission nebula with an open cluster in it: Steinicke types the row EN, but his remark 'OCL 476' names the cluster. Collinder 84 and Lynga 197 (Trumpler class 43pn, 'n' for nebulosity) are that cluster, which both call NGC 2175, and the magnitude, 6.8, is Collinder 84's. Corwin: the nebula includes 'a star cluster which has inherited the NGC number', and he sees no reason not to use the number for Collinder 84 as well. OpenNGC: Cl+N."
+sources = [
+    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: N 2175)",
+    "Lynga 1987, VizieR VII/92A, as PiFinder ships it (astro_data/lynga/catalog: 197)",
+    "Collinder's catalog as PiFinder ships it (astro_data/collinder.txt: 84)",
+    "http://haroldcorwin.net/ngcic/ngcnotes.all",
+    "https://github.com/mattiaverga/OpenNGC/blob/master/database_files/NGC.csv",
+]
+obj_type = "C+N"
+was.obj_type = "Nb"
+
 ["NGC 2579"]
 why = "An HII region ionised by three O stars of its embedded cluster (Copetti et al. 2007); Dreyer 'D* in pS neb, am 70 st'. Steinicke gives only a Trumpler class. Steinicke 19' is about twice every other estimate; OpenNGC's MajAx for clusters comes from HEASARC mwsc 'central_radius' (Kharchenko et al. 2013 r1) and is the radius in arcmin stored as a diameter: it equals 60*r1 exactly (0.055 deg)."
 sources = [
@@ -427,14 +439,25 @@ mag = 12.3
 was.mag = 13.5
 
 ["NGC 1265"]
-why = "RC3 BT 13.22, (B-V)T 1.12, VT 12.10; LEDA B 13.04. Steinicke's B 14.4 is about 1.2 mag too faint. OpenNGC's 11.92 is close."
+why = "Steinicke (row 'IC 312, UGC 2644') and Corwin put NGC 1265 on IC 312, the galaxy Bigourdan saw. NED, OpenNGC and RC3 use NGC 1265 for UGC 2651 (PGC 12287, the radio galaxy 3C 83.1B) 6.3' north, and by Corwin's own note the literature has since 1913; the catalog held nothing there. An observer's other sources mean UGC 2651, so NGC 1265 follows them (#762), and IC 312 keeps Steinicke's row. RC3's NGC 1265 is UGC 2651: 03 18 15.8 +41 51 27, BT 13.22, (B-V)T 1.12, so V 12.10, and 1.8'x1.6'; RC3 lists IC 312 = UGC 2644 apart, B 14.40. Size: OpenNGC 1.90'x1.63'. The split copies IC 312's values, and the distance and surface brightness in the description are IC 312's too."
 sources = [
-    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: Bmag, Vmag)",
-    "RC3, de Vaucouleurs et al. 1991 (VizieR VII/155): BT, (B-V)T, mB",
-    "OpenNGC NGC.csv B-Mag, V-Mag and Sources (starplot-ongc v0.1.2 copy; starplot's magnitude is V-Mag only)",
+    "RC3, de Vaucouleurs et al. 1991 (VizieR VII/155): https://vizier.idia.ac.za/viz-bin/asu-tsv?-source=VII/155/rc3&-c=49.5652+41.8578&-c.rm=1&-out.all",
+    "https://ned.ipac.caltech.edu/byname?objname=NGC%201265",
+    "http://haroldcorwin.net/ngcic/ngcnotes.all",
+    "https://github.com/mattiaverga/OpenNGC/blob/master/database_files/NGC.csv",
+    "Steinicke Revised NGC/IC as PiFinder ships it (astro_data/ngc_ic_m/steinicke/steinicke_catalog.json: N 1265, I 312)",
 ]
+own_object = true
+ra = "03 18 15.7"
+dec = "+41 51 28"
+size = "1.9'x1.6'"
 mag = 12.1
+description = "vF, vS, mbM\nUGC 2651. Dreyer's own NGC 1265 may be IC 312, 6' S."
+was.ra = "03 18 08.40"
+was.dec = "+41 45 16.0"
+was.size = "1.0'x0.5'"
 was.mag = 13.4
+was.description = "vF, vS, mbM\nD(z)=70.1 Mpc,SB=13.0 mag/arcmin²"
 
 ["NGC 3219"]
 why = "Steinicke's B 14.2 is about 1 mag too bright: LEDA B 15.24, SIMBAD B 15.4, SDSS g 14.65, r 13.72 (V 14.1), 2MASS K 11.0. V is about 14.2; OpenNGC's 14.21 is right."
