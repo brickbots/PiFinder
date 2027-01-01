@@ -2758,8 +2758,13 @@ msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equat
 msgstr "La montura no se conecta. Elija abajo el montaje: Alt/Az o Ecuatorial."
 
 # AI-TRANSLATED (claude): needs human review
-#: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
-#: views/equipment.html:73
+#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or RA/Dec).
+#: PiFinder/ui/menu_structure.py
+msgid "Push-To Axes"
+msgstr "Ejes Push-To"
+
+# AI-TRANSLATED (claude): needs human review
+#: views/edit_instrument.html:66 views/equipment.html:73
 msgid "Mount Type"
 msgstr "Tipo Montura"
 

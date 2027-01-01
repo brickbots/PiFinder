@@ -12,7 +12,7 @@ from web_test_utils import (
 Tests for the Settings menu in PiFinder's remote control interface.
 
 Only software-testable Settings items are covered here. Hardware-dependent
-settings (Camera Exp, Mount Type, Advanced, IMU Sensit., Chart) and items
+settings (Camera Exp, Push-To Axes, Advanced, IMU Sensit., Chart) and items
 that trigger a system restart are excluded.
 
 Settings menu (root → DD → R) items (0-indexed):
@@ -20,7 +20,7 @@ Settings menu (root → DD → R) items (0-indexed):
   1: Chart      (submenu – not tested: chart rendering params)
   2: Camera Exp    (not tested: hardware camera)
   3: WiFi Mode     (not tested: affects connectivity)
-  4: Mount Type    (not tested: triggers restart)
+  4: Push-To Axes  (not tested: triggers restart)
   5: Advanced      (not tested: all sub-items trigger restart)
   6: IMU Sensit.   (not tested: hardware + restart)
 

@@ -1034,7 +1034,8 @@ pifinder_menu = {
                     ],
                 },
                 {
-                    "name": _("Mount Type"),
+                    # Selects the axes of the Push-To numbers: Alt/Az or RA/Dec.
+                    "name": _("Push-To Axes"),
                     "class": UITextMenu,
                     "select": "single",
                     "config_option": "mount_type",

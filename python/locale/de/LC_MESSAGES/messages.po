@@ -2713,8 +2713,13 @@ msgstr "Aufstellung"
 msgid "The mount does not connect. Select the mount setup below: Alt/Az or Equatorial."
 msgstr "Die Montierung wird nicht verbunden. Unten die Aufstellung wählen: Alt/Az oder Parallaktisch."
 
-#: PiFinder/ui/menu_structure.py:942 views/edit_instrument.html:66
-#: views/equipment.html:73
+# AI-TRANSLATED (claude): needs human review
+#. TRANSLATORS: a menu item, the axes of the Push-To numbers (Alt/Az or RA/Dec).
+#: PiFinder/ui/menu_structure.py
+msgid "Push-To Axes"
+msgstr "Push-To-Achsen"
+
+#: views/edit_instrument.html:66 views/equipment.html:73
 msgid "Mount Type"
 msgstr "Montierungsart"
 

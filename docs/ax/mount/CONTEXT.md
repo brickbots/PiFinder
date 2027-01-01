@@ -16,7 +16,7 @@ _Avoid_: mount type (that is Alt/Az or EQ, from `mount_type`), driver (the binar
 
 **Mount setup**:
 How the user set up the mount: `altaz` or `equatorial` (`mount_control_setup`). The user must answer after each selection of a mount. It has no default, and the mount process does not connect without it. It is the only source for `is_altaz`, and it selects the driver of a SkyWatcher mount (`indi_drivers.model_for_setup`). See [ADR 0069](../../adr/0069-the-user-tells-the-mount-setup.md).
-_Avoid_: mount type (the display setting `mount_type`), mount mode, mount kind.
+_Avoid_: mount type (`mount_type`, the **Push-To Axes** setting, only selects the axes of the Push-To numbers), mount mode, mount kind.
 
 **Goto guard**:
 `goto_guard.GotoGuard`. It stops a refine or a build when the mount goes to a wrong place: more than 10° from the target, or more than 1° farther away after a refine round. The first slew after a connect is free.

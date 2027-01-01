@@ -110,8 +110,8 @@ Bulleted:
 Definition-style (term + indented description) appears in settings rundowns:
 
 ```
-Mount Type
-   Alt/Az or EQ. Changes whether Push-To is given in alt/az or RA/Dec.
+Push-To Axes
+   Alt/Az or Equatorial. Changes whether Push-To is given in alt/az or RA/Dec.
 ```
 
 Numbered lists use `1.`, `2.`, … or `#.` for auto-numbering.
