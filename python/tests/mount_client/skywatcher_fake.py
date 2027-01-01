@@ -33,6 +33,10 @@ class Axis:
         self.period = TIMER_FREQ
         self.target = float(ZERO)
         self.updated_at = time.monotonic()
+        # The motor does not turn past this position, in steps.
+        self.end = float("inf")
+        # The motor stops here during a goto and reports that it runs.
+        self.stuck_at = float("inf")
 
     def move(self) -> None:
         """Move the axis to its position at this time."""
@@ -42,7 +46,7 @@ class Axis:
             return
         if self.func in "02":
             step = GOTO_DEG_PER_S * STEPS_PER_REV / 360.0 * seconds
-            if abs(self.target - self.position) <= step:
+            if abs(self.target - self.position) <= min(step, self._free()):
                 self.position, self.running = self.target, False
                 return
         else:
@@ -50,6 +54,16 @@ class Axis:
             if self.func == "3":
                 step *= HIGH_SPEED_RATIO
         self.position += self.direction * step
+        if self.position >= self.stuck_at:
+            self.position = self.stuck_at
+        elif self.position >= self.end:
+            self.position, self.running = self.end, False
+
+    def _free(self) -> float:
+        """The steps up to the place where the motor stops."""
+        if self.direction < 0:
+            return float("inf")
+        return min(self.end, self.stuck_at) - self.position
 
     def reply(self, command: str, data: str) -> str:
         self.move()
@@ -112,6 +126,16 @@ class FakeSkyWatcher:
             with self._lock:
                 reply = self.axes[text[2]].reply(text[1], text[3:])
             self._socket.sendto(f"={reply}\r".encode(), sender)
+
+    def block(self, axis: str, deg: float, stuck: bool = False) -> None:
+        """Stop an axis at this angle. ``stuck``: it still reports that it
+        runs."""
+        place = ZERO + deg * STEPS_PER_REV / 360.0
+        with self._lock:
+            if stuck:
+                self.axes[axis].stuck_at = place
+            else:
+                self.axes[axis].end = place
 
     def position(self) -> tuple[float, float]:
         with self._lock:

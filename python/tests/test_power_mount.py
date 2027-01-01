@@ -4,6 +4,7 @@ During a sleep the camera takes one frame in 30 seconds. The refine after a
 goto waits 15 seconds for a plate solve, so a sleep would end it.
 """
 
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -74,3 +75,18 @@ def test_a_stale_or_missing_status_does_not_keep_the_pifinder_awake():
     assert keeps_awake(status, now=101.0)
     assert not keeps_awake(status, now=200.0)
     assert not keeps_awake(None)
+
+
+def test_a_target_that_is_off_centre_wakes_the_pifinder(clock):
+    """Keep centred gets its plate solves at the normal rate."""
+    manager = _power_manager()
+    _run(manager, clock, SLEEP_TIMEOUT_S + 2, "MOUNT_DRIFT_COMPENSATION")
+    assert manager.power_state == 0
+    menu = Mock(keep_awake=Mock(return_value=False))
+    status = replace(
+        _status("MOUNT_DRIFT_COMPENSATION", clock.now + 1.0), off_centre=True
+    )
+    clock.now += 1.0
+    frame = Mock(mount_status=Mock(return_value=status))
+    manager.update(keep_awake=power.must_stay_awake(menu, frame))
+    assert manager.power_state == 1
