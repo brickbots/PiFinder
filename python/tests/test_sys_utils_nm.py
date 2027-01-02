@@ -684,6 +684,24 @@ def test_a_failed_password_change_keeps_the_file(sys_utils, password_file):
 
 
 @pytest.mark.unit
+def test_the_share_gets_the_login_password_on_stdin(sys_utils, monkeypatch):
+    run = MagicMock(return_value=MagicMock(returncode=0))
+    monkeypatch.setattr(sys_utils.subprocess, "run", run)
+    sys_utils.sync_share_password("secret")
+    assert run.call_args.args[0] == ["sudo", "pifinder-share-password", "sync"]
+    assert run.call_args.kwargs["input"] == "secret\n"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize("error", [OSError("no sudo"), None])
+def test_a_share_fault_does_not_stop_the_login(sys_utils, monkeypatch, error):
+    run = MagicMock(side_effect=error, return_value=MagicMock(returncode=1))
+    monkeypatch.setattr(sys_utils.subprocess, "run", run)
+    sys_utils.sync_share_password("secret")
+    run.assert_called_once()
+
+
+@pytest.mark.unit
 class TestHostName:
     """The hostname file is outside PiFinder_data (nixos/networking.nix)."""
 

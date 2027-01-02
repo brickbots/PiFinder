@@ -116,7 +116,7 @@
   # The names of the device: /var/lib/pifinder/host/name (the hostname) and
   # /var/lib/pifinder/ap/name (the access point). The app writes them as the
   # pifinder user, and boot services read them as root. They are not in
-  # PiFinder_data: that folder is a guest Samba share, so a guest could put a
+  # PiFinder_data: that folder is an SMB share, so a client could put a
   # link to a root file there (ADR 0055).
   systemd.tmpfiles.rules = [
     "d /var/lib/pifinder/ap 0700 pifinder users -"
