@@ -293,10 +293,8 @@ def test_route_page_requires_auth(root, monkeypatch):
 def test_data_page_names_the_samba_share(client):
     # The page must name the share that the NixOS samba config exports for
     # the data folder.
-    services = (utils.pifinder_dir / "nixos" / "services.nix").read_text()
-    match = re.search(
-        r"(\w+) = \{\s*path = \"/home/pifinder/PiFinder_data\";", services
-    )
+    config = (utils.pifinder_dir / "nixos" / "file-share.nix").read_text()
+    match = re.search(r"(\w+) = dataShare // \{\s*browseable = \"yes\";", config)
     assert match, "no samba share for /home/pifinder/PiFinder_data"
     page = client.get("/data").get_data(as_text=True)
     assert f"<code>//pifinder.local/{match.group(1)}</code>" in page

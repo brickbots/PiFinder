@@ -218,11 +218,32 @@ trail to go back up.  From here you can:
 This needs no extra setup on your computer.  If you prefer to mount the folder as a
 network drive, use the SMB share below.
 
-**SMB share.** The PiFinder shares the same folder over SMB (samba) at
-``//pifinder.local/PiFinder_data``.  Software 2.x, before the NixOS upgrade, uses
-``//pifinder.local/shared``.  Access depends on your operating system, but the PiFinder
-should appear in a network browser.  The share needs no password.  Connect as ``guest`` and
-leave the password blank.
+**SMB share.** The PiFinder shares the same folder over SMB (samba) as ``shared``.  Log in
+with this name and password on every system:
+
+* Name: ``pifinder``
+* Password: the password of the web interface.  Select **Start > Connect**, press **RIGHT**,
+  and then press **SQUARE** to see it.
+
+To connect:
+
+* **Windows:** open ``\\pifinder.local\shared`` in File Explorer.
+* **macOS:** in Finder, select Go, then Connect to Server, and enter
+  ``smb://pifinder.local/shared``.
+* **iPhone and iPad:** in the Files app, select Browse, then the **...** menu, then Connect to
+  Server.  Enter ``smb://pifinder.local``, and select Registered User.
+* **Android:** use a file manager with SMB support.  Enter the server ``pifinder.local`` and
+  the share ``shared``.
+* **Linux:** open ``smb://pifinder.local/shared`` in your file manager.
+
+.. note::
+   If the share refuses your password, log in to the :ref:`connectivity:web interface` with
+   the password once, then try the share again.  This is necessary after you change the
+   password over SSH.  It is also necessary once after an update from software 3.1, if you
+   set your own password before the update.
+
+Software before 3.2 has no password on the share.  Connect as ``guest`` there.  In software
+3.0 and 3.1 the share is called ``PiFinder_data``.  That name also works in newer versions.
 
 In either case, you see:
 

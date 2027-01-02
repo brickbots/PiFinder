@@ -128,7 +128,7 @@ class UIModule:
     __title__ = "BASE"
     __help_name__ = ""
     # True for a screen with a password. The web interface shows the screen
-    # without a login, and screenshots go to a guest share, so both get
+    # without a login, and screenshots go to the SMB share, so both get
     # private_notice() instead (ADR 0055).
     private_screen = False
     __uuid__ = str(uuid.uuid1()).split("-")[0]
