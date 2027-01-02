@@ -29,6 +29,7 @@ from PiFinder import config
 from PiFinder import utils
 from PiFinder.mount_client import network as mount_network
 from PiFinder import lazy_import
+from PiFinder.compile_translations import compile_translations
 
 from PiFinder.multiproclogging import MultiprocLogging
 from PiFinder.catalogs import CatalogBuilder, CatalogFilter, Catalogs
@@ -135,6 +136,7 @@ def main(
 
     # Set user interface language
     lang = cfg.get_option("language", "en")
+    compile_translations()
     langXX = gettext.translation(
         "messages", "locale", languages=[lang], fallback=(lang == "en")
     )

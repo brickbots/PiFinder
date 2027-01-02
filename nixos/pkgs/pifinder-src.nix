@@ -55,6 +55,9 @@ let
     ../../python/.mypy_cache
     ../../python/.pytest_cache
     ../../python/.ruff_cache
+  ] ++ [
+    # The build makes the .mo files. Those of a checkout can be too old.
+    (lib.fileset.fileFilter (file: file.hasExt "mo") ../../python/locale)
   ]);
 
 in
@@ -66,7 +69,7 @@ pkgs.stdenv.mkDerivation {
     fileset = lib.fileset.difference runtimeFiles devFiles;
   };
 
-  nativeBuildInputs = [ python ];
+  nativeBuildInputs = [ (python.withPackages (ps: [ ps.babel ])) ];
   phases = [ "installPhase" ];
 
   installPhase = ''
@@ -81,8 +84,13 @@ pkgs.stdenv.mkDerivation {
     ln -s ${catalog-arrays} $out/catalog_arrays
     ln -s ${fonts} $out/fonts
 
-    # Pre-compile .pyc bytecode so Python skips compilation at runtime
     chmod -R u+w $out/python
+
+    # gettext reads the compiled translations (.mo)
+    PYTHONPATH=$out/python PYTHONDONTWRITEBYTECODE=1 \
+      python3 -m PiFinder.compile_translations $out/python/locale
+
+    # Pre-compile .pyc bytecode so Python skips compilation at runtime
     python3 -m compileall -q $out/python
   '';
 }

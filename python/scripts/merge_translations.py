@@ -1,18 +1,17 @@
 #!/usr/bin/env python3
 """
-Resolve merge conflicts in the translation catalogs, then compile them.
+Resolve merge conflicts in the translation catalogs.
 
     python scripts/merge_translations.py
 
 Run it from python/ after a merge that has conflicts in locale/*/LC_MESSAGES.
 Two branches that add translations put them at the same place in each .po
-file, so nearly every merge conflicts there, and the .mo files are binary.
+file, so nearly every merge conflicts there.
 
 For each messages.po with conflict markers, the result has the messages of
 both sides. A message that both sides have keeps the text of the first side
 (ours), and the script lists it. An obsolete entry (#~) whose message is in
-use again is removed. Then each messages.po is compiled to its messages.mo,
-also where only the .mo file had a conflict.
+use again is removed.
 
 A merge can also give a message twice with no conflict: both branches add
 it, at different places in the file. Babel reads such a file without an
@@ -31,7 +30,6 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from babel.messages.catalog import Catalog
-from babel.messages.mofile import write_mo
 from babel.messages.pofile import read_po, write_po
 
 LOCALE_DIR = Path(__file__).resolve().parent.parent / "locale"
@@ -196,13 +194,6 @@ def remove_duplicates(text: str) -> Tuple[str, List[str], List[str]]:
     return "\n\n".join(kept), removed, differ
 
 
-def compile_mo(po_path: Path) -> None:
-    with open(po_path, "rb") as f:
-        catalog = read_po(f)
-    with open(po_path.with_suffix(".mo"), "wb") as f:
-        write_mo(f, catalog)
-
-
 def main() -> int:
     for po_path in sorted(LOCALE_DIR.glob("*/LC_MESSAGES/messages.po")):
         lang = po_path.parent.parent.name
@@ -220,8 +211,6 @@ def main() -> int:
             print(f"{lang}: removed {len(removed)} duplicate messages")
             for message_id in differ:
                 print(f"  kept the first translation of: {message_id!r}")
-        compile_mo(po_path)
-        print(f"{lang}: compiled messages.mo")
     return 0
 
 
