@@ -25,6 +25,8 @@ DEGRADED_MESSAGES = {
     "IMU": N_("IMU fault\nCheck Status"),
     "BATT": N_("Battery fault\nCheck Status"),
 }
+# The warning for each other part. pybabel does not find an N_() inside a _().
+DEGRADED_DEFAULT = N_("Degraded\nCheck Status")
 
 # Seconds on screen of a [kind, text] console message, by kind.
 STATUS_MESSAGE_SECONDS = {"WARNING": 3.0, "MOUNT": 1.5, "SETUP": 5.0}
@@ -38,7 +40,7 @@ DEGRADED_SECONDS = 5
 def degraded_message(console_msg: str) -> str:
     """The translated warning for a "DEGRADED_OPS <part>" message."""
     part = console_msg.removeprefix("DEGRADED_OPS").strip()
-    return _(DEGRADED_MESSAGES.get(part, N_("Degraded\nCheck Status")))
+    return _(DEGRADED_MESSAGES.get(part, DEGRADED_DEFAULT))
 
 
 def show_status_message(menu_manager: Any, console: Any, message: Any) -> None:
