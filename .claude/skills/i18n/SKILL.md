@@ -1,6 +1,6 @@
 ---
 name: i18n
-description: PiFinder's internationalization (i18n) workflow — marking strings for translation, running the Babel extract/update/compile pipeline, adding or updating language translations, and filling in missing msgstr entries in .po files. Use whenever the user mentions translations, i18n, localization, locale, gettext, Babel, .po/.pot/.mo files, language support, or asks about adding/updating a language. Also use when reviewing a diff that touches user-visible UI strings and you need to check whether they're wrapped for translation.
+description: PiFinder's internationalization (i18n) workflow — marking strings for translation, running the Babel extract/update pipeline, adding or updating language translations, and filling in missing msgstr entries in .po files. Use whenever the user mentions translations, i18n, localization, locale, gettext, Babel, .po/.pot/.mo files, language support, or asks about adding/updating a language. Also use when reviewing a diff that touches user-visible UI strings and you need to check whether they're wrapped for translation.
 ---
 
 # PiFinder i18n
@@ -64,26 +64,26 @@ _("Hello, {name}!").format(name=name)    # good
 "Gx": _("Galaxy"),  # TRANSLATORS: Object type
 ```
 
-## The extract → update → compile workflow
+## The extract → update workflow
 
-Whenever source strings change (added, edited, or removed), run these three commands from `python/`:
+Whenever source strings change (added, edited, or removed), run these two commands from `python/`:
 
 ```bash
 cd python/
-uv run pybabel extract -F babel.cfg -c TRANSLATORS -o locale/messages.pot ./PiFinder ./views
-uv run pybabel update  -i locale/messages.pot -d locale
-uv run pybabel compile -d locale
+uv run pybabel extract -F babel.cfg -c TRANSLATORS --add-location=file -o locale/messages.pot ./PiFinder ./views
+uv run pybabel update --ignore-pot-creation-date -i locale/messages.pot -d locale
 ```
 
-The three steps are:
+The two steps are:
 
 1. **extract** — scans `./PiFinder` (Python) and `./views` (Jinja2 templates) per `babel.cfg`, regenerates `locale/messages.pot`
 2. **update** — merges new/changed msgids from the .pot into every existing `locale/<lang>/LC_MESSAGES/messages.po`, marking unchanged strings, leaving new ones as empty `msgstr ""`, and flagging close matches as `#, fuzzy`
-3. **compile** — builds the `.mo` binaries the runtime actually reads
 
-If you only need one step (e.g., just compiling after hand-editing a .po), run only that command.
+`--add-location=file` and `--ignore-pot-creation-date` keep line numbers and dates out of the `.po` files, so branches conflict less often.
 
-Commit both the updated `.po` files and the regenerated `.mo` files (the repo checks in `.mo`). Do not commit `messages.pot`: `.gitignore` excludes it.
+**Compile is automatic.** The runtime reads `.mo` files. `PiFinder/compile_translations.py` makes them from the `.po` files: at the start of the app and of the tests in a checkout, and in the NixOS build (`nixos/pkgs/pifinder-src.nix`) for the device.
+
+Commit the updated `.po` files. `.gitignore` excludes `messages.pot` and the `.mo` files.
 
 ## Adding a new language
 
@@ -96,9 +96,8 @@ uv run pybabel init -i locale/messages.pot -d locale -l <code>
 This creates `locale/<code>/LC_MESSAGES/messages.po` seeded from the current template. Then:
 
 1. Fill in the `msgstr ""` entries (see "Generating translations" below).
-2. Run `uv run pybabel compile -d locale` to compile.
-3. Add the language to the validated set in `python/PiFinder/main.py` (search for the existing `de`/`es`/`fr`/`zh` list — there's a validation site around the `--lang` argument handling, and a Flask fallback list in `python/PiFinder/server.py`). Both spots need the new code or `--lang <new>` will be rejected and the web server won't recognize it.
-4. Verify by starting the app with `--lang <code>` and walking through a few menus.
+2. Add the language to the validated set in `python/PiFinder/main.py` (search for the existing `de`/`es`/`fr`/`zh` list — there's a validation site around the `--lang` argument handling, and a Flask fallback list in `python/PiFinder/server.py`). Both spots need the new code or `--lang <new>` will be rejected and the web server won't recognize it.
+3. Verify by starting the app with `--lang <code>` and walking through a few menus.
 
 ## Generating translations (filling in `msgstr`)
 
@@ -132,12 +131,7 @@ When asked to translate missing strings in a `.po` file:
 
    These show up in strings like `EQ (North-up)`, `RA/DEC Disp.`, `RA:` / `DEC:`, `Alt/Az`, and `GPS Settings`. Translate only the *surrounding* words (e.g. "Settings", "Disp.") and render the abbreviation in its canonical form (`RA/Dec`, `EQ`, `Alt/Az`, `GPS`).
 
-5. **After editing, recompile:**
-   ```bash
-   cd python/ && uv run pybabel compile -d locale
-   ```
-
-6. **Sanity check** by running the app with `--lang <code>` and confirming the strings render correctly (no truncation, no mojibake, no broken format strings).
+5. **Sanity check** by running the app with `--lang <code>` and confirming the strings render correctly (no truncation, no mojibake, no broken format strings).
 
 When you're filling in many entries at once, do them in batches and call out any strings where you weren't sure of the intended meaning so the maintainer can sanity-check.
 
@@ -178,7 +172,7 @@ When asked to audit a diff or PR for i18n issues, check:
 - **F-strings or concatenation inside `_()`?** Flag as bugs (see "Avoid" examples above).
 - **String formatting with positional `{}` or `%s`?** Push toward named placeholders — translators need them.
 - **Strings split across lines for code formatting?** Make sure the joined result is still one msgid, not multiple fragments.
-- **Were the extract, update and compile steps run?** If `.po`/`.pot` files weren't updated alongside the string changes, the translations are now stale.
+- **Were the extract and update steps run?** If `.po`/`.pot` files weren't updated alongside the string changes, the translations are now stale.
 
 ## Quick verification
 
@@ -186,10 +180,9 @@ After any translation work, the fastest end-to-end check:
 
 ```bash
 cd python/
-uv run pybabel extract -F babel.cfg -c TRANSLATORS -o locale/messages.pot ./PiFinder ./views
-uv run pybabel update  -i locale/messages.pot -d locale
-uv run pybabel compile -d locale
+uv run pybabel extract -F babel.cfg -c TRANSLATORS --add-location=file -o locale/messages.pot ./PiFinder ./views
+uv run pybabel update --ignore-pot-creation-date -i locale/messages.pot -d locale
 cd .. && ./run-dev.sh --lang <code>
 ```
 
-Watch for the strings you touched to render in the target language. If anything still shows in English, the most common causes are: forgot to compile (`.mo` is stale), the string isn't actually wrapped in `_()`, or the entry is still marked `#, fuzzy`.
+Watch for the strings you touched to render in the target language. If anything still shows in English, the most common causes are: the app was not restarted, the string isn't actually wrapped in `_()`, or the entry is still marked `#, fuzzy`.

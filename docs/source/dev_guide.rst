@@ -226,29 +226,31 @@ Translating the user interface
 .................................................
 
 The translation files are located in the subdirectories in the ``python/locale`` folder. The files that need to be edited are the 
-``messages.po`` files, in the respective subfolder with the language code, which is the respective ISO 639-1 code. These folders
-also contain the compiled ``.mo`` files, which are binary representations of the translation and are used by the PiFinder software.
+``messages.po`` files, in the respective subfolder with the language code, which is the respective ISO 639-1 code. The
+PiFinder software reads compiled ``.mo`` files, which it makes from the ``.po`` files. The ``.mo`` files are not in the repository.
 
 When you edit the files, check for each entry that has a ``msgstr ""`` line, which means the string is not translated yet.
 You also need to check the translations of strings marked as "fuzzy". You need to remove the "fuzzy" line, once you have checked the translation.
 
-The Babel toolchain extracts the strings, updates the ``.po`` files, and compiles
-them into the ``.mo`` files the PiFinder reads. Run it from ``python/`` inside the
+The Babel toolchain extracts the strings and updates the ``.po`` files. Run it each time
+you add or change a string in the code. Run it from ``python/`` inside the
 dev shell (see `Step 3: Enter the dev shell`_):
 
 .. code-block::
 
     cd python
-    pybabel extract -F babel.cfg -c TRANSLATORS -o locale/messages.pot ./PiFinder ./views
-    pybabel update  -i locale/messages.pot -d locale
-    pybabel compile -d locale
+    pybabel extract -F babel.cfg -c TRANSLATORS --add-location=file -o locale/messages.pot ./PiFinder ./views
+    pybabel update --ignore-pot-creation-date -i locale/messages.pot -d locale
 
-Run these again every time you change a ``.po`` file, then restart the PiFinder
-to pick up the new ``.mo`` files. On a running device that is:
+The options keep line numbers and dates out of the ``.po`` files. Without them, each
+change of the code also changes the ``.po`` files, and branches conflict more often.
 
-.. code-block::
+You do not compile the translations yourself. This happens automatically:
 
-    sudo systemctl restart pifinder
+* **On your computer:** the PiFinder software and the tests compile each ``.po`` file that
+  changed when they start. Restart the software to see a new translation.
+* **In the NixOS build:** the build compiles all languages. A fault in a ``.po`` file stops
+  the build.
 
 Please post the changed po files in the Discord channel "translation" and we will include it in the next release.
 
@@ -256,8 +258,8 @@ Merge conflicts in the translations
 ...................................
 
 Two branches that add strings put their translations at the same place in
-each ``.po`` file, so a merge of the two nearly always conflicts there. The
-``.mo`` files are binary and conflict too. After such a merge, run from
+each ``.po`` file, so a merge of the two nearly always conflicts there. After
+such a merge, run from
 ``python/``:
 
 .. code-block::
@@ -266,8 +268,7 @@ each ``.po`` file, so a merge of the two nearly always conflicts there. The
 
 For each ``messages.po`` with conflict markers, it keeps the messages of both
 sides. When both sides translate the same string differently, it keeps the
-first one and lists the string. Then it compiles every ``messages.po`` to its
-``messages.mo``. Check the result with ``git diff`` and mark the files as
+first one and lists the string. Check the result with ``git diff`` and mark the files as
 resolved.
 
 A merge can also give a string twice with no conflict, when the two branches
