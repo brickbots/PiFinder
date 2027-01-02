@@ -17,6 +17,7 @@ from PIL import Image, ImageDraw
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from PiFinder.compile_translations import compile_translations  # noqa: E402
 from PiFinder.displays import (  # noqa: E402
     GREY,
     Colors,
@@ -87,6 +88,7 @@ def main() -> None:
     parser.add_argument("--grey", action="store_true")
     args = parser.parse_args()
     args.out_dir.mkdir(parents=True, exist_ok=True)
+    compile_translations()
     for lang in args.lang:
         gettext.translation(
             "messages", "locale", languages=[lang], fallback=True
