@@ -48,6 +48,7 @@ Run from ``python/`` (paths in ``PiFinder.utils`` are relative to CWD):
 import builtins
 import copy
 import datetime
+import gettext
 import importlib
 import io
 import pkgutil
@@ -876,6 +877,48 @@ def test_object_details_serialises_from_a_nearby_sorted_list(
     state = details.serialize_ui_state()
     assert "error" not in state, state.get("error")
     assert state["object_list_length"] == len(ranked)
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("language", ["en", "de", "es", "fr", "zh"])
+def test_select_none_and_select_all_work_in_each_language(
+    language, display, camera_image, catalogs, monkeypatch
+):
+    """RIGHT on the first line of a multi menu clears and selects all lines."""
+    # monkeypatch puts the installed _() back after the test.
+    monkeypatch.setattr(builtins, "_", builtins._)  # type: ignore[attr-defined]
+    if language != "en":
+        gettext.translation("messages", "locale", languages=[language]).install()
+
+    cfg = Config()
+    shared_state = _make_shared_state("cold")
+    catalog_filter = CatalogFilter(shared_state=shared_state)
+    catalog_filter.load_from_config(cfg)
+    catalogs.set_catalog_filter(catalog_filter)
+    menu_manager = MenuManager(
+        display, camera_image, shared_state, _make_command_queues(), cfg, catalogs
+    )
+    node = next(
+        n for n in _MENU_NODES if n.get("config_option") == "filter.object_types"
+    )
+    values = {item["value"] for item in node["items"]}
+    # The other tests share the config file, so start with all types selected.
+    before = cfg.get_option("filter.object_types")
+    cfg.set_option("filter.object_types", list(values))
+    try:
+        menu_manager.add_to_stack(copy.deepcopy(node))
+        menu = menu_manager.stack[-1]
+        for expected, label in [
+            (set(), _("Select All")),
+            (values, _("Select None")),
+            (set(), _("Select All")),
+        ]:
+            menu.key_right()
+            assert set(menu._selected_values) == expected
+            assert menu._menu_items[0] == label
+            menu.update()
+    finally:
+        cfg.set_option("filter.object_types", before)
 
 
 @pytest.mark.integration
