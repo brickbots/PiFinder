@@ -222,6 +222,10 @@ def get_known_password():
     return "solveit"
 
 
+def sync_share_password(password):
+    pass
+
+
 def change_password(username, current_password, new_password):
     return False
 

@@ -46,7 +46,7 @@ from PiFinder.sys_utils_base import (  # noqa: E402
     update_gpsd_config,  # noqa: F401
 )
 
-# Not in PiFinder_data: that folder is a guest Samba share.
+# Not in PiFinder_data: that folder is an SMB share.
 AP_PASSPHRASE_FILE = Path("/var/lib/pifinder/ap/passphrase")
 # The password of this device (nixos/first-password.nix). No file: the device
 # has the old default password. An empty file: the user set a password.
@@ -55,6 +55,9 @@ DEFAULT_PASSWORD = "solveit"
 
 # Upper limit of main-context iterations for one cache refresh.
 NM_REFRESH_MAX_ITERATIONS = 100
+
+# Seconds to wait for the SMB share password. The web login waits for it.
+SHARE_PASSWORD_TIMEOUT = 10
 
 # Seconds to wait for the answer of avahi. The UI waits for it.
 AVAHI_TIMEOUT = 0.5
@@ -1069,6 +1072,28 @@ def get_known_password() -> Optional[str]:
     if password and verify_password("pifinder", password):
         return password
     return None
+
+
+def sync_share_password(password: str) -> None:
+    """Give the SMB share the login password, which the caller verified.
+
+    Samba has its own copy of the password (nixos/pkgs/share-password.nix). The
+    device cannot make that copy when it does not know the password, for example
+    after a change over SSH.
+    """
+    try:
+        result = subprocess.run(
+            ["sudo", "pifinder-share-password", "sync"],
+            input=f"{password}\n",
+            capture_output=True,
+            text=True,
+            timeout=SHARE_PASSWORD_TIMEOUT,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.error("Failed to set the password of the SMB share: %s", e)
+        return
+    if result.returncode != 0:
+        logger.error("Failed to set the password of the SMB share: %s", result.stderr)
 
 
 def change_password(username: str, current_password: str, new_password: str) -> bool:

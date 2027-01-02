@@ -7652,11 +7652,11 @@ msgstr ""
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:80
 msgid ""
-"Tools > Backup on the PiFinder writes a backup to the PiFinder_data "
-"share. That backup has no WiFi passwords."
+"Tools > Backup on the PiFinder writes a backup to the shared folder. That "
+"backup has no WiFi passwords."
 msgstr ""
 "Outils > Sauvegarde sur le PiFinder écrit une sauvegarde dans le partage "
-"PiFinder_data. Cette sauvegarde n'a pas de mots de passe WiFi."
+"shared. Cette sauvegarde n'a pas de mots de passe WiFi."
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:86

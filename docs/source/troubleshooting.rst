@@ -459,8 +459,8 @@ Frequently Asked Questions
       |v3_docs|
 
 **Where are my saved observations and images?**
-   On the PiFinder's network share, reachable at ``//pifinder.local/PiFinder_data``
-   (connect as guest, no password).  See :ref:`connectivity:shared data access`.
+   On the PiFinder's network share, reachable at ``//pifinder.local/shared``
+   (name ``pifinder``, with the password of the web interface).  See :ref:`connectivity:shared data access`.
 
 **Can I connect SkySafari?**
    Yes.  The PiFinder talks to SkySafari and other planetarium apps over WiFi.  See the

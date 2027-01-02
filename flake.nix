@@ -73,6 +73,7 @@
       ./nixos/hardware.nix
       ./nixos/networking.nix
       ./nixos/first-password.nix
+      ./nixos/file-share.nix
       ./nixos/services.nix
       ./nixos/indi.nix
       ./nixos/time.nix
@@ -626,6 +627,9 @@
     # VM test of the WiFi scan that the Network page lists.
     checks.x86_64-linux.wifi-scan =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/wifi-scan/test.nix;
+    # VM test of the SMB share and its login (ADR 0072).
+    checks.x86_64-linux.file-share =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/file-share/test.nix;
     # VM test of the random login password on a new SD image.
     checks.x86_64-linux.first-password =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/first-password/test.nix;

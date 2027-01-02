@@ -95,17 +95,6 @@ let
     inherit (config) isSpecialisation;
   };
   inherit (cameraSwitch) set-extlinux-default pifinder-switch-camera;
-  # Password change for the web UI (via sudo). Takes one line on stdin, the
-  # new password, and sets it for the pifinder user only.
-  pifinder-set-password = pkgs.writeShellScriptBin "pifinder-set-password" ''
-    set -euo pipefail
-    IFS= read -r NEW_PASSWORD
-    if [ -z "$NEW_PASSWORD" ]; then
-      echo "empty password" >&2
-      exit 1
-    fi
-    printf 'pifinder:%s\n' "$NEW_PASSWORD" | ${pkgs.shadow}/bin/chpasswd
-  '';
   pifinder-set-wifi-country = import ./pkgs/set-wifi-country.nix { inherit pkgs; };
   nm-typelibs = import ./pkgs/nm-typelibs.nix { inherit pkgs; };
   # gpsd start script. GPSD_OPTIONS, OPTIONS and DEVICES come from
@@ -201,7 +190,6 @@ in {
   # ---------------------------------------------------------------------------
   environment.systemPackages = with pkgs; [
     pifinder-switch-camera
-    pifinder-set-password
     pifinder-set-wifi-country
     set-extlinux-default
 
@@ -409,6 +397,7 @@ in {
       { command = "/run/current-system/sw/bin/shutdown -r now"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/shutdown now"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/pifinder-set-password"; options = [ "NOPASSWD" ]; }
+      { command = "/run/current-system/sw/bin/pifinder-share-password sync"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/pifinder-set-wifi-country *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/hostname *"; options = [ "NOPASSWD" ]; }
       { command = "/run/current-system/sw/bin/pifinder-switch-camera imx296"; options = [ "NOPASSWD" ]; }
@@ -1095,44 +1084,5 @@ in {
 
   # Don't block boot waiting for network — NM still works, just async
   systemd.services.NetworkManager-wait-online.enable = false;
-
-  services.samba = {
-    enable = true;
-    openFirewall = true;
-    settings = {
-      global = {
-        workgroup = "WORKGROUP";
-        security = "user";
-        # Anonymous access, as on the original Raspbian PiFinder: unauthenticated
-        # clients are mapped to the pifinder user, which owns the share, so no SMB
-        # password is ever needed. (Samba's passdb is separate from the Unix login,
-        # so "solveit" never authenticated SMB anyway.)
-        "map to guest" = "bad user";
-        "guest account" = "pifinder";
-      };
-      PiFinder_data = {
-        path = "/home/pifinder/PiFinder_data";
-        browseable = "yes";
-        "read only" = "no";
-        "guest ok" = "yes";
-      };
-    };
-  };
-
-  # Advertise the Samba share over mDNS so it appears in file-manager "Network"
-  # browse views (Finder, Nautilus). Samba itself never publishes an
-  # _smb._tcp record; Avahi (configured in networking.nix) does the DNS-SD.
-  # Lives here, tied to the samba block, so only the device build advertises it.
-  services.avahi.extraServiceFiles.smb = ''
-    <?xml version="1.0" standalone='no'?>
-    <!DOCTYPE service-group SYSTEM "avahi-service.dtd">
-    <service-group>
-      <name replace-wildcards="yes">%h</name>
-      <service>
-        <type>_smb._tcp</type>
-        <port>445</port>
-      </service>
-    </service-group>
-  '';
   }; # config
 }
