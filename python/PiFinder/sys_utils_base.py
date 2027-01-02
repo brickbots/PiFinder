@@ -22,7 +22,7 @@ import pytz
 from PiFinder import data_packs, utils, wifi_scan, wifi_spec
 
 BACKUP_PATH = str(utils.data_dir / "PiFinder_backup.zip")
-# The names of the device. Not in PiFinder_data: that folder is a guest Samba
+# The names of the device. Not in PiFinder_data: that folder is an SMB
 # share, and a boot service reads these files as root (ADR 0055).
 AP_NAME_FILE = Path("/var/lib/pifinder/ap/name")
 HOSTNAME_FILE = Path("/var/lib/pifinder/host/name")
@@ -33,7 +33,7 @@ AP_CONNECTION_NAME = "PiFinder-AP"
 # folder.
 BACKUP_SETTINGS_DIR = "pifinder-settings"
 # The secrets of the WiFi, in the same folder. Only the web download has
-# them, because a backup that the PiFinder starts goes to the guest share.
+# them, because a backup that the PiFinder starts goes to the SMB share.
 BACKUP_SECRET_KEYS = ("ap_passphrase", "wifi_networks")
 # A setting entry that is larger is not restored.
 SETTING_MAX_BYTES = 64 * 1024
@@ -266,8 +266,8 @@ def write_backup(out: BinaryIO, network: Optional[NetworkBase] = None) -> None:
 
 def backup_userdata() -> str:
     """Writes the backup zip to PiFinder_data, where the user can copy it
-    from the Samba share. Returns its path. Every guest can read the share,
-    so the zip has no secrets."""
+    from the SMB share. Returns its path. The zip in the share has no
+    secrets."""
     _write_atomic(Path(BACKUP_PATH), write_backup)
     return BACKUP_PATH
 

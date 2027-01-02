@@ -7566,9 +7566,9 @@ msgstr "备份文件包含您的 WiFi 密码和 PiFinder 热点的密码。请�
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:80
 msgid ""
-"Tools > Backup on the PiFinder writes a backup to the PiFinder_data "
-"share. That backup has no WiFi passwords."
-msgstr "PiFinder 上的 工具 > 备份 会将备份写入 PiFinder_data 共享文件夹。该备份不含 WiFi 密码。"
+"Tools > Backup on the PiFinder writes a backup to the shared folder. That "
+"backup has no WiFi passwords."
+msgstr "PiFinder 上的 工具 > 备份 会将备份写入 shared 共享文件夹。该备份不含 WiFi 密码。"
 
 # AI-TRANSLATED (claude): needs human review
 #: views/tools.html:86

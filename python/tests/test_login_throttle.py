@@ -83,16 +83,19 @@ def test_clients_are_bounded_in_size(throttle, clock):
 @pytest.fixture
 def client(monkeypatch):
     checked = []
+    shared = []
 
     def verify(_user, password):
         checked.append(password)
         return password == "right"
 
     monkeypatch.setattr(server_module.sys_utils, "verify_password", verify)
+    monkeypatch.setattr(server_module.sys_utils, "sync_share_password", shared.append)
     server = server_module.Server()
     server.app.testing = True
     client = server.app.test_client()
     client.checked = checked
+    client.shared = shared
     return client
 
 
@@ -116,6 +119,13 @@ def test_a_correct_password_logs_in(client):
     assert log_in(client, "right").status_code == 302
     with client.session_transaction() as session:
         assert session["authenticated"]
+
+
+def test_only_a_correct_password_goes_to_the_share(client):
+    log_in(client, "wrong")
+    assert client.shared == []
+    log_in(client, "right")
+    assert client.shared == ["right"]
 
 
 @pytest.mark.parametrize("old_default", [True, False])
