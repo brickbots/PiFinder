@@ -12,6 +12,7 @@ sudo. Run one with `nix build -L .#checks.x86_64-linux.<name>`.
 | Folder | Check | What it tests |
 | --- | --- | --- |
 | [app-smoke](app-smoke/) | `app-smoke` | The full app with fake hardware: start, menus, GoTo, stop and restart. |
+| [arp-conflict](arp-conflict/) | `arp-conflict` | Another device claims the address of the PiFinder: the route to the local network stays. |
 | [camera-switch](camera-switch/) | `camera-switch` | The camera switch selects the correct boot entry for each camera. |
 | [card-health](card-health/) | `card-health` | The card health verdict on a real btrfs file system: full, a damaged data block, read-only. |
 | [diagnostics](diagnostics/) | `diagnostics` | Diagnostics records go to the device, the FAT partition and the data folder. |

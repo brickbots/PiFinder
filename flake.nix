@@ -583,6 +583,9 @@
     };
 
     packages.x86_64-linux.pifinder-kernel-cross = pifinderCrossKernel;
+    # VM test of a second device that claims the address of the PiFinder.
+    checks.x86_64-linux.arp-conflict =
+      nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/arp-conflict/test.nix;
     # VM test of the telemetry upload.
     checks.x86_64-linux.telemetry-log =
       nixpkgs.legacyPackages.x86_64-linux.testers.runNixOSTest ./nixos/tests/telemetry-log/test.nix;
