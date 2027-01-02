@@ -545,6 +545,7 @@ class Server:
                     return must_wait(origin_url, wait)
                 if sys_utils.verify_password("pifinder", password):
                     login_throttle.success(address)
+                    sys_utils.sync_share_password(password)
                     session["authenticated"] = True
                     session.pop("origin_url", None)
                     response = redirect(origin_url)
@@ -1868,7 +1869,7 @@ class Server:
         @app.route("/tools/backup")
         @auth_required
         def tools_backup():
-            # In memory, so that the zip is not in the guest share. Only this
+            # In memory, so that the zip is not in the SMB share. Only this
             # backup has the WiFi secrets: the user logged in for it.
             backup = io.BytesIO()
             sys_utils.write_backup(backup, self.network)

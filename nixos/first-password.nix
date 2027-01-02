@@ -7,7 +7,7 @@
 #
 # The app shows the password on its Web Password screen, so the text is in a
 # file that only the pifinder user can read. It is not in PiFinder_data,
-# because that folder is a guest Samba share. sys_utils.change_password makes
+# because that folder is an SMB share. sys_utils.change_password makes
 # the file empty.
 { pkgs, ... }:
 {
