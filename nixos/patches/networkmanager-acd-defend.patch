@@ -1,0 +1,74 @@
+From e676f245869ddfde26190f1134d7cfed49b0ca22 Mon Sep 17 00:00:00 2001
+From: Matthew Schwartz <matthew.schwartz@linux.dev>
+Date: Mon, 30 Nov 2026 10:03:30 -0800
+Subject: [PATCH] l3cfg: update the ACD defend type of already configured
+ addresses
+
+The DHCP client probes a new address with defend type "once", and the
+device then adds it with "always". But after a commit, the desired
+defend type was only updated if the address was not yet configured, so
+the address kept being defended with "once".
+
+A second conflicting ARP packet within 10 seconds is then reported as a
+conflict and the routes of the address are removed, while the device
+stays activated. This happens for example with Wi-Fi and Ethernet on
+the same LAN, where the Wi-Fi interface answers ARP for the Ethernet
+address.
+
+Update the desired defend type before checking whether the address is
+already configured.
+
+Fixes: 240ec7f89119 ('dhcp: implement ACD (address collision detection) for DHCPv4')
+
+https://github.com/ValveSoftware/SteamOS/issues/2512
+
+(cherry picked from commit b645cc1c5d2becb6ded64b30d427366e980745d2)
+---
+ src/core/nm-l3cfg.c | 23 ++++++++++++++---------
+ 1 file changed, 14 insertions(+), 9 deletions(-)
+
+diff --git a/src/core/nm-l3cfg.c b/src/core/nm-l3cfg.c
+index 9979cc4f3..c80437b5b 100644
+--- a/src/core/nm-l3cfg.c
++++ b/src/core/nm-l3cfg.c
+@@ -2632,16 +2632,13 @@ handle_init:
+             _nm_l3cfg_emit_signal_notify_acd_event_queue(self, acd_data);
+         }
+ 
+-        if (_l3_acd_ipv4_addresses_on_link_contains(self, acd_data->info.addr)) {
+-            log_reason = "address already configured";
+-            goto handle_probing_done;
+-        }
+-
+-        if (acd_data->info.state == NM_L3_ACD_ADDR_STATE_EXTERNAL_REMOVED)
+-            return;
+-
+         /* we just did a commit of the IP configuration and now visit all ACD states
+-         * and kick off the necessary actions... */
++         * and kick off the necessary actions...
++         *
++         * The trackers might have changed since the address was probed. For example,
++         * the DHCP client probes the address with defend type "once", and afterwards
++         * the device configures it with "always". Update the defend type also if the
++         * address is already configured. */
+         if (_acd_data_collect_tracks_data(self,
+                                           acd_data,
+                                           NM_TERNARY_TRUE,
+@@ -2652,6 +2649,14 @@ handle_init:
+ 
+         acd_data->acd_defend_type_desired = acd_defend_type;
+ 
++        if (_l3_acd_ipv4_addresses_on_link_contains(self, acd_data->info.addr)) {
++            log_reason = "address already configured";
++            goto handle_probing_done;
++        }
++
++        if (acd_data->info.state == NM_L3_ACD_ADDR_STATE_EXTERNAL_REMOVED)
++            return;
++
+         if (acd_timeout_msec <= 0) {
+             log_reason = "acd disabled by configuration";
+             goto handle_probing_done;
+-- 
+2.56.1
+
