@@ -19,6 +19,10 @@ PYTHON_DIR = Path(__file__).resolve().parent.parent
 LOCALE_DIR = PYTHON_DIR / "locale"
 LANGUAGES = ["de", "es", "fr", "zh"]
 METHOD_MAP = [("**.py", "python"), ("**.html", "jinja2")]
+# A line of a message: a keyword and a text in quotes, or only the text.
+PO_LINE = re.compile(
+    r'(#~ )?((msgctxt|msgid|msgid_plural|msgstr(\[\d\])?) )?"([^"\\]|\\.)*"'
+)
 PLACEHOLDER = re.compile(r"\{[^{}]*\}|%\([^)]*\)s|%s")
 
 pytestmark = pytest.mark.unit
@@ -42,6 +46,20 @@ def extracted_ids():
         ):
             ids.add(message if isinstance(message, str) else message[0])
     return ids
+
+
+@pytest.mark.parametrize("lang", LANGUAGES)
+def test_each_line_has_its_quotes(lang):
+    # Babel reads a text with a missing quote without an error, and cuts it.
+    text = (LOCALE_DIR / lang / "LC_MESSAGES" / "messages.po").read_text("utf-8")
+    faults = [
+        line
+        for line in text.splitlines()
+        if line
+        and (not line.startswith("#") or line.startswith("#~ "))
+        and not PO_LINE.fullmatch(line)
+    ]
+    assert faults == []
 
 
 @pytest.mark.parametrize("lang", LANGUAGES)
@@ -104,6 +122,7 @@ def test_extraction_finds_marked_strings(extracted_ids):
         "{done}/{total} paths",
         "{title} (invalid build)",
         "Folder created",
+        "Degraded\nCheck Status",
     ):
         assert text in extracted_ids
 

@@ -12,6 +12,10 @@ if _worker and _test_home:
     os.makedirs(os.environ["HOME"], exist_ok=True)
 
 from PiFinder import sys_utils_fake, utils  # noqa: E402
+from PiFinder.compile_translations import compile_translations  # noqa: E402
+
+# gettext needs the .mo files, which are not in the repository.
+compile_translations()
 
 # The tests never change the operating system. get_sys_utils() returns the
 # real sys_utils wherever its imports work. dbus-python is in the aarch64

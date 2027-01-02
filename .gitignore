@@ -66,6 +66,8 @@ coverage.xml
 
 # Translations
 *.pot
+# The NixOS build, the app and the tests make these from the .po files.
+python/locale/*/LC_MESSAGES/*.mo
 
 # Django stuff:
 *.log
