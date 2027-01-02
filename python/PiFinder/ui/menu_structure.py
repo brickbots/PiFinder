@@ -416,6 +416,10 @@ pifinder_menu = {
                                             "value": "RDS",
                                         },
                                         {
+                                            "name": _("WDS Doubles"),
+                                            "value": "WDS",
+                                        },
+                                        {
                                             "name": _("TLK 90 Variables"),
                                             "value": "TLK",
                                         },

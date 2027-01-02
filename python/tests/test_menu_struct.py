@@ -92,3 +92,56 @@ def test_status_and_restart_menu_entries_exist():
     power_menu_names = [item["name"] for item in power_menu["items"]]
 
     assert "Restart" in power_menu_names
+
+
+def _find_item(items, predicate):
+    """Depth-first search of a menu tree for the first item matching predicate."""
+    for item in items:
+        if predicate(item):
+            return item
+        found = _find_item(item.get("items", []), predicate)
+        if found is not None:
+            return found
+    return None
+
+
+def _catalog_entries(menu, group=()):
+    """Flatten a catalog menu into (group path, name, catalog code) tuples.
+
+    Sub-menus such as "DSO..." and "Stars..." become part of the group path,
+    so the comparison also checks that each catalog sits in the same group.
+    """
+    entries = []
+    for item in menu["items"]:
+        if "items" in item:
+            entries.extend(_catalog_entries(item, group + (item["name"],)))
+        elif "value" in item:
+            entries.append((group, item["name"], item["value"]))
+    return entries
+
+
+@pytest.mark.smoke
+def test_catalog_filter_matches_by_catalog_menu():
+    """Every catalog in Objects > By Catalog is also in Set Filters > Catalogs.
+
+    The two menus are maintained by hand. When a catalog is added to one and
+    not the other, it can be browsed but not filtered (or the other way round).
+    Both menus must list the same catalogs, with the same names, in the same
+    groups and order.
+    """
+    menu_items = menu_structure.pifinder_menu["items"]
+
+    by_catalog = _find_item(menu_items, lambda i: i.get("name") == "By Catalog")
+    assert by_catalog is not None, "Objects > By Catalog menu not found"
+
+    catalog_filter = _find_item(
+        menu_items,
+        lambda i: i.get("config_option") == "filter.selected_catalogs" and "items" in i,
+    )
+    assert catalog_filter is not None, "Set Filters > Catalogs menu not found"
+
+    browse_entries = _catalog_entries(by_catalog)
+    filter_entries = _catalog_entries(catalog_filter)
+
+    assert browse_entries, "By Catalog menu lists no catalogs"
+    assert filter_entries == browse_entries
