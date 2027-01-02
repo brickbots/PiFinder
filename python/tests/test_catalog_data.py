@@ -597,6 +597,91 @@ def test_collinder_names_hold_no_raw_column_text():
     assert raw == []
 
 
+# The catalog fixes of #762.
+
+
+@pytest.mark.unit
+def test_ngc_1265_is_ugc_2651_and_not_ic_312():
+    db = objects_db.ObjectsDatabase()
+    ngc1265 = listing_object(db, "NGC", 1265)
+    assert object_listings(db, ngc1265["id"]) == {"NGC 1265"}
+    assert object_names(db, ngc1265["id"]) == ["NGC 1265"]
+    # NED's UGC 2651, 03 18 15.66 +41 51 27.9, with RC3's V.
+    assert ngc1265["ra"] == pytest.approx(49.5653, abs=0.0005)
+    assert ngc1265["dec"] == pytest.approx(41.8577, abs=0.0005)
+    assert ngc1265["const"] == "Per"
+    assert json.loads(ngc1265["mag"])["filter_mag"] == 12.1
+    assert json.loads(ngc1265["size"])["e"] == [114.0, 96.0]
+    description = db.get_catalog_object_by_sequence("NGC", 1265)["description"]
+    assert "UGC 2651" in description
+    assert "D(z)" not in description  # Steinicke's distance is IC 312's
+
+    # IC 312 keeps Steinicke's values.
+    ic312 = listing_object(db, "IC", 312)
+    assert object_listings(db, ic312["id"]) == {"IC 312"}
+    assert object_names(db, ic312["id"]) == ["IC 312"]
+    assert ic312["ra"] == pytest.approx(49.535, abs=0.0005)
+    assert ic312["dec"] == pytest.approx(41.7544, abs=0.0005)
+    assert json.loads(ic312["mag"])["filter_mag"] == 13.4
+    assert json.loads(ic312["size"])["e"] == [60.0, 30.0]
+
+
+@pytest.mark.unit
+def test_ngc_2175_is_a_cluster_with_nebulosity():
+    db = objects_db.ObjectsDatabase()
+    ngc2175 = listing_object(db, "NGC", 2175)
+    assert ngc2175["obj_type"] == "C+N"
+    assert listing_object(db, "Col", 84)["id"] == ngc2175["id"]
+
+
+@pytest.mark.unit
+def test_caldwell_9_is_the_cave_nebula():
+    db = objects_db.ObjectsDatabase()
+    c9 = listing_object(db, "C", 9)
+    assert object_listings(db, c9["id"]) == {"C 9", "Sh2 155"}
+    names = object_names(db, c9["id"])
+    assert "Cave Nebula" in names
+    assert "CAVE" not in names
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "catalog, sequence, ra, dec, filter_mag, extents",
+    [
+        # Corwin's and NED's IC 872, UGC 8349; no V is known for it.
+        ("IC", 872, 199.2567, 6.3571, 99, [72.0, 54.0]),
+        # NED's NGC 3911 is the western, fainter galaxy of the pair.
+        ("NGC", 3911, 177.3421, 24.9385, 14.5, [60.0, 48.0]),
+        ("NGC", 3920, 177.5249, 24.9200, 13.3, [60.0, 60.0]),
+        # These two stay where Steinicke has them.
+        ("IC", 3986, 195.2533, -32.4414, 11.9, [114.0, 90.0]),
+        ("NGC", 6534, 268.7188, 64.4019, 14.7, [42.0]),
+    ],
+)
+def test_galaxies_where_ned_and_steinicke_differ(
+    catalog, sequence, ra, dec, filter_mag, extents
+):
+    db = objects_db.ObjectsDatabase()
+    galaxy = listing_object(db, catalog, sequence)
+    assert galaxy["ra"] == pytest.approx(ra, abs=0.0005)
+    assert galaxy["dec"] == pytest.approx(dec, abs=0.0005)
+    assert json.loads(galaxy["mag"])["filter_mag"] == filter_mag
+    assert json.loads(galaxy["size"])["e"] == extents
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "sequence, other, extents",
+    [(6164, 6165, [60.0, 18.0]), (6165, 6164, [150.0, 30.0])],
+)
+def test_ngc_6164_and_6165_say_they_are_lobes(sequence, other, extents):
+    db = objects_db.ObjectsDatabase()
+    description = db.get_catalog_object_by_sequence("NGC", sequence)["description"]
+    assert "lobe of a 6' nebula" in description
+    assert f"NGC {other}" in description
+    assert json.loads(listing_object(db, "NGC", sequence)["size"])["e"] == extents
+
+
 @pytest.mark.unit
 def test_background_loader():
     """
