@@ -1,5 +1,7 @@
 { config, lib, pkgs, ... }:
 {
+  imports = [ ./networkmanager-patch.nix ];
+
   networking = {
     hostName = "pifinder";
     networkmanager.enable = true;
